@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** The real Feel object, with stand-ins for the phone's audio and touch that write down what they were asked to do. */
-const log = vi.hoisted(() => ({ all: [] as string[], broken: false }));
+const log = vi.hoisted(() => ({ all: [] as string[], broken: false, music: false, cut: 0, open: true, until: 0 }));
 
 vi.mock('../../mobile/node_modules/expo-audio', () => ({
   createAudioPlayer: (source: { uri: string } | null) => {
     if (log.broken) throw new Error('no audio');
     let uri = source?.uri ?? '';
     return {
-      play: () => log.all.push(`play ${uri}`),
+      play: () => {
+        if (!log.open) throw new Error('lost');
+        log.until = Math.max(log.until, Date.now() + (/^(n\d|dip|best|go$)/.test(uri) ? 400 : 200));
+        log.all.push(`play ${uri}`);
+      },
       pause: () => log.all.push('pause'),
       replace: (s: { uri: string }) => (uri = s.uri),
       seekTo: async () => {},
@@ -21,6 +25,9 @@ vi.mock('../../mobile/node_modules/expo-audio', () => ({
   },
   setIsAudioActiveAsync: async (on: boolean) => {
     if (log.broken) throw new Error('no audio');
+    if (!on && Date.now() < log.until) log.cut++;
+    log.open = on;
+    if (!on) await new Promise((r) => setTimeout(r, 50));
     log.all.push(`active ${on}`);
   },
 }));
@@ -41,6 +48,7 @@ vi.mock('../../mobile/node_modules/expo-haptics', () => {
   };
 });
 vi.mock('../../mobile/node_modules/react-native', () => ({ AppState: { addEventListener: () => ({ remove() {} }) } }));
+vi.mock('../../mobile/modules/sound-route', () => ({ otherMusic: () => log.music }));
 vi.mock('../../mobile/src/feel/clips', () => {
   const table = (ids: string[], ms: number) => Object.fromEntries(ids.map((id) => [id, { file: id, ms, at_once: 2 }]));
   return {
@@ -60,6 +68,7 @@ const plays = () => log.all.filter((x) => x.startsWith('play ')).map((x) => x.sl
 
 beforeEach(() => {
   log.broken = false;
+  Object.assign(log, { music: false, cut: 0, open: true, until: 0 });
   log.all.length = 0;
   vi.useFakeTimers();
 });
@@ -98,11 +107,39 @@ describe('feel', () => {
     expect(plays()).toEqual(['n184', 'best']);
   });
 
-  it('lowers the music for words and hands it back by ending the session', async () => {
+  it('leaves the audio session alone when no other music is playing', async () => {
     const feel = await load();
     feel.cue('dip-1');
     await vi.advanceTimersByTimeAsync(5000);
+    expect(log.all).toEqual(['play dip-1']);
+  });
+
+  it('lowers other music for words and hands it back by ending the session', async () => {
+    const feel = await load();
+    log.music = true;
+    feel.cue('dip-1');
+    await vi.advanceTimersByTimeAsync(5000);
     expect(log.all).toEqual(['mode duckOthers', 'active true', 'play dip-1', 'active false', 'mode mixWithOthers', 'active true']);
+  });
+
+  it('never closes the session on a hit or a number, and loses neither', async () => {
+    const feel = await load();
+    log.music = true;
+    // One hit and one number at every possible distance after a cue, in steps of 20 ms.
+    for (let wait = 0; wait < 3000; wait += 20) {
+      log.all.length = 0;
+      feel.cue('dip-1');
+      await vi.advanceTimersByTimeAsync(wait);
+      feel.tap();
+      if (wait > 700) feel.count(1);
+      await vi.advanceTimersByTimeAsync(4000);
+      const sounded = plays();
+      expect(sounded).toContain('tap');
+      if (wait > 700) expect(sounded).toContain('n1');
+      // Count what is still sounding when the session closes: a hit lasts 200 ms and a line 400 ms in this test.
+      expect(log.cut).toBe(0);
+      expect(log.open).toBe(true);
+    }
   });
 
   it('keeps quiet at the top of a jump', async () => {

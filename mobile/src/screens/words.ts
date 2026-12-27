@@ -1,5 +1,6 @@
 import { isJump, type Exercise, type GameSpec, type JumpClip, type Place, type Rep, type RepMetrics, type Rule } from '../../../web/src/contract';
-import type { Verdict } from '../flow/types';
+import { dayOf, type Progress } from '../../../web/src/learn';
+import type { DayBest, GoalPath, Verdict } from '../flow/types';
 
 /** Turns rules and measurements into plain words. No React here, so it can be tested alone. */
 
@@ -136,12 +137,12 @@ export function averageOf(metric: Metric, reps: Rep[]): number | null {
   return seen.length ? seen.reduce((a, b) => a + b, 0) / seen.length : null;
 }
 
-export const placeWords: Record<Place, { name: string; short: string; title: string; how: string; why: string; reading: string }> = {
-  ears: { name: 'In your ears', short: 'AirPods in your ears', title: 'Wear both AirPods', how: 'Put both in, as you always do.', why: 'You hear every cue, and your head shows how hard you land.', reading: 'Your AirPods are working' },
-  waist: { name: 'Waistband', short: 'AirPod in your waistband', title: 'One AirPod in your waistband', how: 'Tuck it in at the side, so it cannot slip.', why: 'Your hips show the push and the landing best.', reading: 'The AirPod in your waistband is working' },
-  ankle: { name: 'Sock', short: 'AirPod in your sock', title: 'One AirPod in your sock', how: 'Slide it in above your ankle bone, on the outside.', why: 'Your ankle feels the exact moment you leave the ground.', reading: 'The AirPod in your sock is working' },
-  wrist: { name: 'Wrist', short: 'AirPod at your wrist', title: 'One AirPod at your wrist', how: 'Tuck it under a watch strap or a sweatband.', why: 'Your wrist shows how hard your arms swing.', reading: 'The AirPod at your wrist is working' },
-  pocket: { name: 'Pocket', short: 'AirPod in your pocket', title: 'One AirPod in your front pocket', how: 'Use a tight pocket, or one with a zip.', why: 'Your thigh shows the dip and the push.', reading: 'The AirPod in your pocket is working' },
+export const placeWords: Record<Place, { short: string; title: string }> = {
+  ears: { short: 'AirPods in your ears', title: 'AirPods in both ears' },
+  waist: { short: 'AirPod in your waistband', title: 'One in your ear, one in your waistband' },
+  ankle: { short: 'AirPod in your sock', title: 'One in your ear, one in your sock' },
+  wrist: { short: 'AirPod at your wrist', title: 'One in your ear, one at your wrist' },
+  pocket: { short: 'AirPod in your pocket', title: 'One in your ear, one in your pocket' },
 };
 
 /** "Sunday, December 27" */
@@ -179,4 +180,48 @@ export function weekOf(days: { day: string; trained: boolean }[]) {
     name: dateOf(d.day).toLocaleDateString('en-US', { weekday: 'long' }),
     short: dateOf(d.day).toLocaleDateString('en-US', { weekday: 'short' }).slice(0, 2),
   }));
+}
+
+export function feetWords(cm: number): string {
+  const inches = Math.round(cm / 2.54);
+  return `${Math.floor(inches / 12)} ft ${inches % 12} in`;
+}
+
+/** "Dec 27" */
+export const shortDay = (day: string) => dateOf(day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
+export interface Cell { n: number; trained: boolean; today: boolean; ahead: boolean }
+/** This month as weeks of seven, starting on Sunday. Empty places are null. */
+export function monthOf(now: Date, days: string[]): { name: string; trained: number; cells: (Cell | null)[] } {
+  const y = now.getFullYear(), m = now.getMonth(), today = now.getDate();
+  const head = `${y}-${String(m + 1).padStart(2, '0')}-`;
+  const on = new Set(days);
+  const cells: (Cell | null)[] = Array.from({ length: new Date(y, m, 1).getDay() }, () => null);
+  const all = new Date(y, m + 1, 0).getDate();
+  for (let n = 1; n <= all; n++) cells.push({ n, trained: on.has(head + String(n).padStart(2, '0')), today: n === today, ahead: n > today });
+  return { name: now.toLocaleDateString('en-US', { month: 'long' }), trained: cells.filter((c) => c?.trained).length, cells };
+}
+
+/** The last seven days, today last. */
+export function lastWeek(now: Date, days: string[]): { day: string; trained: boolean }[] {
+  const on = new Set(days);
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (6 - i), 12));
+    return { day: d, trained: on.has(d) };
+  });
+}
+
+export interface Badge { title: string; how: string; got: boolean; icon: 'figure.jumprope' | 'flame.fill' | 'star.fill' | 'flag.checkered' | 'arrow.up.right' | 'ruler.fill'; tone: 'red' | 'green' | 'gold' | 'blue' | 'court' }
+/** Earned from real days and real measurements only. */
+export function badgesOf(progress: Progress, paths: GoalPath[], history: DayBest[]): Badge[] {
+  const stars = paths.flatMap((p) => p.lessons).map((l) => progress.lessons[l.id]?.stars ?? 0);
+  const grew = (['broadjump', 'highjump'] as const).some((e) => { const h = history.filter((d) => d.exercise === e); return h.length > 1 && Math.max(...h.slice(1).map((d) => d.cm)) > h[0]!.cm; });
+  return [
+    { title: 'First jump', how: 'Get one jump measured', got: history.length > 0, icon: 'figure.jumprope', tone: 'blue' },
+    { title: 'Full marks', how: 'Three stars on a lesson', got: stars.includes(3), icon: 'star.fill', tone: 'gold' },
+    { title: 'On fire', how: 'Train three days in a row', got: progress.bestStreak >= 3, icon: 'flame.fill', tone: 'red' },
+    { title: 'New heights', how: 'Beat your first day', got: grew, icon: 'arrow.up.right', tone: 'green' },
+    { title: 'Two metres', how: 'Broad jump 200 cm', got: history.some((d) => d.exercise === 'broadjump' && d.cm >= 200), icon: 'ruler.fill', tone: 'court' },
+    { title: 'Finish line', how: 'Finish a whole path', got: paths.some((p) => p.lessons.length > 0 && p.lessons.every((l) => l.optional || (progress.lessons[l.id]?.stars ?? 0) > 0)), icon: 'flag.checkered', tone: 'green' },
+  ];
 }

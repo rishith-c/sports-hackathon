@@ -1,5 +1,5 @@
 import { c } from './colors';
-import { reach, type PoseName } from './rig';
+import type { PoseName } from './rig';
 import { line, type Node } from './scene';
 
 /**
@@ -12,8 +12,8 @@ const head = (x: number, y: number, deg: number, s = 1): Node => {
   return line(`M${p(Math.PI * 0.79)}L${x} ${y}L${p(-Math.PI * 0.79)}`, c.tick, W);
 };
 /** The way the hand goes, from one angle to another, a little outside it. */
-const swing = (from: number, to: number, body: number): Node[] => {
-  const at = (a: number) => { const h = reach(a), k = 1.28; return [100 + (h.x - 100) * k, 138 + body + (h.y - 138) * k] as const; };
+const swing = (from: number, to: number, body: number, size: number): Node[] => {
+  const at = (a: number) => { const r = (a * Math.PI) / 180; return [100 + size * Math.sin(r), body + size * Math.cos(r)] as const; };
   const pts = Array.from({ length: 25 }, (_, i) => at(from + ((to - from) * i) / 24)), [x, y] = pts[24]!, [px, py] = pts[22]!;
   return [line('M' + pts.map((p) => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('L'), c.tick, W), head(+x.toFixed(1), +y.toFixed(1), (Math.atan2(y - py, x - px) * 180) / Math.PI)];
 };
@@ -28,8 +28,8 @@ export const SKILLS = ['swing', 'swing-small', 'dip', 'dip-small', 'straight', '
 export type Skill = (typeof SKILLS)[number];
 
 export const around: Record<Skill, { under?: Node[]; over?: Node[] }> = {
-  swing: { under: swing(-112, 104, -52) },
-  'swing-small': { under: swing(-34, 34, -62) },
+  swing: { under: swing(-112, 104, 88, 86) },
+  'swing-small': { under: swing(-46, 46, 72, 96) },
   dip: { under: [was, ...down(216, -40, 2)] },
   'dip-small': { under: [was, ...down(216, -40, -26)] },
   straight: { under: up(216, 176, 40) },
@@ -44,3 +44,13 @@ export const around: Record<Skill, { under?: Node[]; over?: Node[] }> = {
   pushup: { under: [line('M-14 184H232', c.edge, 5)] },
 };
 export const SKILL_BOX = { x: -24, y: -80, w: 286, h: 286 } as const;
+
+/** The five places, close up on the part that matters. Square. */
+export const SPOTS = {
+  ears: { pose: 'on-ears', box: { x: -8, y: -24, w: 236, h: 236 } },
+  waist: { pose: 'on-waist', box: { x: 20, y: 12, w: 184, h: 184 } },
+  ankle: { pose: 'on-ankle', box: { x: 54, y: 72, w: 130, h: 130 } },
+  wrist: { pose: 'on-wrist', box: { x: 106, y: 10, w: 156, h: 156 } },
+  pocket: { pose: 'on-pocket', box: { x: 20, y: 12, w: 184, h: 184 } },
+} as const satisfies Record<string, { pose: PoseName; box: { x: number; y: number; w: number; h: number } }>;
+export type Spot = keyof typeof SPOTS;

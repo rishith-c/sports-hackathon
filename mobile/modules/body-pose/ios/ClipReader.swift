@@ -127,6 +127,11 @@ enum ClipReader {
       let f = lifter.lift(l.b, height: height)
       return Tracked(t: l.t, joints: f.joints, foot: f.foot, confidence: l.b.confidence, seen: f.seen)
     }
+    // The first event is always the film's first picture, also when nobody was seen in it yet.
+    if var first = film.events.first, let start = quick.first?.t, first.t > start {
+      first.t = start; first.confidence = 0; first.seen = []
+      film.events.insert(first, at: 0)
+    }
     return film
   }
 

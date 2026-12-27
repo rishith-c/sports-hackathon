@@ -13,15 +13,15 @@ public final class GoalAiModule: Module {
       let planner = self.planner
       Task { await planner.warmUp() }
     }
-    Function("stop") { () -> Void in
+    Function("stop") { (run: String) -> Void in
       let planner = self.planner
-      Task { await planner.stop() }
+      Task { await planner.stop(run: run) }
     }
 
     AsyncFunction("write") { (run: String, goal: String, hint: String) async -> [String: String] in
       do {
-        let json = try await self.planner.write(goal: goal, hint: hint) { [weak self] json in
-          self?.sendEvent("part", ["run": run, "json": json])
+        let json = try await self.planner.write(run: run, goal: goal, hint: hint) { json in
+          self.sendEvent("part", ["run": run, "json": json])
         }
         return ["json": json]
       } catch {

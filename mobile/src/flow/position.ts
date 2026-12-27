@@ -1,6 +1,5 @@
 import type { Exercise } from '../../../web/src/contract';
-import { angle } from '../../../web/src/analysis';
-import { J, sideJoints, type PoseFrame, type Side } from '../../../web/src/types';
+import { sideJoints, type PoseFrame, type Side } from '../../../web/src/types';
 import type { BodyEvent } from '../link';
 
 /** What the camera says about where the player is, before a jump or a set. */
@@ -12,7 +11,14 @@ export function nearSide(seen: number[]): Side {
   return count('left') > count('right') ? 'left' : 'right';
 }
 
-const at = (f: PoseFrame, i: number) => [f.joints[i * 3], f.joints[i * 3 + 1], f.joints[i * 3 + 2]] as const;
+export const at = (f: PoseFrame, i: number) => [f.joints[i * 3], f.joints[i * 3 + 1], f.joints[i * 3 + 2]] as const;
+
+/** Angle at the middle joint, in degrees. 180 is straight. */
+export function angle(f: PoseFrame, a: number, mid: number, b: number): number {
+  const m = at(f, mid), u = at(f, a).map((v, i) => v - m[i]), v = at(f, b).map((x, i) => x - m[i]);
+  const size = Math.hypot(...u) * Math.hypot(...v);
+  return size < 1e-9 ? 180 : (Math.acos(Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / size))) * 180) / Math.PI;
+}
 
 /** True in the start position: standing straight for squats and jumps, arms straight and body level for push-ups. */
 export function inPosition(e: BodyEvent, exercise: Exercise): boolean {
@@ -60,5 +66,3 @@ export function mirrored(e: BodyEvent): PoseFrame {
   }
   return { ...e.frame, joints: j };
 }
-
-export const EARS = [J.leftEar, J.rightEar];

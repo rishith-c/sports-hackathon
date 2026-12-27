@@ -5,8 +5,9 @@ import { joint } from '../src/analysis';
 import { J } from '../src/types';
 
 const DEG = 180 / Math.PI;
-function angle(p: Pose, a: number, b: number, c: number) {
-  const f = frameOf(p, 0), [x, y, z] = [a, b, c].map((i) => joint(f, i));
+function angle(p: Pose, a: number, b: number, c: number, side = false) {
+  // The shoulders are wider than the hips. From the side that does not show.
+  const f = frameOf(p, 0), [x, y, z] = [a, b, c].map((i) => (side ? joint(f, i).slice(0, 2) : joint(f, i)));
   const u = x.map((v, i) => v - y[i]), w = z.map((v, i) => v - y[i]);
   return Math.acos(u.reduce((s, v, i) => s + v * w[i], 0) / Math.hypot(...u) / Math.hypot(...w)) * DEG;
 }
@@ -17,7 +18,7 @@ describe('made-up athlete', () => {
       expect(angle(pushup(a), J.rightShoulder, J.rightElbow, J.rightWrist)).toSatisfy((v: number) => Math.abs(v - a) < 1);
       expect(angle(squat(a), J.rightHip, J.rightKnee, J.rightAnkle)).toSatisfy((v: number) => Math.abs(v - a) < 1);
     }
-    for (const l of [5, 20, 30]) expect(180 - angle(pushup(90, l), J.rightShoulder, J.rightHip, J.rightAnkle)).toSatisfy((v: number) => Math.abs(v - l) < 1);
+    for (const l of [5, 20, 30]) expect(180 - angle(pushup(90, l), J.rightShoulder, J.rightHip, J.rightAnkle, true)).toSatisfy((v: number) => Math.abs(v - l) < 1);
   });
 
   it('keeps every joint above the floor and the body in one piece', () => {

@@ -40,7 +40,8 @@ final class BodyCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
   private let reader = BodyReader()
   private var filmBroken = -10.0
 
-  private let busy = NSLock()
+  /// One frame is tracked at a time. A frame that arrives meanwhile is skipped, never queued.
+  private let free = DispatchSemaphore(value: 1)
 
   static var folder: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("jumps", isDirectory: true) }
 
@@ -205,7 +206,7 @@ final class BodyCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     guard let picture = sample.imageBuffer else { return }
     let time = sample.presentationTimeStamp, t = time.seconds
     ring?.add(picture, at: time)
-    guard t >= nextLook, busy.try() else { return }
+    guard t >= nextLook, free.wait(timeout: .now()) == .success else { return }
     nextLook = t + 1.0 / 30 - 0.004
 
     let turn = Int((coordinator?.videoRotationAngleForHorizonLevelCapture ?? 90).rounded()) % 360
@@ -222,7 +223,7 @@ final class BodyCamera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     let orientation: CGImagePropertyOrientation = switch angle { case 90: .right; case 180: .down; case 270: .left; default: .up }
     let wall = toWall, steady = turning < 0.6
     vision.async {
-      defer { self.busy.unlock() }
+      defer { self.free.signal() }
       autoreleasepool {
         let (frame, jump) = self.live.push(self.reader.read(picture, orientation, view), t: t, steady: steady)
         self.onBody?(frame, wall)

@@ -80,7 +80,7 @@ function ruleFor(id: SkillId, road: number, points: number, second = false): Rul
 function cardFor(id: FactId, n: number): QuizCard {
   const f: Fact = FACTS[id];
   const count = f.answers.length;
-  const right = (n * 2 + 1) % count;
+  const right = count === 2 ? (n + (n >> 1)) % 2 : n % count;
   const answers = f.answers.map((_, i) => ({ text: f.answers[(i - right + count) % count]! }));
   return { ask: f.ask, answers, right, because: f.because };
 }
@@ -125,16 +125,20 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
   const [start, end] = ROAD[care.hurts ? 'gentle' : player];
   const jump = isJump(exercise);
   const lessons: PathLesson[] = [];
-  const add = (l: { skill: SkillId; title: string; teaches: string; how: string[]; why: string; rules: Rule[]; fact: FactId; sets: number; reps: number; xp: number; optional: boolean; exercise: Exercise }) => {
+  // No question comes up twice in a path. The one for the test is kept for the test.
+  const asked = new Set<FactId>([TEST[exercise].fact]);
+  const add = (l: { skill: SkillId; title: string; teaches: string; how: string[]; why: string; rules: Rule[]; facts: (FactId | undefined)[]; sets: number; reps: number; xp: number; optional: boolean; exercise: Exercise }) => {
     const n = lessons.length + 1;
     const { airpods } = skillOf(l.skill);
+    const fact = l.facts.find((f) => f && !asked.has(f));
+    if (fact) asked.add(fact);
     lessons.push({
       id: `${id}-${n}`, title: l.title, teaches: l.teaches, how: l.how, needs: l.optional ? 'airpods' : 'camera', optional: l.optional, xp: l.xp,
       spec: {
         title: l.title, goal, exercise: l.exercise, sets: l.sets, repsPerSet: l.reps,
         restSeconds: care.hurts ? 60 : isJump(l.exercise) ? 45 : 30, rules: l.rules, why: l.why, airpods: airpods.place,
       },
-      place: airpods.place, placeWhy: airpods.why, card: cardFor(l.fact, n), skill: l.skill,
+      place: airpods.place, placeWhy: airpods.why, card: fact ? cardFor(fact, n) : null, skill: l.skill,
     });
   };
 
@@ -147,7 +151,7 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
     add({
       skill, exercise: on, title: s.titles[second ? 1 : 0], teaches: s.teaches, how: s.how, why: s.why,
       rules: [ruleFor(skill, start + ((end - start) * Math.min(i, 7)) / 8, 100, second)],
-      fact: (second && s.facts[1]) || s.facts[0], sets: 1,
+      facts: s.facts, sets: 1,
       reps: isJump(on) ? 3 : player === 'beginner' || care.hurts ? 3 : 5, xp: 20, optional: !!s.needsAirpods,
     });
   });
@@ -156,13 +160,14 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
     const test = { ...TEST[exercise], ...(care.hurts ? GENTLE_TEST : {}) };
     const [a, b] = taught.filter(own) as [SkillId, SkillId];
     const [low, high] = jump ? [2, 5] : [3, care.hurts ? 6 : 12];
-    const asked = Number.isFinite(raw.testReps) ? Math.round(raw.testReps!) : 0;
-    const reps = Math.min(high, Math.max(low, asked));
-    if (reps !== asked) fixes.push(`test reps ${asked} to ${reps}`);
+    const wanted = Number.isFinite(raw.testReps) ? Math.round(raw.testReps!) : 0;
+    const reps = Math.min(high, Math.max(low, wanted));
+    if (reps !== wanted) fixes.push(`test reps ${wanted} to ${reps}`);
+    asked.delete(TEST[exercise].fact);
     add({
       skill: a, exercise, title: test.title, teaches: test.teaches, how: test.how, why: `${skillOf(a).teaches}, and ${skillOf(b).teaches.toLowerCase()}.`,
-      rules: [ruleFor(a, end, 60), ruleFor(b, end, 40)], fact: care.hurts ? 'hurts-stop' : TEST[exercise].fact,
-      sets: care.hurts || player === 'beginner' ? 1 : 2, reps, xp: 40, optional: false,
+      rules: [ruleFor(a, end, 60), ruleFor(b, end, 40)], facts: [TEST[exercise].fact],
+      sets: care.hurts || player === 'beginner' || (jump && player !== 'athlete') ? 1 : 2, reps, xp: 40, optional: false,
     });
     for (const l of lessons) Spec.parse(l.spec);
   }
@@ -183,7 +188,7 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
 export function cleanTitle(title: string | undefined, goal: string): string | null {
   const t = (title ?? '').replace(/[^\p{L}\p{N}' -]/gu, '').replace(/\bpush ?ups?\b/gi, (m) => (/s$/i.test(m) ? 'push-ups' : 'push-up')).trim();
   if (t.length < 3 || t.length > 30 || t.toLowerCase() === goal.trim().toLowerCase()) return null;
-  if (/safe|heal|injur|pain|protect|prevent|cure|therap|doctor|[a-z][A-Z]/.test(t)) return null;
+  if (/safe|heal|injur|pain|protect|prevent|cure|therap|doctor/i.test(t) || /[a-z][A-Z]/.test(t)) return null;
   return t[0]!.toUpperCase() + t.slice(1).toLowerCase();
 }
 

@@ -81,7 +81,7 @@ actor PathPlanner {
   private static let promptStart = "The player's goal: "
 
   private var ready: LanguageModelSession?
-  private var running: Task<String, any Error>?
+  private var running: (run: String, task: Task<String, any Error>)?
 
   /// "ready", or why not: "off", "unsupported" or "downloading".
   static var status: String {
@@ -102,8 +102,8 @@ actor PathPlanner {
   }
 
   /// Writes one path. `onPart` gets the draft each time another part is finished. A new call stops the one before.
-  func write(goal: String, hint: String, onPart: @escaping @Sendable (String) -> Void) async throws -> String {
-    running?.cancel()
+  func write(run: String, goal: String, hint: String, onPart: @escaping @Sendable (String) -> Void) async throws -> String {
+    running?.task.cancel()
     // Every goal gets a new session, so one player's words never reach the next path.
     let session = ready ?? LanguageModelSession(instructions: Self.instructions)
     ready = nil
@@ -121,12 +121,14 @@ actor PathPlanner {
       try Task.checkCancellation()
       return last.json
     }
-    running = task
+    running = (run, task)
     return try await task.value
   }
 
-  func stop() {
-    running?.cancel()
+  /// Stops this run, or whatever is running when none is named. A late stop never hits a newer run.
+  func stop(run: String? = nil) {
+    guard run == nil || run == running?.run else { return }
+    running?.task.cancel()
     running = nil
   }
 

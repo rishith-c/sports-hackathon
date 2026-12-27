@@ -5,7 +5,7 @@ import { Mascot } from './art';
 import { Hops } from './Hops';
 import { Button, Card, Page, ProgressBar } from './kit';
 import { Bolt, Flame, Star } from './marks';
-import { Enter, Pop, T, useCount } from './parts';
+import { Enter, Pop, T, useCount, useFeel } from './parts';
 import type { Day } from './props';
 import { color, hue, motion, size, space } from './theme';
 import { markOf, weekOf } from './words';
@@ -24,16 +24,15 @@ export interface CompleteProps {
   practice: boolean;
   onDone(): void;
   onAgain(): void;
-  /** As each star, the XP and the streak land. */
-  onBeat?: (what: 'star' | 'xp' | 'streak') => void;
 }
 
 /** The end of a lesson: stars land, XP counts up, the streak grows, the next lesson opens. */
-export function CompleteScreen({ title, earned, today, days, jumps, best, opened, practice, onDone, onAgain, onBeat }: CompleteProps) {
+export function CompleteScreen({ title, earned, today, days, jumps, best, opened, practice, onDone, onAgain }: CompleteProps) {
   const passed = earned.finished && earned.stars > 0;
   const stars = motion.stagger * 4;
   const after = stars + motion.star * 3;
-  const xp = useCount(earned.xp, after);
+  const feel = useFeel();
+  const xp = useCount(earned.xp, after, feel.xp);
   const said = !earned.finished ? 'You stopped early' : !earned.measured ? 'Nothing was measured' : passed ? 'Lesson complete' : 'So close';
   const more = !earned.finished ? 'No stars this time. The lesson is still there when you are.'
     : !earned.measured ? 'The camera did not see enough to give stars. That is not on you.'
@@ -50,7 +49,7 @@ export function CompleteScreen({ title, earned, today, days, jumps, best, opened
           {earned.finished && earned.measured && (
             <View accessible accessibilityLabel={`${earned.stars} of 3 stars`} style={styles.stars}>
               {[1, 2, 3].map((i) => (
-                <Pop key={i} drop after={stars + motion.star * (i - 1)} onLand={i <= earned.stars ? () => onBeat?.('star') : undefined} style={i === 2 ? styles.starTop : styles.starSide}>
+                <Pop key={i} drop after={stars + motion.star * (i - 1)} onLand={i <= earned.stars ? () => feel.star(i as 1 | 2 | 3) : undefined} style={i === 2 ? styles.starTop : styles.starSide}>
                   <Star won={i <= earned.stars} outline at={i === 2 ? size.starBig : size.starBig - space.x16} />
                 </Pop>
               ))}
@@ -80,7 +79,7 @@ export function CompleteScreen({ title, earned, today, days, jumps, best, opened
           <Enter after={after + motion.stagger * 2}>
             <Card>
               <View style={styles.row}>
-                <Pop after={after + motion.count} onLand={earned.streakGrew ? () => onBeat?.('streak') : undefined}><Flame at={size.badge} lit={earned.streak > 0} /></Pop>
+                <Pop after={after + motion.count} onLand={earned.streakGrew ? feel.streak : undefined}><Flame at={size.badge} lit={earned.streak > 0} /></Pop>
                 <T kind="heading" style={[styles.grow, { color: hue.red.text }]}>{earned.streak === 1 ? '1 day' : `${earned.streak} days in a row`}</T>
               </View>
               <Week days={days} />

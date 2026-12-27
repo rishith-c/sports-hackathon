@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedProps, useFrameCallback, useReducedMotion, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import Svg, { Ellipse, G, Path, Rect } from 'react-native-svg';
 import { AWAY, between, poked, posed, rig, STILL, type Joints, type M, type Placed, type PoseName } from './rig';
-import { character, FRAME, type Node } from './scene';
+import { character, FRAME, freeze, type Node } from './scene';
 
 const MovingG = Animated.createAnimatedComponent(G);
 const MovingPath = Animated.createAnimatedComponent(Path);
@@ -11,16 +11,11 @@ const TAGS: Record<string, ComponentType<any>> = { g: G, path: Path, ellipse: El
 /** Seconds to go from one pose to the next. */
 const CHANGE = 0.28;
 
-/** Fixed drawing: nothing in it moves. With `placed` it is one moment of the character. */
-export function still(nodes: Node[], placed?: Placed, key = ''): React.ReactNode[] {
-  return nodes.map((node, i) => {
-    if (node.o && placed && !placed.o[node.o]) return null;
-    const Tag = TAGS[node.tag]!, at = (node.m && placed ? placed.m[node.m] : node.at) as M | undefined;
-    return (
-      <Tag key={key + i} {...node.a} {...(node.md && placed ? { d: placed.d[node.md] } : null)} {...(at ? { transform: at } : null)}>
-        {node.kids ? still(node.kids, placed, key + i + '.') : undefined}
-      </Tag>
-    );
+/** Fixed drawing: nothing in it moves. */
+export function still(nodes: Node[], key = ''): React.ReactNode[] {
+  return nodes.map(({ tag, a, at, kids }, i) => {
+    const Tag = TAGS[tag]!;
+    return <Tag key={key + i} {...a} {...(at ? { transform: at } : null)}>{kids ? still(kids, key + i + '.') : undefined}</Tag>;
   });
 }
 
@@ -48,7 +43,7 @@ function moving(nodes: Node[], placed: SharedValue<Placed>, first: Placed): Reac
     if (node.md) return <Limb key={i} node={node} placed={placed} first={first} />;
     if (node.m || node.o) return <Group key={i} node={node} placed={placed} first={first} />;
     if (node.kids) return <G key={i} {...(node.at ? { transform: node.at as M } : null)}>{moving(node.kids, placed, first)}</G>;
-    return still([node], undefined, i + '-');
+    return still([node], i + '-');
   });
 }
 
@@ -63,22 +58,24 @@ export interface ActorProps {
   over?: Node[];
   moves?: boolean;
   flip?: boolean;
+  /** Draw nothing outside the box. A close-up needs this: its full picture would be far too large. */
+  cut?: boolean;
   /** Counts taps; each one makes the character spring. */
   taps?: SharedValue<number>;
 }
 
 /** The character in a box, doing a pose on the UI thread. Every picture with the character in it is one of these. */
-export const Actor = memo(function Actor({ pose, size, box, under, over, moves = true, flip, taps }: ActorProps) {
+export const Actor = memo(function Actor({ pose, size, box, under, over, moves = true, flip, cut, taps }: ActorProps) {
   const calm = useReducedMotion() || !moves;
-  const k = size / box.w;
+  const k = size / box.w, view = cut ? box : FRAME;
   const first = useMemo(() => rig(posed(pose, calm ? STILL[pose] : 0)), [calm, calm ? pose : null]);
   return (
     <View style={{ width: size, height: box.h * k }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <Svg
-        style={[styles.sheet, { left: (FRAME.x - box.x) * k, top: (FRAME.y - box.y) * k }, flip && styles.flip]}
-        width={FRAME.w * k} height={FRAME.h * k} viewBox={`${FRAME.x} ${FRAME.y} ${FRAME.w} ${FRAME.h}`}>
+        style={[styles.sheet, { left: (view.x - box.x) * k, top: (view.y - box.y) * k }, flip && styles.flip]}
+        width={view.w * k} height={view.h * k} viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}>
         {under && still(under)}
-        {calm ? still(character, first) : <Living pose={pose} first={first} taps={taps} />}
+        {calm ? still(freeze(character, first)) : <Living pose={pose} first={first} taps={taps} />}
         {over && still(over)}
       </Svg>
     </View>

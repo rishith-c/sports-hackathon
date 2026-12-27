@@ -9,7 +9,7 @@ import { color, hue, size, space } from './theme';
 
 const court = (screen: ReactNode) => <View style={styles.court}>{screen}</View>;
 const answer = (over: Partial<typeof s.STATE>) => court(<AnswerScreen state={{ ...s.STATE, ...over }} actions={s.actions} />);
-const path = (progress: typeof s.PROGRESS, practice = false) => <PathScreen path={s.BROAD_PATH} progress={progress} now={s.NOW} practice={practice} onStart={() => {}} onGoals={() => {}} onYou={() => {}} />;
+const path = (progress: typeof s.PROGRESS, practice = false) => <PathScreen path={s.BROAD_PATH} progress={progress} now={s.NOW} practice={practice} paths={[s.BROAD_PATH, s.HIGH_PATH]} onStart={() => {}} onOpen={() => {}} onNew={() => {}} onYou={() => {}} />;
 const complete = (over: Partial<Parameters<typeof CompleteScreen>[0]> = {}) => (
   <CompleteScreen title="Finish the push" earned={s.EARNED} today={s.TODAY} days={s.daysBack(7, (i) => i < 5)} jumps={s.JUMPS} opened="Jump forward, not up" practice={false}
     best={{ jump: s.JUMPS[2]!, isNew: true, words: '5 cm further than your best before' }} onDone={() => {}} onAgain={() => {}} {...over} />

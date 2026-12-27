@@ -11,14 +11,12 @@ import { answerWords, changeFrom, findings, markOf, turnWords } from './words';
 export interface AnswerProps {
   state: Pick<FlowState, 'lesson' | 'jump' | 'jumps' | 'reps' | 'verdict' | 'check' | 'moment' | 'coach' | 'newBest' | 'practice'>;
   actions: Pick<FlowActions, 'replay' | 'sendFilm' | 'nextJump' | 'touched' | 'home'>;
-  /** On the frame the number touches down. */
-  onLand?: (good: boolean) => void;
   /** Points of the screen the sheet covers, so the athlete is framed above it. */
   onInset?: (bottom: number) => void;
 }
 
 /** After each jump. The athlete does it again on the court behind, and the answer slides up over it. */
-export function AnswerScreen({ state, actions, onLand, onInset }: AnswerProps) {
+export function AnswerScreen({ state, actions, onInset }: AnswerProps) {
   const safe = useSafeAreaInsets();
   const { jump, lesson, moment, coach, verdict } = state;
   const [asked, setAsked] = useState(false);
@@ -47,7 +45,7 @@ export function AnswerScreen({ state, actions, onLand, onInset }: AnswerProps) {
         {state.practice && <MadeUp on="court" />}
         {up && mark && (
           <View style={styles.mark}>
-            <Numeral key={jump.rep.n} value={mark.value} unit={mark.unit} spoken={mark.spoken} ink={color.onCourt} best={best} lands onLand={() => onLand?.(tone !== 'red')} />
+            <Numeral key={jump.rep.n} value={mark.value} unit={mark.unit} spoken={mark.spoken} ink={color.onCourt} best={best} lands />
             <T kind="strong" tone="onCourtSoft">{mark.sure}</T>
             {best ? <Pop after={400} style={styles.pill}><T kind="lead" style={styles.pillWords}>Your best ever</T></Pop> : change && <T kind="strong" tone="onCourt">{change}</T>}
           </View>

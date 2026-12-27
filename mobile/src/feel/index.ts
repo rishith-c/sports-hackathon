@@ -2,6 +2,7 @@ import { Asset } from 'expo-asset';
 import { type AudioPlayer, createAudioPlayer, setAudioModeAsync, setIsAudioActiveAsync } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
 import { AppState } from 'react-native';
+import { otherMusic } from '../../modules/sound-route';
 import type { CueId } from '../ai/cues';
 import { type Hit, HITS, type VoiceId, VOICE } from './clips';
 import { Lane, type Line, RANK } from './lane';
@@ -37,6 +38,14 @@ const touch = (style: Haptics.ImpactFeedbackStyle, afterMs = 0) => {
 
 // ---- Hits ----
 
+/** True for the moment in which the audio session is closed to give other music its level back. A play() then is lost. */
+let closed = false;
+let ducking: Promise<unknown> = Promise.resolve();
+const whenOpen = (run: () => void) => {
+  if (closed) ducking.then(() => quietly(run));
+  else quietly(run);
+};
+
 interface Slot {
   player: AudioPlayer;
   /** At the start of its clip, so play() is all it needs. */
@@ -48,7 +57,7 @@ let lastHit = 0;
 
 function hit(name: Hit) {
   if (!soundOn) return;
-  quietly(() => {
+  whenOpen(() => {
     const pool = slots.get(name);
     if (!pool) return;
     const slot = pool.list[pool.next++ % pool.list.length];
@@ -84,24 +93,32 @@ const mode = (duck: boolean) =>
   });
 
 let wantDuck = false;
-let ducking: Promise<unknown> = Promise.resolve();
-/** Apple lowers other music when the session starts with that option, and gives it back when the session ends. */
+let ducked = false;
+/**
+ * Apple lowers other music when the session starts with that option, and gives it back when the session ends. So this only
+ * touches the session when there is other music to lower.
+ */
 function duck(on: boolean) {
   wantDuck = on;
-  ducking = ducking
-    .then(async () => {
-      if (wantDuck !== on) return;
-      if (!on) {
-        // Ending the session cuts off a hit that is still sounding, so let it finish.
-        while (Date.now() < lastHit) await new Promise((r) => setTimeout(r, 60));
-        if (wantDuck) return;
-        await setIsAudioActiveAsync(false);
-      }
-      await mode(on);
-      await setIsAudioActiveAsync(true);
-    })
-    .catch(() => setIsAudioActiveAsync(true))
-    .catch(() => {});
+  ducking = ducking.then(async () => {
+    if (wantDuck !== on || ducked === on) return;
+    if (on) {
+      if (!otherMusic()) return;
+      ducked = true;
+      await quietlyAsync(() => mode(true));
+      await quietlyAsync(() => setIsAudioActiveAsync(true));
+      return;
+    }
+    // Closing the session cuts off whatever is sounding, so wait for a quiet moment.
+    while (Date.now() < Math.max(lastHit, ...mouths.map((m) => m.until)) + 150) await new Promise((r) => setTimeout(r, 60));
+    if (wantDuck) return;
+    closed = true;
+    await quietlyAsync(() => setIsAudioActiveAsync(false));
+    await quietlyAsync(() => mode(false));
+    await quietlyAsync(() => setIsAudioActiveAsync(true));
+    closed = false;
+    ducked = false;
+  });
 }
 
 const lane = new Lane<VoiceId>({
@@ -122,7 +139,7 @@ const lane = new Lane<VoiceId>({
     const m = mouths.find((x) => x.clip === clip && x.until <= Date.now()) ?? idle();
     if (m.clip !== clip) quietly(() => m.player.replace(source(VOICE[clip].file)));
     m.until = Date.now() + VOICE[clip].ms;
-    quietly(() => m.player.play());
+    whenOpen(() => m.player.play());
     m.clip = null;
   },
   hush() {
@@ -172,7 +189,7 @@ async function load() {
     for (const [, c] of clips) if (!local.has(c.file)) await quietlyAsync(() => fetch(c.file));
   })();
   AppState.addEventListener('change', (s) => {
-    if (s === 'active') quietly(() => mode(wantDuck).then(() => setIsAudioActiveAsync(true)));
+    if (s === 'active') quietly(() => mode(ducked).then(() => setIsAudioActiveAsync(true)));
   });
 }
 async function quietlyAsync(run: () => Promise<unknown>) {

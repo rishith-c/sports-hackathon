@@ -7,7 +7,8 @@
  */
 
 export const POSES = ['idle', 'jump', 'cheer', 'sad', 'tired', 'think', 'watch', 'point', 'sleep', 'coach', 'airpods', 'film',
-  'swing', 'swing-small', 'dip', 'dip-small', 'straight', 'bent', 'soft', 'stiff', 'forward', 'up', 'squat', 'pushup'] as const;
+  'swing', 'swing-small', 'dip', 'dip-small', 'straight', 'bent', 'soft', 'stiff', 'forward', 'up', 'squat', 'pushup',
+  'on-ears', 'on-waist', 'on-ankle', 'on-wrist', 'on-pocket'] as const;
 export type PoseName = (typeof POSES)[number];
 
 /** Matrix as [a, b, c, d, e, f]. */
@@ -40,6 +41,8 @@ export interface Joints {
   side: number;
   /** Extras, 0 to 1. */
   ticks: number; tickR: number; drops: number; zed: number; zt: number; dots: number; dt: number; pods: number; board: number; phone: number; glass: number;
+  /** Where an AirPod goes: 0 nowhere, 1 ears, 2 waistband, 3 sock, 4 wrist, 5 pocket. in: 0 outside, 1 in its place. */
+  spot: number; into: number; gleam: number;
 }
 
 const PI = Math.PI;
@@ -51,7 +54,7 @@ export function rest(): Joints {
     lx: 40, ly: 127, lr: 180, lex: -15, ley: -9, lf: 0, lk: 0, lsx: 0, lsy: 0,
     rx: 40, ry: 127, rr: 180, rex: -15, rey: -9, rf: 0, rk: 0, rsx: 0, rsy: 0,
     ax: 0, ay: 0, ar: 0, akx: 0, aky: 0, ahx: 0, bx: 0, by: 0, br: 0, bkx: 0, bky: 0, bhx: 0, side: 0,
-    ticks: 0, tickR: 0, drops: 0, zed: 0, zt: 0, dots: 0, dt: 0, pods: 0, board: 0, phone: 0, glass: 0,
+    ticks: 0, tickR: 0, drops: 0, zed: 0, zt: 0, dots: 0, dt: 0, pods: 0, board: 0, phone: 0, glass: 0, spot: 0, into: 0, gleam: 0,
   };
 }
 
@@ -291,13 +294,25 @@ export function posed(pose: PoseName, t: number): Joints {
     j.phone = 1; j.rf = 1; j.rk = 2; j.rx = 38 - 3 * pan; j.ry = 126; j.rr = 10; j.rex = -10; j.rey = 16;
     j.lf = 1; j.lk = 0; j.lx = 118 + 3 * pan; j.ly = 163; j.lr = 42; j.lex = -22; j.ley = 20; j.lsx = 4; j.lsy = 22;
     j.t1 = 8 * pan; j.t2 = 11 * pan;
+  } else if (pose.startsWith('on-')) {
+    // An AirPod slips into its place, a gleam, and out again.
+    const u = t % 3.4;
+    j.into = track(u, [0, 1, 0, 2.5, 1, 0, 2.62, 1.12, 1, 2.8, 0, 3, 2.95, 0, 0, 3.3, 1.1, 2, 3.4, 1, 1]);
+    j.gleam = track(u, [0, 0.4, 0, 0.16, 1, 4, 1.7, 1, 0, 1.85, 0, 3]);
+    j.tilt = 0; j.mo = 14; j.mw = 12; j.lx = 34; j.ly = 122; j.lr = 200;
+    if (pose === 'on-ears') { j.spot = 1; j.fy = 1; j.lx = j.rx = 36; j.ly = j.ry = 130; j.eyes = u < 1.9 ? 1 : 0; j.open = u > 1.9 ? Math.min(j.open, (u - 1.9) / 0.1) : 1; }
+    else if (pose === 'on-waist' || pose === 'on-pocket') {
+      j.spot = pose === 'on-waist' ? 2 : 5; j.y = -36; j.fx = -7; j.fy = -9; j.ax = -8; j.bx = 6;
+      j.rx = 26; j.ry = 118; j.rr = 212; j.rex = -8;
+    } else if (pose === 'on-ankle') { j.spot = 3; j.y = -58; j.fx = 6; j.fy = 2; j.ax = -8; j.bx = 4; j.lx = j.rx = 26; j.ly = j.ry = 92; j.lr = j.rr = 300; j.lex = j.rex = -4; j.ley = j.rey = 12; }
+    else { j.spot = 4; j.fx = 13; j.fy = 2; j.rx = 24; j.ry = 104; j.rr = -4; j.rex = -14; j.rey = 24; }
   } else {
     return skill(j, pose, t);
   }
   return j;
 }
 
-const INSTANT = ['eyes', 'lf', 'lk', 'rf', 'rk', 'side', 'dt', 'zt'] as const;
+const INSTANT = ['spot', 'eyes', 'lf', 'lk', 'rf', 'rk', 'side', 'dt', 'zt'] as const;
 
 /** From one set of joints to another. Eyes, gloves and layers swap halfway, behind a blink. */
 export function between(a: Joints, b: Joints, u: number): Joints {
@@ -343,6 +358,7 @@ export const AWAY: M = [1, 0, 0, 1, -9000, 0];
 export const STILL: Record<PoseName, number> = {
   idle: 0.3, jump: 0.97, cheer: 0.4, sad: 4.2, tired: 0.3, think: 1.5, watch: 2.2, point: 0.5, sleep: 1, coach: 3, airpods: 0.26, film: 2.4,
   swing: 0, 'swing-small': 0, dip: 0, 'dip-small': 0, straight: 0, bent: 0, soft: 0, stiff: 0, forward: 0, up: 0, squat: 0, pushup: 0.7,
+  'on-ears': 0.8, 'on-waist': 0.8, 'on-ankle': 0.8, 'on-wrist': 0.8, 'on-pocket': 0.8,
 };
 
 /** A tap: a quick press down and a spring back, on top of whatever the pose does. u is seconds since the tap. */
@@ -418,7 +434,7 @@ export function rig(j: Joints): Placed {
   // Extras.
   m.ticks = around(110, 60, 0, 0.75 + 0.25 * j.ticks, 0.75 + 0.25 * j.ticks, j.x, j.y); o.ticks = j.ticks > 0.15 ? 1 : 0;
   m.tickR = around(190, 34, 0, 0.6 + 0.4 * j.tickR, 0.6 + 0.4 * j.tickR, j.x, j.y); o.tickR = j.tickR > 0.15 ? 1 : 0;
-  o.pods = j.pods > 0.5 ? 1 : 0; o.board = j.board > 0.5 ? 1 : 0; o.phone = j.phone > 0.5 ? 1 : 0; o.glass = j.glass > 0.5 ? 1 : 0;
+  o.board = j.board > 0.5 ? 1 : 0; o.phone = j.phone > 0.5 ? 1 : 0; o.glass = j.glass > 0.5 ? 1 : 0;
   m.bigEye = around(0, -57, 0, 1, Math.max(0.08, j.open), j.fx * 0.35, j.fy * 0.5);
   o.drops = j.drops > 0.5 ? 1 : 0;
   const fall = j.dt;
@@ -433,5 +449,14 @@ export function rig(j: Joints): Placed {
     const v = track(j.dt, [0.25 + k * 0.32, 0, 0, 0.5 + k * 0.32, 1, 4, 2.1, 1, 0, 2.3 + k * 0.05, 0, 3]), at = [[176, 48, 1], [189, 30, 1.35], [205, 6, 1.9]][k]!;
     m['dot' + k] = around(0, 0, 0, at[2]! * v, at[2]! * v, at[0]!, at[1]!); o['dot' + k] = j.dots > 0.5 && v > 0.03 ? 1 : 0;
   }
+
+  const out = 1 - j.into;
+  m.podL = around(50, 97, 0, 1, 1, -30 * out, 4 * out); m.podR = around(171, 97, 0, 1, 1, 30 * out, 4 * out);
+  m.slip = around(0, 0, 10 * out, 1, 1, 6 * out, -40 * out);
+  const shine = 0.55 + 0.45 * j.gleam;
+  m.gleam = around(0, 0, 0, shine, shine, 0, 0); o.gleam = j.gleam > 0.1 ? 1 : 0;
+  o.atEars = j.pods > 0.5 || j.spot === 1 ? 1 : 0; o.shorts = j.spot === 2 || j.spot === 5 ? 1 : 0;
+  o.atWaist = j.spot === 2 ? 1 : 0; o.atPocket = j.spot === 5 ? 1 : 0; o.sock = j.spot === 3 ? 1 : 0; o.band = j.spot === 4 ? 1 : 0;
+  if (j.pods > 0.5) { m.podL = around(0, 0, 0, 1, 1, 0, 0); m.podR = m.podL; }
   return { m, d, o };
 }

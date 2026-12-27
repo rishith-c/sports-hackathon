@@ -10,6 +10,7 @@ public final class SoundRouteModule: Module {
     Events("change")
 
     Function("now") { SoundOutput.now }
+    Function("otherMusic") { SoundOutput.otherMusic }
     OnStartObserving { self.route.watch { [weak self] to in self?.sendEvent("change", ["to": to]) } }
     OnStopObserving { self.route.stop() }
     OnDestroy { self.route.stop() }

@@ -5,8 +5,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path as Line } from 'react-native-svg';
 import { currentLesson, starsFor, statusOf, streakOn, todayOn } from '../../../web/src/learn';
 import { useReduceMotion } from './access';
-import { Mascot, pictureOf, SkillPicture } from './art';
-import { Button, Chunk, MadeUp, ProgressBar } from './kit';
+import { Mascot, pictureOf, SkillIcon } from './art';
+import { AnswerCard, Button, Card, Chunk, MadeUp, ProgressBar, Sheet } from './kit';
 import { Bolt, Finish, Flame, Star } from './marks';
 import { Icon, Still, Swap, T } from './parts';
 import { smooth } from './paths';
@@ -20,7 +20,10 @@ export interface PathProps {
   now: Date;
   practice: boolean;
   onStart(lesson: PathLesson): void;
-  onGoals(): void;
+  /** All goals, for the list behind the title. */
+  paths: GoalPath[];
+  onOpen(id: string): void;
+  onNew(): void;
   onYou(): void;
 }
 
@@ -28,29 +31,32 @@ export interface PathProps {
 const spot = (i: number, width: number) => ({ x: width / 2 + Math.sin((i * 2 * Math.PI) / 5) * size.swing, y: size.pitch * (i + 0.5) });
 
 /** Home. The lessons of one goal wind down a running track to its finish line. */
-export function PathScreen({ path, progress, now, practice, onStart, onGoals, onYou }: PathProps) {
+export function PathScreen({ path, paths, progress, now, practice, onStart, onOpen, onNew, onYou }: PathProps) {
   const safe = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { lessons } = path;
   const nextId = currentLesson(progress, lessons)?.id;
   const next = lessons.find((l) => l.id === nextId) ?? null;
   const [picked, setPicked] = useState<string | null>(null);
+  const [goals, setGoals] = useState(false);
   const shown = lessons.find((l) => l.id === picked) ?? next ?? lessons[lessons.length - 1]!;
   const streak = streakOn(progress, now);
   const today = todayOn(progress, now);
   const done = lessons.filter((l) => statusOf(progress, l.id, lessons) === 'done').length;
   const wide = width - safe.left - safe.right;
 
+  /** The plan in a few sentences stands above the first step, always. */
+  const [intro, setIntro] = useState(0);
   // The open lesson is in view when the path opens.
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
   const at = Math.max(0, lessons.findIndex((l) => l.id === next?.id));
-  useEffect(() => { if (at > 1) list.current?.scrollTo({ y: spot(at, wide).y - size.pitch, animated: false }); }, [path.id, at]);
+  useEffect(() => { if (at > 1) list.current?.scrollTo({ y: spot(at, wide).y + intro - size.pitch, animated: false }); }, [path.id, at, intro]);
 
-  const points = lessons.map((_, i) => spot(i, wide));
+  const points = lessons.map((_, i) => { const p = spot(i, wide); return { x: p.x, y: p.y + intro }; });
   const last = points[points.length - 1]!;
   const lane = [...points, { x: wide / 2, y: last.y + size.pitch }];
   const tall = last.y + size.pitch + size.pitch;
-  const all = smooth([{ x: wide / 2, y: -space.x24 }, ...lane]);
+  const all = smooth([{ x: wide / 2, y: intro - space.x24 }, ...lane]);
   const run = all.split('C');
   const walked = [run[0], ...run.slice(1, next ? at + 2 : undefined)].join('C');
 
@@ -74,7 +80,7 @@ export function PathScreen({ path, progress, now, practice, onStart, onGoals, on
             <Mascot pose="idle" size={size.avatar - space.x8} moves={false} />
           </Pressable>
         </View>
-        <Chunk fill={hue.court.fill} edge={hue.court.edge} onPress={onGoals} label={`${path.title}. ${done} of ${plural(lessons.length, 'lesson')} done`} hint="Shows all your goals" face={styles.goal}>
+        <Chunk fill={hue.court.fill} edge={hue.court.edge} onPress={() => setGoals(true)} label={`${path.title}. ${done} of ${plural(lessons.length, 'lesson')} done`} hint="Shows all your goals" face={styles.goal}>
           <View style={styles.grow}>
             <T kind="lead" tone="onCourt" numberOfLines={2}>{path.title}</T>
             <T kind="small" tone="onCourtSoft">{`${done} of ${plural(lessons.length, 'lesson')} done`}</T>
@@ -91,6 +97,12 @@ export function PathScreen({ path, progress, now, practice, onStart, onGoals, on
           <Line d={walked} stroke={hue.green.line} strokeWidth={size.track} strokeLinecap="round" fill="none" />
           <Line d={walked} stroke={hue.green.wash} strokeWidth={size.track - size.trackLine * 2} strokeLinecap="round" fill="none" />
         </Svg>
+        <View style={styles.intro} onLayout={(e) => setIntro(e.nativeEvent.layout.height)}>
+          <Card tone="court" face={styles.introWords}>
+            <T kind="small">{path.why}</T>
+            <T kind="small" tone="soft">{path.source === 'saved' ? path.note ?? 'A ready-made path.' : 'Written for you by Apple’s AI, on this phone.'}</T>
+          </Card>
+        </View>
         {lessons.map((l, i) => {
           const status = statusOf(progress, l.id, lessons);
           return <Step key={l.id} lesson={l} n={i + 1} {...points[i]!} width={wide} status={status} stars={starsFor(progress, l.id)}
@@ -105,6 +117,14 @@ export function PathScreen({ path, progress, now, practice, onStart, onGoals, on
       <View style={[styles.foot, { paddingBottom: Math.max(safe.bottom, space.x16) + space.x4, paddingLeft: Math.max(safe.left, size.margin), paddingRight: Math.max(safe.right, size.margin) }]}>
         <Swap id={shown.id}><About lesson={shown} status={statusOf(progress, shown.id, lessons)} best={starsFor(progress, shown.id)} first={next?.title ?? null} onStart={() => onStart(shown)} /></Swap>
       </View>
+
+      <Sheet open={goals} title="Your goals" onClose={() => setGoals(false)}>
+        {paths.map((p) => {
+          const n = p.lessons.filter((l) => starsFor(progress, l.id) > 0).length;
+          return <AnswerCard key={p.id} title={p.title} detail={`${n} of ${plural(p.lessons.length, 'lesson')} done${p.source === 'saved' ? ', a ready-made path' : ''}`} picked={p.id === path.id} onPress={() => { setGoals(false); onOpen(p.id); }} />;
+        })}
+        <Button title="Add a goal" icon="plus" onPress={() => { setGoals(false); onNew(); }} />
+      </Sheet>
     </View>
   );
 }
@@ -155,7 +175,7 @@ function Step({ lesson, n, x, y, width, status, stars, now, picked, onPress }: {
           face={[styles.round, { width: wide, height: wide }]}>
           {status === 'locked' ? <Icon name="lock.fill" tint={color.lockedIcon} at={size.icon + space.x4} weight="heavy" />
             : now ? <Icon name="play.fill" tint={color.onCourt} at={size.icon + space.x12} weight="heavy" />
-              : picture ? <SkillPicture skill={picture} size={wide - space.x16} /> : <Icon name="checkmark" tint={color.onCourt} at={size.icon + space.x12} weight="heavy" />}
+              : picture ? <SkillIcon skill={picture} size={wide - space.x24} /> : <Icon name="checkmark" tint={color.onCourt} at={size.icon + space.x12} weight="heavy" />}
         </Chunk>
         {status === 'done' && (
           <View style={styles.stars} pointerEvents="none">
@@ -177,6 +197,8 @@ const styles = StyleSheet.create({
   avatar: { width: size.avatar, height: size.avatar, borderRadius: size.round, backgroundColor: color.panel, borderWidth: size.line, borderColor: color.line, alignItems: 'center', justifyContent: 'center' },
   pressed: { backgroundColor: color.line },
   goal: { flexDirection: 'row', alignItems: 'center', gap: space.x12, paddingHorizontal: space.x16, paddingVertical: space.x12 },
+  intro: { paddingHorizontal: size.margin, paddingTop: space.x16, paddingBottom: space.x12 },
+  introWords: { gap: space.x4, paddingVertical: space.x12 },
   step: { position: 'absolute', alignItems: 'center' },
   ring: { position: 'absolute', top: -space.x8, bottom: -space.x8, left: -space.x8, right: -space.x8, borderRadius: size.round, borderWidth: space.x4 },
   round: { alignItems: 'center', justifyContent: 'center' },

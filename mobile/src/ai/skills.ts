@@ -165,8 +165,8 @@ export const skillOf = (id: SkillId): Skill => SKILLS[id];
 
 /** What a path for each movement may teach, and what is added when the AI sends too little. Most useful first. */
 export const TAUGHT: Record<Exercise, SkillId[]> = {
-  broadjump: ['arms', 'legs', 'landing', 'dip', 'angle', 'squatDeep', 'squatFast'],
-  highjump: ['dip', 'legs', 'arms', 'landing', 'squatDeep', 'squatFast'],
+  broadjump: ['arms', 'legs', 'landing', 'dip', 'angle', 'squatDeep', 'squatSlow', 'squatFast'],
+  highjump: ['dip', 'legs', 'arms', 'landing', 'squatDeep', 'squatSlow', 'squatFast'],
   squat: ['squatDeep', 'squatSlow', 'squatSmooth', 'squatFast', 'squatSteady', 'squatHigh'],
   pushup: ['pushLine', 'pushDeep', 'pushSlow', 'pushSmooth', 'pushFast', 'pushHead', 'pushHigh'],
 };

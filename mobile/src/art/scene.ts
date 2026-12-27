@@ -1,4 +1,5 @@
 import { c } from './colors';
+import type { Placed } from './rig';
 
 /**
  * The drawing of the character, back to front, as data. `m`, `d` and `o` name the numbers that rig() works out for a
@@ -29,8 +30,20 @@ export const box = (x: number, y: number, width: number, height: number, rx: num
   ({ tag: 'rect', a: stroke === 'none' ? { x, y, width, height, rx, fill } : { x, y, width, height, rx, fill, stroke, strokeWidth: w } });
 const limb = (md: string, o?: string, w = 13): Node => ({ tag: 'path', md, ...(o ? { o } : {}), a: { fill: 'none', stroke: c.line, strokeWidth: w, strokeLinecap: 'round', strokeLinejoin: 'round' } });
 
+/** One AirPod with its bud toward x+ : the stem hangs down. */
+const pod: Node[] = [shape('M-7-9C1-13 9-9 9-1 9 5 5 8 1 8v15c0 7-10 7-10 0V-1c0-4 0-6 2-8Z', c.white, c.line, 3.6), line('M2-3q3 1 3 4', c.line, 3)];
+const podFlipped: Node[] = [shape('M7-9C-1-13-9-9-9-1-9 5-5 8-1 8v15c0 7 10 7 10 0V-1c0-4 0-6-2-8Z', c.white, c.line, 3.6), line('M-2-3q-3 1-3 4', c.line, 3)];
+/** The same AirPod, larger, for the pictures of where it goes. */
+const bigPod: Node[] = [{ tag: 'g', at: [1.35, 0, 0, 1.35, 0, 0], kids: pod }];
+/** Three short lines that say: here. They fan out toward an angle. */
+const gleam = (deg: number): Node => {
+  const r = (deg * Math.PI) / 180;
+  return { tag: 'g', at: [Math.cos(r), Math.sin(r), -Math.sin(r), Math.cos(r), 0, 0], kids: [
+    { tag: 'g', m: 'gleam', o: 'gleam', kids: [line('M20 0h10M17-13l8-6M17 13l8 6', c.tick, 5.5)] }] };
+};
+
 const shoeLeft = [shape('M93 164c-2-13-33-9-38 5-10 25 38 19 43 12q3-10-5-17Z', c.red), line('M70 165l4 4', c.white, 5), shape('M53 177q20 4 45-3v8q-43 10-45-5Z', c.white)];
-const shoeRight = [shape('M126 164c2-13 33-9 38 5 10 25-38 19-43 12q-3-10 5-17Z', c.red), line('M149 165l-4 4', c.white, 5), shape('M166 177q-20 4-45-3v8q43 10 45-5Z', c.white)];
+export const shoeRight = [shape('M126 164c2-13 33-9 38 5 10 25-38 19-43 12q-3-10 5-17Z', c.red), line('M149 165l-4 4', c.white, 5), shape('M166 177q-20 4-45-3v8q43 10 45-5Z', c.white)];
 /** The right shoe under the left ankle, for a side view. */
 const shoeSide = shoeRight;
 
@@ -47,7 +60,11 @@ const grip = [
   shape('M20 56c0-7 5-10 12-10h20c8 0 12 4 12 11s-3 9-7 9c4 1 5 12-4 13L31 84c-10 0-12-9-11-28Z', c.white),
   line('M44 57h14M45 67h12', c.line, 3),
 ];
+/** The open glove with its cuff, for the small pictures. */
+export const cuffed: Node[] = [cuff, ...mitt];
 const hand = (id: string): Node[] => [
+  ...(id === 'L' ? [] : [g({ o: 'band' }, g({ at: [-1, 0, 0, 1, 4, 82] }, gleam(-20)), g({ at: [-0.86, 0, 0, 0.86, 11, 82] }, g({ m: 'slip' }, ...bigPod)),
+    shape('M2 92q31 8 62 0 4 12 0 24-31 8-62 0-4-12 0-24Z', c.white), line('M1 104q32 8 64 0', c.band, 8, 'butt'))]),
   cuff, g({ o: 'mitt' + id }, ...mitt), g({ o: 'pointer' + id }, ...pointer), g({ o: 'grip' + id }, ...grip),
 ];
 
@@ -59,9 +76,6 @@ const eye = (x: number, side: 'L' | 'R'): Node => g({ m: 'eye' + side },
 const lid = (x: number, side: string): Node => g({ m: 'lid' + side, o: 'lid' + side },
   flat(`M${x - 15} 95v-17h30v17Z`, c.body), line(`M${x - 12} 95h24`, c.line, 5.5));
 
-/** One AirPod with its bud toward x+ : the stem hangs down. */
-export const pod: Node[] = [shape('M-7-9C1-13 9-9 9-1 9 5 5 8 1 8v15c0 7-10 7-10 0V-1c0-4 0-6 2-8Z', c.white, c.line, 3.6), line('M2-3q3 1 3 4', c.line, 3)];
-export const podFlipped: Node[] = [shape('M7-9C-1-13-9-9-9-1-9 5-5 8-1 8v15c0 7 10 7 10 0V-1c0-4 0-6-2-8Z', c.white, c.line, 3.6), line('M-2-3q-3 1-3 4', c.line, 3)];
 
 const zed = (k: number): Node => g({ m: 'zed' + k, o: 'zed' + k }, line('M-7-7H7L-7 7H7', c.blueShade, 6));
 const dot = (k: number): Node => g({ m: 'dot' + k, o: 'dot' + k }, shape('M-6 0a6 6 0 1 1 12 0a6 6 0 1 1-12 0Z', c.white, c.line, 2.6));
@@ -85,7 +99,11 @@ export const character: Node[] = [
   g({ m: 'tickR', o: 'tickR' }, line('m182 33 4-11m9 20 11-7', c.tick, 6)),
   limb('legA', undefined, 14), limb('legB', undefined, 14),
   g({ m: 'footA' }, g({ o: 'shoeL' }, ...shoeLeft), g({ o: 'shoeS', at: [1, 0, 0, 1, -43, 0] }, ...shoeSide)),
-  g({ m: 'footB' }, ...shoeRight),
+  g({ m: 'footB' },
+    g({ o: 'sock' },
+      g({ at: [1, 0, 0, 1, 148, 120] }, gleam(-40)), g({ at: [1, 0, 0, 1, 143, 123] }, g({ m: 'slip' }, ...bigPod)),
+      shape('M112 130q19 6 38 0l-1 42h-35Z', c.white), line('M112 141q19 6 38 0M113 151q19 6 36 0', c.band, 5.5, 'butt')),
+    ...shoeRight),
   limb('armBL', 'armBL'), g({ m: 'handBL', o: 'armBL' }, ...hand('L')),
   limb('armBR', 'armBR'), g({ m: 'handBR', o: 'armBR' }, ...hand('R')),
   g({ m: 'body' },
@@ -100,7 +118,17 @@ export const character: Node[] = [
     g({ m: 'tongue', o: 'tongue' }, flat('M105 125q9-9 18-2-9 12-18 2Z', c.tongue)),
     shape('M44 52q64-21 132-1c6 2 6 30 0 28Q113 62 45 80q-8-3-1-28Z', c.white),
     line('M45 65q63-18 131-1', c.band, 10, 'butt'),
-    g({ o: 'pods', at: [1.15, 0, 0, 1.15, 50, 97] }, ...podFlipped), g({ o: 'pods', at: [1.15, 0, 0, 1.15, 171, 97] }, ...pod)),
+    g({ o: 'atEars' },
+      g({ m: 'podL' }, g({ at: [1.15, 0, 0, 1.15, 50, 97] }, ...podFlipped)), g({ m: 'podR' }, g({ at: [1.15, 0, 0, 1.15, 171, 97] }, ...pod)),
+      g({ at: [1, 0, 0, 1, 184, 98] }, gleam(0)), g({ at: [1, 0, 0, 1, 36, 98] }, gleam(180))),
+    g({ o: 'shorts' },
+      g({ o: 'atWaist' }, g({ at: [1, 0, 0, 1, 162, 112] }, gleam(-42)), g({ at: [1, 0, 0, 1, 158, 114] }, g({ m: 'slip' }, ...bigPod))),
+      shape('M48 126Q110 152 174 124l3 64q-22 9-48 5l-10-24h-16l-10 24q-24 4-46-5Z', c.blue),
+      line('M111 146v22', c.line, 3.4),
+      g({ o: 'atPocket' },
+        g({ at: [1, 0, 0, 1, 156, 160] }, gleam(-8)), g({ at: [0.88, 0, 0, 0.88, 145, 157] }, g({ m: 'slip' }, ...bigPod)),
+        shape('M126 164q20 0 40-5l2 20q-3 9-19 10-17 0-21-8Z', '#8fd2ff')),
+      shape('M46 119Q110 145 176 117q5 8 0 17-66 28-129 2-6-8-1-17Z', c.white), line('M47 127q64 26 129-1', c.band, 5, 'butt'))),
   limb('armFL', 'armFL'), limb('armFR', 'armFR'),
   g({ m: 'held', o: 'phone' }, ...phone), g({ m: 'held', o: 'glass' }, ...glass),
   g({ m: 'handFL', o: 'armFL' }, ...hand('L')), g({ m: 'handFR', o: 'armFR' }, ...hand('R')),
@@ -114,3 +142,12 @@ export const character: Node[] = [
 /** All of the drawing, with room above for a jump. */
 export const FRAME = { x: -42, y: -84, w: 304, h: 290 } as const;
 export const SIZE = { w: 220, h: 202 } as const;
+
+/** One moment of a moving drawing, as fixed shapes. */
+export function freeze(nodes: Node[], p: Placed): Node[] {
+  return nodes.flatMap(({ m, md, o, a, at, kids, tag }) => {
+    if (o && !p.o[o]) return [];
+    const matrix = m ? p.m[m] : at;
+    return [{ tag, ...(a || md ? { a: { ...a, ...(md ? { d: p.d[md]! } : null) } } : null), ...(matrix ? { at: matrix } : null), ...(kids ? { kids: freeze(kids, p) } : null) } as Node];
+  });
+}

@@ -148,20 +148,22 @@ function jumpPiece(p: JumpPlan, x0: number, from: number): { truth: JumpTruth; a
   const toe0: P = [x0 + AHEAD, 0.02];
   const lifted = (lift: number): P => { const y = ANKLE_Y + lift; return [toe0[0] - Math.sqrt(FOOT ** 2 - (y - 0.02) ** 2), y]; };
   const footDown = far ? 12 : Math.asin((0.02 - ANKLE_Y - 0.06) / FOOT) / rad(1);
-  const lean0 = far ? 30 : 1, lean1 = far ? -34 : -2, kneeDown = far ? 150 : 162;
+  // A stiff landing comes down on nearly straight legs, close under the body.
+  const stiff = Math.max(0, Math.min(1, (p.land - 112) / 25)), catchMs = 240 - 125 * stiff;
+  const lean0 = far ? 30 : 1, lean1 = far ? -34 + 22 * stiff : -2, kneeDown = (far ? 150 : 162) + 14 * stiff;
   const legAt = (knee: number, lean: number): P => { const l = span(THIGH, SHIN, knee); return [l * Math.sin(rad(lean)), l * Math.cos(rad(lean))]; };
   const stand = add([x0, ANKLE_Y], rel(174)), dip = add([x0, ANKLE_Y], rel(p.low)), off = add(lifted(LEAP), legAt(p.extend, lean0));
   const downAnkle = far ? ANKLE_Y : ANKLE_Y + 0.06, yl = downAnkle + legAt(kneeDown, lean1)[1];
   const vy = (yl - off[1]) / T + (G * T) / 2, upMs = Math.min(420, Math.max(180, (1900 * (off[1] - dip[1])) / vy));
-  const bottom = from + p.downMs, takeoff = bottom + upMs, landed = takeoff + p.flightMs, caught = landed + 240, end = caught + 700;
+  const bottom = from + p.downMs, takeoff = bottom + upMs, landed = takeoff + p.flightMs, caught = landed + catchMs, end = caught + 700;
   const touch: P = [off[0] + p.speed * T, yl], ankle1: P = [touch[0] - legAt(kneeDown, lean1)[0], downAnkle];
   // The foot rolls flat over the heel, or over the toes, whichever landed first.
   const down: Pose = { ...KEY.stand, ankle: ankle1, toe: add(ankle1, [Math.cos(rad(footDown)), Math.sin(rad(footDown))], FOOT) };
   const rest: P = [far ? heelOf(down)[0] + BEHIND : down.toe[0] - AHEAD, ANKLE_Y];
   const soft = add(rest, rel(p.land)), up = add(rest, rel(174));
   const push = Math.min((1.5 * vy) / (upMs / 1000), (12 * (stand[1] - dip[1])) / (p.downMs / 1000) ** 2), pull = Math.min(2 * p.speed, (8 * Math.abs(dip[0] - stand[0])) / (p.downMs / 1000) ** 2);
-  const hipX = [curve(p.downMs, [stand[0], 0, 0], [dip[0], 0, pull]), curve(upMs, [dip[0], 0, pull], [off[0], p.speed, 0]), (t: number) => off[0] + (p.speed * t) / 1000, curve(240, [touch[0], p.speed, 0], [soft[0], 0, 0]), curve(700, [soft[0], 0, 0], [up[0], 0, 0])];
-  const hipY = [curve(p.downMs, [stand[1], 0, 0], [dip[1], 0, push]), curve(upMs, [dip[1], 0, push], [off[1], vy, -G]), (t: number) => off[1] + (vy * t) / 1000 - (G * (t / 1000) ** 2) / 2, curve(240, [yl, vy - G * T, -G], [soft[1], 0, 9]), curve(700, [soft[1], 0, 9], [up[1], 0, 0])];
+  const hipX = [curve(p.downMs, [stand[0], 0, 0], [dip[0], 0, pull]), curve(upMs, [dip[0], 0, pull], [off[0], p.speed, 0]), (t: number) => off[0] + (p.speed * t) / 1000, curve(catchMs, [touch[0], p.speed, 0], [soft[0], 0, 0]), curve(700, [soft[0], 0, 0], [up[0], 0, 0])];
+  const hipY = [curve(p.downMs, [stand[1], 0, 0], [dip[1], 0, push]), curve(upMs, [dip[1], 0, push], [off[1], vy, -G]), (t: number) => off[1] + (vy * t) / 1000 - (G * (t / 1000) ** 2) / 2, curve(catchMs, [yl, vy - G * T, -G], [soft[1], 0, 9]), curve(700, [soft[1], 0, 9], [up[1], 0, 0])];
   const edges = [from, bottom, takeoff, landed, caught];
   const trunk = keyed([[from, 2], [bottom, 38], [takeoff, far ? 24 : 3], [landed, far ? 30 : 8], [caught, 32], [end, 2]]);
   const arm = keyed([[from, 6], [bottom - 120, -p.arms], [takeoff, 150], [takeoff + p.flightMs * 0.5, 158], [caught, 40], [end, 6]]);

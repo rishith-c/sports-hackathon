@@ -27,7 +27,7 @@ if args.count > 4, let limit = Double(args[4]) {
 }
 do {
   let result = args[1] == "path"
-    ? try await planner.write(goal: args[2], hint: args[3]) { print("part", seconds(), $0) }
+    ? try await planner.write(run: "check", goal: args[2], hint: args[3]) { print("part", seconds(), $0) }
     : try await planner.skill(for: args[2], advice: args[3])
   print("done", seconds(), result)
 } catch {

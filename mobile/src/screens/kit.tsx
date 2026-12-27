@@ -1,11 +1,11 @@
 import { useContext, useEffect, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
+import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useReduceMotion } from './access';
 import { Lanes } from './marks';
-import { Icon, Still, T, type Symbol } from './parts';
+import { Icon, Still, T, useFeel, type Symbol } from './parts';
 import { color, hue, motion, size, space, type Hue, type HueName } from './theme';
 
 /**
@@ -17,6 +17,7 @@ export function Chunk({ fill, edge, height = size.edge, radius = size.corner, bo
   onPress?: () => void; label?: string; hint?: string; selected?: boolean; disabled?: boolean; role?: 'button' | 'radio';
   style?: StyleProp<ViewStyle>; face?: StyleProp<ViewStyle>; children: ReactNode;
 }) {
+  const feel = useFeel();
   const down = useSharedValue(0);
   const moved = useAnimatedStyle(() => ({ transform: [{ translateY: down.value * height }] }));
   const inside = (
@@ -29,7 +30,7 @@ export function Chunk({ fill, edge, height = size.edge, radius = size.corner, bo
   return (
     <Pressable accessibilityRole={role} accessibilityLabel={label} accessibilityHint={hint} accessibilityState={{ selected, disabled }}
       disabled={disabled} onPress={onPress}
-      onPressIn={() => { down.value = withTiming(1, motion.down); }} onPressOut={() => { down.value = withSpring(0, motion.up); }}
+      onPressIn={() => { down.value = withTiming(1, motion.down); feel.tap(); }} onPressOut={() => { down.value = withSpring(0, motion.up); }}
       style={[{ paddingBottom: height }, style]}>{inside}</Pressable>
   );
 }
@@ -145,6 +146,35 @@ export function ResultSheet({ open, tone, title, action, onAction, more, childre
   );
 }
 
+/** A white sheet over the page, for picking one thing. A tap beside it closes it. */
+export function Sheet({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
+  const still = useContext(Still);
+  const calm = useReduceMotion();
+  const safe = useSafeAreaInsets();
+  const { height } = useWindowDimensions();
+  const [shown, setShown] = useState(open);
+  const away = useSharedValue(still && open ? 0 : 1);
+  if (open && !shown) setShown(true);
+  const gone = () => setShown(false);
+  useEffect(() => {
+    if (still) { away.value = open ? 0 : 1; if (!open) setShown(false); return; }
+    away.value = open ? (calm ? withTiming(0, motion.arrive) : withSpring(0, motion.sheet)) : withTiming(1, motion.sheetLeave, (done) => { if (done) scheduleOnRN(gone); });
+  }, [open]);
+  const veil = useAnimatedStyle(() => ({ opacity: 1 - away.value }));
+  const moved = useAnimatedStyle(() => (calm ? { opacity: 1 - away.value } : { transform: [{ translateY: away.value * height * 0.8 }] }));
+  if (!shown) return null;
+  return (
+    <View style={[StyleSheet.absoluteFill, styles.over]} accessibilityViewIsModal onAccessibilityEscape={onClose}>
+      <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: color.veil }, veil]}><Pressable accessibilityLabel="Close" accessibilityRole="button" style={styles.grow} onPress={onClose} /></Animated.View>
+      <Animated.View style={[styles.picker, { maxHeight: height * 0.8, paddingBottom: Math.max(safe.bottom, space.x16) }, moved]}>
+        <View style={styles.pickerTop}><T kind="heading" accessibilityRole="header" style={styles.grow}>{title}</T><RoundIcon name="xmark" label="Close" onPress={onClose} /></View>
+        <ScrollView alwaysBounceVertical={false} contentContainerStyle={styles.pickerList}>{children}</ScrollView>
+        <View style={[styles.under, { backgroundColor: color.paper }]} />
+      </Animated.View>
+    </View>
+  );
+}
+
 /** Says that the body and the numbers are made up. On every step while practice data is on. */
 export function MadeUp({ on = 'paper' }: { on?: 'paper' | 'court' }) {
   const court = on === 'court';
@@ -167,11 +197,12 @@ export function LessonBar({ value, tone = 'green', on = 'paper', label, onClose,
 }
 
 export function RoundIcon({ name, label, on = 'paper', onPress }: { name: Symbol; label: string; on?: 'paper' | 'court'; onPress: () => void }) {
+  const feel = useFeel();
   const down = useSharedValue(0);
   const moved = useAnimatedStyle(() => ({ transform: [{ scale: 1 - down.value * 0.1 }] }));
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={space.x4} style={styles.round}
-      onPressIn={() => { down.value = withTiming(1, motion.down); }} onPressOut={() => { down.value = withSpring(0, motion.up); }}>
+      onPressIn={() => { down.value = withTiming(1, motion.down); feel.tap(); }} onPressOut={() => { down.value = withSpring(0, motion.up); }}>
       <Animated.View style={moved}><Icon name={name} tint={on === 'court' ? color.onCourt : color.soft} at={size.icon} weight="heavy" /></Animated.View>
     </Pressable>
   );
@@ -188,7 +219,7 @@ export function Page({ top, bottom, practice = false, lanes, middle = 'top', chi
   const { width } = useWindowDimensions();
   const side = { paddingLeft: Math.max(safe.left, size.margin), paddingRight: Math.max(safe.right, size.margin) };
   return (
-    <View style={styles.page}>
+    <KeyboardAvoidingView behavior="padding" style={styles.page}>
       {lanes && <Lanes width={width} corner={lanes} />}
       <View style={[side, { paddingTop: safe.top + space.x8 }]}>
         {top}
@@ -199,7 +230,7 @@ export function Page({ top, bottom, practice = false, lanes, middle = 'top', chi
         <View style={styles.column}>{children}</View>
       </ScrollView>
       {bottom && <View style={[side, { paddingBottom: Math.max(safe.bottom, space.x16) + space.x4 }, styles.bottom]}><View style={styles.column}>{bottom}</View></View>}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -221,6 +252,10 @@ const styles = StyleSheet.create({
   badge: { width: size.badge, height: size.badge, borderRadius: size.round, alignItems: 'center', justifyContent: 'center' },
   sheetActions: { marginTop: space.x4, gap: space.x12 },
   under: { position: 'absolute', left: 0, right: 0, top: '100%', height: space.x48 },
+  over: { zIndex: 2 },
+  picker: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: color.paper, borderTopLeftRadius: space.x24, borderTopRightRadius: space.x24, paddingTop: space.x16 },
+  pickerTop: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: size.margin },
+  pickerList: { paddingHorizontal: size.margin, paddingVertical: space.x12, gap: space.x12 },
   madeUp: { alignSelf: 'center', borderRadius: size.round, paddingHorizontal: space.x12, paddingVertical: space.x4 },
   bar: { minHeight: size.touch, flexDirection: 'row', alignItems: 'center', gap: space.x8 },
   round: { width: size.touch, height: size.touch, alignItems: 'center', justifyContent: 'center', marginLeft: -space.x8 },

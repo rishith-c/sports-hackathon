@@ -180,7 +180,7 @@ export type FeelEvent =
   | { k: 'rep'; good: boolean; rep: number; left: number }
   /** The one thing to change. text is Rule.cue. */
   | { k: 'cue'; text: string }
-  /** The number of this jump, when the replay reaches the top. */
+  /** The number of this jump, when the replay ends. The top stays silent. */
   | { k: 'measured'; cm: number; best: boolean }
   | { k: 'setDone'; rest: boolean }
   | { k: 'restOver' }
@@ -211,7 +211,7 @@ export interface Film {
 
 /** The outside world. ports.ts makes the real one, so nothing else in flow/ imports a native module. */
 export interface FlowPorts {
-  body(exercise: Exercise, on: (e: BodyEvent) => void, fail: (why: string) => void): () => void;
+  body(o: { exercise: Exercise; bodyHeightCm: number | null }, on: (e: BodyEvent) => void, fail: (why: string) => void): () => void;
   airpods: Sensor<AirPodsEvent>;
   /** A jump was seen and its film is saved. Then the film is measured with `readFilm`. */
   onFilm?(on: (c: { uri: string }) => void): () => void;
@@ -222,7 +222,7 @@ export interface FlowPorts {
   savedPath(goal: string): GoalPath;
   coach?: {
     paired(): Promise<boolean>;
-    pair(address: string): Promise<PairResult>;
+    pair(address: string, code: string): Promise<PairResult>;
     unpair(): Promise<unknown>;
     /** Sends one film. Returns the function that cancels it. */
     watch(jump: JumpClip, spec: GameSpec, on: (s: ClipState) => void): () => void;
@@ -241,7 +241,7 @@ export interface FlowActions {
   /** Opens the goal step to write one more. */
   newGoal(): void;
   openPath(id: string): void;
-  /** Starts a lesson: cards, or place when it has no card. */
+  /** Starts a lesson with its cards step, also when it has no question: the `how` lines are shown there. Locked lessons do nothing. */
   openLesson(id: string): void;
   answerCard(i: number): void;
   /** cards → place. */
@@ -270,7 +270,8 @@ export interface FlowActions {
   home(): void;
   openYou(): void;
   openSettings(): void;
-  pairCoach(address: string): void;
+  /** The address and the 6 digits that the Mac shows. */
+  pairCoach(address: string, code: string): void;
   unpairCoach(): void;
   /** Pass every message from the 3D page on. */
   fromStage(m: FromStage): void;

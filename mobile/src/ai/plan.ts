@@ -12,7 +12,7 @@ export interface NativePlanner {
   write(run: string, goal: string, hint: string): Promise<{ json?: string; error?: string }>;
   /** Which skill the words are about, 'other', or '' when the AI could not say. */
   skill(exercise: string, advice: string): Promise<string>;
-  stop(): void;
+  stop(run: string): void;
   addListener(event: 'part', on: (e: { run: string; json: string }) => void): { remove(): void };
 }
 
@@ -34,8 +34,6 @@ export const NOTES: Record<Why, string> = {
 const parse = (json: string): RawPath | null => { try { return JSON.parse(json) as RawPath; } catch { return null; } };
 
 export function createPlanner(native: NativePlanner | null, limitMs = 12_000) {
-  let current = '';
-
   function aiStatus(): AiStatus {
     try { return (native?.status() as AiStatus | undefined) ?? 'missing'; } catch { return 'missing'; }
   }
@@ -54,24 +52,25 @@ export function createPlanner(native: NativePlanner | null, limitMs = 12_000) {
     const status = aiStatus();
     if (!native || status !== 'ready') return saved(status === 'ready' ? 'missing' : status);
 
-    current = id;
     let last: RawPath | null = null;
     let shown = 0;
     let over = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const sub = native.addListener('part', (e) => {
-      if (over || e.run !== id) return;
-      last = parse(e.json) ?? last;
-      const built = last && buildPath(last, words, id, false);
-      if (built && built.path.lessons.length > shown) {
-        shown = built.path.lessons.length;
-        onLesson?.(built.path);
-      }
-    });
+    let sub: { remove(): void } | undefined;
     try {
+      sub = native.addListener('part', (e) => {
+        if (over || e.run !== id) return;
+        last = parse(e.json) ?? last;
+        const built = last && buildPath(last, words, id, false);
+        if (built && built.path.lessons.length > shown) {
+          shown = built.path.lessons.length;
+          onLesson?.(built.path);
+        }
+      });
       const late = new Promise<{ json?: string; error?: string }>((done) => { timer = setTimeout(() => done({ error: 'slow' }), limitMs); });
       const answer = await Promise.race([native.write(id, words, hintFor(careFor(words))), late]);
       over = true;
+      if (!answer.json) native.stop(id);
       // Too late, but the skills were already chosen: finish the path the player has been watching.
       const raw = answer.json ? parse(answer.json) : ((last as RawPath | null)?.skills?.length ?? 0) >= 3 ? last : null;
       const built = raw && buildPath(raw, words, id, true);
@@ -81,8 +80,7 @@ export function createPlanner(native: NativePlanner | null, limitMs = 12_000) {
     } finally {
       over = true;
       clearTimeout(timer);
-      sub.remove();
-      if (current === id) { try { native.stop(); } catch { /* Nothing left to stop. */ } }
+      sub?.remove();
     }
   }
 

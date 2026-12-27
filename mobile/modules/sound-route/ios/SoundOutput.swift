@@ -19,6 +19,9 @@ final class SoundOutput {
     }
   }
 
+  /// Another app, such as Music, is playing right now.
+  static var otherMusic: Bool { AVAudioSession.sharedInstance().isOtherAudioPlaying }
+
   func watch(_ changed: @escaping (String) -> Void) {
     stop()
     watcher = NotificationCenter.default.addObserver(

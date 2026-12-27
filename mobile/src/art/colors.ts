@@ -18,6 +18,7 @@ export const c = {
   blueShade: '#188dda',
   steel: '#7994bf',
   court: '#1c3aa8',
+  tile: '#e1ebff',
   soft: '#f1f4ff',
   edge: '#cbd5f4',
   locked: '#dde3f5',

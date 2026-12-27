@@ -9,6 +9,12 @@ import { color, motion, size, space, type, type TypeName } from './theme';
 /** True in the gallery, so a screenshot shows the finished screen and not the middle of an entrance. */
 export const Still = createContext(false);
 
+/** What a screen can make the player feel and hear. src/feel has the real one; without it the screens are silent. */
+export interface ScreenFeel { tap(): void; right(): void; wrong(): void; star(n: 1 | 2 | 3): void; xp(): void; streak(): void; unlock(): void; lessonDone(): void }
+const quiet = () => {};
+export const Feels = createContext<ScreenFeel>({ tap: quiet, right: quiet, wrong: quiet, star: quiet, xp: quiet, streak: quiet, unlock: quiet, lessonDone: quiet });
+export const useFeel = () => useContext(Feels);
+
 export type Tone = 'ink' | 'soft' | 'onCourt' | 'onCourtSoft' | 'lockedIcon';
 export type Symbol = Extract<SymbolViewProps['name'], string>;
 
@@ -25,7 +31,8 @@ export function Icon({ name, tint = color.ink, at = size.icon, weight = 'bold' }
 export function Press({ onPress, label, hint, style, children }: { onPress: () => void; label: string; hint?: string; style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const down = useSharedValue(0);
   const moved = useAnimatedStyle(() => ({ opacity: 1 - down.value * 0.45 }));
-  const to = (v: number) => { down.value = withTiming(v, motion.press); };
+  const feel = useFeel();
+  const to = (v: number) => { down.value = withTiming(v, motion.press); if (v) feel.tap(); };
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} hitSlop={space.x8}
       onPressIn={() => to(1)} onPressOut={() => to(0)} onPress={onPress} style={[styles.touch, style]}>
@@ -66,17 +73,18 @@ export function Pop({ after = 0, drop = false, onLand, style, children }: { afte
 }
 
 /** Counts up to a number once. Reduce Motion and the gallery show the end at once. */
-export function useCount(to: number, after = 0): number {
+export function useCount(to: number, after = 0, onStep?: () => void): number {
   const still = useContext(Still);
   const calm = useReduceMotion();
   const [n, setN] = useState(still ? to : 0);
   useEffect(() => {
     if (still || calm) { setN(to); return; }
-    let frame = 0;
+    let frame = 0, last = 0;
     const begin = Date.now() + after;
     const step = () => {
       const k = Math.min(1, Math.max(0, (Date.now() - begin) / motion.count));
-      setN(Math.round(to * (1 - (1 - k) ** 3)));
+      const now = Math.round(to * (1 - (1 - k) ** 3));
+      if (now !== last) { last = now; setN(now); onStep?.(); }
       if (k < 1) frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);

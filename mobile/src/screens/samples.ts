@@ -24,6 +24,7 @@ const lesson = (over: Pick<PathLesson, 'id' | 'title' | 'teaches' | 'how' | 'ski
 
 export const BROAD_PATH: GoalPath = {
   id: 'broad', goal: 'Add 10 cm to my broad jump', title: 'Add 10 cm to my broad jump', exercise: 'broadjump', source: 'on-device-ai',
+  why: 'Your arms and a full push add distance before strength does, so we start there.',
   lessons: [
     lesson({ id: 'b1', title: 'Big arm swing', teaches: 'Swing your arms far back before you go', skill: 'arms', place: 'wrist', placeWhy: 'Keep one in your ear and tuck the other under a sweatband or a tight sleeve. It feels how hard your arm swings.',
       how: ['Stand with your feet under your hips.', 'Throw both arms back as you dip.', 'Let them fly forward as you jump.'],
@@ -34,6 +35,11 @@ export const BROAD_PATH: GoalPath = {
     lesson({ id: 'b5', title: 'Land soft', teaches: 'Bend your knees as you land', skill: 'landing', place: 'ankle', placeWhy: 'Keep one in your ear and tuck the other in your sock. It is closest to the floor, so it feels the landing best.', how: ['Reach your feet out in front.', 'Sink into the landing.'] }, ['landAngle']),
     lesson({ id: 'b6', title: 'The long one', teaches: 'All of it in one jump', skill: 'angle', xp: 40, how: ['Big swing, quick dip, full push.', 'Land soft.'] }, ['armSwing', 'extendAngle', 'landAngle']),
   ],
+};
+
+export const HIGH_PATH: GoalPath = {
+  ...BROAD_PATH, id: 'high', goal: 'Dunk one day', title: 'Dunk one day', exercise: 'highjump', source: 'saved', note: 'Apple’s AI is not on this phone, so this is a ready-made path.',
+  lessons: BROAD_PATH.lessons.slice(0, 5).map((l, i) => ({ ...l, id: `h${i + 1}`, spec: { ...l.spec, exercise: 'highjump' as const } })),
 };
 
 const star = (stars: number) => ({ stars, best: stars * 100, xp: 20, times: 1, lastDay: '2026-12-26' });
