@@ -20,7 +20,7 @@ export interface SweepClip extends Pick<JumpClip, 'exercise' | 'takeoff' | 'top'
 }
 /** 'line' is the start of a sweep, for a sound. */
 export type SweepMoment = 'line' | 'takeoff' | 'top' | 'land' | 'end';
-export interface SweepOptions { /** The ten second one with every step in between, for the first jump. Without it: film, athlete, gym. */ long?: boolean }
+export interface SweepOptions { /** The ten second one with every step in between, for the first jump. Without it: film, athlete, gym. */ long?: boolean; /** Lets go of the pictures afterwards: it cannot be shown again. */ once?: boolean }
 
 /** When each line starts and what it brings, in seconds. */
 interface Plan { first: Look; lines: { at: number; to: Look }[]; line: number; end: number; /** Seconds over which the camera leaves the phone's place, and when it goes on to the last one. */ leave: number; last: [number, number] }
@@ -86,7 +86,7 @@ export class Sweep implements View {
   private textures: THREE.Texture[] = []; private warm = 0; private undo: (() => void)[] = []; private told = new Set<string>(); private view = 1.6;
   private cast: Cast | null = null; private label: HTMLElement[] = []; private set: (l: Look) => void = () => {};
 
-  constructor(private readonly clip: SweepClip, private readonly cb: { moment?(m: SweepMoment): void } = {}, options: SweepOptions = {}) {
+  constructor(private readonly clip: SweepClip, private readonly cb: { moment?(m: SweepMoment): void } = {}, private readonly options: SweepOptions = {}) {
     this.plan = options.long ? LONG : SHORT; this.when = clock(clip, !!options.long);
     const [from, to] = filmed(clip, !!options.long); this.shots = clip.pictures.filter((p) => p.t >= from && p.t <= to);
     const used = calm(clip.frames.filter((f) => f.picture && f.t > clip.takeoff - 1300 && f.t < clip.land + 700)), even = steady(used.map((f) => moment(used, f.t))), fit = fitEye(even, clip.aspect);
@@ -119,7 +119,7 @@ export class Sweep implements View {
     keep(composer, 'passes'); keep(renderer.shadowMap, 'autoUpdate');
     this.film = new Film(this.clip.aspect); this.bones = new Bones(); this.empty = emptyRoom(); this.pass = new SweepPass((r, into) => this.draw(r, into)); this.last = new LinePass();
     if (this.clip.cm === null) this.marks = new Marks(); // not measured: nothing to mark
-    else this.marks = this.far ? new Marks().far(this.run > 0 ? 0 : this.far, this.run > 0 ? this.far : 0, 0) : new Marks().high(0.42, 0, this.clip.cm / 100);
+    else this.marks = this.far ? new Marks().far(this.run > 0 ? 0 : this.far, this.run > 0 ? this.far : 0, 0) : new Marks().high(0.7, 0.1, this.clip.cm / 100);
     this.empty.middle.set(this.far / 2, 0);
     const mine: THREE.Object3D[] = [this.bones.group, this.empty.group, this.marks.group]; scene.add(...mine);
     this.undo.push(() => scene.remove(...mine));
@@ -161,6 +161,7 @@ export class Sweep implements View {
     for (const o of [this.film, this.bones, this.marks, this.empty, this.last]) o?.dispose();
     for (const e of this.label.splice(0)) e.remove();
     if (this.cast) this.cast.hero.group.position.set(0, 0, 0);
+    if (this.cast && this.options.once) for (const p of this.clip.pictures) if (p.image instanceof ImageBitmap) p.image.close();
     this.cast = null;
   }
   private broke(e: unknown) { console.error('The sweep stopped', e); this.back(); this.over = true; this.tell('end'); }
@@ -222,7 +223,7 @@ export class Sweep implements View {
     const whole = broad ? Math.max(2.6, (this.far + 2.8) / this.view) : this.high * 1.22, size = mix(this.high * 1.3, whole, last);
     const focus = new THREE.Vector3(mix(m.X + 0.1 * run, broad ? this.far / 2 + 0.16 * run : 0, last), mix(this.high * 0.52, broad ? 0.76 : this.high * 0.48, last), 0);
     const from = new THREE.Vector3(...e.at).add(this.shift), way = from.clone().sub(focus), far0 = way.length(), yaw0 = Math.atan2(way.x, way.z), rise0 = Math.asin(way.y / far0);
-    const yaw = mix(yaw0, (mix(0.22, 0.17, last) + 0.012 * Math.max(0, s - out)) * run, u), rise = mix(rise0, mix(0.03, 0.12, last), u), away = far0 ** (1 - u) * (size / 2 / Math.tan((15 * Math.PI) / 180)) ** u;
+    const yaw = mix(yaw0, (mix(0.22, 0.17, last) + 0.14 * (1 - Math.exp(-Math.max(0, s - out) / 12))) * run, u), rise = mix(rise0, mix(0.03, 0.12, last), u), away = far0 ** (1 - u) * (size / 2 / Math.tan((15 * Math.PI) / 180)) ** u;
     const place = (y: number, r: number, d: number) => new THREE.Vector3(Math.sin(y) * Math.cos(r) * d, Math.sin(r) * d, Math.cos(y) * Math.cos(r) * d).add(focus);
     const look = (at: THREE.Vector3) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(at, focus, new THREE.Vector3(0, 1, 0)));
     const [ax, ay, az] = axes(e).map((v: V) => new THREE.Vector3(...v)), own = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(ax, ay, az));

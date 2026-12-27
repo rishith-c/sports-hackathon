@@ -110,13 +110,14 @@ const GLOW = `vec3 glow(vec3 way) { float side = atan(way.x, max(1e-4, -way.z)),
 export function emptyRoom() {
   const middle = { value: new THREE.Vector2() }, group = new THREE.Group(), vertexShader = 'varying vec3 at; void main() { at = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.); }';
   const wall = new THREE.Mesh(new THREE.SphereGeometry(28, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { middle }, vertexShader, fragmentShader: `uniform vec2 middle; varying vec3 at; ${GLOW} void main() { gl_FragColor = vec4(glow(normalize(at - vec3(middle.x, 1., middle.y + 4.))), 1.); }` }));
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms: { middle }, vertexShader,
-    fragmentShader: `uniform vec2 middle; varying vec3 at;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(56, 56).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    depthWrite: false, uniforms: { middle }, vertexShader,
+    // Far away the floor has the wall's own colour, so there is no edge between them.
+    fragmentShader: `uniform vec2 middle; varying vec3 at; ${GLOW}
       float lines(vec2 p, float step1, float wide) { vec2 q = p / step1, w = fwidth(q), d = abs(fract(q - .5) - .5) * step1; vec2 l = 1. - smoothstep(vec2(wide), vec2(wide) + w * step1 * 1.2, d); l *= min(vec2(1.), wide * 2.2 / (w * step1)); return max(l.x, l.y); }
-      void main() { vec2 p = at.xz - middle; float far = length(p * vec2(.75, 1.)), pool = exp(-far * far * .16), hold = 1. - smoothstep(1.5, 7.5, length(p * vec2(.7, 1.)));
-        vec3 c = mix(vec3(.05, .052, .056), vec3(.17, .172, .176), pool) + vec3(.2, .205, .21) * (.12 + pool) * lines(at.xz, .5, .0022);
-        gl_FragColor = vec4(c, hold); }`,
+      void main() { vec2 p = at.xz - middle; float pool = exp(-dot(p * vec2(.7, 1.), p * vec2(.7, 1.)) * .14);
+        vec3 c = mix(glow(normalize(at - vec3(middle.x, 1., middle.y + 4.))), vec3(.17, .172, .176), pool) + vec3(.2, .205, .21) * pool * lines(at.xz, .5, .0022);
+        gl_FragColor = vec4(c, 1.); }`,
   }));
   wall.renderOrder = -2; floor.renderOrder = -1; wall.frustumCulled = floor.frustumCulled = false; group.add(wall, floor);
   return { group, middle: middle.value, dispose: () => { for (const m of [wall, floor]) { m.geometry.dispose(); m.material.dispose(); } } };
@@ -149,11 +150,11 @@ export class Marks {
     this.flat(Math.abs(to - from), 0.07, '#ff7a1f', 0.0076, (from + to) / 2, z + tape);
     return this;
   }
-  /** Straight up from the floor to the soles at the top. */
+  /** A small hurdle as high as the soles were at the top. */
   high(x: number, z: number, h: number) {
-    const m = new THREE.MeshBasicMaterial({ color: '#ff7a1f' });
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, h, 16).translate(0, h / 2, 0), m), top = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.008, 0.008), m), low = top.clone();
-    top.position.y = h; low.position.y = 0.008; this.parts.push(post, top, low); this.group.add(post, top, low); this.group.position.set(x, 0, z);
+    const m = new THREE.MeshBasicMaterial({ color: '#ff7a1f' }), wide = 0.5, thick = 0.014, box = (w: number, t: number, px: number, py: number) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, t, thick), m); o.position.set(px, py, 0); this.parts.push(o); this.group.add(o); };
+    box(wide, thick, 0, h - thick / 2); for (const side of [-1, 1]) box(thick, h, (side * (wide - thick)) / 2, h / 2);
+    this.group.position.set(x, 0, z);
     return this;
   }
   dispose() { for (const p of this.parts) { p.geometry.dispose(); (p.material as THREE.Material).dispose(); } }
