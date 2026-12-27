@@ -159,7 +159,7 @@ export class PlanWorld implements View {
   labels(): DayLabel[] {
     if (!this.cast || !this.paint) return [];
     const w = this.cast.host.clientWidth, h = this.cast.host.clientHeight;
-    return [...this.days.map((d) => d.n), 0].map((n) => { const a = this.see(LINE.x + LINE.half + (n ? 0.47 : 0.42), 0, at(n || this.days.length + 1.5)); return { n, x: a.x, y: a.y, size: a.s, front: a.x > this.free.left && a.x < w - 40 && a.y < h - this.free.bottom }; });
+    return [...this.days.map((d) => d.n), 0].map((n) => { const a = this.see(LINE.x + LINE.half + (n ? 0.47 : 0.42), 0, at(n || this.days.length + 1.5)); return { n, x: a.x, y: a.y, size: a.s, front: this.glide > 0.7 && a.x > this.free.left && a.x < w - 40 && a.y < h - this.free.bottom }; });
   }
 
   frame(dt: number, c: Cast): Shot {
@@ -176,7 +176,7 @@ export class PlanWorld implements View {
     const foot = Math.min(0.66, 1 - f.bottom / h), tall = (3.46 * 0.52) / Math.max(0.2, foot - (this.high ? 0.3 : 0.14)), close: Eye = [LINE.x, ((foot - 0.5) * tall) / Math.cos(0.3) + 0.03, at(on) + BEHIND, 0.85, 0.3, tall];
     const want = this.wide ? WIDE : close, key = [this.wide, this.high, w, h, this.wide ? 0 : on, this.wide ? 0 : Math.round(f.bottom / 8)].join();
     if (key !== this.aimed) { const first = !this.eye; this.from = first ? (want.map((v, i) => v + (still() ? 0 : [0, 0.1, 0, -0.1, 0.05, 0.6][i])) as Eye) : this.eye; this.glide = still() ? 1 : 0; this.aimed = key; }
-    this.glide = Math.min(1, this.glide + dt / 1.5);
+    this.glide = Math.min(1, this.glide + dt / 1.2);
     const u = soft(this.glide); this.eye = this.from!.map((v, i) => v + (want[i] - v) * u) as Eye;
     const p = this.pointer, k = still() ? 0 : 1; this.sway[0] = near(this.sway[0], p ? (p.x / w - 0.5) * -0.04 * k : 0, dt, 2.5); this.sway[1] = near(this.sway[1], p ? (p.y / h - 0.5) * 0.024 * k : 0, dt, 2.5);
     const e = this.eye; return { at: new THREE.Vector3(e[0], e[1], e[2]), yaw: e[3] + this.sway[0], rise: e[4] + this.sway[1], tall: e[5], wide: 0.1 };

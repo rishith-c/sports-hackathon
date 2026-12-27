@@ -1,7 +1,9 @@
 /* The words of the plan, beside the runway. The goal at the top, today at the bottom over the one button. */
 .plan { position: fixed; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
 .plan button { pointer-events: auto; }
-.plan-top, .plan-now { position: absolute; left: var(--edge); width: min(430px, 33vw); }
+.plan-top, .plan-now { position: absolute; left: var(--edge); width: min(430px, 33vw); animation: plan-in .5s .5s var(--out) both; }
+/* First the camera goes back and the days swing out from under the words, then the words come. */
+@keyframes plan-in { from { opacity: 0; } }
 .plan-top { top: clamp(96px, 13vh, 124px); }
 .plan h1 { font-size: clamp(34px, 5vh, 46px); font-weight: 550; line-height: 1.08; letter-spacing: -.022em; text-wrap: balance; }
 .plan-line { margin-top: 10px; font-size: 18px; line-height: 1.4; color: var(--strong); }
@@ -22,7 +24,7 @@
 
 /* Beside the boards: the best number of a day, today, and the name of the day under the pointer. */
 .plan-marks { position: absolute; inset: 0; list-style: none; }
-.plan-marks li, .plan-end { position: absolute; left: 0; top: 0; will-change: transform; white-space: nowrap; }
+.plan-marks li, .plan-end { position: absolute; left: 0; top: 0; opacity: 0; will-change: transform; white-space: nowrap; transition: opacity .25s; }
 .so .plan-marks button { display: flex; align-items: center; min-width: 44px; height: 24px; padding: 0 8px; font-size: 15px; color: var(--soft); }
 .so .plan-marks [aria-current] { color: var(--text); font-weight: 550; }
 .plan-end { font-size: 19px; font-weight: 550; }
