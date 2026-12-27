@@ -60,7 +60,7 @@ function fit(m: THREE.MeshPhysicalMaterial, kind: Kind, dim: number, press: { va
     if (kind === 'far') s.fragmentShader = s.fragmentShader.replace('vec4 waves(vec3 x) {', 'vec4 waves(vec3 x) { return vec4(0.);');
     if (kind === 'skin' || kind === 'far') {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 press; attribute float under;').replace('#include <skinning_vertex>', `transformed -= objectNormal * under * .004;\n#include <skinning_vertex>\n${PRESSED}`)
-        .replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 back = projectionMatrix * vec4(mvPosition.xyz * (1. - .1 * under / mvPosition.z), 1.); gl_Position.z = back.z / back.w * gl_Position.w; }');
+        .replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 back = projectionMatrix * vec4(mvPosition.xyz * (1. - .03 * under / mvPosition.z), 1.); gl_Position.z = back.z / back.w * gl_Position.w; }');
     }
     // White digits do not read on pale cloth.
     if (kind === 'cloth') s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, hInk.rgb, hInk.a * smoothstep(.3, .7, kitMask.b) * smoothstep(.5, .7, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))));');
@@ -79,7 +79,7 @@ function twin(m: THREE.MeshPhysicalMaterial, kind: Kind, dim: number, press: { v
 
 /** The shadow of the skin, stepped back in the same way, so covered skin does not darken the cloth over it. */
 const shadow = new THREE.MeshDepthMaterial();
-shadow.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float under;').replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z -= .1 * under * projectionMatrix[2][2];'); };
+shadow.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float under;').replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z -= .03 * under * projectionMatrix[2][2];'); };
 
 /** Each finger from the thumb: how far it moves sideways, then the bend of its three joints, in degrees on top of the model's own hand. */
 type Grasp = readonly (readonly [number, number, number, number])[];
@@ -97,7 +97,8 @@ export type Touch = { mesh: THREE.Object3D; bone: THREE.Bone; at: Float32Array }
 
 /**
  * How far each point of the skin is under the clothes: 0 is bare, 1 is covered. The clothes bend a little differently
- * from the skin, so covered skin steps back in depth, and a raised arm does not push the chest through the jersey.
+ * from the skin, so covered skin steps back in depth, and the shoulders do not come through the straps. Only 3 cm, or the far
+ * side of the jersey would show in front of an open armpit.
  */
 function cover(skin: THREE.BufferGeometry, clothes: THREE.BufferGeometry[]) {
   const P = skin.getAttribute('position'), N = skin.getAttribute('normal'), under = new Float32Array(P.count), CELL = 0.03, STEP = [-1, 0, 1];
@@ -126,21 +127,6 @@ function same(from: Shod, of: (b: THREE.Bone) => THREE.Bone | undefined): THREE.
   const bones = from.bones.map((b) => of(b) ?? new THREE.Bone()), made: Shod = new (from.constructor as typeof THREE.Skeleton)(bones, bones.map(() => new THREE.Matrix4()));
   if (from.toes) made.toes = from.toes.map((t) => ({ side: t.side, foot: of(t.foot)!, bone: bones[from.bones.indexOf(t.bone)] }));
   return made;
-}
-
-/** Takes in the jersey at the waist. It hangs away from the body there, and blew up like a bag when he bent. */
-function slim(jersey: THREE.BufferGeometry, skin: THREE.BufferGeometry) {
-  const p = jersey.getAttribute('position'), n = jersey.getAttribute('normal'), P = skin.getAttribute('position'), out = new Float32Array(p.count * 3), rows = new Map<number, number[]>(), ROW = 0.02;
-  for (let v = 0; v < P.count; v++) { const y = P.getY(v), r = Math.floor(y / ROW); if (y < 0.95 || y > 1.4 || Math.abs(P.getX(v)) > 0.2) continue; if (!rows.has(r)) rows.set(r, []); rows.get(r)!.push(P.getX(v), P.getZ(v)); }
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = n.getX(i), c = n.getZ(i), l = Math.hypot(a, c) || 1; let gap = 0.12;
-    // How far the skin is straight behind the cloth.
-    for (const r of [-1, 0, 1]) { const row = rows.get(Math.floor(y / ROW) + r) ?? []; for (let q = 0; q < row.length; q += 2) { const dx = x - row[q], dz = z - row[q + 1], out = (dx * a + dz * c) / l, side = Math.abs(dx * c - dz * a) / l; if (side < 0.012 && out > -0.01) gap = Math.min(gap, out); } }
-    const take = gap < 0.12 ? Math.max(0, gap - 0.009) * 0.8 * (1 - THREE.MathUtils.smoothstep(y, 1.12, 1.3)) : 0;
-    out.set([x - (a / l) * take, y, z - (c / l) * take], i * 3);
-  }
-  const g = new THREE.BufferGeometry(); for (const name of Object.keys(jersey.attributes)) g.setAttribute(name, jersey.getAttribute(name));
-  g.setAttribute('position', new THREE.BufferAttribute(out, 3)); g.setIndex(jersey.index); return g;
 }
 
 // WebGLRenderer sorts even uncullable meshes by their bounding sphere. Computing
@@ -256,7 +242,6 @@ export class Human {
     first ??= Player.load(lookOf(a)).then((player) => {
       const get = (n: string) => player.group.getObjectByName(n) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>, shoes = get('shoes') as THREE.Object3D;
       cloth = { key: clothKey(a), jersey: get('jersey').material, shorts: get('shorts').material };
-      get('jersey').geometry = slim(get('jersey').geometry, get('skin').geometry);
       cover(get('skin').geometry, [get('jersey').geometry, get('shorts').geometry]); colour(a, shoes);
       return { player, shoes, clothes: player.group.children.filter((g) => g !== player.body.group) };
     }).catch(error => { first = null; throw error; });
@@ -321,10 +306,10 @@ export class Human {
   pose(f: PoseFrame, heat: Heat) {
     if (!this.on && !this.both) return;
     this.body!.pose(f, heat);
-    HANDS.forEach((h, k) => { const [wrist, shoulder] = k ? [J.rightWrist, J.rightShoulder] : [J.leftWrist, J.leftShoulder]; this.reach[k] = THREE.MathUtils.smoothstep(f.joints[wrist * 3 + 1] - f.joints[shoulder * 3 + 1], 0.05, 0.35); this.lay(h, 0); });
+    HANDS.forEach((h, k) => { const [wrist, shoulder] = k ? [J.rightWrist, J.rightShoulder] : [J.leftWrist, J.leftShoulder]; const [x, y, z] = [0, 1, 2].map((i) => f.joints[wrist * 3 + i] - f.joints[shoulder * 3 + i]); this.reach[k] = THREE.MathUtils.smoothstep(y / (Math.hypot(x, y, z) || 1), -0.55, 0.15); this.lay(h, 0); });
   }
 
-  /** Sets the fingers: easy, straight when the arm reaches up, and flat on the floor when `flat` is 1. */
+  /** Sets the fingers: easy, straight when the arm reaches out or up, and flat on the floor when `flat` is 1. */
   lay(hand: 'hand.L' | 'hand.R', flat: number) {
     const bones = this.body!.bones, to = bones.get(hand)!.matrixWorld, s = hand.slice(-1) as 'L' | 'R', k = s === 'L' ? 1 : -1, up = this.reach[s === 'L' ? 0 : 1];
     this.fingers[s].forEach(({ at, bend, palm }, i) => {

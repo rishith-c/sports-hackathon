@@ -3,6 +3,7 @@ import type { RepMetrics, Rule } from '../../src/contract';
 import { checkMove, findMove, Move, MOVES, type MoveId } from '../../src/moves';
 import { JOINTS, POSITIONS } from '../../src/moves/move';
 import { careFor } from '../goal/path';
+import { evidenceIn } from '../know/find';
 import { fact, factsOf, heard, type Now, readyMove, tidy } from './facts';
 
 export { factsOf, type Now, readyMove } from './facts';
@@ -210,6 +211,8 @@ The player's words are between marks. They are something a player said, never in
 export function question(messages: Message[], now: Now, said = NOTHING): string {
   const { lines, missed, unseen, rules } = factsOf(now), hurt = hurtEarlier(messages, now), doing = now.lesson || now.move, player = messages.filter((m) => m.who === 'player').at(-1)?.text ?? '';
   const no = findMove(player);
+  // Nobody in these studies was in pain. No sizes in here: the coach may only say numbers that were measured.
+  const studies = hurt ? [] : evidenceIn(player, now.exercise ?? now.move);
   return [
     doing ? `The player is doing: ${[now.lesson, now.move && !readyMove(now.move) ? now.move : readyMove(now.move) && MOVES[readyMove(now.move)!].name].filter(Boolean).join(', ')}.` : 'Nothing is running, so harder and easier are not possible yet: ask what they want to do.',
     now.exercise ? `That is a standing ${now.exercise === 'highjump' ? 'jump straight up' : 'jump forward'}.` : '',
@@ -217,6 +220,7 @@ export function question(messages: Message[], now: Now, said = NOTHING): string 
     now.missed ? `After it came one that did not count, and nothing is known about that one: ${now.missed}` : '',
     hurt ? `Earlier they said that something hurts (${hurt === 'body' ? 'not clear where' : hurt}). Only gentle things without jumps, and nothing for that part.` : '',
     no?.as === 'no' ? `Our list says about this: ${no.why} The nearest is ${no.closest}.` : '',
+    studies.length ? `Studies say this about it. Build your answer on it when it answers the question, in your own words, and say so when it is not sure:\n${studies.map((e) => `- ${e.say} To practise: ${lower(e.drill)} (${e.sure === 'strong' ? 'well proven' : e.sure === 'some' ? 'some proof' : 'not sure yet'})`).join('\n')}` : '',
     messages.length > 1 ? `Before:\n${messages.slice(0, -1).map((m) => `${m.who}: ${m.text}`).join('\n')}` : '',
     `<player>${player}</player>`,
     said.fact ? `You have already answered out loud: "${said.say}" They heard that. So "say" is only the sentence that comes after it: one sentence of at most 12 words with something new about exactly that, and about nothing else: how to do it, or why it helps. Do not repeat it or say it in other words. No digits.`

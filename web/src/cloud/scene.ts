@@ -113,7 +113,8 @@ export class CourtStage {
     // The white studio is paper: its colours are worked out for this curve. The gym is a film.
     r.toneMapping = WHITE ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping; r.toneMappingExposure = WHITE ? 1 : 1.05;
     r.shadowMap.enabled = true;
-    host.appendChild(r.domElement); r.domElement.style.background = WHITE ? '#f3f1ed' : '#0d0e10';
+    // Paper until the first picture is there, then the light comes up.
+    host.appendChild(r.domElement); r.domElement.style.opacity = '0'; r.domElement.style.background = WHITE ? '#f3f1ed' : '#0d0e10';
     this.scene.background = new THREE.Color(WHITE ? '#f3f1ed' : '#0d0e10');
     const s = this.sun;
     s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.radius = 5; s.shadow.bias = -0.0004; s.shadow.normalBias = 0.012;
@@ -140,6 +141,7 @@ export class CourtStage {
     this.scene.add(this.contact.mesh, this.strip.group, this.hero.group);
     await ready(this.renderer, this.scene, this.camera, this.composer);
     this.renderer.setAnimationLoop((t) => this.frame(t));
+    this.renderer.domElement.animate([{ opacity: 0 }, { opacity: 1 }], { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 900, delay: 60, easing: 'cubic-bezier(.25, .1, .25, 1)', fill: 'both' });
     setTimeout(() => void this.copies(), 2500);
   }
 

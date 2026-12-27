@@ -1,5 +1,5 @@
-/* The page that leaves: it stands where it stood, and what was still moving in it by itself stops. */
-.mo-exit { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+/* The page that leaves: it stands where it stood, under the new one, and what was still moving in it by itself stops. */
+.mo-exit { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
 .mo-exit, .mo-exit * { pointer-events: none !important; }
 .mo-exit * { animation: none !important; transition: none !important; }
 
