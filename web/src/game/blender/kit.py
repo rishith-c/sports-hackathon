@@ -465,8 +465,11 @@ def pack(out):
     d = np.load(os.path.join(KIT, 'sew.npz')); names = [str(n) for n in d['names']]; lines = json.load(open(os.path.join(KIT, 'lines.json')))
     rest = np.load(os.path.join(KIT, 'klay.npz'))['rest'].astype(np.float64); g, gr, sim_, T, F, UV, E = d['g'], d['gr'], d['sim'], d['T'], d['F'], d['UV'], d['E']; nor = normals(rest, F)
     keep = ~d['is_arm'][d['tris']].all(1); W, _ = nearest(d['co'], d['tris'][keep], d['W'], rest)
+    # On the chest and back the jersey follows the skin. The top of the straps hangs from the collar bones: following the upper arm would crumple it.
+    trunk = np.array([n in ('pelvis', 'spine', 'neck') or n.startswith('clavicle') for n in names]); on = trunk[d['W'].argmax(1)][d['tris']].any(1) & keep
+    top_ = g == 0; WT, _ = nearest(d['co'], d['tris'][on], d['W'] * trunk + 1e-9, rest[top_]); up = np.clip((rest[top_][:, 1] - 1.31) / .08, 0, 1)[:, None]; W[top_] += up * (WT / WT.sum(1, keepdims=True) - W[top_])
     a, b = E.T; deg = np.bincount(np.r_[a, b], minlength=len(g))[:, None]
-    for _ in range(6): W = .5 * W + .5 * np.stack([np.bincount(a, W[b, k], len(g)) + np.bincount(b, W[a, k], len(g)) for k in range(W.shape[1])], 1) / deg
+    for _ in range(14): W = .5 * W + .5 * np.stack([np.bincount(a, W[b, k], len(g)) + np.bincount(b, W[a, k], len(g)) for k in range(W.shape[1])], 1) / deg
     W[d['held']] = d['hw'][d['held']]; top = np.argsort(-W, 1)[:, :4]; tw = np.take_along_axis(W, top, 1); tw /= tw.sum(1, keepdims=True); used = np.unique(top[tw > .002]); to = np.zeros(len(names), int); to[used] = np.arange(len(used)); tj = np.where(tw > .002, to[top], 0); tw = np.where(tw > .002, tw, 0); tw /= tw.sum(1, keepdims=True)
     meshes, first = [], [0, int((g == 0).sum())]
     for k, name in enumerate(('jersey', 'shorts')):

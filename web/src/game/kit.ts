@@ -187,7 +187,7 @@ const read = (url: string) => {
   return files.get(url)!;
 };
 
-/** How much a frame's neighbours bend the path. Small, because the knees stop dead at take-off and the cloth must not swing past them. */
+/** How much a frame's neighbours bend the path. Small, so the cloth does not swing past a joint that stops quickly. */
 const SOFT = 0.25;
 
 /** Plays one player's simulated kit in world space. */
