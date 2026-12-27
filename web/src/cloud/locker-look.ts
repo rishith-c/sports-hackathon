@@ -50,7 +50,7 @@ export class Lines {
 
   /** Call it before each picture. A look that is different from the last one starts a line from `from` to `to`. True when one started. */
   step(dt: number, from: number, to: number, long = 0.7): boolean {
-    for (const r of this.runs) { r.at += dt; const u = Math.min(1, r.at / r.long); r.y = r.from + (r.to - r.from) * (0.45 * u + 0.55 * u * u * (3 - 2 * u)); }
+    for (const r of this.runs) { r.at += dt; const u = Math.min(1, r.at / r.long); r.y = r.from + (r.to - r.from) * Math.sin((Math.PI / 2) * u); }
     const over = this.runs.findIndex((r) => r.at >= r.long); if (over >= 0) { this.runs.length = over; this.looks.length = over + 1; }
     const old = this.looks[0]; if (!old) { this.looks = [read(this.body, this.renderer)]; return false; }
     const kind = differs(old, this.body, this.renderer); if (!kind) return false;

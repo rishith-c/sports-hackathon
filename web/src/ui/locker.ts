@@ -3,6 +3,7 @@ import './locker.css';
 import { OUTFITS, applyOutfit, wearingOutfit, ACCENTS, BASES, BODIES, BUILDS, HAIR_COLORS, HAIRS, HEADS, JERSEYS, LIGHTS, SHELLS, SHOES, SKINS, surprise, VISORS, type Avatar } from '../cloud/avatar';
 import { Album, type Pictured } from '../cloud/locker';
 import { finish, link, tell } from '../cloud/locker-look';
+import { arrive } from './motion';
 
 type Part = keyof Avatar;
 type Choice = Exclude<Part, 'number' | 'body'>;
@@ -163,24 +164,24 @@ export function lockerScreen(host: HTMLElement, opts: LockerOptions): void {
     return box;
   }
   const steps = () => STEPS[shown()];
-  const open = (i: number, ask = true) => {
-    const back = i < step; step = i;
+  const open = (i: number, ask = true, moved = !ask) => {
+    const way = i < step ? -1 : 1; step = i;
     [...tabs.children].forEach((t, k) => { t.setAttribute('aria-selected', String(k === i)); (t as HTMLElement).tabIndex = k === i ? 0 : -1; });
-    [...pages.children].forEach((p, k) => { (p as HTMLElement).hidden = k !== i; p.classList.toggle('back', back); });
+    [...pages.children].forEach((p, k) => { (p as HTMLElement).hidden = k !== i; }); if (ask || moved) arrive(pages.children[i].children, way);
     tabs.style.setProperty('--at', String(i)); pages.scrollTop = 0; shoot();
     if (ask) at(steps()[i].first);
   };
   tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'What to change');
   // Each kind of body has its own choices, so they are laid out again when it changes.
   let laid: Avatar['body'] | null = null;
-  const lay = () => { laid = shown(); draws = [drawBody]; shots = []; tabs.replaceChildren(); pages.replaceChildren(); tabs.style.setProperty('--n', String(steps().length)); steps().forEach((s, i) => {
+  const lay = () => { const first = laid === null; laid = shown(); draws = [drawBody]; shots = []; tabs.replaceChildren(); pages.replaceChildren(); tabs.style.setProperty('--n', String(steps().length)); steps().forEach((s, i) => {
     const tab = button('', s.name, () => open(i)), page = el('div', 'locker-page');
     for (const [k, v] of [['role', 'tab'], ['id', `locker-tab-${i}`], ['aria-controls', `locker-page-${i}`]]) tab.setAttribute(k, v);
     for (const [k, v] of [['role', 'tabpanel'], ['id', `locker-page-${i}`], ['aria-labelledby', `locker-tab-${i}`]]) page.setAttribute(k, v);
     if (!s.rows.length) page.append(looks());
     page.append(...s.rows.map((r) => rowOf(r, i))); if (i === steps().length - 1) page.append(numberRow());
     tabs.append(tab); pages.append(page);
-  }); open(0, false); };
+  }); open(0, false, !first); };
   tabs.addEventListener('keydown', (e) => {
     const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!by) return;
     e.preventDefault(); open((step + by + steps().length) % steps().length); (tabs.children[step] as HTMLElement).focus();

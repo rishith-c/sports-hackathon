@@ -3,6 +3,7 @@ import { feel } from '../feel';
 import type { Card, PathLesson } from '../goal';
 import type { Lesson } from '../learn';
 import { button, drawing, el, mount } from './game';
+import { arrive } from './motion';
 import { star } from './result';
 
 type LessonOptions = { onStart(): void; onBack(): void };
@@ -30,6 +31,7 @@ function question(panel: HTMLElement, back: Node, card: Card, go: () => void) {
     said.append(el('strong', '', reply(card, i)), el('p', '', card.because));
     const on = button('Go', 'so-go sm-primary', go);
     foot.append(on);
+    arrive([said, on]);
     on.focus({ preventScroll: true });
   }
   addEventListener('keydown', (e) => {
@@ -37,6 +39,7 @@ function question(panel: HTMLElement, back: Node, card: Card, go: () => void) {
     else if (!(e.target as Element).closest?.('input, select, textarea') && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && answers[Number(e.key) - 1]) pick(Number(e.key) - 1);
   }, { signal: keys.signal });
   panel.replaceChildren(back, ask, el('div', 'sp-answers', ...answers), foot);
+  arrive([ask, ...answers]);
   // Not the first answer: the Enter that pressed Start must not answer too.
   ask.tabIndex = -1;
   ask.focus({ preventScroll: true });

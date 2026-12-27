@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { blend, MOODS, type Light } from '../src/cloud/gym';
+import { HEIGHT } from '../src/cloud/gym-light';
 import { KIND, lookOf, sortParts } from '../src/cloud/gym-parts';
+import { unpack } from '../src/cloud/gym-room';
 
 /** The room of Mario's file, read without a browser. */
 function room() {
@@ -20,6 +22,16 @@ describe('the gym', () => {
     expect(count.get(KIND.tube)).toBe(4 * 24); expect(count.get(KIND.window)).toBe(14 * 24); expect(count.get(KIND.panel)).toBe(2 * 24);
     // No toy colours: the red, blue and yellow of before were at 0.4 and more.
     for (let i = 0; i < paint.count; i++) { const c = [paint.getX(i), paint.getY(i), paint.getZ(i)]; expect(Math.max(...c) - Math.min(...c)).toBeLessThan(0.13); }
+  });
+  it('has a saved room that is still the room in arena.glb', async () => {
+    // Fails after a change to arena.glb or gym-parts.ts: run node scripts/gym.mjs again.
+    const g = sortParts(room()), saved = await unpack(new Uint8Array(readFileSync(new URL('../src/cloud/assets/gym-room.bin', import.meta.url))));
+    expect(saved.index!.count).toBe(g.index!.count); let worst = 0;
+    for (const [name, up] of [['position', HEIGHT], ['paint', 0], ['feel', 0]] as const) {
+      const a = g.getAttribute(name), b = saved.getAttribute(name); expect(b.count).toBe(a.count);
+      for (let i = 0; i < a.count; i++) worst = Math.max(worst, Math.abs(a.getX(i) - b.getX(i)), Math.abs(a.getY(i) + up - b.getY(i)), Math.abs(a.getZ(i) - b.getZ(i)));
+    }
+    expect(worst).toBeLessThan(0.0005);
   });
   it('knows a ball from a wall', () => {
     expect(lookOf(new THREE.Vector3(5.75, 0.15, -2.9), new THREE.Vector3(0.36, 0.36, 0.36))[0]).toBe(KIND.rubber);

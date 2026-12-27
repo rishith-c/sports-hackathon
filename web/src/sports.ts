@@ -1,11 +1,11 @@
-import type { Exercise, Rule } from './contract';
+import type { Exercise, Punch, Rule } from './contract';
 import type { Lesson, Unit } from './learn';
 
-interface Draft { id: string; title: string; teaches: string; how: string[]; exercise: Exercise; reps: number; rules: Rule[]; why: string; xp?: number }
+interface Draft { id: string; title: string; teaches: string; how: string[]; exercise: Exercise; reps: number; rules: Rule[]; why: string; xp?: number; calls?: Punch[][] }
 
 const lesson = (d: Draft): Lesson => ({
   id: d.id, title: d.title, teaches: d.teaches, how: d.how, needs: 'camera', optional: false, xp: d.xp ?? 20,
-  spec: { title: d.title, goal: d.teaches, exercise: d.exercise, sets: 1, repsPerSet: d.reps, restSeconds: 20, rules: d.rules, why: d.why, airpods: 'wrist' },
+  spec: { title: d.title, goal: d.teaches, exercise: d.exercise, sets: 1, repsPerSet: d.reps, restSeconds: 20, rules: d.rules, why: d.why, airpods: 'wrist', ...(d.calls && { calls: d.calls }) },
 });
 
 const WEAR = 'Put one AirPod under a wristband on that arm, if you have one.';
@@ -64,6 +64,17 @@ export const SPORTS: Unit[] = [
           { metric: 'handSpeed', is: 'atLeast', value: 400, cue: 'Snap it', points: 30 },
         ],
         why: 'One punch is easy to see coming. The next one right after it is not.',
+      }),
+      lesson({
+        id: 'boxing-call', title: 'Answer the call', teaches: 'Throw the punch you hear', exercise: 'punch', reps: 12, xp: 30,
+        how: ['Left foot in front? Then your left hand jabs and your right hand crosses.', 'Wait for the call, then answer it as fast as you can.', 'A hook goes round, with a bent arm.'],
+        calls: [['jab'], ['jab', 'cross'], ['jab'], ['jab', 'cross', 'hook'], ['jab', 'cross']],
+        rules: [
+          { metric: 'rightPunch', is: 'atLeast', value: 50, cue: 'Listen for the call', points: 50 },
+          { metric: 'callMs', is: 'atMost', value: 1200, cue: 'Answer faster', points: 30 },
+          { metric: 'handSpeed', is: 'atLeast', value: 400, cue: 'Snap it', points: 20 },
+        ],
+        why: 'In the ring you answer what you see and hear, not what you planned.',
       }),
     ],
   },

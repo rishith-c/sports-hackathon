@@ -16,10 +16,11 @@ describe('the list of sports', () => {
   });
 
   it('counts only the lessons of that sport, once each and without the optional one', () => {
-    expect(row(newProgress(), 'pickleball').count).toBe('0 of 3 lessons');
-    expect(row(done('pickleball-soft'), 'pickleball')).toMatchObject({ count: '1 of 3 lessons', steps: [true, false, false] });
-    expect(row(done('pickleball-soft'), 'boxing').count).toBe('0 of 3 lessons');
-    expect(row(done('boxing-jab', 'boxing-guard', 'boxing-fast'), 'boxing').count).toBe('3 of 3 lessons');
+    const ids = (unit: string) => SPORTS.find((u) => u.id === unit)!.lessons.map((l) => l.id), soft = ids('pickleball'), boxing = ids('boxing');
+    expect(row(newProgress(), 'pickleball').count).toBe(`0 of ${soft.length} lessons`);
+    expect(row(done(soft[0]), 'pickleball')).toMatchObject({ count: `1 of ${soft.length} lessons`, steps: soft.map((_, k) => k === 0) });
+    expect(row(done(soft[0]), 'boxing').count).toBe(`0 of ${boxing.length} lessons`);
+    expect(row(done(...boxing), 'boxing').count).toBe(`${boxing.length} of ${boxing.length} lessons`);
     const squats = LESSONS.filter((l) => l.spec.exercise === 'squat' && !l.optional).length;
     expect(row(newProgress(), 'squats', [...lessons, ...LESSONS]).steps).toHaveLength(squats);
     expect(row(done('squat-steady'), 'squats').count).toBe(`0 of ${squats} lessons`);
