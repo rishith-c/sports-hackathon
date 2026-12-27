@@ -13,10 +13,10 @@ export interface CutFilm {
   measured: boolean;
 }
 
-/** Which moments to show, in ms from the first frame. Without good times, evenly spread. */
+/** Which moments to show, in ms from the first frame. Without good times, evenly spread. A film that ends early shows what it has. */
 export function plan({ bottom: dip = -1, takeoff = -1, top = -1, land = -1 }: JumpTimes, lengthMs: number): { measured: boolean; shots: { t: number; what: string }[] } {
   const last = lengthMs - 1;
-  if (!(0 < takeoff && takeoff < top && top < land && land <= last)) {
+  if (!(0 < takeoff && takeoff < top && top < land && top <= last)) {
     const n = 14;
     return { measured: false, shots: Array.from({ length: n }, (_, i) => ({ t: Math.round((i + 0.5) * lengthMs / n), what: '' })) };
   }
@@ -27,7 +27,7 @@ export function plan({ bottom: dip = -1, takeoff = -1, top = -1, land = -1 }: Ju
     [mix(bottom, takeoff, 0.4), 'pushing up'], [mix(bottom, takeoff, 0.75), 'pushing up'], [takeoff, 'leaving the ground'],
     [mix(takeoff, top, 0.5), 'rising'], [top, 'top'], [mix(top, land, 0.4), 'coming down'], [mix(top, land, 0.75), 'just before landing'],
     [land, 'landing'], [land + 130, 'after landing'], [land + 300, 'after landing'], [land + 600, 'after landing'],
-  ] as [number, string][]).map(([t, what]) => ({ t: Math.round(Math.min(Math.max(t, 0), last)), what }));
+  ] as [number, string][]).filter(([t]) => t <= last + 40).map(([t, what]) => ({ t: Math.round(Math.min(Math.max(t, 0), last)), what }));
   return { measured: true, shots };
 }
 

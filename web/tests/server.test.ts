@@ -140,6 +140,9 @@ it('picks pictures around the measured jump, or spreads them out without times',
   expect(a.shots).toHaveLength(14);
   expect(a.shots.every((s, i) => i === 0 || s.t >= a.shots[i - 1].t)).toBe(true);
   expect(plan({ takeoff: 1170, top: 1400, land: 1680 }, 3400).shots[2].t).toBe(870); // No dip measured: just before take-off.
+  const short = plan({ bottom: 900, takeoff: 1170, top: 1400, land: 1680 }, 1600); // The film ends in the air: nothing is called a landing.
+  expect(short.measured).toBe(true);
+  expect(short.shots.at(-1)!.what).toBe('just before landing');
   const b = plan({ bottom: 900, takeoff: 1500, top: 1400, land: 1680 }, 3400);
   expect(b.measured).toBe(false);
   expect(b.shots).toHaveLength(14);
