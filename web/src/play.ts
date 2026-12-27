@@ -128,7 +128,9 @@ export class Play {
         if (s.lastJump) {
           this.replay = s.lastJump;
           this.until = this.now + STUCK_MS;
-          stage({ k: 'replay', jump: s.lastJump });
+          // The player stands still for a while first. The replay starts just before the dip.
+          const { frames, rep: { start } } = s.lastJump;
+          stage({ k: 'replay', jump: { ...s.lastJump, frames: frames.filter((f) => f.t >= start - 300) } });
           this.o.onJump?.(s.lastJump);
         }
       }

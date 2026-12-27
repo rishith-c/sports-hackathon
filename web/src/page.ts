@@ -44,7 +44,7 @@ const stage = new CourtStage($('stage'), (m: FromStage) => {
 });
 $('stage').querySelector('canvas')!.style.cssText += 'width:100%;height:100%';
 const show = (m: ToStage) => { if (court) stage.take(m); else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
-void stage.load(import.meta.env.DEV ? '/src/cloud/assets/' : './figure/').then(() => { court = true; waiting.forEach((m) => stage.take(m)); });
+void stage.load().then(() => { court = true; waiting.forEach((m) => stage.take(m)); });
 
 // The film of the last jump. It stays in this page until the player asks Astra about it.
 const film = new FilmKeeper();

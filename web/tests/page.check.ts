@@ -1,4 +1,4 @@
-import { chromium, type Browser } from 'playwright-core';
+import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
 /**
@@ -49,6 +49,15 @@ it.runIf(process.env.FILM)('tracks a person in a film and shows them in 3D', asy
   expect(errors).toEqual([]);
 }, 60000);
 
+/** How bright the 3D picture is, 0 to 255. A camera behind a wall gives 0. */
+const light = (page: Page) => page.evaluate(() => {
+  const { stage } = (window as any).somatic, o = document.createElement('canvas'), x = o.getContext('2d')!;
+  o.width = 32; o.height = 20;
+  stage.frame(performance.now());
+  x.drawImage(document.querySelector('#stage canvas') as HTMLCanvasElement, 0, 0, 32, 20);
+  return x.getImageData(0, 0, 32, 20).data.reduce((sum, v, i) => (i % 4 === 3 ? sum : sum + v), 0) / (32 * 20 * 3);
+});
+
 it('plays a whole jump game with the made-up player, from the goal to the stars', async () => {
   const { page, errors, shot } = await open('?practice');
   await page.waitForSelector('#screens form');
@@ -67,16 +76,19 @@ it('plays a whole jump game with the made-up player, from the goal to the stars'
   await shot('play-ready');
   const seen: string[] = [];
   let pictures = 0;
+  let darkest = 255;
   for (const stop = Date.now() + 150_000; Date.now() < stop;) {
+    darkest = Math.min(darkest, await light(page));
     const now = await phase();
     if (now !== seen.at(-1)) { seen.push(now); if (now.includes('true') && pictures < 2) { await page.waitForTimeout(2200); await shot(`play-replay-${pictures++}`); } }
     if (now.startsWith('result false')) break;
     await page.waitForTimeout(150);
   }
-  console.log(seen.join(' | '), errors);
+  console.log(seen.join(' | '), 'darkest', darkest, errors);
   await page.waitForTimeout(500);
   await shot('play-result');
   expect(seen.at(-1)).toMatch(/^result false/);
+  expect(darkest).toBeGreaterThan(20);
   expect(await page.textContent('#controls')).toContain('made-up player');
   expect(await page.evaluate(() => localStorage.getItem('somatic.progress'))).toBeNull();
   expect(errors).toEqual([]);
