@@ -11,7 +11,7 @@ import farMap from './assets/figure-far.json';
 import nearMap from './assets/figure.json';
 import { cut, dress, finish, signal, type Part } from './finish';
 import { loadGear, type Gear } from './gear';
-import { Human } from './human';
+import { Human, setSortBounds } from './human';
 
 /** `only` names the choice a piece belongs to: a visor, or the body's own slim shoe. Empty is always there. */
 type Made = { look: Part; only: string; geometry: THREE.BufferGeometry }[];
@@ -113,26 +113,29 @@ export class Figure implements BodyView {
       this.group.add(m);
     }
     for (const m of gear.meshes(skeleton, still)) this.group.add(m);
+    for (const m of this.group.children) if (m instanceof THREE.SkinnedMesh) setSortBounds(m);
   }
 
   pose(f: PoseFrame, heat: Heat) {
-    this.rig.pose(f, heat); this.human.pose(f, heat);
+    this.rig.pose(f, heat); this.human.pose(f, heat); this.seen = this.human.on;
     if (this.still === undefined) signal.wrong.value = Math.max(heat.knee, heat.hip, heat.elbow, heat.hand);
   }
   /** Puts on the look the player chose. */
   wear(a: Avatar) {
     dress(a); shape(this.parts, a.build); this.gear.wear(a);
     for (const m of this.group.children) if (m.userData.only) m.visible = m.userData.only === a.visor || m.userData.only === a.shoes;
-    if (a.body !== this.now) { this.now = a.body; this.turned = true; }
     this.human.wear(a);
   }
-  private now: Avatar['body'] = 'machine'; private turned = false; private lined = false;
+  /** Whether the human was on show when the body was last posed, and whether the line now running changes that. */
+  private seen = false; private turned = false; private lined = false;
   /**
-   * A line of light on the body at `y`, a height in the world. When wear() has just given it the other body, the new one is
-   * below the line and the old one above. Null ends it. `glow` is how bright the line is. Wait for human.prepare() first.
+   * A line of light on the body at `y`, a height in the world. When it has just been given the other body, the new one is
+   * below the line and the old one above. Null ends it. `glow` is how bright the line is. Call it
+   * in the frame of the change, before the body is posed again, and wait for human.prepare() first.
    */
   change(y: number | null, glow = 1) {
-    const on = y !== null, both = this.human.share(on && this.turned), side = !both ? 0 : this.human.on ? 1 : -1;
+    const on = y !== null; if (on && this.human.on !== this.seen) this.turned = true;
+    const both = this.human.share(on && this.turned), side = !both ? 0 : this.human.on ? 1 : -1;
     if (on !== this.lined) this.group.traverse((o) => { if (o instanceof THREE.SkinnedMesh) cutting(o.material as THREE.Material, on); });
     this.lined = on;
     if (on) { cut.human.value.set(y, side, glow); cut.machine.value.set(y, -side, glow); } else this.turned = false;

@@ -205,7 +205,7 @@ function platform() {
   const g = new THREE.Group(), glow = { color: { value: new THREE.Color('#fff') }, power: { value: 1 } }, made: { dispose(): void }[] = [];
   const add = (geo: THREE.BufferGeometry, m: THREE.Material, y = 0) => { const o = new THREE.Mesh(geo, m); o.position.y = y; g.add(o); made.push(geo, m); return o; };
   // Dark satin top with fine lines cut in, like a dial, so a turn can be seen.
-  const c = document.createElement('canvas'), n = c.width = c.height = 2048, x = c.getContext('2d')!;
+  const c = document.createElement('canvas'), n = c.width = c.height = 1024, x = c.getContext('2d')!;
   x.fillStyle = '#0d0e10'; x.fillRect(0, 0, n, n); x.translate(n / 2, n / 2);
   for (let i = 0; i < 120; i++) { const long = i % 10 === 0; x.save(); x.rotate((i / 120) * Math.PI * 2); x.fillStyle = long ? '#cebfad' : 'rgb(206 191 173 / .42)'; x.fillRect(n * 0.425, long ? -2.6 : -1.5, n * (long ? 0.03 : 0.016), long ? 5.2 : 3); x.restore(); }
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; made.push(map);
@@ -226,20 +226,20 @@ function platform() {
 
 /** Takes light away behind the athlete, so the room falls back and the metal stands out. */
 function shade() {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(14, 6.4).translate(0, 3.2, 0), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'varying vec2 at; void main() { at = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: 'varying vec2 at; void main() { gl_FragColor = vec4(.004, .0045, .006, .56 * smoothstep(0., 1.2, at.y) * (1. - smoothstep(4., 7., abs(at.x)))); }' }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(14, 6.4).translate(0, 3.2, 0), new THREE.ShaderMaterial({ uniforms: { power: { value: 0.56 } }, transparent: true, depthWrite: false, vertexShader: 'varying vec2 at; void main() { at = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: 'uniform float power; varying vec2 at; void main() { gl_FragColor = vec4(.004, .0045, .006, power * smoothstep(0., 1.2, at.y) * (1. - smoothstep(4., 7., abs(at.x)))); }' }));
   m.renderOrder = 1; return m;
 }
 
-/** A ring of light that rises round the athlete: a bright edge, and a faint curtain hanging from it. */
+/** A ring of light that rises round the athlete: a bright edge, and a faint curtain hanging from it. White light does not show on white paper, so there it has a soft shadow round it. */
 const ROUND = 0.5, CURTAIN = 0.34;
 /** Seconds for one body to turn into the other. */
 const TURN = 1.2;
 function halo() {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(ROUND, ROUND, CURTAIN + 0.08, 160, 1, true).translate(0, (0.12 - CURTAIN) / 2, 0), new THREE.ShaderMaterial({
-    uniforms: { color: { value: new THREE.Color('#fff') }, power: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { color: { value: new THREE.Color('#fff') }, power: { value: 0 }, paper: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
     vertexShader: 'varying float y; varying float side; void main() { y = position.y; vec4 at = modelViewMatrix * vec4(position, 1.); side = abs(dot(normalize(normalMatrix * vec3(position.x, 0., position.z)), normalize(at.xyz))); gl_Position = projectionMatrix * at; }',
-    fragmentShader: 'uniform vec3 color; uniform float power; varying float y; varying float side; void main() { float w = max(.0026, fwidth(y) * 1.1), d = abs(y); vec3 c = mix(color, vec3(1.), .6) * exp(-d * d / (w * w)) * 5. + color * (exp(-d * 70.) * .5 + (y < 0. ? .1 * smoothstep(0., .8, side) * exp(y * 11.) : 0.)); gl_FragColor = vec4(c * power, 1.); }',
+    fragmentShader: 'uniform vec3 color; uniform float power, paper; varying float y; varying float side; void main() { float w = max(.0026, fwidth(y) * 1.1), d = abs(y); vec3 c = mix(color, vec3(1.), .6) * exp(-d * d / (w * w)) * 5. + color * (exp(-d * 70.) * .5 + (y < 0. ? .1 * smoothstep(0., .8, side) * exp(y * 11.) : 0.)); gl_FragColor = vec4(c * power, paper * power * .5 * exp(-d * 48.)); }',
   }));
   m.renderOrder = 3; m.frustumCulled = false; return m;
 }
@@ -255,8 +255,9 @@ export class Locker implements View {
   private table = new Turntable();
   private stand: ReturnType<typeof platform> | null = null;
   private contact: Contact | null = null;
-  private dim: THREE.Mesh | null = null;
-  private lamp = new THREE.PointLight('#fff', 0, 1.6, 1.6);
+  private dim: ReturnType<typeof shade> | null = null;
+  /** 1 in a bright studio, 0 in the dark gym. */
+  private paper = 0;
   private off: (() => void)[] = [];
   private lines: Lines | null = null;
   /** The body on show, and the moment one body turns into the other: seconds since the line left the platform. */
@@ -316,13 +317,27 @@ export class Locker implements View {
   /** One still picture of him, upright, for a file on this Mac. */
   private async picture(): Promise<Blob | null> {
     const c = this.cast; if (!c) return null;
-    const { renderer: r, composer: k } = c, was = r.getPixelRatio(), fine = Math.max(was, 2);
-    this.edge!.group.visible = false; for (const h of this.halos) h.visible = false;
-    r.setPixelRatio(fine); k.setPixelRatio(fine); k.render();
-    const from = r.domElement, h = from.height, w = Math.round(h * 0.8), to = document.createElement('canvas'), g = to.getContext('2d')!, mid = (tip.set(SPOT.x, 1, SPOT.z).project(c.camera).x * 0.5 + 0.5) * from.width;
-    to.width = w; to.height = h; g.drawImage(from, clamp(mid - w / 2, 0, from.width - w), 0, w, h, 0, 0, w, h);
-    r.setPixelRatio(was); k.setPixelRatio(was); k.render();
-    g.fillStyle = '#f4f1ec'; g.font = `650 ${Math.round(h * 0.024)}px -apple-system, "SF Pro Display", sans-serif`; g.fillText('Somatic', w * 0.055, h * 0.955);
+    // Capture at the current drawing size. A full 2x multisampled post-processing
+    // buffer per click used to thrash the GPU and could lose the WebGL context.
+    const { renderer: r, composer: k } = c;
+    if (r.getContext().isContextLost()) return null;
+    const from = r.domElement, h = from.height, w = Math.min(from.width, Math.round(h * 0.8));
+    if (!w || !h) return null;
+    const to = document.createElement('canvas'), g = to.getContext('2d');
+    if (!g) return null;
+    const mid = (tip.set(SPOT.x, 1, SPOT.z).project(c.camera).x * 0.5 + 0.5) * from.width;
+    const hide = [this.edge!.group, ...this.halos], before = hide.map(m => m.visible);
+    try {
+      for (const m of hide) m.visible = false;
+      k.render();
+      to.width = w; to.height = h;
+      g.drawImage(from, clamp(mid - w / 2, 0, from.width - w), 0, w, h, 0, 0, w, h);
+    } finally {
+      hide.forEach((m, i) => { m.visible = before[i]; });
+    }
+    // Dark words on a bright floor, light words on a dark one.
+    const under = g.getImageData(Math.round(w * 0.05), Math.round(h * 0.93), Math.max(1, Math.round(w * 0.12)), Math.max(1, Math.round(h * 0.03))).data; let sum = 0; for (let i = 0; i < under.length; i += 4) sum += under[i] + under[i + 1] + under[i + 2];
+    g.fillStyle = sum / (under.length / 4) / 3 > 128 ? '#17181a' : '#f4f1ec'; g.font = `650 ${Math.round(h * 0.024)}px -apple-system, "SF Pro Display", sans-serif`; g.fillText('Somatic', w * 0.055, h * 0.955);
     return new Promise((done) => to.toBlob(done, 'image/png'));
   }
 
@@ -336,11 +351,15 @@ export class Locker implements View {
 
   enter(c: Cast) {
     this.stand = platform(); this.contact = new Contact(); this.contact.mesh.position.set(SPOT.x, TALL + 0.0006, SPOT.z); this.contact.mesh.scale.set(0.115, 1, 0.184);
-    this.stand.group.position.set(SPOT.x, 0, SPOT.z); this.dim = shade();
-    c.scene.add(this.stand.group, this.contact.mesh, this.dim, this.lamp);
+    this.stand.group.position.set(SPOT.x, 0, SPOT.z); this.dim = shade(); const wall = c.scene.background; this.paper = wall instanceof THREE.Color && wall.g > 0.4 ? 1 : 0;
+    c.scene.add(this.stand.group, this.contact.mesh, this.dim);
     // The human can be chosen once he is loaded, and never before.
     const man = this.man = c.hero.human, loaded = () => { if (this.man === man) canBeHuman(man.touch.size > 0); };
-    canBeHuman(man.touch.size > 0 && man.on); man.prepare(this.avatar ?? readAvatar({})).then(loaded, (e) => { console.error('No human yet', e); canBeHuman(false); }); this.human = man.on; this.turn = null;
+    canBeHuman(man.touch.size > 0);
+    man.prepare(this.avatar ?? readAvatar({})).then(loaded, () => {
+      if (this.man === man) canBeHuman(false, true);
+    });
+    this.human = man.on; this.turn = null;
     this.pieces = new Pieces(c.hero.group); this.morph = new Morph(c.hero.group);
     const done = (e: Event) => this.finish((e as CustomEvent<boolean>).detail); link.addEventListener('finish', done); link.picture = () => this.picture(); this.off.push(() => { link.removeEventListener('finish', done); link.picture = null; });
     this.edge = new Edge(c.hero.group); c.scene.add(this.edge.group);
@@ -373,10 +392,10 @@ export class Locker implements View {
     this.off.push(() => { h.style.cursor = css.cursor; h.style.touchAction = css.touch; });
   }
   leave(c: Cast) {
-    this.left0 = performance.now(); this.man = null; this.final = false; this.rise = null;
+    this.left0 = performance.now(); this.cast = null; this.man = null; this.final = false; this.rise = null;
     for (const f of this.off.splice(0)) f();
     if (this.stand) { c.scene.remove(this.stand.group); this.stand.dispose(); } if (this.contact) { c.scene.remove(this.contact.mesh); this.contact.mesh.geometry.dispose(); (this.contact.mesh.material as THREE.Material).dispose(); }
-    if (this.dim) { c.scene.remove(this.dim, this.lamp); this.dim.geometry.dispose(); (this.dim.material as THREE.Material).dispose(); }
+    if (this.dim) { c.scene.remove(this.dim); c.lamp.intensity = 0; this.dim.geometry.dispose(); this.dim.material.dispose(); }
     if (this.turn !== null) c.hero.change(null); this.turn = null;
     this.morph?.stop(); if (this.avatar) this.pieces?.stop(this.avatar); this.pieces = this.morph = null;
     if (this.edge) { c.scene.remove(this.edge.group); this.edge.dispose(); } this.edge = null; this.point = this.over = this.asked = null;
@@ -423,13 +442,14 @@ export class Locker implements View {
 
     // A new look runs up the body behind a ring of light that leaves the platform. Close up it only crosses what can be seen.
     const half = cam.tall.x * 0.56, low = Math.max(TALL - 0.02, cam.y.x - half), high = Math.min(TALL + 1.92, cam.y.x + half);
-    if (ring !== null) this.lines!.skip(); else this.lines!.step(dt, low, Math.max(high, low + 0.3));
+    if (ring !== null || dt > 0.03 || this.table.held) this.lines!.skip();
+    else this.lines!.step(dt, low, Math.max(high, low + 0.3));
     if (this.rise !== null && (this.rise += dt / 1.5) >= 1) this.rise = null;
     const runs = ring !== null ? [{ y: ring, u: this.turn! / TURN }] : this.rise !== null ? [{ y: TALL + 2.1 * step(this.rise, 0, 1), u: this.rise }] : this.lines!.lines;
-    this.halos.forEach((h, i) => { const l = runs[i]; h.visible = !!l; if (!l) return; h.position.set(SPOT.x, l.y, SPOT.z); h.material.uniforms.color.value.copy(s.glow.color.value); h.material.uniforms.power.value = Math.min(1, l.u * 9, (1 - l.u) * 7); });
-    this.lit += ((runs.length ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 14)); s.glow.power.value *= 1 - 0.55 * this.lit;
-    this.lamp.color.copy(s.glow.color.value); this.lamp.intensity = 0.22 * s.glow.power.value + 0.9 * this.lit;
-    this.lamp.position.set(SPOT.x + sx * 0.74, THREE.MathUtils.lerp(TALL + 0.1, runs[0]?.y ?? TALL + 0.1, this.lit), SPOT.z + cz * 0.74);
+    this.halos.forEach((h, i) => { const l = runs[i]; h.visible = !!l; if (!l) return; h.position.set(SPOT.x, l.y, SPOT.z); h.material.uniforms.color.value.copy(s.glow.color.value); h.material.uniforms.paper.value = this.paper; h.material.uniforms.power.value = Math.min(1, l.u * 9, (1 - l.u) * 7); });
+    this.lit += ((runs.length ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 14)); this.dim!.material.uniforms.power.value = this.paper ? 0.07 + 0.3 * this.lit : 0.56; s.glow.power.value *= 1 - 0.55 * this.lit;
+    c.lamp.color.copy(s.glow.color.value); c.lamp.intensity = 0.22 * s.glow.power.value + 0.9 * this.lit;
+    c.lamp.position.set(SPOT.x + sx * 0.74, THREE.MathUtils.lerp(TALL + 0.1, runs[0]?.y ?? TALL + 0.1, this.lit), SPOT.z + cz * 0.74);
     return { at: new V(SPOT.x, cam.y.x, SPOT.z), yaw: cam.yaw.x, rise: cam.rise.x, tall: cam.tall.x, wide: cam.wide.x };
   }
 
@@ -543,8 +563,9 @@ export class Album {
     c.position.set(Math.cos(round) * Math.cos(above), Math.sin(above), Math.sin(round) * Math.cos(above)).multiplyScalar(d).add(to); c.lookAt(to);
     this.stand(kind === 'shoes'); const stuff = kind in STUFF; this.figure.group.visible = !stuff; this.ball.visible = stuff;
     if (stuff) this.ball.material = this.stuff[kind as keyof typeof STUFF]!;
-    this.wear({ ...now, ...(kind === 'visor' && { head: 'none' }), [kind]: choice }); r.render(this.scene, c);
-    g.clearRect(0, 0, on.width, on.height); g.drawImage(r.domElement, 0, 0);
-    this.wear(now);
+    try {
+      this.wear({ ...now, ...(kind === 'visor' && { head: 'none' }), [kind]: choice }); r.render(this.scene, c);
+      g.clearRect(0, 0, on.width, on.height); g.drawImage(r.domElement, 0, 0);
+    } finally { this.wear(now); }
   }
 }

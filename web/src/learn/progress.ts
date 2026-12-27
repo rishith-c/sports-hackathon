@@ -24,6 +24,8 @@ const Saved = z.object({
   xpDay: Day,
   todayXp: count,
   lessons: z.record(z.string(), Record_),
+  /** Lessons the player left without a star. The next one is open all the same. */
+  skipped: z.array(z.string()).optional(),
 });
 export type Progress = z.infer<typeof Saved>;
 export type LessonRecord = z.infer<typeof Record_>;
@@ -83,17 +85,22 @@ export function todayOn(p: Progress, now: Date): { xp: number; goal: number; rea
 
 export const starsFor = (p: Progress, id: string): Stars => (p.lessons[id]?.stars ?? 0) as Stars;
 
-/** A lesson opens when every required lesson before it has at least one star. */
+const passed = (p: Progress, id: string) => starsFor(p, id) > 0 || !!p.skipped?.includes(id);
+
+/** Leaves this lesson behind: nothing is earned, and the next one opens. */
+export const passOver = (p: Progress, id: string): Progress => (passed(p, id) ? p : { ...p, skipped: [...(p.skipped ?? []), id] });
+
+/** A lesson opens when every required lesson before it has at least one star, or was skipped. */
 export function statusOf(p: Progress, id: string, lessons: Lesson[] = LESSONS): LessonStatus {
   const at = lessons.findIndex((l) => l.id === id);
   if (at < 0) return 'locked';
   if (starsFor(p, id) > 0) return 'done';
-  return lessons.slice(0, at).every((l) => l.optional || starsFor(p, l.id) > 0) ? 'open' : 'locked';
+  return lessons.slice(0, at).every((l) => l.optional || passed(p, l.id)) ? 'open' : 'locked';
 }
 
-/** The lesson to point the player at: the first required one that is not done. Null when the path is finished. */
+/** The lesson to point the player at: the first required one that is not done, and skipped ones last. Null when the path is finished. */
 export function currentLesson(p: Progress, lessons: Lesson[] = LESSONS): Lesson | null {
-  return lessons.find((l) => !l.optional && starsFor(p, l.id) === 0) ?? null;
+  return lessons.find((l) => !l.optional && !passed(p, l.id)) ?? lessons.find((l) => !l.optional && starsFor(p, l.id) === 0) ?? null;
 }
 
 const met = (rule: Rule, value: number) => (rule.is === 'atMost' ? value <= rule.value : value >= rule.value);

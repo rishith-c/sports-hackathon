@@ -151,8 +151,11 @@ export function startScreen(host: HTMLElement, on: StartOn): { draw(s: StartStat
   }
   const outside = () => { if (flow.given.heightCm == null && (metric.input.checked ? cm.value : feet.value)) write(said, `Somatic measures people from ${spell(LEAST)} to ${spell(MOST)}.`); };
   cm.oninput = () => tall(readCm(cm.value), true);
-  feet.oninput = inches.oninput = () => tall(feet.value.trim() ? fromFeet(Number(feet.value), Number(inches.value || 0)) : null, true);
-  cm.onchange = feet.onchange = inches.onchange = outside;
+  const inFt = () => tall(feet.value.trim() ? fromFeet(Number(feet.value), Number(inches.value || 0)) : null, true);
+  // One digit is all the feet there are: on to the inches.
+  feet.oninput = () => { inFt(); if (/[3-7]/.test(feet.value)) { inches.focus(); inches.select(); } };
+  inches.oninput = inFt;
+  cm.onchange = inches.onchange = outside;
   slide.oninput = () => tall(Number(slide.value));
   metric.input.onchange = foot.input.onchange = units;
 
@@ -168,7 +171,7 @@ export function startScreen(host: HTMLElement, on: StartOn): { draw(s: StartStat
   };
   const levels = three('level', [['new', 'Just starting', 'I do little or no training'], ['regular', 'Regular', 'I train most weeks'], ['athlete', 'Athlete', 'I train hard, or compete']]);
   const times = three('minutes', [[5, '5 minutes', `About ${LESSONS[5]}`], [10, '10 minutes', `About ${LESSONS[10]}`], [15, '15 minutes', `About ${LESSONS[15]}`]]);
-  const cameras = three('camera', [['iphone', 'iPhone', 'Sharpest. Locked and near this Mac, it connects by itself'], ['mac', 'Mac camera', 'Already here'], ['practice', 'Practice first', 'A made-up player, no camera']], stand);
+  const cameras = three('camera', [['iphone', 'iPhone', 'Sharpest. Lock it and it connects by itself'], ['mac', 'Mac camera', 'Already here'], ['practice', 'Practice first', 'A made-up player, no camera']], stand);
   stand('iphone');
   const group = (label: string, cls: string, all: { label: HTMLElement }[]) => { const g = el('div', cls, ...all.map((c) => c.label)); g.setAttribute('role', 'radiogroup'); g.setAttribute('aria-label', label); return g; };
   const lead = (text: string) => el('p', 'st-lead', text);
@@ -182,7 +185,7 @@ export function startScreen(host: HTMLElement, on: StartOn): { draw(s: StartStat
       el('div', 'st-tall', el('div', 'st-row', inCm, inFeet, group('Unit', 'st-units', [metric, foot])), slide, el('div', 'st-ends', low, high))),
     page('How good are you now?', lead('This sets how hard your first lessons are.'), group('How good you are', 'st-picks', levels)),
     page('How long do you have each day?', lead('This is your goal for each day.'), group('Minutes a day', 'st-picks', times)),
-    page('Which camera should watch you?', group('Camera', 'st-picks', cameras), el('div', 'st-stand', place, where)),
+    page('Which camera?', group('Camera', 'st-picks', cameras), el('div', 'st-stand', place, where)),
     page(title, about, list),
   ];
   for (const p of pages) p.firstElementChild!.setAttribute('tabindex', '-1');

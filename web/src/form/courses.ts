@@ -3,7 +3,7 @@ import { SKILLS } from './skills';
 import type { FormLesson, Skill, Stat } from './types';
 
 /** The path of every skill: one thing at a time, then all of it. Limits start wide and get tighter. */
-const ATTEMPTS: Record<Skill['group'], number> = { Shooting: 5, Throwing: 5, Jumps: 3, Strength: 5 };
+const ATTEMPTS: Record<Skill['group'], number> = { Shooting: 5, Handles: 3, Throwing: 5, Jumps: 3, Strength: 5 };
 
 /** Moves the limits of a stat by a share of the good range. Wider is easier. An end that is open stays open. */
 function ease(s: Stat, by: number): Stat {
@@ -14,7 +14,7 @@ function ease(s: Stat, by: number): Stat {
   return { ...s, good: [s.low ? round(a - step * by) : a, s.high ? round(b + step * by) : b] };
 }
 
-function make(skill: Skill, n: number, title: string, teaches: string, how: string[], stats: Stat[], o: { pro?: 'klay' | 'ray'; xp?: number } = {}): FormLesson {
+function make(skill: Skill, n: number, title: string, teaches: string, how: string[], stats: Stat[], o: { pro?: string; xp?: number } = {}): FormLesson {
   const sum = stats.reduce((a, s) => a + s.points, 0) || 1, attempts = skill.stats.length && skill.noun[0] === 'hold' ? 1 : ATTEMPTS[skill.group];
   let left = 100;
   const shared = stats.map((s, i) => { const points = i === stats.length - 1 ? left : Math.round((s.points / sum) * 100); left -= points; return { ...s, points }; });

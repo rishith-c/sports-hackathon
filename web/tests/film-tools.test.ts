@@ -19,13 +19,16 @@ vi.mock('../src/camera', () => ({
     stop() { this.stopped++; }
   },
 }));
-const track = vi.hoisted(() => ({ next: null as null | ((t: number, whole?: boolean) => unknown), closed: 0, resets: 0, reads: [] as [number, boolean | undefined][] }));
+const track = vi.hoisted(() => ({ loading: null as Promise<void> | null, next: null as null | ((t: number, whole?: boolean) => unknown), closed: 0, resets: 0, reads: [] as [number, boolean | undefined][] }));
 vi.mock('../src/app/track', () => ({
   delegateFor: () => 'GPU',
-  openBody: async () => ({
-    read: (_v: unknown, t: number, whole?: boolean) => { track.reads.push([t, whole]); return track.next!(t, whole); },
-    reset: () => { track.resets++; }, close: () => { track.closed++; },
-  }),
+  openBody: async () => {
+    await track.loading;
+    return {
+      read: (_v: unknown, t: number, whole?: boolean) => { track.reads.push([t, whole]); return track.next!(t, whole); },
+      reset: () => { track.resets++; }, close: () => { track.closed++; },
+    };
+  },
 }));
 
 class Video extends EventTarget {
@@ -37,24 +40,27 @@ class Video extends EventTarget {
   removeAttribute() {} load() {} remove() { this.gone = true; }
 }
 const film = { long: 1, real: 1, broken: false };
+/** What the browser answers when the page asks for the camera, or '' for yes. */
+let refused = '';
 let videos: Video[] = [], links: string[] = [], revoked: string[] = [];
 const { film: tools } = await import('../src/form/film');
 const seen = (s: Partial<Seen>): Seen => ({ framing: { confidence: 0.9 }, hidden: [], ...s });
 const settle = () => new Promise((done) => setTimeout(done, 5));
 
 beforeEach(() => {
+  refused = '';
   Object.assign(film, { long: 1, real: 1, broken: false }); videos = []; links = []; revoked = []; dev.all.length = 0;
-  Object.assign(track, { next: (t: number) => seen({ frame: body(t) }), closed: 0, resets: 0, reads: [] });
+  Object.assign(track, { loading: null, next: (t: number) => seen({ frame: body(t) }), closed: 0, resets: 0, reads: [] });
   vi.stubGlobal('document', { createElement: () => { const v = new Video(); videos.push(v); return v; }, body: { append() {} } });
-  vi.stubGlobal('navigator', { userAgent: 'Chrome/1' });
+  vi.stubGlobal('navigator', { userAgent: 'Chrome/1', mediaDevices: { getUserMedia: async () => { if (refused) throw new DOMException('', refused); return { getTracks: () => [{ stop() {} }] }; } } });
   vi.spyOn(URL, 'createObjectURL').mockImplementation(() => { links.push(`blob:${links.length}`); return links.at(-1)!; });
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation((u) => { revoked.push(u); });
 });
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('the camera', () => {
   async function start() {
-    const opening = tools.open(), device = dev.all[0];
+    const opening = tools.open(); await settle(); const device = dev.all[0];
     device.change(state({ phase: 'starting', current: null })); device.change(state({}));
     const camera = await opening; await settle();
     return { camera, device };
@@ -66,13 +72,72 @@ describe('the camera', () => {
     expect(camera.busy!()).toBe(false);
     void camera.use!('b'); expect(device.chosen).toEqual(['b']); expect(camera.busy!()).toBe(true);
   });
-  it('says no when the camera is blocked, missing or the tracker fails, and switches everything off', async () => {
-    for (const phase of ['blocked', 'none'] as const) {
-      const opening = tools.open(); dev.all.at(-1)!.change(state({ phase, current: null }));
+  it('waits for the first picture even when cached camera settings let start finish early', async () => {
+    vi.useFakeTimers();
+    const opening = tools.open();
+    await vi.advanceTimersByTimeAsync(1);
+    const device = dev.all[0];
+    device.settled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(device.stopped).toBe(0);
+    device.change(state({}));
+    const camera = await opening;
+    expect(camera.busy!()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    camera.close();
+  });
+  it('reports a tracker failure even after live video has arrived', async () => {
+    vi.useFakeTimers();
+    let reject!: (e: Error) => void;
+    track.loading = new Promise((_, fail) => { reject = fail; });
+    const opening = tools.open();
+    await vi.advanceTimersByTimeAsync(1);
+    const device = dev.all[0];
+    device.change(state({})); device.settled();
+    await vi.advanceTimersByTimeAsync(250);
+    reject(new Error('model download failed'));
+    await expect(opening).rejects.toThrow('Body tracking');
+    expect(device.stopped).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('closes a late tracker after camera startup failed', async () => {
+    vi.useFakeTimers();
+    let finish!: () => void;
+    track.loading = new Promise((done) => { finish = done; });
+    const opening = tools.open();
+    await vi.advanceTimersByTimeAsync(1);
+    const device = dev.all[0];
+    device.failed(new Error('camera unavailable'));
+    await expect(opening).rejects.toThrow('camera unavailable');
+    finish();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(track.closed).toBe(1);
+    expect(device.stopped).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('says no when the camera is blocked, missing or lost before startup, and switches everything off', async () => {
+    for (const phase of ['blocked', 'none', 'lost'] as const) {
+      const opening = tools.open(); opening.catch(() => {}); await settle(); dev.all.at(-1)!.change(state({ phase, current: null }));
       await expect(opening).rejects.toThrow(); expect(dev.all.at(-1)!.stopped).toBe(1);
     }
-    const quiet = tools.open(); dev.all.at(-1)!.settled();
-    await expect(quiet).rejects.toThrow('No picture');
+    expect(track.closed).toBe(3);
+  });
+  it('times out a camera that never delivers a picture and releases the tracker', async () => {
+    vi.useFakeTimers();
+    const quiet = tools.open();
+    const failed = expect(quiet).rejects.toThrow('No picture');
+    await vi.advanceTimersByTimeAsync(1);
+    dev.all[0].settled();
+    await vi.advanceTimersByTimeAsync(30_000);
+    await failed;
+    expect(track.closed).toBe(1);
+    expect(dev.all[0].stopped).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('tells the player what to do when the browser refuses the camera, before anything else opens', async () => {
+    refused = 'NotAllowedError'; await expect(tools.open()).rejects.toThrow('not allowed yet');
+    refused = 'NotFoundError'; await expect(tools.open()).rejects.toThrow('No camera found');
+    expect(dev.all).toHaveLength(0);
   });
   it('starts the film clock at 0 and keeps only bodies that were filmed after that', async () => {
     const { camera, device } = await start(), told: (PoseFrame | null)[] = [];
@@ -98,7 +163,7 @@ describe('the camera', () => {
     device.change(state({ current: { id: 'b', label: 'FaceTime HD' } })); device.frame(performance.now() + 50);
     expect(track.resets).toBe(2);
   });
-  it('can be closed twice, also before the tracker is ready', async () => {
+  it('can be closed twice', async () => {
     const { camera, device } = await start();
     camera.close(); camera.close();
     expect(device.stopped).toBe(1); expect(track.closed).toBe(1);

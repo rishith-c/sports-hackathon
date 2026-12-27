@@ -25,7 +25,7 @@ Body tracking and measuring run in the page. Your film stays there until you ask
 - [MediaPipe](https://github.com/google-ai-edge/mediapipe) (Apache 2.0): body tracking from the camera.
 - [airpods-lab](https://github.com/lahirumaramba/airpods-lab) (MIT): the AirPods bridge, copied without changes.
 - [Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M) and [kokoro-js](https://github.com/hexgrad/kokoro) (Apache 2.0): the coach's voice.
-- [Human Base Meshes](https://www.blender.org/download/demo-files/) by Blender Studio (CC0): the start of our human bodies and the crowd. The scripts in `web/src/game/blender/` turn them into our players.
+- [Human Base Meshes](https://www.blender.org/download/demo-files/) by Blender Studio (CC0): our human bodies, the players in the library and the crowd start from these. The scripts in `web/src/game/blender/` turn them into our players.
 - [MakeHuman](http://www.makehumancommunity.org) and MPFB (assets CC0): the eight people. More in [web/public/people/LICENSE.md](web/public/people/LICENSE.md).
 - [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu): the coach's 28 movements. The database was created with funding from NSF EIA-0196217.
 - [Saira](https://fonts.google.com/specimen/Saira) (SIL Open Font License): numbers on shirts and screens.

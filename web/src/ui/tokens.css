@@ -1,17 +1,17 @@
-/* One look for the whole app. White is the look: white glass in a bright studio, dark words, one orange for the thing to do now.
+/* One look for the whole app. White is the look: one bright 3D world, and very little on it, in black and white. Colour lives only in the world: the board he stands at, the line of a jump.
    ?dark shows the first look, dark glass in the gym. Colours are only written here: every screen uses these names. */
 html:root {
-  --fore: 23 24 26; --ground: 255 255 255; --ti: 107 90 70;
-  --text: #17181a; --soft: #4f4c47; --strong: #37352f; --faint: #5f5b54; --titanium: #6b5a46; --on-titanium: #fff; --on-text: #fff;
-  --orange: #ff7a1f; --orange-ink: #a03f00; --on-orange: #1c0e04; --page: #f6f4f0; --solid: #fff; --shade: 70 56 40;
-  --glass: rgb(255 255 255 / .68); --glass-deep: rgb(255 255 255 / .82); --lift: rgb(23 24 26 / .06); --lift-more: rgb(23 24 26 / .11); --hair: rgb(23 24 26 / .12);
-  --blur: blur(30px) saturate(1.7) brightness(1.06);
-  --edge-light: inset 0 1px 0 rgb(255 255 255 / .95), inset 0 0 0 1px rgb(255 255 255 / .6), 0 1px 2px rgb(var(--shade) / .06), 0 28px 70px -24px rgb(var(--shade) / .28);
+  --fore: 20 20 20; --ground: 255 255 255; --ti: 20 20 20;
+  --text: #141414; --soft: #5e5e5d; --strong: #343433; --faint: #6e6e6c; --titanium: #343433; --on-titanium: #fff; --on-text: #fff;
+  --orange: #141414; --orange-ink: #141414; --on-orange: #fff; --page: #f6f6f5; --solid: #fff; --shade: 0 0 0;
+  --glass: rgb(255 255 255 / .74); --glass-deep: rgb(255 255 255 / .9); --lift: rgb(0 0 0 / .045); --lift-more: rgb(0 0 0 / .08); --hair: rgb(0 0 0 / .08);
+  --blur: blur(28px) saturate(1.5);
+  --edge-light: inset 0 0 0 1px rgb(0 0 0 / .07), 0 1px 2px rgb(0 0 0 / .05), 0 12px 36px -8px rgb(0 0 0 / .1);
 }
 html:root[data-look=dark] {
   --fore: 244 241 236; --ground: 10 11 12; --ti: 206 191 173;
   --text: #f4f1ec; --soft: #a9a59d; --strong: #d5d0c7; --faint: #98948c; --titanium: #cebfad; --on-titanium: #16130f; --on-text: #131416;
-  --orange-ink: #ff7a1f; --page: #0d0e10; --solid: #2a2c30; --shade: 0 0 0;
+  --orange: #ff7a1f; --on-orange: #1c0e04; --orange-ink: #ff7a1f; --page: #0d0e10; --solid: #2a2c30; --shade: 0 0 0;
   --glass: rgb(14 15 17 / .72); --glass-deep: rgb(10 11 12 / .88); --lift: rgb(244 241 236 / .08); --lift-more: rgb(244 241 236 / .15); --hair: rgb(206 191 173 / .22);
   --blur: blur(26px) saturate(1.25); --edge-light: none;
 }
@@ -26,7 +26,7 @@ body:has(.so) { background: var(--page); }
 /* With no weight of their own, because the built page may load this file after a screen's own styles. */
 :where(.so *), :where(.so *)::before { box-sizing: border-box; margin: 0; padding: 0; }
 .so [hidden] { display: none !important; }
-:where(.so) button, :where(.so) input { font: inherit; color: inherit; background: none; border: 0; }
+:where(.so) button, :where(.so) input { padding: 0; font: inherit; color: inherit; background: none; border: 0; }
 :where(.so) button { cursor: pointer; }
 .so :focus-visible { outline: 2.5px solid var(--titanium); outline-offset: 3px; }
 :where(.so-glass) { background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--edge-light); border-radius: var(--r-l); }
@@ -34,8 +34,8 @@ body:has(.so) { background: var(--page); }
 html:root.so-light { --glass: rgb(var(--ground) / .9); --glass-deep: rgb(var(--ground) / .96); }
 .so-light .so, .so-light .so * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 /* The one main action on a screen. */
-.so .so-go { display: inline-flex; align-items: center; justify-content: center; gap: 12px; height: 64px; padding: 0 32px; border-radius: 32px; background: var(--orange); color: var(--on-orange); font-size: 21px; font-weight: 650; transition: transform .35s var(--spring), background .2s; }
-.so .so-go:hover { background: #ff8c3d; transform: scale(1.025); }
+.so .so-go { display: inline-flex; align-items: center; justify-content: center; gap: 12px; height: 56px; padding: 0 30px; border-radius: 28px; background: var(--orange); color: var(--on-orange); font-size: 19px; font-weight: 550; transition: transform .35s var(--spring), opacity .15s; }
+.so .so-go:hover { opacity: .86; }
 .so .so-go:active { transform: scale(.965); transition-duration: .09s; }
 /* Every other action. */
 .so .so-quiet { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 48px; padding: 0 20px; border-radius: 24px; background: var(--lift); font-size: 17px; font-weight: 550; transition: transform .35s var(--spring), background .2s; }

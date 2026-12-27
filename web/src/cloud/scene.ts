@@ -16,6 +16,9 @@ import { gym, mood, type Mood, Strip } from './gym';
 import { madeUpJump, move } from './moves';
 import { Pace } from './pace';
 
+/** The bright studio, or the dark gym with ?dark. index.html decides before anything is drawn. */
+const WHITE = globalThis.document?.documentElement.dataset.look !== 'dark';
+
 /** How far the camera can go in Mario's gym, in metres. His walls are at about 8.5 and 7.5. */
 const WALL = { x: 7.8, z: 7 };
 const FOV = 30;
@@ -27,7 +30,7 @@ type Moment = Extract<FromStage, { k: 'moment' }>['at'];
 export interface Shot { at: THREE.Vector3; yaw: number; rise: number; tall: number; wide: number }
 
 /** What a view may use: the gym, the player's athlete and, when the camera sees one, the player's own body. */
-export interface Cast { scene: THREE.Scene; camera: THREE.PerspectiveCamera; hero: Figure; host: HTMLElement; live: PoseFrame | null; pose(f: PoseFrame): void; renderer: THREE.WebGLRenderer; composer: EffectComposer }
+export interface Cast { scene: THREE.Scene; camera: THREE.PerspectiveCamera; hero: Figure; host: HTMLElement; live: PoseFrame | null; pose(f: PoseFrame): void; renderer: THREE.WebGLRenderer; composer: EffectComposer; /** A small lamp for the view to place and dim. Dark when the view leaves. */ lamp: THREE.PointLight }
 /** A part of the app that takes over the athlete and the camera, like the lesson path or the locker. */
 export interface View { /** The light of the gym while this view is on. */ mood?: Mood; enter?(c: Cast): void; frame(dt: number, c: Cast): Shot; leave?(c: Cast): void }
 
@@ -76,6 +79,8 @@ export class CourtStage {
   private edge = new THREE.DirectionalLight('#ffd2a1', 1.5);
   /** Sits by the camera, so the face is never in the dark. */
   private fill = new THREE.DirectionalLight('#dfe6ff', 0.7);
+  /** Always in the scene, also when it is dark: one lamp more or less would make every surface build its shader again. */
+  private lamp = new THREE.PointLight('#fff', 0, 1.6, 1.6);
   private strip!: Strip;
   private hero!: Figure;
   private stills: Figure[] = [];
@@ -107,10 +112,11 @@ export class CourtStage {
 
   constructor(private host: HTMLElement, private say: (m: FromStage) => void) {
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
+    // The white studio is paper: its colours are worked out for this curve. The gym is a film.
+    r.toneMapping = WHITE ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping; r.toneMappingExposure = WHITE ? 1 : 1.05;
     r.shadowMap.enabled = true;
-    host.appendChild(r.domElement); r.domElement.style.background = '#0d0e10';
-    this.scene.background = new THREE.Color('#0d0e10');
+    host.appendChild(r.domElement); r.domElement.style.background = WHITE ? '#f3f1ed' : '#0d0e10';
+    this.scene.background = new THREE.Color(WHITE ? '#f3f1ed' : '#0d0e10');
     const s = this.sun;
     s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.radius = 5; s.shadow.bias = -0.0004; s.shadow.normalBias = 0.012;
     Object.assign(s.shadow.camera, { left: -2.6, right: 2.6, top: 2.6, bottom: -2.4, near: 1, far: 11 });
@@ -118,7 +124,7 @@ export class CourtStage {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 1, 16).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: '#ff7a1f', roughness: 0.4 }));
     const cap = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.012, 0.34), post.material);
     this.pole.add(post, cap); this.pole.visible = false;
-    this.scene.add(s, s.target, this.edge, this.edge.target, this.fill, this.fill.target, this.pole);
+    this.scene.add(s, s.target, this.edge, this.edge.target, this.fill, this.fill.target, this.lamp, this.pole);
     const c = this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
     c.addPass(new RenderPass(this.scene, this.camera));
     c.addPass(this.glow = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.55, 3.2));
@@ -129,7 +135,7 @@ export class CourtStage {
   }
 
   async load() {
-    [this.hero] = await Promise.all([Figure.load(), gym(this.renderer, this.scene)]);
+    [this.hero] = await Promise.all([Figure.load(), WHITE ? import('./studio').then((m) => m.studio(this.renderer, this.scene)) : gym(this.renderer, this.scene)]);
     this.dress();
     this.feet.set(this.hero, new Ground(this.hero));
     this.strip = new Strip(this.renderer.capabilities.getMaxAnisotropy());
@@ -142,14 +148,14 @@ export class CourtStage {
   /** The still copies a replay leaves behind. Nobody needs them before the first jump, so they come after the first picture. */
   private async copies() {
     const n = 5, made = await Promise.all(Array.from({ length: n }, (_, i) => Figure.load(1 - i / n)));
-    for (const s of made) { s.group.visible = false; if (this.worn) s.wear(this.worn); this.feet.set(s, new Ground(s)); this.scene.add(s.group); }
+    for (const s of made) { s.group.visible = false; if (this.worn && this.view?.mood !== 'locker') s.wear(this.worn); this.feet.set(s, new Ground(s)); this.scene.add(s.group); }
     this.stills = made;
   }
 
   private cast(dt: number): Cast {
     const live = this.live && performance.now() - this.live.at < 700 ? this.ease(this.live.f, dt) : null;
     if (!live) this.eased = null;
-    return { scene: this.scene, camera: this.camera, hero: this.hero, host: this.host, live, pose: (f) => this.pose(this.hero, f, COLD), renderer: this.renderer, composer: this.composer };
+    return { scene: this.scene, camera: this.camera, hero: this.hero, host: this.host, live, pose: (f) => this.pose(this.hero, f, COLD), renderer: this.renderer, composer: this.composer, lamp: this.lamp };
   }
 
   /** Hands the athlete and the camera to a view, or takes them back with null. Call it after load(). */
@@ -163,38 +169,33 @@ export class CourtStage {
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity(); this.hero.group.visible = true;
     mood(v ? v.mood ?? 'home' : LIGHT[this.name]);
     v?.enter?.(this.cast(0));
-    if (v?.mood === 'locker') void this.fine();
+    // Keep the same rig throughout editing. A second async model can replace
+    // the one being dressed and leave clothing bound to the outgoing skeleton.
+    if ((old?.mood === 'locker') !== (v?.mood === 'locker')) {
+      this.dress();
+      if (v?.mood !== 'locker' && this.worn) for (const still of this.stills) still.wear(this.worn);
+    }
   }
 
   /** Keeps what is on the screen for a moment and fades it out over the next picture. */
   private melt() {
     const from = this.renderer.domElement, to = this.melted ??= Object.assign(document.createElement('canvas'), { ariaHidden: 'true' });
-    if (!from.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (from.width < 2 || from.height < 2 || this.renderer.getContext().isContextLost() || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const copy = to.getContext('2d'); if (!copy) return;
     this.composer.render(); // The browser throws a finished picture away, so it is drawn once more to be copied.
-    to.width = from.width >> 1; to.height = from.height >> 1; to.getContext('2d')!.drawImage(from, 0, 0, to.width, to.height);
+    to.width = from.width >> 1; to.height = from.height >> 1; copy.drawImage(from, 0, 0, to.width, to.height);
     to.style.cssText = 'position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;';
     from.after(to); to.getAnimations().forEach((a) => a.cancel());
     to.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: 'cubic-bezier(.3, 0, .3, 1)', fill: 'forwards' }).finished.then(() => to.remove(), () => {});
   }
   private melted: HTMLCanvasElement | null = null;
 
-  /** The athlete with every seam and screw, from the first time somebody looks at him closely. */
-  private async fine() {
-    if (this.close) return;
-    this.close = true;
-    const old = this.hero, hero = await Figure.load(undefined, true);
-    if (this.worn) hero.wear(this.worn);
-    hero.group.visible = false; this.scene.add(hero.group); await this.renderer.compileAsync(hero.group, this.camera, this.scene);
-    // The view holds on to parts of the athlete, so it lets go of the old one and starts on the new one.
-    const v = this.view; v?.leave?.(this.cast(0)); this.grip(false);
-    hero.group.position.copy(old.group.position); hero.group.quaternion.copy(old.group.quaternion); hero.group.visible = old.group.visible;
-    this.feet.set(hero, new Ground(hero)); this.feet.delete(old); this.scene.remove(old.group); this.hero = hero;
-    v?.enter?.(this.cast(0));
+  /** Redress the invisible replay copies just once when the editor closes. */
+  wear(a: Avatar) {
+    this.worn = a;
+    this.hero.wear(a);
+    if (this.view?.mood !== 'locker') for (const still of this.stills) still.wear(a);
   }
-  private close = false;
-
-  /** The look the player chose, on the athlete and on the still copies. */
-  wear(a: Avatar) { this.worn = a; for (const f of [this.hero, ...this.stills]) f.wear(a); }
   private worn: Avatar | null = null;
 
   take(m: ToStage) {
@@ -232,6 +233,7 @@ export class CourtStage {
   }
 
   private frame(now: number) {
+    if (document.hidden || this.renderer.getContext().isContextLost()) return;
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now; this.clock += dt * 1000;
     this.grip(!this.view && this.sample === 'dink');
@@ -254,8 +256,8 @@ export class CourtStage {
   private dress() {
     const l = this.pace.look; this.floor ??= this.scene.children.find((o) => (o as { isReflector?: boolean }).isReflector) ?? null;
     if (this.floor) this.floor.visible = l.mirror;
-    this.glow.enabled = l.glow; document.documentElement.classList.toggle('so-light', !l.glass);
-    const ratio = Math.min(devicePixelRatio, l.ratio);
+    this.glow.enabled = l.glow && !WHITE; document.documentElement.classList.toggle('so-light', !l.glass);
+    const ratio = Math.min(devicePixelRatio, l.ratio, this.view?.mood === 'locker' ? 1 : Infinity);
     if (ratio !== this.ratio) { this.ratio = ratio; this.resize(); }
   }
 

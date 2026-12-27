@@ -61,6 +61,65 @@ export function replayTimes(exercise: Exercise, rep: Rep) {
   return { ...at, end: ms };
 }
 
+/** What the camera is sure of. `picture` is PoseFrame.picture: x, y and how well it was seen, for 33 points. */
+const PARTS = { head: [0, 7, 8], arms: [15, 16], trunk: [11, 12, 23, 24], legs: [25, 26], feet: [27, 28, 31, 32] };
+export type Why = 'nobody' | 'feet' | 'camera';
+export type Part = keyof typeof PARTS;
+export function partsSeen(why: Why, picture?: ArrayLike<number> | null): Part[] {
+  if (why !== 'feet') return [];
+  // Without the points only this is known: there was a body.
+  if (!picture) return ['head', 'trunk'];
+  return (Object.keys(PARTS) as Part[]).filter((k) => PARTS[k].some((i) => picture[i * 3 + 2] > 0.5 && picture[i * 3] > 0 && picture[i * 3 + 1] > 0 && picture[i * 3 + 1] < 1));
+}
+/** A small standing person. Each part fills in when the camera sees it. */
+export function outline() {
+  const bar = (part: Part, x: number, y: number, w: number, h: number, r = w / 2) => `<rect data-part="${part}" x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}"/>`;
+  const svg = drawing('0 0 60 144', `<circle data-part="head" cx="30" cy="14" r="11"/>${bar('trunk', 19, 29, 22, 50, 9)}${bar('arms', 6, 31, 9, 48)}${bar('arms', 45, 31, 9, 48)}${bar('legs', 19.5, 83, 9.5, 43)}${bar('legs', 31, 83, 9.5, 43)}${bar('feet', 13, 130, 16, 9, 4.5)}${bar('feet', 31, 130, 16, 9, 4.5)}`, 'sp-body');
+  return { svg, draw(seen: Part[]) { svg.querySelectorAll('[data-part]').forEach((e) => e.toggleAttribute('data-seen', seen.includes(e.getAttribute('data-part') as Part))); } };
+}
+
+/** The game cannot go on: nobody is in the picture, the feet are outside it, or the camera is off. */
+export interface Stuck { why: Why; picture?: ArrayLike<number> | null }
+export interface GameOptions { saved?: boolean; stuck?: Stuck | null; onSample?(): void; onSitting?(): void; onSkip?(): void }
+export const DO_NOW: Record<Why, string> = { nobody: 'Stand in front of the camera', feet: 'Step back until I see your feet', camera: 'Allow the camera in the address bar' };
+
+/** What to do now, what the camera sees, and three ways on. It goes by itself when the body is good. */
+function helpCard(jump: boolean, press: (way: 'onSample' | 'onSitting' | 'onSkip') => void, has: GameOptions) {
+  const line = el('h2'), body = outline(), keys = new AbortController();
+  const ways = ([['onSample', 'Space', jump ? 'Show me a made-up jump' : 'Show me a made-up try'], ['onSitting', 'B', 'Box instead, sitting is fine'], ['onSkip', 'S', 'Skip this lesson']] as const).filter(([way]) => has[way]);
+  const go = (way: (typeof ways)[number][0]) => { if (!keys.signal.aborted) press(way); };
+  const buttons = ways.map(([way, key, text]) => { const b = button(text, 'sp-answer', () => go(way)); b.prepend(el('kbd', '', key)); return b; });
+  line.setAttribute('role', 'status');
+  const view = el('div', 'so-glass sp-help', el('div', '', body.svg, line), ...buttons);
+  addEventListener('keydown', (e) => {
+    const on = e.target as Element, way = ways.find(([, key]) => (key === 'Space' ? e.key === ' ' : e.key.toUpperCase() === key));
+    if (!view.isConnected) return keys.abort();
+    // Space on a button presses that button.
+    if (!way || e.repeat || e.metaKey || e.ctrlKey || e.altKey || on.closest?.(e.key === ' ' ? 'input, select, textarea, button, a, summary' : 'input, select, textarea')) return;
+    e.preventDefault();
+    go(way[0]);
+  }, { signal: keys.signal });
+  let was = '';
+  return {
+    view,
+    draw({ why, picture }: Stuck) {
+      body.draw(partsSeen(why, picture));
+      if (was === why) return;
+      line.textContent = DO_NOW[why];
+      if (was) arrive([line]);
+      was = why;
+    },
+    /** The last part fills in, and the card is gone. */
+    leave(good: boolean) {
+      keys.abort();
+      view.inert = true;
+      if (good) body.draw(Object.keys(PARTS) as Part[]);
+      const a = view.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: still() ? 'none' : 'scale(.97)' }], { duration: 380, delay: good ? 260 : 0, easing: 'ease-in', fill: 'both' });
+      a.onfinish = () => view.remove();
+    },
+  };
+}
+
 export type Slot = { is: 'good' | 'retry' | 'unseen' | 'done' | 'now' | 'next'; cm: string };
 
 /** Everything the game screen says, with no page around it. `reps` are the ones this screen saw, `landed` is false until the replay is over. */
@@ -84,7 +143,7 @@ export function gameView(spec: GameSpec, state: GameState, reps: Rep[], landed: 
     text: wait && told ? words.detail : words.text,
     detail: wait && told ? words.text : words.tone === 'unseen' ? 'Stand side on, with your whole body in view.'
       : about && landed && reps.length > 1 && cm !== null && cm === best ? 'Your best jump so far' : words.detail,
-    number: shut ? '' : !jump ? String(rep) : cm === null ? 'Not seen' : String(Math.round(cm)),
+    number: shut ? '' : !jump ? String(rep) : cm === null ? (words.tone === 'unseen' ? 'Not seen' : spec.exercise === 'broadjump' ? 'No distance' : 'No height') : String(Math.round(cm)),
     unit: shut ? '' : !jump ? `of ${spec.repsPerSet}` : cm === null ? '' : 'cm',
     missing: !shut && jump && cm === null,
   };
@@ -109,7 +168,7 @@ function createGame() {
   const view = el('section', 'so sp-game', el('header', 'so-glass', el('div', '', title, el('p', '', set, saved)), slots), el('div', 'sp-dock', count, cue));
 
   let spec: GameSpec, state: GameState, reps: Rep[] = [], key: string | null = null, tone = '', place = '';
-  let first = true, landed = true, showing = false, timer: ReturnType<typeof setTimeout>;
+  let first = true, landed = true, showing = false, timer: ReturnType<typeof setTimeout>, opts: GameOptions = {}, help: ReturnType<typeof helpCard> | null = null;
   const write = (node: HTMLElement, value: string) => { if (node.textContent !== value) node.textContent = value; };
 
   function draw() {
@@ -123,7 +182,15 @@ function createGame() {
     // While the camera picture is big, the lens says what to do right under it, and this screen steps back.
     const lens = Number(document.querySelector<HTMLElement>('.lens')?.style.getPropertyValue('--big')) > 0.05;
     view.toggleAttribute('data-lens', lens);
-    const mood = `${v.tone} ${key}`, now = `${counts} ${lens}`, begun = !!place;
+    const { stuck } = opts;
+    view.toggleAttribute('data-stuck', !!stuck);
+    if (stuck && !help) {
+      help = helpCard(isJump(spec.exercise), (way) => { help?.leave(false); help = null; opts[way]?.(); }, opts);
+      view.append(help.view);
+      arrive([help.view]);
+    } else if (!stuck && help) { help.leave(true); help = null; }
+    if (stuck) help!.draw(stuck);
+    const mood = `${v.tone} ${key}`, now = `${counts} ${lens} ${!!stuck}`, begun = !!place;
     // When the number comes or goes, the words get another place, so all of it arrives there. Else only what is new.
     if (begun && place !== now) arrive(counts ? [count, cue] : [cue]);
     else if (begun && (tone !== mood || said !== v.text)) arrive([text, detail]);
@@ -150,8 +217,8 @@ function createGame() {
     if (!still()) line.animate([{ transform: 'scaleY(1)' }, { transform: 'scaleY(1)', offset: 0.28 }, { transform: 'scaleY(3.2)', offset: 0.36 }, { transform: 'none' }], 620);
     timer = setTimeout(() => { showing = false; draw(); }, 2500);
   }
-  function update(s: GameSpec, g: GameState, isSaved: boolean) {
-    spec = s; state = g; saved.hidden = !isSaved;
+  function update(s: GameSpec, g: GameState, o: GameOptions) {
+    spec = s; state = g; opts = o; saved.hidden = !o.saved;
     // The state object can be used again by the engine, so a new rep is known by its times.
     const now = g.last && g.rep ? `${g.set}-${g.rep}-${g.last.end}` : null;
     if (!now && g.set === 1) reps = [];
@@ -178,12 +245,12 @@ const games = new WeakMap<HTMLElement, ReturnType<typeof createGame>>();
 /** The replay on the 3D court is over (its moment `end`), so the number can land. */
 export const numberLands = (host: HTMLElement) => games.get(host)?.land();
 
-export function gameScreen(host: HTMLElement, spec: GameSpec, state: GameState, opts?: { saved?: boolean }): void {
+export function gameScreen(host: HTMLElement, spec: GameSpec, state: GameState, opts: GameOptions = {}): void {
   let game = games.get(host);
   if (!game || game.view.parentNode !== host) {
     games.set(host, game = createGame());
     mount(host, game.view);
   }
-  game.update(spec, state, !!opts?.saved);
+  game.update(spec, state, opts);
   if (host.hidden) host.hidden = false;
 }

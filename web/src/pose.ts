@@ -83,8 +83,8 @@ export async function createPoseReader(model: 'full' | 'lite') {
   };
 }
 
-/** The model needs some seconds for its first picture. Silent for longer than this, and the page reads the pictures itself. */
-const SILENT_MS = 8000;
+/** How long the model may take to load and for its first picture. After that, one second without an answer looks broken. */
+const START_MS = 20_000, SILENT_MS = 1000;
 
 /**
  * Like createPoseReader, but the model runs in a thread of its own, so the page keeps drawing while it works. The answer comes later, through `on`.
@@ -93,25 +93,30 @@ const SILENT_MS = 8000;
  */
 export async function createPoseWatcher(model: 'full' | 'lite', on: (f: PoseFrame | null) => void): Promise<(video: HTMLVideoElement, t: number) => void> {
   type Picture = { picture: VideoFrame | ImageBitmap; t: number; aspect: number };
-  let worker: Worker | null = null, read: Awaited<ReturnType<typeof createPoseReader>> | null = null, busy: Picture | null = null, next: Picture | null = null, last = 0, timer = 0;
+  let worker: Worker | null = null, read: Awaited<ReturnType<typeof createPoseReader>> | null = null, busy: Picture | null = null, next: Picture | null = null, last = 0, timer = 0, answered = false;
   const floor = new FloorTracker();
-  const alone = async (why: unknown) => {
-    if (!worker) return;
+  const alone = async (why: unknown, silent?: Picture) => {
+    const own = await createPoseReader(model);
+    // It may have answered while this loaded: then it was only slow.
+    if (!worker || (silent && busy !== silent)) return;
     console.warn('pose: tracking in the page itself.', why);
     worker.terminate();
     worker = null;
-    clearTimeout(timer);
     next?.picture.close();
     busy = next = null;
-    read = await createPoseReader(model);
+    read = own;
   };
-  const wait = () => { clearTimeout(timer); timer = window.setTimeout(() => void alone('No answer.'), SILENT_MS); };
-  const send = (p: Picture) => { busy = p; wait(); worker!.postMessage({ picture: p.picture, t: p.t } satisfies ToWorker, [p.picture]); };
+  const wait = (p: Picture) => {
+    clearTimeout(timer);
+    // When the page itself stood still, the answer may be here and not read yet. So it gets one more moment.
+    timer = window.setTimeout(() => { timer = window.setTimeout(() => void alone('No answer.', p), 50); }, answered ? SILENT_MS : START_MS);
+  };
+  const send = (p: Picture) => { busy = p; wait(p); worker!.postMessage({ picture: p.picture, t: p.t } satisfies ToWorker, [p.picture]); };
   try {
     if (typeof VideoFrame === 'undefined' || typeof OffscreenCanvas === 'undefined') throw new Error('No VideoFrame or OffscreenCanvas.');
     const w = (worker = new Worker(new URL('./pose-worker.ts', import.meta.url), { type: 'module' }));
     await new Promise<void>((ready, failed) => {
-      timer = window.setTimeout(() => failed('It did not start.'), SILENT_MS * 2);
+      timer = window.setTimeout(() => failed('It did not start.'), START_MS);
       w.onerror = (e) => failed(e.message || 'The worker did not load.');
       w.onmessage = ({ data }) => (data === 'ready' ? ready() : failed(data.error));
       w.postMessage({ base: new URL('./', document.baseURI).href, model } satisfies ToWorker);
@@ -122,11 +127,18 @@ export async function createPoseWatcher(model: 'full' | 'lite', on: (f: PoseFram
       const p = busy;
       if (data.error || !p) return void alone(data.error);
       clearTimeout(timer);
+      answered = true;
       busy = null;
       if (next) { const n = next; next = null; send(n); }
       on(data.world && data.image ? floor.place(p.t, data.world, data.image, p.aspect) : null);
     };
-  } catch (e) { await alone(e); read ??= await createPoseReader(model); }
+  } catch (e) {
+    console.warn('pose: tracking in the page itself.', e);
+    clearTimeout(timer);
+    worker?.terminate();
+    worker = null;
+    read = await createPoseReader(model);
+  }
   return (video, t) => {
     if (read) return on(read(video, t));
     if (!worker || t <= last || !video.videoWidth) return;

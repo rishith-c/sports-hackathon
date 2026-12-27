@@ -37,8 +37,15 @@ export async function talk(messages: Message[], now: Now = {}, onSay?: (say: str
       }
     }
   } catch { /* No server, too slow, or not an answer. */ }
-  // Heard already, so it stays the answer.
-  return given.includes(' ') ? { say: given, act: null, source: 'saved' } : withoutServer(messages, now);
+  const a = withoutServer(messages, now);
+  if (a.say.startsWith(given)) return a;
+  // It was heard already, so the answer begins with it. A word like "Okay." needs more after it, and a real sentence is enough.
+  return given === heardOnly(messages, now) ? { ...a, say: `${given} ${a.say}` } : { say: given, act: null, source: 'saved' };
+}
+
+/** What the coach said first when that was only a sign that it heard them, and no answer. */
+function heardOnly(messages: Message[], now: Now): string | null {
+  try { const asked = readAsk({ messages, now }), first = opener(asked.messages, asked.now); return first.fact ? null : first.say; } catch { return null; }
 }
 
 function withoutServer(messages: Message[], now: Now): TalkAnswer {

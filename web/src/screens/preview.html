@@ -1,31 +1,19 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Somatic · Sample data</title>
-    <link rel="icon" href="data:," />
-  </head>
-  <body>
-    <main>
-      <section id="stage" aria-label="3D body, sample movement"></section>
-    </main>
-    <div id="screens" hidden></div>
-    <footer id="preview">
-      <strong>Sample data</strong>
-      <select id="player" aria-label="Sample player">
-        <option>New</option><option selected>In progress</option><option>Finished</option>
-      </select>
-      <select id="exercise" aria-label="Sample exercise">
-        <option value="broadjump">Broad jump</option>
-        <option value="highjump">High jump</option>
-        <option value="pushup">Push-ups</option>
-        <option value="squat">Squats</option>
-      </select>
-      <select id="phase" aria-label="Preview a screen"></select>
-      <button id="next" type="button" hidden></button>
-      <output id="speed"></output>
-    </footer>
-    <script type="module" src="./preview.ts"></script>
-  </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Somatic · Sample data</title>
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <div id="gym"></div>
+  <main id="app"></main>
+  <footer id="preview">
+    <strong>Sample data</strong>
+    <select id="phase" aria-label="Preview a screen"></select>
+    <a href="/app.html">Open Somatic</a>
+  </footer>
+  <script type="module" src="./preview.ts"></script>
+</body>
 </html>

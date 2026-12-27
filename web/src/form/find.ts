@@ -157,7 +157,8 @@ export function findThrows(frames: PoseFrame[]): Attempt[] {
       const around = frames.filter((f) => f.t > cock - 300 && f.t < at + 150);
       const step = Math.max(...around.map((f) => { const d = minus(place(f, J.leftAnkle), place(f, J.rightAnkle)); return Math.hypot(d[0], d[2]); }));
       const stepAt = around.find((f) => { const d = minus(place(f, J.leftAnkle), place(f, J.rightAnkle)); return Math.hypot(d[0], d[2]) > step * 0.95; })?.t ?? cock;
-      const unseen = fromFront(film.cut(cock - 150, at + 100)), level: number[] = [];
+      // A thrower turns sideways, so the chest says nothing here. What counts is that the throw goes across the picture.
+      const unseen = Math.abs(v[2]) > Math.abs(v[0]) * 1.73, level: number[] = [];
       for (let x = cock; x <= at; x += 10) level.push(shoulder.at(x));
       found.push({
         skill: 'throw', side, speed: all, at, frames: film.cut(cock - 700, low + 500),

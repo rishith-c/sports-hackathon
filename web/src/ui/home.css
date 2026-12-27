@@ -1,48 +1,57 @@
+/* The 3D world is the page. On it stand only a caption and one dock. */
 .home { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
-.home button, .home input, .home form, .home .so-glass { pointer-events: auto; }
-/* Dark where the words are, so the wall lamps never sit behind them. */
-.home-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(var(--ground) / .93) 0, rgb(var(--ground) / .84) 27%, rgb(var(--ground) / .4) 43%, transparent 58%), linear-gradient(180deg, rgb(var(--ground) / .7), transparent 150px); }
+.home button, .home input, .home form { pointer-events: auto; }
 .so-i { width: 1.15em; height: 1.15em; flex: none; }
 
-.home-left { position: absolute; left: var(--edge); top: 92px; bottom: var(--edge); width: min(40vw, 580px); display: flex; flex-direction: column; justify-content: space-between; gap: 24px; }
-.home h1 { margin-top: clamp(4px, 2.6vh, 34px); font-size: clamp(42px, min(4.9vw, 8.6vh), 78px); font-weight: 720; line-height: .98; letter-spacing: -.042em; text-wrap: balance; }
-.home-goal { display: flex; align-items: center; gap: 6px; height: 74px; margin-top: clamp(18px, 3.4vh, 34px); padding: 0 9px 0 26px; border-radius: 37px; background: rgb(var(--fore) / .1); transition: background .2s; }
-.home-goal:focus-within { background: rgb(var(--fore) / .16); }
-.so .home-goal input { flex: 1; min-width: 0; height: 100%; font-size: 21px; font-weight: 500; outline: 0; }
-.home-goal input::placeholder { color: var(--faint); }
-.so .home-talk { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%; color: var(--titanium); font-size: 21px; transition: background .2s; }
-.so .home-talk:hover { background: var(--lift); }
-.so .home-build { display: inline-flex; align-items: center; gap: 10px; height: 56px; padding: 0 22px; border-radius: 28px; background: var(--text); color: var(--on-text); font-size: 17px; font-weight: 650; white-space: nowrap; transition: transform .35s var(--spring); }
-.so .home-build:hover { transform: scale(1.025); } .so .home-build:active { transform: scale(.965); transition-duration: .09s; }
-.home-ideas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
-.so .home-ideas .so-quiet { height: 44px; padding: 0 15px; }
-.home-status { min-height: 1.4em; max-width: 34em; margin-top: 12px; color: var(--titanium); font-size: 17px; text-wrap: pretty; }
-.busy .home-status::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 10px; border-radius: 50%; background: var(--orange); vertical-align: 2px; animation: home-beat 1s ease-in-out infinite alternate; }
-@keyframes home-beat { to { opacity: .2; transform: scale(.6); } }
+.home-foot { position: absolute; left: 50%; bottom: 26px; width: min(620px, calc(100vw - 48px)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; text-align: center; }
+.home h1 { font-size: clamp(34px, 5vh, 46px); font-weight: 550; line-height: 1.08; letter-spacing: -.022em; text-wrap: balance; }
+.home-teaches { margin-top: 8px; font-size: 18px; line-height: 1.4; color: var(--soft); text-wrap: balance; }
+.home-far { margin-top: 2px; font-size: 16px; color: var(--soft); } .home-far b { color: var(--text); font-weight: 550; }
 
-.home-unit { padding: 24px 26px 26px; }
-.home-unit-top, .home-next { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-.home h2 { font-size: 27px; font-weight: 680; letter-spacing: -.025em; line-height: 1.15; }
-.home-count, .home-next p { color: var(--soft); font-size: 17px; }
-.home-turns { display: flex; gap: 4px; }
-.so .home-turn { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--lift); }
-.so .home-turn:hover { background: var(--lift-more); } .so .home-turn:disabled { opacity: .3; background: none; }
-.home-parts { display: flex; gap: 6px; margin: 18px 0 22px; }
-.home-parts i { flex: 1; height: 6px; border-radius: 3px; background: rgb(var(--fore) / .14); }
-.home-parts .done { background: var(--titanium); } .home-parts .now { background: var(--orange); }
-.home-far { margin: -6px 0 18px; color: var(--soft); font-size: 17px; } .home-far b { color: var(--text); font-weight: 650; }
-.home-next strong { display: block; font-size: 21px; font-weight: 640; letter-spacing: -.01em; }
-.home-next .so-go { flex: none; }
+.home-row { position: relative; display: flex; justify-content: center; margin: 20px 0 26px; }
+.so .home-start { height: 48px; min-width: 132px; padding: 0 28px; border-radius: 24px; background: var(--text); color: var(--on-text); font-size: 17px; font-weight: 550; transition: transform .35s var(--spring), opacity .15s; }
+.so .home-start:hover { opacity: .86; } .so .home-start:active { transform: scale(.965); transition-duration: .09s; }
+.home-unit { display: flex; align-items: center; gap: 2px; margin-left: 18px; font-size: 16px; white-space: nowrap; }
+.home-count { margin-left: 9px; color: var(--soft); }
+.so .home-turn { display: grid; place-items: center; width: 36px; height: 44px; border-radius: 12px; color: var(--soft); font-size: 15px; transition: color .15s, opacity .15s; }
+.so .home-turn:hover { color: var(--text); } .so .home-turn:disabled { opacity: .25; }
+
+.home-dock { position: relative; width: 100%; }
+.home-goal { display: flex; align-items: center; gap: 2px; height: 58px; padding: 0 7px; border-radius: 29px; background: var(--glass-deep); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--edge-light); transition: box-shadow .2s; }
+.home-goal:focus-within { box-shadow: inset 0 0 0 1px rgb(var(--fore) / .3), 0 12px 36px -8px rgb(0 0 0 / .14); }
+.so .home-goal input { flex: 1; min-width: 0; height: 100%; padding: 0 8px; font-size: 17px; outline: 0; }
+.home-goal input::placeholder { color: var(--faint); opacity: 1; }
+.so .home-talk { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--soft); font-size: 18px; transition: background .15s, color .15s; }
+.so .home-talk:hover { background: var(--lift); color: var(--text); }
+.so .home-send { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--text); color: var(--on-text); font-size: 17px; transition: opacity .15s, transform .35s var(--spring); }
+.home-goal:has(input:placeholder-shown) .home-send { opacity: .18; } .so .home-send:active { transform: scale(.94); transition-duration: .09s; }
+
+/* The runway fades out under the words instead of crossing them. */
+.home-foot::before { content: ''; position: absolute; z-index: -1; inset: -46px -150px -60px; background: radial-gradient(closest-side, rgb(var(--ground) / .97) 52%, rgb(var(--ground) / .8) 70%, transparent); }
+
+/* The ideas take the place of the caption while a goal is being typed. */
+.home-ideas { position: absolute; inset: auto 0 calc(100% + 14px); display: flex; justify-content: center; gap: 26px; opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .2s, transform .35s var(--out), visibility 0s .2s; }
+.so .home-ideas button { height: 40px; color: var(--soft); font-size: 17px; white-space: nowrap; transition: color .15s; } .so .home-ideas button:hover { color: var(--text); }
+.home-foot:has(.home-goal input:focus) .home-ideas { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.home-caption, .home-row { transition: opacity .2s; }
+.home-foot:has(.home-goal input:focus) :is(.home-caption, .home-row), .busy :is(.home-caption, .home-row) { opacity: 0; pointer-events: none; }
+.home-foot:has(.home-goal input:focus) .home-row button { pointer-events: none; }
+.home-status { position: absolute; inset: auto 0 calc(100% + 18px); font-size: 22px; letter-spacing: -.01em; text-wrap: balance; } .home-status:empty { display: none; }
+.home:not(.busy) .home-status { font-size: 16px; color: var(--soft); bottom: auto; top: calc(100% + 4px); }
+.busy .home-status::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 11px; border-radius: 50%; background: currentColor; vertical-align: 3px; animation: home-beat .9s ease-in-out infinite alternate; }
+@keyframes home-beat { to { opacity: .15; transform: scale(.6); } }
 
 .home-names { position: absolute; inset: 0; list-style: none; }
 .home-names li { position: absolute; left: 0; top: 0; will-change: transform; }
-.so .home-spot { display: inline-flex; align-items: center; gap: 9px; height: 40px; padding: 0 16px; border-radius: 20px; background: rgb(var(--ground) / .7); font-size: 18px; font-weight: 600; white-space: nowrap; transition: background .2s; }
-.so .home-spot:not(:disabled):hover { background: var(--solid); }
-.so .home-spot:disabled { color: var(--soft); font-weight: 500; background: rgb(var(--ground) / .72); } .home-spot .i-lock { font-size: 14px; }
-.so .home-spot[data-is=now] { background: var(--text); color: var(--on-text); }
-.home-stars { display: inline-flex; gap: 2px; color: var(--titanium); font-size: 14px; } .home-stars .off { opacity: .25; }
+.so .home-spot { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 8px; font-size: 16px; white-space: nowrap; color: var(--strong); transition: color .15s; }
+.so .home-spot:not(:disabled):hover { color: var(--text); }
+.so .home-spot:disabled { color: var(--soft); } .home-spot .i-lock { display: none; }
+/* The caption already says it. */
+.home-names:not(.flat) .home-spot[data-is=now] { visibility: hidden; }
+.home-stars { display: inline-flex; gap: 1px; font-size: 11px; } .home-stars .off { opacity: .2; }
 /* Without the 3D path the names stand in a plain column. */
-.home-names.flat { inset: 120px var(--edge) auto auto; display: grid; justify-items: end; gap: 12px; } .home-names.flat li { position: static; }
+.home-names.flat { inset: 120px var(--edge) auto auto; display: grid; justify-items: end; gap: 12px; animation: home-names .3s 4s both; } @keyframes home-names { from { opacity: 0; } } .home-names.flat li { position: static; }
 
-@media (max-width: 1180px) { .home-build span { display: none; } .so .home-build { width: 56px; padding: 0; justify-content: center; } .so .home-ideas .so-quiet { padding: 0 15px; } }
-@media (max-height: 760px) { .home-left { gap: 14px; } .home-status { line-height: 1.35; margin-top: 10px; } .home-unit { padding: 18px 22px; } .home-parts { margin: 13px 0 15px; } }
+@media (max-height: 720px) { .home-foot { bottom: 18px; } .home-row { margin: 14px 0 18px; } }
+@media (max-width: 700px) { .home-ideas { gap: 14px; } .so .home-ideas button { font-size: 15px; } }
+@media (prefers-reduced-motion: reduce) { .home-ideas { transform: none; } }
