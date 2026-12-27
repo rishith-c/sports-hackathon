@@ -15,7 +15,10 @@ it('he stands at today, and only the days before it are done', () => {
 it('with today finished he stands at tomorrow, and after the last day at the goal', () => {
   const finished = { ...plan, today: { ...plan.today, step: null, finished: true } };
   expect(track(finished).at).toBe(7); expect(track(finished).days[5].done).toBe(true);
-  expect(track({ ...plan, today: { ...plan.today, day: null, step: null } }).at).toBe(15);
+  const nobody = { ...plan, today: { ...plan.today, day: null, step: null } };
+  expect(track({ ...nobody, days: plan.days.map((d) => ({ ...d, state: 'done' as const })) }).at).toBe(15);
+  // A plan that starts tomorrow is not over.
+  expect(track(nobody).at).toBe(1);
 });
 it('the button starts the day, goes on with it, and is gone when nothing is left', () => {
   const day = plan.today.day!, begun = { ...day, steps: day.steps.map((x, i) => ({ ...x, done: i === 0 })) };

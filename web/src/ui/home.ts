@@ -5,7 +5,7 @@ import type { Climb } from '../course';
 import { GOES } from '../goal';
 import { pathData } from '../screens/learning';
 import { arrive } from './motion';
-import { daysOnTrack } from './plan';
+import { daysOnTrack, isOver } from './plan';
 import type { PlanWorld } from './plan-world';
 import './tokens.css';
 import './home.css';
@@ -136,7 +136,7 @@ function build(host: HTMLElement, first: HomeOptions) {
   function today(p: DayPlan) {
     const { day, step, line, finished } = p.today, warm = step && !step.lesson;
     if (opts.world) { opts.world.wide = false; daysOnTrack(p, opts.world); opts.world.show(warm ? step.exercise : null); }
-    write(lesson, !day ? `${p.days.length} days done` : finished ? `Day ${day.n} is done` : `Day ${day.n}. ${step ? step.name : day.name}`);
+    write(lesson, !day ? (isOver(p) ? `${p.days.length} days done` : p.title) : finished ? `Day ${day.n} is done` : `Day ${day.n}. ${step ? step.name : day.name}`);
     write(teaches, warm && step.how.length ? step.how.map((h) => (/[.!?]$/.test(h) ? h : `${h}.`)).join(' ') : line);
     far.hidden = true; start.hidden = !step && !opts.onPlan; plan.hidden ||= !step; key = '';
     write(start, !step ? 'Your plan' : warm ? 'Done' : 'Start');

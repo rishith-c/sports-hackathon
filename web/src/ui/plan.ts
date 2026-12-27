@@ -22,10 +22,12 @@ export const metres = (cm: number) => `${(cm / 100).toFixed(2)} m`;
 const full = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`);
 
 const isDone = (plan: DayPlan, d: PlanDay) => d.state === 'done' || (plan.today.finished && d.n === plan.today.day?.n);
-/** What the runway shows of this plan. With today done he stands at tomorrow, and after the last day at the goal. */
+/** Every day is done. Without a day for today a plan can also be one that has not started yet. */
+export const isOver = (plan: DayPlan) => !plan.today.day && plan.days.every((d) => d.state === 'done');
+/** What the runway shows of this plan. With today done he stands at tomorrow, after the last day at the goal, and before the first one at the start. */
 export function daysOnTrack(plan: DayPlan, world: PlanWorld) {
   const { day, finished } = plan.today;
-  world.set(plan.days.map((d) => ({ n: d.n, done: isDone(plan, d), rest: d.rest })), day ? day.n + (finished ? 1 : 0) : plan.days.length + 1);
+  world.set(plan.days.map((d) => ({ n: d.n, done: isDone(plan, d), rest: d.rest })), day ? day.n + (finished ? 1 : 0) : isOver(plan) ? plan.days.length + 1 : 1);
 }
 /** The words of the black button. Null when there is nothing left to start today. */
 export function startWords({ today }: DayPlan) {
@@ -41,10 +43,10 @@ export function planScreen(host: HTMLElement, first: DayPlan, options: PlanOptio
   const start = press('plan-start', () => { if (plan.today.step) opts.onStart(plan.today.step); });
   const day = el('div', 'plan-day', name, purpose, steps); day.setAttribute('aria-live', 'polite');
   const marks = el('ol', 'plan-marks'), end = el('p', 'plan-end');
-  const view = el('section', 'so plan', el('div', 'plan-top', goal, line, saw), el('div', 'plan-now', day, start), marks, end);
+  const top = el('div', 'plan-top', goal, line, saw), view = el('section', 'so plan', top, el('div', 'plan-now', day, start), marks, end);
   view.setAttribute('aria-label', 'Your plan');
   const spots = new Map<number, HTMLElement>();
-  const now = () => plan.today.day?.n ?? plan.days.length;
+  const now = () => plan.today.day?.n ?? (isOver(plan) ? plan.days.length : 1);
 
   /** The words of one day. null: today. */
   function see(n: number | null) {
@@ -69,9 +71,16 @@ export function planScreen(host: HTMLElement, first: DayPlan, options: PlanOptio
     plan.days.forEach((x) => { const b = spots.get(x.n)!; write(b.firstElementChild!, x.n === seen ? x.name : besideDay(plan, x)); b.tabIndex = x.n === (seen ?? now()) ? 0 : -1; if (x.n === (seen ?? now())) b.setAttribute('aria-current', 'date'); else b.removeAttribute('aria-current'); });
   }
 
+  /** The words have the left side, and the runway all the rest. */
+  function measure() {
+    const w = opts.world, right = top.offsetLeft + top.offsetWidth; if (!w || !top.offsetWidth) return;
+    Object.assign(w.free, { left: right, right: 0, top: 84, bottom: 0 });
+  }
+
   function draw(next: DayPlan, o: PlanOptions) {
+    const late = o.world && o.world !== opts.world;
     plan = next; opts = o;
-    if (o.world) { o.world.wide = true; daysOnTrack(plan, o.world); }
+    if (o.world) { o.world.wide = true; daysOnTrack(plan, o.world); if (late) measure(); }
     const k = JSON.stringify(plan); if (k === key) return; key = k;
     write(goal, plan.goal);
     write(line, [plan.goalLine, plan.madeUp ? 'Made-up player' : null].filter(Boolean).map((s) => full(s!)).join(' ')); line.hidden = !line.textContent;
@@ -110,12 +119,12 @@ export function planScreen(host: HTMLElement, first: DayPlan, options: PlanOptio
   }
 
   host.classList.remove('somatic-screens'); host.replaceChildren(view); host.hidden = false;
-  draw(first, options); follow(); addEventListener('keydown', keys);
+  draw(first, options); measure(); follow(); addEventListener('keydown', keys); addEventListener('resize', measure);
   (document.activeElement as HTMLElement | null)?.blur?.(); // the keys belong to this page now, not to the bar
   return {
     draw,
     /** The pointer is over this day on the runway. Give it to `over` of the world. */
     over: see,
-    leave() { live = false; clearTimeout(shown); removeEventListener('keydown', keys); opts.world?.show(null); opts.world?.hover(null); if (opts.world) opts.world.wide = false; view.remove(); },
+    leave() { live = false; clearTimeout(shown); removeEventListener('keydown', keys); removeEventListener('resize', measure); opts.world?.show(null); opts.world?.hover(null); if (opts.world) opts.world.wide = false; view.remove(); },
   };
 }
