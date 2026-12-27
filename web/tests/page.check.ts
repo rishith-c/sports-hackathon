@@ -72,14 +72,16 @@ it.runIf(process.env.CAMERA)('plays with a filmed person as the camera, and film
     await page.click('#screens .sm-step[aria-current]');
     await page.click('#screens .sm-primary');
     const seen: string[] = [], end = Date.now() + 80_000;
+    console.log('game starts at', await page.evaluate(() => Math.round(performance.now())));
+    const times: number[] = [];
     let pictures = 0;
     while (Date.now() < end) {
-      const now = await page.evaluate(() => { const p = (window as any).somatic.play, s = p.session.state, j = s.lastJump; return [s.phase, s.message ?? '', p.missed ?? '', s.reps?.length ?? 0, p.replay ? 'replay' : '', j ? `${j.rep.distanceCm} cm far, ${j.rep.heightCm} +- ${j.heightError} cm high, ${j.rep.flightMs} ms, knee ${j.rep.lowAngle}, arms ${j.rep.armSwing}` : ''].join(' / '); });
-      if (now !== seen.at(-1)) { seen.push(now); if (now.includes('replay') && pictures++ < 2) { await page.waitForTimeout(1500); if (SHOTS) await page.screenshot({ path: `${SHOTS}/person-${pictures}.png` }); } }
+      const now = await page.evaluate(() => { const p = (window as any).somatic.play, s = p.session.state, j = s.lastJump; return [s.phase, s.message ?? '', p.missed ?? '', s.reps?.length ?? 0, p.replay ? 'replay' : '', j ? `${j.rep.distanceCm} cm far, ${j.rep.heightCm} +- ${j.heightError} cm high, ${j.rep.flightMs} ms, knee ${j.rep.lowAngle}, arms ${j.rep.armSwing}, left the floor at ${Math.round(j.takeoff)}` : ''].join(' / '); });
+      if (now !== seen.at(-1)) { seen.push(now); times.push(await page.evaluate(() => Math.round(performance.now()))); if (now.includes('replay') && pictures++ < 2) { await page.waitForTimeout(1500); if (SHOTS) await page.screenshot({ path: `${SHOTS}/person-${pictures}.png` }); } }
       if (now.startsWith('result') && !now.includes('replay')) break;
       await page.waitForTimeout(100);
     }
-    console.log(seen.join('\n'));
+    console.log(seen.map((x, i) => `${times[i]} ${x}`).join('\n'));
     console.log(await page.textContent('#camera-status'), await page.textContent('#controls'));
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/person-end.png` });
     const button = page.locator('#controls button', { hasText: 'Ask Astra' });
@@ -123,7 +125,7 @@ it('plays a whole jump game with the made-up player, from the goal to the stars'
   for (const stop = Date.now() + 150_000; Date.now() < stop;) {
     darkest = Math.min(darkest, await light(page));
     const now = await phase();
-    if (now !== seen.at(-1)) { seen.push(now); if (now.includes('true') && pictures < 2) { await page.waitForTimeout(2200); await shot(`play-replay-${pictures++}`); } }
+    if (now !== seen.at(-1)) { seen.push(now); times.push(await page.evaluate(() => Math.round(performance.now()))); if (now.includes('true') && pictures < 2) { await page.waitForTimeout(2200); await shot(`play-replay-${pictures++}`); } }
     if (now.startsWith('result false')) break;
     await page.waitForTimeout(150);
   }
