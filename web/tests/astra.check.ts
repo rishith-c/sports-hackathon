@@ -15,7 +15,7 @@ it.skipIf(!FILM)('asks once, sends nothing before a yes, says the advice, and st
     await page.route('**/api/look', async (r) => {
       asked.push({ t: Date.now() - t0, sheets: r.request().postDataJSON().sheets.length });
       await new Promise((ok) => setTimeout(ok, 4000));
-      const note = { good: 'Your arms go far back.', fix: 'Throw both hands at the far wall as you leave the floor.', why: 'They stop at your hips now.', drill: 'Five arm throws without a jump.', cue: 'Throw your hands at the wall', moments: [], clear: true };
+      const note = { good: 'Your arms go far back.', fix: 'Throw both hands at the far wall as you leave the floor.', why: 'They stop at your hips now.', drill: 'Five arm throws without a jump.', cue: 'Throw your hands at the wall', say: 'Your arms went far back this time. Now throw both hands at the far wall as you leave the floor.', better: 'first', moments: [], clear: true };
       await r.fulfill({ status: 200, body: `${JSON.stringify({ fix: note.fix })}\n${JSON.stringify({ note })}\n` }).catch(() => {});
     });
     const now = () => page.evaluate('(() => { const s = somatic.play.session.state; return { phase: s.phase, reps: s.reps ? s.reps.length : 0, words: document.querySelector(".sp-game")?.innerText ?? "" }; })()') as Promise<{ phase: string; reps: number; words: string }>;
@@ -38,7 +38,9 @@ it.skipIf(!FILM)('asks once, sends nothing before a yes, says the advice, and st
       if (!advised && /at the wall|far wall/.test(n.words)) { advised = n.words; await picture(page, 'advice'); }
       await page.waitForTimeout(60);
     }
-    console.log('#', JSON.stringify({ waited, advised, asked, said: await page.evaluate('window.somatic.said ?? null') }));
+    await page.waitForFunction('somatic.said.some((t) => t.includes("far wall as you leave"))', null, { timeout: 8000 });
+    const said = await page.evaluate('somatic.said');
+    console.log('#', JSON.stringify({ waited, advised, asked, said }));
     await page.waitForSelector('text=Astra watches your jumps. Pictures go to OpenAI.');
     await page.click('#controls >> text=Turn off');
     const sent = asked.length;

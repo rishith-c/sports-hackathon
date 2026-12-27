@@ -327,7 +327,7 @@ function openSport(id: SportId) {
 
 /** Opens the lesson that trains what the film showed. The study speaks of the skills of the broad jump. */
 function practise(skill: string) {
-  const l = far.lessons.find((l) => 'skill' in l && l.skill === skill);
+  const l = savedPath('jump further', '', 'study').lessons.find((l) => l.skill === skill);
   usePath(HOME[0]);
   over = null;
   if (l) play.session.begins(l); else train(HOME[0], ['broadjump']);
@@ -376,7 +376,7 @@ const game: Shown = {
     if (!('game' in s)) return;
     const { spec } = s.lesson, dark = !madeUp() && !play.handOnly && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && !play.handOnly && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
     // The help card says it all by itself.
-    gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck, onSample: () => play.sample(), onSitting: sitting, onSkip: () => play.skip(),
+    gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck && { ...play.stuck, trouble: camera.state.why }, onSample: () => play.sample(), onSitting: sitting, onSkip: () => play.skip(),
       astra: astraNow() });
   },
 };
