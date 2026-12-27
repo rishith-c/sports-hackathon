@@ -2,12 +2,14 @@ import './tokens.css';
 import './locker.css';
 import { ACCENTS, BASES, BODIES, BUILDS, HAIR_COLORS, HAIRS, HEADS, JERSEYS, LIGHTS, SHELLS, SHOES, SKINS, surprise, VISORS, type Avatar } from '../cloud/avatar';
 import { Album, type Pictured } from '../cloud/locker';
-import { link, tell } from '../cloud/locker-look';
+import { finish, link, tell } from '../cloud/locker-look';
 
 type Part = keyof Avatar;
 type Choice = Exclude<Part, 'number' | 'body'>;
 type Options = Record<string, { name: string; color?: string }>;
-export interface LockerOptions { avatar: Avatar; onChange(a: Avatar): void; onPart(part: Part | null): void; onDone(): void }
+export interface LockerOptions { avatar: Avatar; onChange(a: Avatar): void; onPart(part: Part | null): void; onDone(): void;
+  /** Reads words like "copper with the wide visor and number 23". Null when it understood nothing. Without it there is no field for words. */
+  words?(text: string, now: Avatar): Avatar | null }
 
 interface Row { part: Choice; name: string; as: 'ball' | 'cloth' | 'light' | 'word' | 'picture'; options: Options }
 interface Step { name: string; first: Part | null; rows: Row[] }
@@ -152,13 +154,35 @@ export function lockerScreen(host: HTMLElement, opts: LockerOptions): void {
   const human = () => { if (root.isConnected) draw(); else link.removeEventListener('human', human); }; link.addEventListener('human', human);
 
   const head = el('header', 'locker-head'), foot = el('footer', 'locker-foot'); head.append(el('h1', '', 'Your athlete'), kinds, soon);
-  foot.append(button('so-quiet', 'Surprise me', () => { at(null); change(surprise(shown())); }), button('so-go', 'Done', () => opts.onDone()));
+  foot.append(button('so-quiet', 'Surprise me', () => { at(null); change(surprise(shown())); }), button('so-go', 'Done', () => ready(true)));
   panel.append(head, tabs, pages, foot);
+
+  // The last step: he turns to the camera, and there is a picture of him to keep.
+  const card = el('div', 'so-glass locker-card'), save = button('so-quiet', 'Save a picture', () => void keep()), go = button('so-go', 'Let’s go', () => opts.onDone()), back = button('locker-back', 'Change something', () => ready(false));
+  const ready = (on: boolean) => {
+    at(null); panel.inert = on; card.inert = !on; root.classList.toggle('ready', on); finish(on); if (on) { go.focus({ preventScroll: true }); gone(); } else (tabs.children[step] as HTMLElement).focus({ preventScroll: true });
+  };
+  const keep = async () => {
+    const blob = await link.picture?.().catch(() => null), say = (t: string) => { save.textContent = t; setTimeout(() => { save.textContent = 'Save a picture'; }, 2200); };
+    if (!blob) return say('No picture this time');
+    const a = el('a'), url = URL.createObjectURL(blob); a.href = url; a.download = `somatic${now.number === null ? '' : `-${String(now.number).padStart(2, '0')}`}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 4000); say('Saved');
+  };
+  const pair = el('div', 'locker-foot'); pair.append(save, go); card.append(el('h2', '', 'That’s you.'), back, pair); card.inert = true; card.setAttribute('role', 'group'); card.setAttribute('aria-label', 'Your athlete is ready');
+  card.addEventListener('keydown', (e) => { if (e.key === 'Escape') ready(false); });
+
+  // A whole look that comes from outside, like one that was said.
+  const look = (e: Event) => { if (root.isConnected) change((e as CustomEvent<Avatar>).detail); else link.removeEventListener('look', look); }; link.addEventListener('look', look);
+  const ask = opts.words && el('form', 'so-glass locker-words');
+  if (ask) {
+    const field = el('input'); Object.assign(field, { type: 'text', autocomplete: 'off', placeholder: 'Or write it: copper, wide visor, number 23' }); field.setAttribute('aria-label', 'Write the look you want'); ask.append(field);
+    ask.addEventListener('submit', (e) => { e.preventDefault(); const next = field.value.trim() && opts.words!(field.value, now); if (next) { field.value = ''; at(null); change(next); } else if (field.value.trim()) { ask.classList.remove('no'); void ask.offsetWidth; ask.classList.add('no'); field.select(); } });
+    root.append(ask);
+  }
 
   // Said once, then gone: when the player has turned it, or after a few seconds.
   const hint = el('p', 'so-glass locker-hint', 'Drag to turn it. Scroll to come closer.');
   const seen = new AbortController(), gone = () => { hint.classList.add('gone'); seen.abort(); };
   for (const k of ['pointerdown', 'wheel']) window.addEventListener(k, (e) => { if (!panel.contains(e.target as Node)) gone(); }, { signal: seen.signal, passive: true });
   setTimeout(gone, 7000);
-  root.append(panel, hint); host.replaceChildren(root); draw();
+  root.append(panel, card, hint); host.replaceChildren(root); draw();
 }

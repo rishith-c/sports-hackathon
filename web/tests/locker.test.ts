@@ -1,6 +1,8 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { readAvatar } from '../src/cloud/avatar';
 import { ACTS, bodyFrame, placeOf, reaction, still, Turntable, type Body } from '../src/cloud/locker';
+import { pull, touched } from '../src/cloud/locker-look';
 import { J } from '../src/types';
 import { nextNumber, STEPS, typedNumber } from '../src/ui/locker';
 
@@ -20,8 +22,9 @@ describe('the athlete on the platform', () => {
   });
 
   it('starts and ends every movement where it stands, so it never jumps', () => {
-    for (const act of Object.values(ACTS)) for (const k of Object.values(act.keys)) {
-      expect([k[0][1], k[k.length - 1][1]]).toEqual([0, 0]);
+    // Only the pose for the last picture stays, until the player goes back or on.
+    for (const [name, act] of Object.entries(ACTS)) for (const k of Object.values(act.keys)) {
+      expect(k[0][1]).toBe(0); if (name !== 'proud') expect(k[k.length - 1][1]).toBe(0);
       for (let i = 1; i < k.length; i++) expect(k[i][0]).toBeGreaterThan(k[i - 1][0]);
       expect(k[k.length - 1][0]).toBeLessThanOrEqual(act.len + 0.13);
     }
@@ -63,5 +66,18 @@ describe('the panel', () => {
   it('counts the number from 0 to 99 and through no number', () => {
     expect([nextNumber(null, 1), nextNumber(7, 1), nextNumber(99, 1), nextNumber(null, -1), nextNumber(0, -1)]).toEqual([0, 8, null, 99, null]);
     expect([typedNumber(''), typedNumber('7'), typedNumber('07'), typedNumber('123'), typedNumber('a')]).toEqual([null, 7, 7, 23, null]);
+  });
+});
+
+describe('touching the athlete', () => {
+  const frame = bodyFrame(still()), at = (y: number, z = 0, human = false) => touched(new THREE.Ray(new THREE.Vector3(5, y, z), new THREE.Vector3(-1, 0, 0)), frame, human);
+  it('finds the part under the pointer, on the machine and on the human', () => {
+    expect([at(1.6), at(1.69), at(1.25), at(1.0), at(3)]).toEqual(['visor', 'head', 'number', 'base', null]);
+    expect([at(1.6, 0, true), at(1.69, 0, true), at(1.25, 0, true), at(0.95, 0, true)]).toEqual(['skin', 'hair', 'number', 'jersey']);
+    expect(at(0.05, frame.joints[J.leftFoot * 3 + 2])).toBe('shoes');
+  });
+  it('pulls a new piece on without passing the body', () => {
+    let last = 1; for (let u = 0; u <= 1.001; u += 0.01) { const d = pull(u); expect(d).toBeLessThanOrEqual(last + 1e-9); expect(d).toBeGreaterThanOrEqual(0); last = d; }
+    expect([pull(0), pull(1)]).toEqual([1, 0]);
   });
 });

@@ -10,6 +10,11 @@ export async function sweepFor(clip: JumpClip, film: JumpFilm | null, cb: { mome
   try { const c = await sweepClip(clip, film, o); return c && new Sweep(c, cb, { long: o.long, once: true }); } catch (e) { console.error('No sweep for this jump', e); return null; }
 }
 
+/** The same for a made-up jump, which has no film: it starts as points of light. */
+export function sweepMadeUp({ exercise, takeoff, top, land, frames, rep }: JumpClip, cb: { moment?(m: SweepMoment): void } = {}, long = false): Sweep {
+  return new Sweep({ exercise, takeoff, top, land, frames, pictures: [], aspect: 16 / 9, cm: (exercise === 'broadjump' ? rep.distanceCm : rep.heightCm) ?? null, madeUp: true }, cb, { long });
+}
+
 /** Everything the sweep needs from a measured jump and its film. Null when there is no sweep to show: no film, or no tracked points in it. */
 export async function sweepClip(clip: JumpClip, film: JumpFilm | null, o: { long?: boolean; late?: number | null } = {}): Promise<SweepClip | null> {
   if (!film || clip.frames.filter((f) => f.picture).length < 10) return null;

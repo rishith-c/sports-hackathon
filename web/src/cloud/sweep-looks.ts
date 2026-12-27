@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
 import { J, type PoseFrame } from '../types';
 
-/** The seven looks of one moment, from the film to the measured jump. */
-export const LOOKS = ['film', 'points', 'bones', 'clay', 'metal', 'gym', 'mark'] as const;
+/** The looks of one moment, from the film to the measured jump. `light` is a jump without a film: its points as light on black. */
+export const LOOKS = ['film', 'light', 'points', 'bones', 'clay', 'metal', 'gym', 'mark'] as const;
 export type Look = (typeof LOOKS)[number];
-export const isFilm = (l: Look) => l === 'film' || l === 'points';
+export const isFilm = (l: Look) => l === 'film' || l === 'points' || l === 'light';
 export const inGym = (l: Look) => l === 'gym' || l === 'mark';
 
 /** The part of the picture on the screen, in picture heights. */
@@ -33,6 +33,7 @@ export class Film {
     a: { value: null as THREE.Texture | null }, b: { value: null as THREE.Texture | null }, mixed: { value: 0 }, aspect: { value: 16 / 9 }, dark: { value: 0 },
     carry: { value: CARRY.map(() => new THREE.Vector4()) }, crop: this.crop,
   };
+  private glow = { value: 0 }; private back: THREE.Mesh;
   private marks: THREE.Mesh;
   private ends: THREE.InstancedBufferAttribute; private sizes: THREE.InstancedBufferAttribute;
 
@@ -57,21 +58,21 @@ export class Film {
     this.ends = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage); this.sizes = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('ends', this.ends); g.setAttribute('size', this.sizes); g.instanceCount = n;
     this.marks = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      depthTest: false, depthWrite: false, transparent: true, uniforms: { crop: this.crop },
-      vertexShader: `uniform vec4 crop; attribute vec4 ends; attribute vec2 size; varying vec2 p; flat varying vec3 s; varying float o;
-        void main() { vec2 d = ends.zw - ends.xy; float l = length(d); vec2 e = l > 1e-6 ? d / l : vec2(1., 0.); float r = size.x + crop.w * .004;
+      depthTest: false, depthWrite: false, transparent: true, uniforms: { crop: this.crop, glow: this.glow },
+      vertexShader: `uniform vec4 crop; uniform float glow; attribute vec4 ends; attribute vec2 size; varying vec2 p; flat varying vec3 s; varying float o;
+        void main() { vec2 d = ends.zw - ends.xy; float l = length(d); vec2 e = l > 1e-6 ? d / l : vec2(1., 0.); float r = size.x + crop.w * (.004 + .03 * glow);
           p = vec2(position.x * (l * .5 + r), position.y * r); s = vec3(l * .5, size.x, 0.); o = size.y;
           vec2 at = (ends.xy + ends.zw) * .5 + e * p.x + vec2(-e.y, e.x) * p.y;
           gl_Position = vec4((at.x - crop.x) / crop.z * 2. - 1., 1. - (at.y - crop.y) / crop.w * 2., 0., 1.); }`,
-      fragmentShader: `varying vec2 p; flat varying vec3 s; varying float o;
-        void main() { float d = length(vec2(max(abs(p.x) - s.x, 0.), p.y)) - s.y, w = fwidth(p.y) + 1e-6; gl_FragColor = vec4(vec3(.93), o * (1. - smoothstep(-w * .6, w * .6, d))); }`,
+      fragmentShader: `uniform float glow; varying vec2 p; flat varying vec3 s; varying float o;
+        void main() { float d = length(vec2(max(abs(p.x) - s.x, 0.), p.y)) - s.y, w = fwidth(p.y) + 1e-6; float core = 1. - smoothstep(-w * .6, w * .6, d), halo = glow * .22 * exp(-max(d, 0.) * 190.) * smoothstep(.028, .012, d); gl_FragColor = vec4(vec3(.95), o * max(core, halo)); }`,
     }));
     for (const m of [quad, this.marks]) { m.frustumCulled = false; this.scene.add(m); }
-    quad.renderOrder = 0; this.marks.renderOrder = 1;
+    quad.renderOrder = 0; this.marks.renderOrder = 1; this.back = quad;
   }
 
   /** The two pictures around this moment, how far it is between them, and where the body is in each and now. */
-  show(a: THREE.Texture, b: THREE.Texture, mixed: number, from: number[], to: number[], now: number[]) {
+  show(a: THREE.Texture | null, b: THREE.Texture | null, mixed: number, from: number[], to: number[], now: number[]) {
     this.u.a.value = a; this.u.b.value = b; this.u.mixed.value = mixed;
     CARRY.forEach((i, k) => this.u.carry.value[k].set(now[i * 3], now[i * 3 + 1], to[i * 3] - from[i * 3], to[i * 3 + 1] - from[i * 3 + 1]));
     const see = (i: number) => 0.45 + 0.55 * Math.min(1, Math.max(0, now[i * 3 + 2]));
@@ -79,7 +80,7 @@ export class Film {
     for (let i = 0; i < 33; i++) { const k = LIMBS.length + i, x = now[i * 3], y = now[i * 3 + 1]; this.ends.setXYZW(k, x, y, x, y); this.sizes.setXY(k, dot(i), 1); }
     this.ends.needsUpdate = this.sizes.needsUpdate = true;
   }
-  wear(l: Look) { this.u.dark.value = l === 'points' ? 1 : 0; this.marks.visible = l === 'points'; }
+  wear(l: Look) { this.back.visible = l !== 'light'; this.u.dark.value = l === 'points' ? 1 : 0; this.marks.visible = l !== 'film'; this.glow.value = l === 'light' ? 1 : 0; }
   dispose() { for (const m of this.scene.children as THREE.Mesh[]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }
 }
 
@@ -187,9 +188,13 @@ export class LinePass extends Pass {
         float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5; // hides the bands in soft light
         gl_FragColor = vec4(mix(c.rgb, vec3(1.), max(core, line < 0. ? 0. : glow)) + grain / 200., 1.); }`,
   }));
+  /** An error must not get out of here: it would stop the stage for good. */
+  constructor(private broke: (e: unknown) => void) { super(); }
   override render(r: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {
-    this.u.tDiffuse.value = read.texture; this.u.toneMappingExposure.value = r.toneMappingExposure;
-    r.setRenderTarget(this.renderToScreen ? null : write); this.quad.render(r);
+    try {
+      this.u.tDiffuse.value = read.texture; this.u.toneMappingExposure.value = r.toneMappingExposure;
+      r.setRenderTarget(this.renderToScreen ? null : write); this.quad.render(r);
+    } catch (e) { this.broke(e); }
   }
   override dispose() { this.quad.material.dispose(); this.quad.dispose(); }
 }
