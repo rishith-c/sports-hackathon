@@ -93,7 +93,7 @@ export interface GameOptions {
   saved?: boolean;
   /** What stands on the court just now, over the number: "Your film", "Your athlete". While it is there the words are white, on the dark film. */
   says?: string | null;
-  stuck?: Stuck | null; onSample?(): void; onSitting?(): void; onSkip?(): void;
+  stuck?: Stuck | null; onSample?(): void; onSkip?(): void;
   /** In a drill of the learning loop, the answer to the last try stands in the place of the number. */
   drill?: { verdict: Verdict | null; value: number | null } | null;
   /** Astra looks at pictures of each try. While it does (`waits`) and when it has answered (`fix`), its words stand in the place of ours. */
@@ -106,10 +106,10 @@ const CAMERA: Record<CameraTrouble, string> = {
 /** What to do now, in one line that can be read from three metres. */
 export const doNow = ({ why, trouble }: Stuck) => (why === 'nobody' ? 'Stand in front of the camera' : why === 'feet' ? 'Step back until I see your feet' : trouble ? CAMERA[trouble] : 'I need the camera');
 
-/** What to do now, what the camera sees, and three ways on. It goes by itself when the body is good. */
-function helpLine(jump: boolean, press: (way: 'onSample' | 'onSitting' | 'onSkip') => void, has: GameOptions) {
+/** What to do now, what the camera sees, and two ways on. It goes by itself when the body is good. */
+function helpLine(press: (way: 'onSample' | 'onSkip') => void, has: GameOptions) {
   const line = el('h2'), body = outline(), keys = new AbortController();
-  const ways = ([['onSample', 'Space', jump ? 'Show me a made-up jump' : 'Show me a made-up try'], ['onSitting', 'B', 'Box instead, sitting is fine'], ['onSkip', 'S', 'Skip this lesson']] as const).filter(([way]) => has[way]);
+  const ways = ([['onSample', 'Space', 'Show me how'], ['onSkip', 'S', 'Skip this lesson']] as const).filter(([way]) => has[way]);
   const go = (way: (typeof ways)[number][0]) => { if (!keys.signal.aborted) press(way); };
   const buttons = ways.map(([way, key, text]) => { const b = button(text, way === ways[0][0] ? 'so-go' : 'sp-plain', () => go(way)); b.append(el('kbd', '', key)); return b; });
   line.setAttribute('role', 'status');
@@ -234,7 +234,7 @@ function createGame() {
     view.toggleAttribute('data-stuck', helps);
     skip.hidden = helps || !opts.onSkip;
     if (stuck && !help && !melting) {
-      help = helpLine(isJump(spec.exercise), (way) => { melt(false); opts[way]?.(); }, opts);
+      help = helpLine((way) => { melt(false); opts[way]?.(); }, opts);
       foot.append(help.view);
       arrive([help.view]);
     } else if (!stuck && help) melt(true);

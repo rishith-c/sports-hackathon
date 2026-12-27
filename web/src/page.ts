@@ -237,8 +237,6 @@ const panel = controls({
 
 function choose(id: string) { planning?.abort(); planning = null; play.session.choose(id); }
 function begin() { follow(); play.session.start(); }
-/** Boxing needs the head, shoulders and arms only, so it works at a desk. */
-function sitting() { usePath(SPORTS.find((u) => u.id === 'boxing')!); play.sitting(); follow(); draw(); }
 /** The coach and the small film follow the movement that comes now. */
 function follow() {
   const s = play.session.state;
@@ -351,7 +349,7 @@ const game: Shown = {
     if (!('game' in s)) return;
     const { spec } = s.lesson, dark = !madeUp() && !play.handOnly && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && !play.handOnly && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
     // The help card says it all by itself.
-    gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck, onSample: () => play.sample(), onSitting: sitting, onSkip: () => play.skip() });
+    gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck, onSample: () => play.sample(), onSkip: () => play.skip() });
   },
 };
 /** The feet stand above the words of this page, however many they are. */
@@ -433,7 +431,7 @@ const places: Record<Place, Shown> = {
       const next = s.source === 'lesson' ? session.currentLesson : null;
       resultScreen(host, s.lesson.spec, s.game, s.reps, {
         saved: s.saved, earned: s.earned, path: s.source === 'lesson' ? { lessons: path?.lessons ?? ALL, progress: s.progress, id: s.lesson.id } : undefined, onAgain: begin, onNew: () => session.back(),
-        nothing: s.nothing, madeUp: s.madeUp, onNext: () => play.next(), onSitting: sitting,
+        nothing: s.nothing, madeUp: s.madeUp, onNext: () => play.next(),
         // Home, where the athlete jumps to the next plate.
         onContinue: next && next.id !== s.lesson.id ? () => session.back() : undefined,
       });

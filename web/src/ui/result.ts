@@ -4,8 +4,7 @@ import { currentLesson, starsFor, type Earned, type Lesson, type Progress } from
 import type { LoopState, Verdict } from '../loop';
 import { rewards } from '../screens/learning';
 import { assess, bestJump, detailMetrics, formatMetric, jumpCm, measurements, metricName } from '../screens/stats';
-import { studyOfFault } from '../../server/know/find';
-import { because, button, drawing, drop, el, mount, outline, partsSeen, type Why } from './game';
+import { button, drawing, drop, el, mount, outline, partsSeen, type Why } from './game';
 import { steps } from './lesson';
 import { arrive, burst, count, still } from './motion';
 
@@ -23,9 +22,10 @@ export type ResultOptions = {
   /** The player asked for a made-up jump. It wins nothing. */
   madeUp?: boolean;
   onContinue?(): void;
+  /** The next lesson of the plan and why it is the next one. Without it the path says which one comes. */
+  next?: { lesson: Lesson; because: string } | null;
   /** Straight on, also without a star. */
   onNext?(): void;
-  onSitting?(): void;
   onAgain(): void;
   onNew(): void;
 };
@@ -117,6 +117,14 @@ const NOTHING: Record<Why, string> = {
   camera: 'The camera gave no picture. Check it, then try again.',
 };
 
+/** The one next step: the next lesson and why, or this one again and what changes. */
+export function nextStep(title: string, v: Pick<ReturnType<typeof resultView>, 'stars' | 'measured' | 'finished' | 'fix'>, next?: { lesson: Lesson; because: string } | null) {
+  if (v.finished) return { title: v.finished, line: '', go: 'new' as const };
+  if (v.stars && next) return { title: `Next: ${next.lesson.title}`, line: next.because, go: 'next' as const };
+  if (v.stars) return { title: 'Well done', line: '', go: 'next' as const };
+  return { title: `Once more: ${title}`, line: !v.measured ? 'Stand side on, with your whole body in view.' : v.fix ? `This time: ${v.fix.cue[0].toLowerCase()}${v.fix.cue.slice(1)}.` : 'One star is all you need.', go: 'again' as const };
+}
+
 /** What Astra says after it looked at the pictures: words only, nothing is measured. */
 export interface AstraSays { k: string; note?: { good: string; fix: string; why: string; drill: string; clear: boolean } | null; text?: string | null }
 
@@ -131,7 +139,7 @@ const says = new WeakMap<HTMLElement, (astra?: AstraSays | null) => void>();
 export const resultAstra = (host: HTMLElement, astra?: AstraSays | null) => says.get(host)?.(astra);
 
 /** A page that helps, for a game that has no score: nothing was seen, or the jump was made up. */
-function noScore(host: HTMLElement, exercise: Exercise, opts: Pick<ResultOptions, 'nothing' | 'madeUp' | 'picture' | 'astra' | 'onAgain' | 'onSitting' | 'onNext'>) {
+function noScore(host: HTMLElement, exercise: Exercise, opts: Pick<ResultOptions, 'nothing' | 'madeUp' | 'picture' | 'astra' | 'onAgain' | 'onNext'>) {
   const { nothing, madeUp } = opts, jump = isJump(exercise), caption = el('div', 'sp-foot'), actions = el('div', 'sp-ways');
   if (nothing && !madeUp) {
     const body = outline(), words = el('div', 'sp-says');
@@ -150,7 +158,6 @@ function noScore(host: HTMLElement, exercise: Exercise, opts: Pick<ResultOptions
     say(opts.astra);
     says.set(host, say);
     actions.append(button('Try again', 'so-go sm-primary', opts.onAgain));
-    if (opts.onSitting) actions.append(button('Box instead, sitting is fine', 'sp-plain', opts.onSitting));
     if (opts.onNext) actions.append(button('Next lesson', 'sp-plain', opts.onNext));
   } else {
     caption.append(el('h1', '', jump ? 'Made-up jump' : 'Made-up try'), el('p', 'sp-lead', 'This was not you, so it wins no stars.'));
@@ -163,7 +170,6 @@ function noScore(host: HTMLElement, exercise: Exercise, opts: Pick<ResultOptions
 
 /** The number stands in the world beside the jump. Under the athlete: one line of advice, and the way on. */
 export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState, reps: Rep[], opts: ResultOptions): void {
-  says.delete(host);
   if (opts.nothing || opts.madeUp) return noScore(host, spec.exercise, opts);
   const v = resultView(spec, state, reps, opts.earned, opts.path), { fix } = v;
   const value = el('div', '', el('strong', '', v.big.value), el('small', '', v.big.unit));
@@ -173,21 +179,33 @@ export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState
   const best = el('div', 'sp-best', el('h1', /[a-z]/i.test(v.big.value) ? 'sp-words' : '', el('span', '', `${v.big.name}${opts.saved ? ' · Saved game' : ''}`), value));
   if (v.measured) best.append(row);
 
-  const caption = el('div', 'sp-foot'), actions = el('div', 'sp-ways'), study = fix && studyOfFault(spec.exercise, fix.metric);
-  caption.append(el('h2', '', v.finished || (!v.measured ? 'Stand side on, with your whole body in view' : fix ? fix.cue : v.hand ? 'With the camera I can see your arm too' : 'Nothing to fix this time')));
-  if (fix) caption.append(el('p', 'sp-lead', v.finished ? `Next time: ${fix.cue}` : fix.seen));
-  const again = (main: boolean) => button('Again', main ? 'so-go sm-primary' : 'sp-plain', opts.onAgain), goal = (main: boolean) => button('New goal', main ? 'so-go sm-primary' : 'sp-plain', opts.onNew);
-  // After the last lesson there is nothing to go on to but a new goal.
-  if (v.finished && !opts.onContinue) actions.append(goal(true), again(false));
-  else if (opts.onNext) actions.append(button('Next lesson', 'so-go sm-primary', opts.onNext), again(false));
-  else if (opts.onContinue) actions.append(button('Continue', 'so-go sm-primary', opts.onContinue), again(false));
-  else actions.append(again(true), goal(false));
+  // What the coach says stands by the number. Astra's words take the place of ours when they come.
+  const coach = el('p', 'sp-coach');
+  coach.setAttribute('role', 'status');
+  let was = '';
+  const say = (astra?: AstraSays | null) => {
+    const note = astra?.note, words = note ? [note.fix, note.why] : fix ? [fix.cue, fix.seen] : v.measured ? [v.hand ? 'With the camera I can see your arm too' : 'Nothing to fix this time', ''] : [], now = words.join('\n');
+    if (now === was) return;
+    coach.replaceChildren(...words.map((text, i) => el(i ? 'span' : 'strong', '', text)));
+    if (was) arrive([coach]);
+    was = now;
+  };
+  say(opts.astra);
+  says.set(host, say);
+  best.append(coach);
+
+  const { path } = opts, on = path && currentLesson(path.progress, path.lessons), after = opts.next ?? (on && on.id !== path.id ? { lesson: on, because: on.teaches } : null);
+  const step = nextStep(spec.title, v, after), caption = el('div', 'sp-foot', el('h2', '', step.title), el('p', 'sp-lead', step.line)), actions = el('div', 'sp-ways');
+  const onNext = opts.onNext ?? opts.onContinue, way = (text: string, main: boolean, click: () => void) => button(text, main ? 'so-go sm-primary' : 'sp-plain', click);
+  // One black button. The other ways on are quiet, and there is always one.
+  if (step.go === 'next' && onNext) actions.append(way('Next lesson', true, onNext), way('Again', false, opts.onAgain));
+  else if (step.go === 'new') actions.append(way('New goal', true, opts.onNew), way('Again', false, opts.onAgain));
+  else { actions.append(way(step.go === 'again' ? 'Try it again' : 'Again', true, opts.onAgain)); if (onNext) actions.append(way('Next lesson', false, onNext)); }
+  if (step.go !== 'new') actions.append(way('Home', false, opts.onNew));
   caption.append(actions);
   const facts = v.facts.map(([n, name]) => el('span', '', el('b', '', n), ` ${name}`));
-  // Without a way on, it says what opens one.
-  const more = [...v.news, opts.onNext ? '' : v.need].filter(Boolean).map((text) => el('span', '', text));
+  const more = v.news.map((text) => el('span', '', text));
   if (facts.length || more.length) caption.append(el('p', 'sp-facts', ...facts, ...more));
-  if (study) caption.append(because(study));
   const page = el('section', 'so sp-page sp-result', best, caption);
   if (reps.length) page.append(details(spec, reps));
   mount(host, page);
@@ -231,7 +249,7 @@ export function loopWords({ exercise, step, thing, before, after, won }: LoopSta
 }
 
 /** Two cards of the learning loop: what to train, and before against after. */
-export function loopScreen(host: HTMLElement, state: LoopState, opts: { onGo(): void; onStop(): void; onSitting?(): void; onNext?(): void; picture?: ArrayLike<number> | null }): void {
+export function loopScreen(host: HTMLElement, state: LoopState, opts: { onGo(): void; onStop(): void; onNext?(): void; picture?: ArrayLike<number> | null }): void {
   const v = loopWords(state);
   says.delete(host);
   if (state.nothing || !v) return noScore(host, state.exercise, { ...opts, nothing: state.nothing ?? 'nobody', onAgain: opts.onGo });
