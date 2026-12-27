@@ -6,6 +6,10 @@ import { isJump, METRICS, type CoachNote, type Exercise, type JumpClip, type Rep
 export interface AstraNote extends CoachNote {
   /** One easy exercise at home for the fix. Empty when clear is false. */
   drill: string;
+  /** What the coach says out loud about this try, two or three sentences. */
+  say: string;
+  /** What became of the advice from the try before. */
+  better: 'first' | 'yes' | 'partly' | 'no';
 }
 
 /** One try at any movement we measure. ofJump and ofRep make it. */
@@ -20,6 +24,8 @@ export interface Try {
   numbers: Partial<RepMetrics>;
   /** Which punch it was, when we know. */
   kind?: 'jab' | 'cross' | 'hook' | null;
+  /** What the coach said about the tries before this one in the same lesson, the newest last. At most two are sent. */
+  before?: { fix: string; cue: string }[];
 }
 export const ofJump = (clip: JumpClip, goal: string, teaches?: string): Try =>
   ({ exercise: clip.exercise, goal, teaches, times: { bottom: clip.rep.bottom, takeoff: clip.takeoff, top: clip.top, land: clip.land }, numbers: clip.rep });
@@ -71,7 +77,7 @@ const WHY: Record<NoWhy, [text: string, again: boolean]> = {
 
 const Answer = z.object({
   note: z.object({
-    good: z.string(), fix: z.string(), why: z.string(), drill: z.string(), cue: z.string(),
+    good: z.string(), fix: z.string(), why: z.string(), drill: z.string(), cue: z.string(), say: z.string(), better: z.enum(['first', 'yes', 'partly', 'no']),
     moments: z.array(z.object({ t: z.number(), text: z.string() })), clear: z.boolean(),
   }) satisfies z.ZodType<AstraNote>,
 });
@@ -81,8 +87,8 @@ const Refusal = z.object({ why: z.string() });
 const parse = (text: string): unknown => { try { return JSON.parse(text); } catch { return null; } };
 
 /** What goes with the pictures. Times count from the first one. */
-export const tryJob = (start: number, { exercise, kind, goal, teaches = '', times, numbers }: Try) => ({
-  exercise, kind: kind ?? undefined, goal: goal.slice(0, 200), teaches: teaches.slice(0, 200),
+export const tryJob = (start: number, { exercise, kind, goal, teaches = '', times, numbers, before = [] }: Try) => ({
+  exercise, kind: kind ?? undefined, goal: goal.slice(0, 200), teaches: teaches.slice(0, 200), before: before.slice(-2).map((b) => ({ fix: b.fix.slice(0, 200), cue: b.cue.slice(0, 60) })),
   times: Object.fromEntries(Object.entries(times).map(([k, t]) => [k, t - start])),
   numbers: Object.fromEntries(METRICS.flatMap((k) => (typeof numbers[k] === 'number' ? [[k, numbers[k]]] : []))),
 });

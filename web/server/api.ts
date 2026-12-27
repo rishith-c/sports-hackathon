@@ -71,6 +71,7 @@ export function readJob(header: unknown): Job {
     exercise, kind: KINDS.find((k) => k === j.kind), goal: plain(j.goal) || 'get better at this', teaches: plain(j.teaches),
     times: pick(j.times, ['start', 'bottom', 'takeoff', 'top', 'land', 'end'] as const),
     numbers: pick(j.numbers, MEASURED),
+    before: (Array.isArray(j.before) ? j.before : []).slice(-2).flatMap((b: { fix?: unknown; cue?: unknown } | null) => (b?.fix ? [{ fix: plain(b.fix), cue: plain(b.cue).slice(0, 60) }] : [])),
   };
 }
 
