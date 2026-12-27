@@ -707,7 +707,7 @@ export function leap(frames: PoseFrame[], after = -Infinity): Contact | null {
     // Both feet stood just before. Who walks away from the camera also gets smaller and higher in the picture, with one foot always on its way.
     if (then.filter(stands).length * 4 < then.length * 3) continue;
     // His feet left the picture in the air and stayed out: he landed too close to the laptop.
-    const later = frames.filter((f) => f.t > ts[i] + 100 && f.t < ts[i] + 100 + LEAP.wait), gone = later.findIndex((f, k) => !later.slice(k).some((x) => x.picture && legSeen(x)));
+    const later = frames.filter((f) => f.t > ts[i] + 100 && f.t < ts[i] + 100 + LEAP.wait), gone = later.findIndex((_, k) => !later.slice(k).some((x) => x.picture && legSeen(x)));
     if (gone >= 0 && later.length - gone >= 5 && later[gone].t < ts[i] + 500 && later[later.length - 1].t - later[gone].t > 300) return { takeoff: ts[i] - 25, land: later[gone].t + 150, offMs: 60 };
     for (let j = i + 1; j < n; j++) {
       if (ts[j] < ts[i] + LEAP.least) continue;
