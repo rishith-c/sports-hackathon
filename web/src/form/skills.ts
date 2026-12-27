@@ -1,5 +1,6 @@
 import { findMove, MOVES, rulesFor, type Move, type MoveId } from '../moves';
 import { findJumps, findReps, findShots, findThrows } from './find';
+import { HANDLES } from './handles';
 import type { Skill, Stat, Tip } from './types';
 
 /**
@@ -68,13 +69,14 @@ function moveStats(m: Move): Stat[] {
     const points = Math.round((r.points / all) * 100), missed = r.is === 'atMost' ? 'high' : 'low';
     if (r.metric === 'downMs') return { id: 'tempo', label: m.first === 'up' ? 'Time on the way back' : 'Time on the way down', unit: 's', good: [r.value / 1000, 20], points, low: tip(r.cue, 'Slow is strong', 'Take a full second on the way down.', 'Do not drop.') };
     if (r.metric === 'lineOff') return { id: 'line', label: 'Body in one line', unit: '°', good: [0, r.value], points, high: tip(r.cue, 'Straight as a plank', 'Squeeze your stomach and legs.', 'Shoulders, hips and heels make one line.') };
-    return { id: 'range', label: `${m.joint[0].toUpperCase()}${m.joint.slice(1)} ${m.kind === 'hold' ? 'in the hold' : 'at the far end'}`, unit: '°', good: r.is === 'atMost' ? [0, r.value] : [r.value, 180], points, [missed]: tip(r.cue, 'All the way', ...steps.slice(0, 3)) };
+    return { id: 'range', label: `${m.joint[0].toUpperCase()}${m.joint.slice(1)} ${m.kind === 'hold' ? 'in the hold' : m.first === 'down' ? 'at the lowest point' : m.kind === 'cycle' ? 'with the knee up' : 'at the top'}`, unit: '°', good: r.is === 'atMost' ? [0, r.value] : [r.value, 180], points, [missed]: tip(r.cue, 'All the way', ...steps.slice(0, 3)) };
   })];
 }
 
 const side = 'Stand side on, 3 to 4 metres from the camera, whole body in the picture.';
 const FIRST: MoveId[] = ['pushup', 'squat', 'pullup', 'curlup', 'plank', 'lunge'];
-const rest = (Object.keys(MOVES) as MoveId[]).filter((id) => !FIRST.includes(id) && id !== 'shot');
+// A shot and a throw have their own finders and their own checks.
+const rest = (Object.keys(MOVES) as MoveId[]).filter((id) => !FIRST.includes(id) && id !== 'shot' && id !== 'throw');
 const strength = [...FIRST, ...rest].map((id): Skill => {
   const m = MOVES[id] as Move;
   return {
@@ -86,6 +88,7 @@ const strength = [...FIRST, ...rest].map((id): Skill => {
 
 export const SKILLS: Skill[] = [
   { id: 'shot', name: 'Jump shot', group: 'Shooting', noun: ['shot', 'shots'], setup: side, stats: SHOT, find: findShots },
+  ...HANDLES,
   { id: 'throw', name: 'Throw', group: 'Throwing', noun: ['throw', 'throws'], setup: side, stats: THROW, find: findThrows },
   { id: 'broadjump', name: 'Broad jump', group: 'Jumps', noun: ['jump', 'jumps'], setup: side, stats: jumpStats(true), find: (f, more) => findJumps(f, 'broadjump', more) },
   { id: 'highjump', name: 'Vertical jump', group: 'Jumps', noun: ['jump', 'jumps'], setup: side, stats: jumpStats(false), find: (f, more) => findJumps(f, 'highjump', more) },

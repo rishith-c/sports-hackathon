@@ -34,13 +34,16 @@ export function devices(panel: HTMLElement, a: FormActions) {
 
   const wear = el('select','select');
   wear.add(new Option('Off',''));
-  wear.add(new Option('In ears','ears'));
-  wear.add(new Option('In hand','hand'));
+  wear.add(new Option('In my ears','ears'));
+  const hand = new Option('In shooting hand','hand');
+  wear.add(hand);
   wear.onchange = () => a.wear(wear.value === 'hand' || wear.value === 'ears' ? wear.value : null);
   const air = settingsLine('AirPods',wear);
-  const status = el('p','footnote');
+  const status = el('p','pod-status');
   status.setAttribute('role','status');
-  group.append(source,scale,reason,air,status);
+  const placement = el('p','pod-tip');
+  const grading = el('p','footnote','The camera grades your form. AirPods add extra measurements.');
+  group.append(source,scale,reason,air,status,placement,grading);
   panel.append(group);
 
   let cameraKey = '';
@@ -63,11 +66,25 @@ export function devices(panel: HTMLElement, a: FormActions) {
     const pod = s.airpods;
     air.hidden = started || !pod;
     status.hidden = !pod?.place;
+    placement.hidden = !pod?.place || started;
+    grading.hidden = started || !pod || (!recording && !pod.place);
     if (pod) {
-      wear.value = pod.place ?? '';
-      const description = pod.status === 'streaming' ? 'AirPods connected' :
-        pod.status === 'no-airpods' ? 'AirPods not detected. Camera only.' : 'No AirPods readings yet.';
+      const release = s.skill.id === 'shot' || s.skill.id === 'throw';
+      const which = s.skill.id === 'throw' ? 'throwing' : 'shooting';
+      const handLabel = release ? 'In ' + which + ' hand' : 'In hand';
+      if (hand.text !== handLabel) hand.text = handLabel;
+      hand.disabled = !release;
+      if (wear.value !== (pod.place ?? '')) wear.value = pod.place ?? '';
+      const connected = pod.status === 'streaming' && !!pod.place;
+      status.classList.toggle('sf-connected',connected);
+      const description = !pod.place ? '' : connected ? 'Connected' :
+        pod.status === 'no-airpods' ? 'No readings yet. Check your AirPods.' : 'Start the AirPods app on this Mac';
       if (status.textContent !== description) status.textContent = description;
+      const tip = pod.place === 'hand'
+        ? release ? 'Hold one AirPod in your ' + which + ' hand, stem along your palm. Keep the other in its case.'
+          : 'Switch to “In my ears” for this movement.'
+        : 'Wear both AirPods to measure head tilt' + (s.skill.group === 'Jumps' ? ' and landing impact.' : '.');
+      if (placement.textContent !== tip) placement.textContent = tip;
     }
     group.hidden = source.hidden && scale.hidden && air.hidden && status.hidden;
   };

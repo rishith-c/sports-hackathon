@@ -1,17 +1,17 @@
 .sf-playback {
-  --pb-accent: #ff8a34;
-  --pb-glass: rgb(255 255 255 / .065);
+  --pb-accent: var(--orange);
+  --pb-glass: var(--lift);
   pointer-events: auto;
   container-type: inline-size;
   min-width: 0;
   box-sizing: border-box;
-  border: 1px solid rgb(255 255 255 / .13);
-  border-radius: 19px;
-  background: rgb(17 18 21 / .88);
+  border: 1px solid var(--hair);
+  border-radius: var(--r-m);
+  background: var(--glass-deep);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   padding: 8px 18px 14px;
-  color: #faf9f6;
+  color: var(--text);
   font: 550 14px/1.2 -apple-system, system-ui, sans-serif;
   color-scheme: dark;
 }
@@ -95,7 +95,7 @@
   aspect-ratio: 1;
   border-radius: 50%;
   background: var(--pb-accent);
-  color: #17100c;
+  color: var(--on-orange);
 }
 .sf-playback .sf-pb-toggle:hover { filter: brightness(1.12); }
 .sf-playback .sf-pb-toggle::before {

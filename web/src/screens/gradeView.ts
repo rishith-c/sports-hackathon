@@ -1,8 +1,10 @@
 import type { CourtView, FormActions, FormState, StatRow } from '../form/types';
 import { button, el, icon, stars } from './formUI';
+import { comparisonOptions, referenceValue, type Comparison } from './compare';
 import { bestAttempt, measured, quantity, target } from './formStats';
 import { playback } from './playback';
 import { upload } from './capture';
+import './compare.css';
 
 type Result = Extract<FormState, {phase:'result'}>;
 
@@ -12,7 +14,9 @@ function report(s: Result) {
   const body = table.createTBody();
   const title = el('th','','Measurement');
   const mine = el('th','','Set median');
-  head.append(title,mine,el('th','','Target'));
+  const reference = el('th','','Target');
+  head.append(title,mine,reference);
+  const basis = el('p','footnote');
   const entries = s.rows.map(({stat}) => {
     const row = body.insertRow();
     const label = el('th','',stat.label);
@@ -20,10 +24,13 @@ function report(s: Result) {
     const value = el('td');
     const marker = el('span','range-note');
     const cell = el('td');
-    cell.append(document.createTextNode(target(stat)),marker);
-    if (stat.points === 0) label.append(el('span','range-note','Extra'));
+    const range = el('span','range-note');
+    const other = el('span');
+    cell.append(other,marker);
+    label.append(range);
+    if (stat.points === 0) label.append(el('span','range-note',stat.from === 'airpods' ? 'AirPods · Extra' : 'Extra'));
     row.append(label,value,cell);
-    return { value, marker };
+    return { value, marker, other, range };
   });
   const section = el('section','numbers');
   const tools = el('div','line');
@@ -34,54 +41,69 @@ function report(s: Result) {
   selection.add(new Option('This ' + noun,'one'));
   tools.append(el('h2','','Measurements'),selection);
   const note = el('p','footnote');
-  section.append(tools,table,note);
-  let chosen = 0;
+  section.append(tools,table,basis,note);
+  if (s.rows.some(r => r.stat.from === 'airpods')) {
+    section.append(el('p','footnote','AirPods measurements don’t affect your grade.'));
+  }
+  let chosen = 0, comparison: Comparison;
+  let changed = false;
   function render() {
     const single = selection.value === 'one';
     const attempt = s.attempts[chosen].attempt;
     mine.textContent = single ? noun[0].toUpperCase() + noun.slice(1) + ' ' + (chosen + 1) : 'Median';
-    entries.forEach(({ value,marker }, i) => {
+    reference.textContent = comparison.column ?? 'Target';
+    basis.hidden = !comparison.basis;
+    basis.textContent = comparison.basis ?? '';
+    entries.forEach(({ value,marker,other,range }, i) => {
       const {stat,you,ok} = s.rows[i];
       const v = single ? attempt.values[stat.id] : you;
       const check = single ? s.attempts[chosen].checks.find(c => c.stat.id === stat.id)?.ok : ok;
       const valid = v != null && Number.isFinite(v);
       value.textContent = measured(v,stat);
+      if (comparison.column) {
+        const ref = referenceValue(stat,comparison);
+        other.textContent = ref === null && typeof comparison.beside === 'string' ? '—' : measured(ref,stat);
+        range.textContent = stat.low || stat.high ? 'Target · ' + target(stat) : '';
+        // A range result is always about the player, never the reference.
+        value.append(marker);
+      } else {
+        range.textContent = '';
+        other.textContent = target(stat);
+        other.after(marker);
+      }
+      range.hidden = !range.textContent;
       const graded = stat.points > 0 && valid && check != null;
       value.classList.toggle('sf-outside', graded && check === false);
       marker.textContent = !graded ? '' : check ? 'In range' : 'Outside';
     });
     note.textContent = single ? 'Values for the selected ' + noun + '.' : 'Middle value across visible attempts. Extra measurements do not affect your grade.';
   }
-  selection.onchange = render;
-  const extra = s.rows.filter(r => r.spread !== null || r.stat.pros);
-  if (extra.length) section.append(comparisons(extra));
+  selection.onchange = () => { changed = true; render(); };
+  const extra = s.rows.filter(r => r.spread !== null);
+  if (extra.length) section.append(consistency(extra));
   return {
     section,
-    select(i: number) {
+    select(i: number, choice: Comparison) {
       chosen = i;
+      comparison = choice;
+      if (!changed) selection.value = choice.column ? 'one' : 'set';
       render();
     },
   };
 }
 
-function comparisons(rows: StatRow[]) {
+function consistency(rows: StatRow[]) {
   const details = el('details','comparisons');
-  const hasPros = rows.some(row => row.stat.pros);
-  details.append(el('summary','',hasPros ? 'Consistency and pro references' : 'Consistency'));
+  details.append(el('summary','','Consistency'));
   const table = el('table','stats');
   const head = table.createTHead().insertRow();
   head.append(el('th','','Measurement'),el('th','','Spread'));
-  if (hasPros) head.append(el('th','','Klay'),el('th','','Ray'));
   const body = table.createTBody();
   for (const {stat,spread} of rows) {
     const row = body.insertRow();
     row.append(el('th','',stat.label),el('td','',spread === null ? '—' : measured(spread,stat)));
-    if (hasPros) for (const who of ['klay','ray'] as const) {
-      row.append(el('td','',stat.pros ? measured(stat.pros[who],stat) : '—'));
-    }
   }
-  details.append(table,el('p','footnote','Spread is the standard deviation across attempts. A smaller value means more consistent form.' +
-    (hasPros ? ' Pro values come from reconstructed shots.' : '')));
+  details.append(table,el('p','footnote','Spread is the standard deviation across attempts. A smaller value means more consistent form.'));
   return details;
 }
 
@@ -175,26 +197,37 @@ export function resultPanel(root: HTMLElement, panel: HTMLElement, s: Result, a:
   }
   attempts.selectedIndex = best;
   const beside = el('select','select');
-  beside.setAttribute('aria-label','Compare with a pro');
-  beside.add(new Option('Just me',''));
-  beside.add(new Option('With Klay Thompson','klay'));
-  beside.add(new Option('With Ray Allen','ray'));
-  beside.value = s.lesson.pro ?? '';
-  tools.append(attempts,beside);
+  beside.setAttribute('aria-label','Compare with');
+  const compareLabel = el('label','compare-with');
+  compareLabel.append(el('span','','Compare with'),beside);
+  tools.append(attempts,compareLabel);
   root.append(tools);
-  function select(show: boolean) {
-    const index = attempts.selectedIndex;
-    const attempt = s.attempts[index].attempt;
-    const compare = s.skill.id === 'shot' && attempt.moments.some(m => m.label === 'Release');
-    beside.hidden = !compare;
-    stats.select(index);
+
+  let index = best;
+  let choices = comparisonOptions(s,index);
+  function populate(key: string) {
+    beside.replaceChildren(...choices.map(option => new Option(option.label,option.key)));
+    beside.value = choices.find(o => o.key === key)?.key ?? '';
+  }
+  function select(show = true) {
+    const choice = choices[beside.selectedIndex] ?? choices[0];
+    stats.select(index,choice);
     if (show) {
-      const pro = beside.value === 'klay' || beside.value === 'ray' ? beside.value : null;
-      court.show({attempt,beside:compare ? pro : null});
+      court.show({attempt:s.attempts[index].attempt,beside:choice.beside});
       transport.refresh();
     }
   }
-  attempts.onchange = beside.onchange = () => select(true);
-  select(false);
+  attempts.onchange = () => {
+    // If the user chooses the other side of a pair, swap the two athletes.
+    const key = beside.value === 'attempt-' + attempts.selectedIndex ? 'attempt-' + index : beside.value;
+    index = attempts.selectedIndex;
+    choices = comparisonOptions(s,index);
+    populate(key);
+    select();
+  };
+  beside.onchange = () => select();
+  // Session resolves the copied player on the lesson, except for player-specific drills.
+  populate(choices.find(o => o.key === s.lesson.pro)?.key ?? s.player ?? '');
+  select(beside.value !== (s.lesson.pro ?? ''));
   return transport;
 }

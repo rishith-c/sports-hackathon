@@ -1,193 +1,125 @@
-import '@fontsource-variable/saira/wdth.css';
-import '../style.css';
-import { FAKE_REPS, FAKE_JUMPS, PUSHUP_GAME, SQUAT_GAME, BROAD_GAME, HIGH_GAME } from '../fixtures';
-import { isJump, type GameSpec, type GameState, type Rep } from '../contract';
-import { COLD, SolidBody, Stage } from '../stage';
-import { currentLesson, finishLesson, finishOwnGoal, lessonById, LESSONS, newProgress, UNITS, type Lesson } from '../learn';
-import { gameScreen, goalScreen, lessonScreen, pathScreen, resultScreen } from './index';
-import { sampleMove } from './sample';
-import { assess } from './stats';
-import { button, el, icon, mount } from './ui';
+import { Court } from '../arena/court';
+import { FormSession } from '../form/session';
+import type { FormActions, FormState } from '../form/types';
+import { END, shotFrame, START } from '../game/shot';
+import { drawForm } from './form';
+import { bestAttempt } from './formStats';
 import './preview.css';
 
-const host = document.getElementById('screens')!;
-const exercise = document.querySelector<HTMLSelectElement>('#exercise')!;
-const player = document.querySelector<HTMLSelectElement>('#player')!;
-const selector = document.querySelector<HTMLSelectElement>('#phase')!;
-const next = document.querySelector<HTMLButtonElement>('#next')!;
-const phases = ['Home', 'Goal', 'Waiting', 'Error', 'Lesson', 'Ready', 'Playing', 'Rest', 'Result', 'Unseen'] as const;
+const host = document.getElementById('app')!;
+const gym = document.getElementById('gym')!;
+const court = new Court(gym);
+const phases = ['Home', 'Lesson', 'Ready', 'Countdown', 'Recording', 'Camera blocked', 'Reading', 'Result', 'No attempts'] as const;
 type Phase = typeof phases[number];
-const games = [BROAD_GAME, HIGH_GAME, PUSHUP_GAME, SQUAT_GAME];
-let phase: Phase = 'Home';
-let timer: number;
-let lesson: Lesson | null = null;
-let spec = BROAD_GAME;
-const now = new Date();
-const stageHost = document.getElementById('stage')!;
-const stage = new Stage(stageHost, 'right');
-stage.setBody(new SolidBody('right', '#eef2ff'));
-const speed = document.getElementById('speed')!;
-const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-let drawn = 0, since = performance.now();
-function draw(time: number) {
-  requestAnimationFrame(draw);
-  if (phase !== 'Ready' && phase !== 'Playing' && phase !== 'Rest') return;
-  drawn++;
-  if (time - since >= 1000) {
-    speed.textContent = `${Math.round(drawn * 1000 / (time - since))} fps`;
-    drawn = 0;
-    since = time;
+const picker = document.querySelector<HTMLSelectElement>('#phase')!;
+for (const p of phases) picker.add(new Option(p));
+
+// The same pair of rebuilt shots drives the preview count, grade and replay.
+// Rotate the player side-on as if the camera were on the sideline.
+const shots = Array.from({length: 2 * (END - START) * 30}, (_, i) => {
+  const t = i / 30;
+  const pose = shotFrame(t < END - START ? 'klay' : 'ray', START + t % (END - START)).pose;
+  const joints = pose.joints.slice();
+  for (let j = 0; j < joints.length; j += 3) {
+    joints[j] = pose.joints[j + 2];
+    joints[j + 2] = -pose.joints[j];
   }
-  stage.show(sampleMove(spec.exercise, phase === 'Playing' && !reduced.matches ? time : 0), COLD);
-  stage.look(0.3);
-  stage.render();
-}
-document.querySelector('#preview strong')!.prepend(icon('lab'));
+  return { ...pose, joints, t: t * 1000 };
+});
 
-// Keep a fixed margin throughout a set, even when cue text changes.
-new ResizeObserver(() => {
-  stage.leaveRoom(stageHost.clientWidth < 700 ? .16 : .19);
-}).observe(stageHost);
-
-function sampleGame(game: GameSpec, screen: Phase, set: number, rep: number, perfect = false) {
-  const reps: Rep[] = [];
-  const samples = isJump(game.exercise) ? FAKE_JUMPS : FAKE_REPS;
-  const amount = (set - 1) * game.repsPerSet + rep;
-  let score = 0, streak = 0, form = 1, cue: string | null = null;
-  for (let i = 0; i < amount; i++) {
-    const source = samples[perfect ? 0 : i % samples.length];
-    const current = { ...source, n: i + 1 };
-    for (const rule of game.rules) {
-      if (perfect) current[rule.metric] = rule.value;
-      if (screen === 'Unseen') current[rule.metric] = null;
-    }
-    if (screen === 'Unseen') {
-      current.distanceCm = null;
-      current.heightCm = null;
-    }
-    reps.push(current);
-    const result = assess(game.rules, current);
-    score += result.points;
-    if (result.outcome === 'good') streak++;
-    if (result.outcome === 'retry') streak = 0;
-    if (result.seen) form = result.passed / result.seen;
-    cue = result.cue;
-  }
-  const state: GameState = {
-    phase: screen === 'Result' || screen === 'Unseen' ? 'done' : screen === 'Rest' ? 'rest' : screen === 'Ready' ? 'ready' : 'playing',
-    set, rep, score, streak, form, cue: rep ? cue : null, last: rep ? reps.at(-1)! : null,
-  };
-  return { state, reps };
-}
-
-function samplePlayer() {
-  let p = newProgress();
-  const count = player.value === 'New' ? 0 : player.value === 'Finished' ? LESSONS.length : 1;
-  for (const [i, item] of LESSONS.slice(0, count).entries()) {
-    const game = item.spec;
-    const { state, reps } = sampleGame(game, 'Result', game.sets, game.repsPerSet, true);
-    const date = new Date(now);
-    date.setDate(date.getDate() - count + i + 1);
-    p = finishLesson(p, item, state, reps, date).progress;
-  }
-  return p;
-}
-
-// Practice progress never touches the player's saved data.
-let progress = samplePlayer();
-function home(busy = false, error: string | null = null) {
-  pathScreen(host, {
-    units: UNITS, progress, now, busy, error, onGoal: goal => plan(goal, true),
-    onLesson(id) { lesson = lessonById(id); show('Lesson'); },
-    onCompete() {
-      const view = el('section', 'sm-page sm-lesson');
-      const content = el('div', 'sm-instructions');
-      content.append(el('h1', '', 'Compete'), el('p', 'sm-meta', 'No sample competitions yet.'),
-        button('Back to lessons', 'sm-primary', () => show('Home')));
-      view.append(content);
-      mount(host, view);
-    },
-  });
-}
-
-function plan(goal: string, fromHome: boolean) {
-  const match = /high|vertical/i.test(goal) ? HIGH_GAME : /jump|leap/i.test(goal) ? BROAD_GAME
-    : /squat|leg/i.test(goal) ? SQUAT_GAME : /push/i.test(goal) ? PUSHUP_GAME : null;
-  if (fromHome) home(true);
-  else show('Waiting');
-  timer = window.setTimeout(() => {
-    if (!match) {
-      const error = 'This preview has saved games for jumps, push-ups and squats.';
-      if (fromHome) home(false, error);
-      else show('Error');
-      return;
-    }
-    lesson = null;
-    exercise.value = match.exercise;
-    show('Ready');
-  }, 950);
-}
-
-function show(screen: Phase, set = 1, rep = 1, played = false) {
+// No storage, camera permission, file access or AirPods bridge in this page.
+const session = new FormSession({
+  skill: 'shot', save: () => true,
+  tools: {
+    async open() { throw new Error('Sample data only'); },
+    async read() { return { frames: [], film: null }; },
+  },
+});
+let timer: number | undefined;
+let stream: MediaStream | undefined;
+let cameraPhase: Phase | undefined;
+const video = document.createElement('video');
+video.muted = video.playsInline = video.autoplay = true;
+function clearSample() {
+  cameraPhase = undefined;
   clearTimeout(timer);
-  if (speed.hidden) { since = performance.now(); drawn = 0; }
-  phase = screen;
-  selector.value = screen;
-  next.hidden = true;
-  speed.hidden = !['Ready', 'Playing', 'Rest'].includes(screen);
-  if (phase === 'Home') {
-    lesson = null;
-    home();
+  stream?.getTracks().forEach(track => track.stop());
+  stream = undefined;
+  video.srcObject = null;
+}
+function draw(s: FormState, phase: Phase) {
+  picker.value = phase;
+  if (s.phase === 'result' && s.attempts.length) {
+    court.show({ attempt: s.attempts[bestAttempt(s.attempts)].attempt, beside: s.lesson.pro });
+  } else if (s.phase === 'lesson' && s.lesson.pro) court.show({ pro: s.lesson.pro, skill: s.skill.id });
+  else if (s.phase !== 'record') court.show({ demo: s.skill.id });
+  court.inset(drawForm(host,s,actions,court));
+}
+function show(phase: Phase) {
+  clearSample();
+  session.pick('shot');
+  const home = session.state;
+  if (phase === 'Home' || home.phase !== 'home') return;
+  session.choose(home.path[0].lesson.id);
+  if (phase === 'Lesson') return;
+  if (phase === 'Result' || phase === 'No attempts') {
+    session.grade(phase === 'Result' ? shots : [],null);
     return;
   }
-  if (phase === 'Goal' || phase === 'Waiting' || phase === 'Error') {
-    goalScreen(host, {
-      busy: phase === 'Waiting',
-      error: phase === 'Error' ? 'No saved game for that goal in this preview.' : null,
-      onGoal: goal => plan(goal, false),
-    });
+  if (phase === 'Reading') {
+    const s = session.state;
+    if (s.phase === 'lesson') draw({...s,phase:'reading',done:.55,found:1},phase);
     return;
   }
-  if (phase === 'Lesson') {
-    lesson ??= currentLesson(progress) ?? LESSONS[0];
-    exercise.value = lesson.spec.exercise;
-    lessonScreen(host, lesson, { onStart: () => show('Ready'), onBack: () => show('Home') });
-    return;
-  }
-  spec = lesson?.spec ?? games.find(g => g.exercise === exercise.value)!;
-  if (phase === 'Ready') rep = 0;
-  const finished = phase === 'Result' || phase === 'Unseen';
-  if (finished) set = spec.sets;
-  if (phase === 'Rest' || finished) rep = spec.repsPerSet;
-  const { state, reps } = sampleGame(spec, phase, set, rep);
-  if (finished) {
-    const settled = lesson ? finishLesson(progress, lesson, state, reps, now) : finishOwnGoal(progress, spec, state, reps, now);
-    if (played) progress = settled.progress;
-    resultScreen(host, spec, state, reps, {
-      saved: !lesson, earned: settled.earned, onContinue: () => show('Home'),
-      onNew: () => show('Goal'), onAgain: () => show('Ready'),
-    });
-    return;
-  }
-  stage.setForm(state.form);
-  gameScreen(host, spec, state, { saved: !lesson });
-  next.hidden = false;
-  const endOfSet = rep === spec.repsPerSet;
-  const end = endOfSet && set === spec.sets;
-  next.textContent = phase === 'Ready' ? 'Start' : phase === 'Rest' ? 'Next set'
-    : end ? 'Results' : endOfSet ? 'Rest' : isJump(spec.exercise) ? 'Next jump' : 'Next rep';
-  next.onclick = () => {
-    if (phase === 'Ready') show('Playing', 1, 0);
-    else if (phase === 'Rest') show('Playing', set + 1, 0);
-    else if (end) show('Result', set, rep, true);
-    else if (endOfSet) show('Rest', set);
-    else show('Playing', set, rep + 1);
-  };
+  recordView(phase);
 }
 
-for (const name of phases) selector.add(new Option(name, name));
-selector.onchange = () => { lesson = null; show(selector.value as Phase); };
-player.onchange = () => { progress = samplePlayer(); show('Home'); };
-exercise.onchange = () => { lesson = null; show(phase === 'Home' || phase === 'Lesson' ? 'Ready' : phase); };
-show('Home');
-requestAnimationFrame(draw);
+function recordView(phase: Phase, countdown: number | null = phase === 'Countdown' ? 3 : null) {
+  const s = session.state;
+  if (s.phase !== 'lesson') return;
+  cameraPhase = phase;
+  const blocked = phase === 'Camera blocked', active = phase === 'Recording';
+  const shot = s.skill.id === 'shot';
+  const canvas = gym.querySelector('canvas');
+  if (!blocked && !stream && canvas?.captureStream) {
+    stream = canvas.captureStream(15);
+    video.srcObject = stream;
+  }
+  draw({...s,phase:'record',video: blocked || !stream ? null : video, camera:blocked ? 'blocked' : 'on',
+    message: blocked ? 'Allow camera access in your browser, or upload a clip from this laptop.' : null,
+    inView:!blocked,countdown,seconds:active ? 8 : null,found:active && shot ? 2 : 0,
+    cameras:[{id:'sample',label:'Sample camera'}],cameraId:'sample'},phase);
+  if (countdown) timer = window.setTimeout(() => {
+    if (countdown > 1) recordView('Countdown',countdown-1);
+    else recordView('Recording');
+  },1000);
+}
+
+const actions: FormActions = {
+  pick: id => session.pick(id), choose: id => session.choose(id), copy: id => session.copy(id),
+  check: () => {
+    const s = session.state;
+    if (s.phase === 'home' && s.path.length) {
+      session.choose(s.current ?? s.path[0].lesson.id);
+      recordView('Ready');
+    }
+  },
+  back: () => { clearSample(); session.back(); },
+  again: () => { clearSample(); session.again(); }, next: () => session.next(),
+  openCamera: () => recordView('Ready'), record: () => recordView('Countdown'),
+  useCamera() {}, setHeight: cm => session.setHeight(cm), wear: place => session.wear(place),
+  clip: () => show('Reading'),
+  stop: () => { clearSample(); session.grade(session.state.skill.id === 'shot' ? shots : [],null); },
+};
+session.subscribe(s => {
+  if (s.phase === 'home') draw(s,'Home');
+  // Camera setup is a preview of the lesson. Keep it open when wear or height changes.
+  if (s.phase === 'lesson') {
+    if (cameraPhase === 'Ready' || cameraPhase === 'Camera blocked') recordView(cameraPhase);
+    else draw(s,'Lesson');
+  }
+  if (s.phase === 'result') draw(s,s.attempts.length ? 'Result' : 'No attempts');
+});
+picker.onchange = () => show(picker.value as Phase);
+window.addEventListener('pagehide',clearSample);
+void court.load();

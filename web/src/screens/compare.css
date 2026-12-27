@@ -1,0 +1,21 @@
+.sf-review-tools .sf-compare-with {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding-left: 14px;
+  border-radius: var(--r-s);
+  background: var(--glass-deep);
+  color: var(--titanium);
+  font-size: 15px;
+  white-space: nowrap;
+}
+.sf-compare-with select { max-width: 255px; }
+.sf-review-tools > select { flex-shrink: 0; max-width: 42%; }
+.sf-numbers .sf-footnote + .sf-footnote { margin-top: 8px; }
+.sf-numbers .sf-stats th { overflow-wrap: anywhere; }
+.sf-numbers .sf-stats .sf-range-note { font-weight: 450; }
+@media (max-width: 1100px) {
+  .sf-review-tools .sf-compare-with { padding-left: 0; }
+  .sf-compare-with > span { display: none; }
+}
