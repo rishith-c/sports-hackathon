@@ -118,8 +118,8 @@ export class CourtStage {
     // The white studio is paper: its colours are worked out for this curve. The gym is a film.
     r.toneMapping = WHITE ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping; r.toneMappingExposure = WHITE ? 1 : 1.05;
     r.shadowMap.enabled = true;
-    host.appendChild(r.domElement); r.domElement.style.background = WHITE ? '#f3f1ed' : '#0d0e10';
-    this.scene.background = new THREE.Color(WHITE ? '#f3f1ed' : '#0d0e10');
+    host.appendChild(r.domElement); r.domElement.style.background = WHITE ? '#f6f6f5' : '#0d0e10';
+    this.scene.background = new THREE.Color(WHITE ? '#f6f6f5' : '#0d0e10');
     const s = this.sun;
     s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.radius = 5; s.shadow.bias = -0.0004; s.shadow.normalBias = 0.012;
     Object.assign(s.shadow.camera, { left: -2.6, right: 2.6, top: 2.6, bottom: -2.4, near: 1, far: 11 });
@@ -252,6 +252,8 @@ export class CourtStage {
     this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.ratio); this.composer.setSize(w, h);
     this.camera.aspect = w / h;
+    // A new size empties the canvas, and the browser would show that until the next picture.
+    if (this.last) { this.camera.updateProjectionMatrix(); this.composer.render(); }
   }
 
   private frame(now: number) {
