@@ -205,7 +205,7 @@ function platform() {
   const g = new THREE.Group(), glow = { color: { value: new THREE.Color('#fff') }, power: { value: 1 } }, made: { dispose(): void }[] = [];
   const add = (geo: THREE.BufferGeometry, m: THREE.Material, y = 0) => { const o = new THREE.Mesh(geo, m); o.position.y = y; g.add(o); made.push(geo, m); return o; };
   // Dark satin top with fine lines cut in, like a dial, so a turn can be seen.
-  const c = document.createElement('canvas'), n = c.width = c.height = 2048, x = c.getContext('2d')!;
+  const c = document.createElement('canvas'), n = c.width = c.height = 1024, x = c.getContext('2d')!;
   x.fillStyle = '#0d0e10'; x.fillRect(0, 0, n, n); x.translate(n / 2, n / 2);
   for (let i = 0; i < 120; i++) { const long = i % 10 === 0; x.save(); x.rotate((i / 120) * Math.PI * 2); x.fillStyle = long ? '#cebfad' : 'rgb(206 191 173 / .42)'; x.fillRect(n * 0.425, long ? -2.6 : -1.5, n * (long ? 0.03 : 0.016), long ? 5.2 : 3); x.restore(); }
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; made.push(map);
@@ -316,12 +316,24 @@ export class Locker implements View {
   /** One still picture of him, upright, for a file on this Mac. */
   private async picture(): Promise<Blob | null> {
     const c = this.cast; if (!c) return null;
-    const { renderer: r, composer: k } = c, was = r.getPixelRatio(), fine = Math.max(was, 2);
-    this.edge!.group.visible = false; for (const h of this.halos) h.visible = false;
-    r.setPixelRatio(fine); k.setPixelRatio(fine); k.render();
-    const from = r.domElement, h = from.height, w = Math.round(h * 0.8), to = document.createElement('canvas'), g = to.getContext('2d')!, mid = (tip.set(SPOT.x, 1, SPOT.z).project(c.camera).x * 0.5 + 0.5) * from.width;
-    to.width = w; to.height = h; g.drawImage(from, clamp(mid - w / 2, 0, from.width - w), 0, w, h, 0, 0, w, h);
-    r.setPixelRatio(was); k.setPixelRatio(was); k.render();
+    // Capture at the current drawing size. A full 2x multisampled post-processing
+    // buffer per click used to thrash the GPU and could lose the WebGL context.
+    const { renderer: r, composer: k } = c;
+    if (r.getContext().isContextLost()) return null;
+    const from = r.domElement, h = from.height, w = Math.min(from.width, Math.round(h * 0.8));
+    if (!w || !h) return null;
+    const to = document.createElement('canvas'), g = to.getContext('2d');
+    if (!g) return null;
+    const mid = (tip.set(SPOT.x, 1, SPOT.z).project(c.camera).x * 0.5 + 0.5) * from.width;
+    const hide = [this.edge!.group, ...this.halos], before = hide.map(m => m.visible);
+    try {
+      for (const m of hide) m.visible = false;
+      k.render();
+      to.width = w; to.height = h;
+      g.drawImage(from, clamp(mid - w / 2, 0, from.width - w), 0, w, h, 0, 0, w, h);
+    } finally {
+      hide.forEach((m, i) => { m.visible = before[i]; });
+    }
     g.fillStyle = '#f4f1ec'; g.font = `650 ${Math.round(h * 0.024)}px -apple-system, "SF Pro Display", sans-serif`; g.fillText('Somatic', w * 0.055, h * 0.955);
     return new Promise((done) => to.toBlob(done, 'image/png'));
   }
@@ -340,7 +352,11 @@ export class Locker implements View {
     c.scene.add(this.stand.group, this.contact.mesh, this.dim, this.lamp);
     // The human can be chosen once he is loaded, and never before.
     const man = this.man = c.hero.human, loaded = () => { if (this.man === man) canBeHuman(man.touch.size > 0); };
-    canBeHuman(man.touch.size > 0 && man.on); man.prepare(this.avatar ?? readAvatar({})).then(loaded, (e) => { console.error('No human yet', e); canBeHuman(false); }); this.human = man.on; this.turn = null;
+    canBeHuman(man.touch.size > 0);
+    man.prepare(this.avatar ?? readAvatar({})).then(loaded, () => {
+      if (this.man === man) canBeHuman(false, true);
+    });
+    this.human = man.on; this.turn = null;
     this.pieces = new Pieces(c.hero.group); this.morph = new Morph(c.hero.group);
     const done = (e: Event) => this.finish((e as CustomEvent<boolean>).detail); link.addEventListener('finish', done); link.picture = () => this.picture(); this.off.push(() => { link.removeEventListener('finish', done); link.picture = null; });
     this.edge = new Edge(c.hero.group); c.scene.add(this.edge.group);
@@ -373,7 +389,7 @@ export class Locker implements View {
     this.off.push(() => { h.style.cursor = css.cursor; h.style.touchAction = css.touch; });
   }
   leave(c: Cast) {
-    this.left0 = performance.now(); this.man = null; this.final = false; this.rise = null;
+    this.left0 = performance.now(); this.cast = null; this.man = null; this.final = false; this.rise = null;
     for (const f of this.off.splice(0)) f();
     if (this.stand) { c.scene.remove(this.stand.group); this.stand.dispose(); } if (this.contact) { c.scene.remove(this.contact.mesh); this.contact.mesh.geometry.dispose(); (this.contact.mesh.material as THREE.Material).dispose(); }
     if (this.dim) { c.scene.remove(this.dim, this.lamp); this.dim.geometry.dispose(); (this.dim.material as THREE.Material).dispose(); }
@@ -423,7 +439,8 @@ export class Locker implements View {
 
     // A new look runs up the body behind a ring of light that leaves the platform. Close up it only crosses what can be seen.
     const half = cam.tall.x * 0.56, low = Math.max(TALL - 0.02, cam.y.x - half), high = Math.min(TALL + 1.92, cam.y.x + half);
-    if (ring !== null) this.lines!.skip(); else this.lines!.step(dt, low, Math.max(high, low + 0.3));
+    if (ring !== null || dt > 0.03 || this.table.held) this.lines!.skip();
+    else this.lines!.step(dt, low, Math.max(high, low + 0.3));
     if (this.rise !== null && (this.rise += dt / 1.5) >= 1) this.rise = null;
     const runs = ring !== null ? [{ y: ring, u: this.turn! / TURN }] : this.rise !== null ? [{ y: TALL + 2.1 * step(this.rise, 0, 1), u: this.rise }] : this.lines!.lines;
     this.halos.forEach((h, i) => { const l = runs[i]; h.visible = !!l; if (!l) return; h.position.set(SPOT.x, l.y, SPOT.z); h.material.uniforms.color.value.copy(s.glow.color.value); h.material.uniforms.power.value = Math.min(1, l.u * 9, (1 - l.u) * 7); });
@@ -543,8 +560,9 @@ export class Album {
     c.position.set(Math.cos(round) * Math.cos(above), Math.sin(above), Math.sin(round) * Math.cos(above)).multiplyScalar(d).add(to); c.lookAt(to);
     this.stand(kind === 'shoes'); const stuff = kind in STUFF; this.figure.group.visible = !stuff; this.ball.visible = stuff;
     if (stuff) this.ball.material = this.stuff[kind as keyof typeof STUFF]!;
-    this.wear({ ...now, ...(kind === 'visor' && { head: 'none' }), [kind]: choice }); r.render(this.scene, c);
-    g.clearRect(0, 0, on.width, on.height); g.drawImage(r.domElement, 0, 0);
-    this.wear(now);
+    try {
+      this.wear({ ...now, ...(kind === 'visor' && { head: 'none' }), [kind]: choice }); r.render(this.scene, c);
+      g.clearRect(0, 0, on.width, on.height); g.drawImage(r.domElement, 0, 0);
+    } finally { this.wear(now); }
   }
 }

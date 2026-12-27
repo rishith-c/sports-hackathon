@@ -11,7 +11,7 @@ import farMap from './assets/figure-far.json';
 import nearMap from './assets/figure.json';
 import { cut, dress, finish, signal, type Part } from './finish';
 import { loadGear, type Gear } from './gear';
-import { Human } from './human';
+import { Human, setSortBounds } from './human';
 
 /** `only` names the choice a piece belongs to: a visor, or the body's own slim shoe. Empty is always there. */
 type Made = { look: Part; only: string; geometry: THREE.BufferGeometry }[];
@@ -113,6 +113,7 @@ export class Figure implements BodyView {
       this.group.add(m);
     }
     for (const m of gear.meshes(skeleton, still)) this.group.add(m);
+    for (const m of this.group.children) if (m instanceof THREE.SkinnedMesh) setSortBounds(m);
   }
 
   pose(f: PoseFrame, heat: Heat) {

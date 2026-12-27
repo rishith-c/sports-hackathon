@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { setSortBounds } from './human';
 import type { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import rest from '../game/assets/athlete.json';
 import { J, type PoseFrame } from '../types';
@@ -31,13 +32,17 @@ export class Lines {
       const draw = () => this.plain.call(this.pass, r, write, read, dt, mask);
       if (!this.runs.length) return draw();
       const w = read.width, h = read.height, shadows = r.shadowMap.autoUpdate; let low = 0;
-      read.scissorTest = true;
-      this.looks.forEach((look, i) => {
-        const high = i < this.runs.length ? Math.round(Math.min(1, Math.max(0, this.front(this.runs[i].y))) * h) : h;
-        if (high <= low) return;
-        put(look); read.scissor.set(0, low, w, high - low); draw(); low = high; r.shadowMap.autoUpdate = false;
-      });
-      r.shadowMap.autoUpdate = shadows; read.scissorTest = false; read.scissor.set(0, 0, w, h); put(this.looks[0]);
+      const test = read.scissorTest, rect = read.scissor.clone();
+      try {
+        read.scissorTest = true;
+        this.looks.forEach((look, i) => {
+          const high = i < this.runs.length ? Math.round(Math.min(1, Math.max(0, this.front(this.runs[i].y))) * h) : h;
+          if (high <= low) return;
+          put(look); read.scissor.set(0, low, w, high - low); draw(); low = high; r.shadowMap.autoUpdate = false;
+        });
+      } finally {
+        r.shadowMap.autoUpdate = shadows; read.scissorTest = test; read.scissor.copy(rect); put(this.looks[0]);
+      }
     };
   }
   /** Heights in the gym of the lines that run now, the newest first, and how far each one is, 0 to 1. */
@@ -54,7 +59,8 @@ export class Lines {
     // Clicked twice at once: the line that has just left takes the newer look along.
     if (last && last.at < 0.09) { this.looks[0] = next; return false; }
     this.looks.unshift(next); this.runs.unshift({ at: 0, from, to, long, y: from });
-    if (this.runs.length > 3) { this.runs.length = 3; this.looks.length = 4; }
+    // At most two render passes, even if the player scrubs through many looks.
+    if (this.runs.length > 1) { this.runs.length = 1; this.looks.length = 2; }
     return true;
   }
   /** Takes a change over at once, with no line. */
@@ -225,7 +231,7 @@ export class Edge {
     each(this.body, (x) => {
       const o = x as THREE.SkinnedMesh; if (!o.isSkinnedMesh || !o.visible || !o.layers.mask || !o.parent!.visible) return;
       const bones = light(o); if (bones === false) return;
-      const c = (this.copies[n++] ??= this.copy(o)); if (c.of !== o || c.mesh.geometry !== o.geometry) { c.of = o; c.mesh.geometry = o.geometry; c.mesh.skeleton = o.skeleton; }
+      const c = (this.copies[n++] ??= this.copy(o)); if (c.of !== o || c.mesh.geometry !== o.geometry) { c.of = o; c.mesh.geometry = o.geometry; c.mesh.skeleton = o.skeleton; c.mesh.boundingSphere = null; setSortBounds(c.mesh); }
       c.zone.set(BONES.map((b) => (bones === null || bones.includes(b) ? 1 : 0))); (c.mesh.material as THREE.ShaderMaterial).uniforms.all.value = bones === null ? 1 : 0; c.mesh.visible = true;
     });
     for (let i = n; i < this.copies.length; i++) this.copies[i].mesh.visible = false;
@@ -239,7 +245,7 @@ export class Edge {
         vIn = max(all, dot(skinWeight, vec4(zoneOf(skinIndex.x), zoneOf(skinIndex.y), zoneOf(skinIndex.z), zoneOf(skinIndex.w)))); vOut = transformedNormal; vSee = -mvPosition.xyz; }`,
       fragmentShader: 'uniform vec3 color; uniform float power; varying float vIn; varying vec3 vOut, vSee; void main() { float e = 1. - abs(dot(normalize(vOut), normalize(vSee))); gl_FragColor = vec4(color * power * smoothstep(.35, .65, vIn) * (.012 + .07 * e * e + 2.6 * pow(e, 4.5)), 1.); }',
     }));
-    mesh.bindMode = THREE.DetachedBindMode; mesh.bind(of.skeleton, new THREE.Matrix4()); mesh.frustumCulled = false; mesh.renderOrder = 2; this.group.add(mesh);
+    mesh.bindMode = THREE.DetachedBindMode; mesh.bind(of.skeleton, new THREE.Matrix4()); mesh.frustumCulled = false; setSortBounds(mesh); mesh.renderOrder = 2; this.group.add(mesh);
     return { of, mesh, zone };
   }
   dispose() { for (const { mesh } of this.copies) (mesh.material as THREE.Material).dispose(); }
@@ -271,7 +277,7 @@ export function touched(ray: THREE.Ray, f: PoseFrame, human: boolean): keyof Ava
 /** Tells the panel what was touched on the body, and the body what the pointer is over in the panel. */
 export const link = Object.assign(new EventTarget(), {
   /** True once the human is loaded and can be chosen. */
-  human: false,
+  human: false, failed: false,
   /** A still picture of the athlete, while the locker is on show. */
   picture: null as (() => Promise<Blob | null>) | null,
 });
@@ -280,4 +286,7 @@ export const tell = (kind: 'touch' | 'over', part: keyof Avatar | null) => link.
 export const finish = (on: boolean) => link.dispatchEvent(new CustomEvent('finish', { detail: on }));
 /** Puts on a whole look from outside, for example one that was said out loud. The panel and the body follow. */
 export const putOn = (a: Avatar) => link.dispatchEvent(new CustomEvent('look', { detail: a }));
-export const canBeHuman = (yes: boolean) => { if (link.human !== yes) { link.human = yes; link.dispatchEvent(new Event('human')); } };
+export const canBeHuman = (yes: boolean, failed = false) => {
+  if (link.human === yes && link.failed === failed) return;
+  link.human = yes; link.failed = failed; link.dispatchEvent(new Event('human'));
+};

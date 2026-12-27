@@ -142,7 +142,7 @@ export class CourtStage {
   /** The still copies a replay leaves behind. Nobody needs them before the first jump, so they come after the first picture. */
   private async copies() {
     const n = 5, made = await Promise.all(Array.from({ length: n }, (_, i) => Figure.load(1 - i / n)));
-    for (const s of made) { s.group.visible = false; if (this.worn) s.wear(this.worn); this.feet.set(s, new Ground(s)); this.scene.add(s.group); }
+    for (const s of made) { s.group.visible = false; if (this.worn && this.view?.mood !== 'locker') s.wear(this.worn); this.feet.set(s, new Ground(s)); this.scene.add(s.group); }
     this.stills = made;
   }
 
@@ -162,26 +162,20 @@ export class CourtStage {
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity(); this.hero.group.visible = true;
     mood(v ? v.mood ?? 'home' : LIGHT[this.name]);
     v?.enter?.(this.cast(0));
-    if (v?.mood === 'locker') void this.fine();
+    // Keep the same rig throughout editing. A second async model can replace
+    // the one being dressed and leave clothing bound to the outgoing skeleton.
+    if ((old?.mood === 'locker') !== (v?.mood === 'locker')) {
+      this.dress();
+      if (v?.mood !== 'locker' && this.worn) for (const still of this.stills) still.wear(this.worn);
+    }
   }
 
-  /** The athlete with every seam and screw, from the first time somebody looks at him closely. */
-  private async fine() {
-    if (this.close) return;
-    this.close = true;
-    const old = this.hero, hero = await Figure.load(undefined, true);
-    if (this.worn) hero.wear(this.worn);
-    hero.group.visible = false; this.scene.add(hero.group); await this.renderer.compileAsync(hero.group, this.camera, this.scene);
-    // The view holds on to parts of the athlete, so it lets go of the old one and starts on the new one.
-    const v = this.view; v?.leave?.(this.cast(0));
-    hero.group.position.copy(old.group.position); hero.group.quaternion.copy(old.group.quaternion); hero.group.visible = old.group.visible;
-    this.feet.set(hero, new Ground(hero)); this.feet.delete(old); this.scene.remove(old.group); this.hero = hero;
-    v?.enter?.(this.cast(0));
+  /** Redress the invisible replay copies just once when the editor closes. */
+  wear(a: Avatar) {
+    this.worn = a;
+    this.hero.wear(a);
+    if (this.view?.mood !== 'locker') for (const still of this.stills) still.wear(a);
   }
-  private close = false;
-
-  /** The look the player chose, on the athlete and on the still copies. */
-  wear(a: Avatar) { this.worn = a; for (const f of [this.hero, ...this.stills]) f.wear(a); }
   private worn: Avatar | null = null;
 
   take(m: ToStage) {
@@ -219,6 +213,7 @@ export class CourtStage {
   }
 
   private frame(now: number) {
+    if (document.hidden || this.renderer.getContext().isContextLost()) return;
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now; this.clock += dt * 1000;
     const want = this.view ? this.view.frame(dt, this.cast(dt)) : this.play ? this.replay(dt) : this.loop(dt);
@@ -241,7 +236,7 @@ export class CourtStage {
     const l = this.pace.look; this.floor ??= this.scene.children.find((o) => (o as { isReflector?: boolean }).isReflector) ?? null;
     if (this.floor) this.floor.visible = l.mirror;
     this.glow.enabled = l.glow; document.documentElement.classList.toggle('so-light', !l.glass);
-    const ratio = Math.min(devicePixelRatio, l.ratio);
+    const ratio = Math.min(devicePixelRatio, l.ratio, this.view?.mood === 'locker' ? 1 : Infinity);
     if (ratio !== this.ratio) { this.ratio = ratio; this.resize(); }
   }
 
