@@ -16,25 +16,27 @@ async function open(chrome: Awaited<ReturnType<typeof chromium.launch>>, calm = 
     return existsSync(f) && extname(f) ? r.fulfill({ body: readFileSync(f), contentType: KIND[extname(f)] ?? 'application/octet-stream' }) : r.fulfill({ status: 404, body: '' });
   });
   await page.goto(`${BASE}?practice`);
-  await page.waitForFunction(() => (window as any).somatic && document.querySelector('.home .so-go') && (window as any).somatic.stage.view, null, { timeout: 40000 });
+  await page.waitForFunction(() => (window as any).somatic && document.querySelector('.home-start') && (window as any).somatic.stage.view, null, { timeout: 40000 }).catch(async (e) => {
+    console.log('not there:', await page.evaluate(() => JSON.stringify({ page: !!(window as any).somatic, button: !!document.querySelector('.home-start'), view: !!(window as any).somatic?.stage.view, words: document.querySelector('#screens')?.textContent?.slice(0, 80) })), errors); throw e;
+  });
   await page.waitForTimeout(3500);
   await page.evaluate(() => {
     const w = window as any;
     w.shifts = []; new PerformanceObserver((l) => l.getEntries().forEach((e: any) => w.shifts.push(e.value))).observe({ type: 'layout-shift', buffered: false });
     w.ours = () => document.getAnimations().filter((a: any) => a.effect?.target?.closest?.('#screens, .mo-exit'));
-    // The panels and their lines, with a name that stays the same from frame to frame.
-    w.look = () => {
-      const rows: any[] = [], add = (who: string, e: Element) => { const r = e.getBoundingClientRect(); rows.push({ who, x: r.x, y: r.y, w: r.width, h: r.height, o: +getComputedStyle(e).opacity }); };
-      for (const [side, root] of [['old', document.querySelector('.mo-exit')], ['new', document.querySelector('#screens')]] as const) {
-        const glass = [...(root?.querySelectorAll('.so-glass') ?? [])].filter((e) => e.getClientRects().length);
-        glass.forEach((g, i) => { add(`${side} ${i}`, g); [...g.children].filter((c) => c.getClientRects().length).forEach((c, k) => add(`${side} ${i}.${k}`, c)); });
-      }
-      for (const [side, css] of [['old', '.mo-exit .home-names'], ['new', '#screens .home-names']]) { const e = document.querySelector(css); if (e) add(`${side} names`, e); }
-      add('stage', document.querySelector('#stage canvas')!);
-      const bar = document.querySelector('header.bar'); if (bar) add('bar', bar);
-      return rows;
+    // Exactly the pieces that move, with a name that stays the same from frame to frame, and what must stand still.
+    w.box = (e: Element) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, o: +getComputedStyle(e).opacity }; };
+    w.look = () => [...w.parts.map(([who, e]: [string, Element]) => ({ who, ...w.box(e) })), { who: 'stage', ...w.box(document.querySelector('#stage canvas')!) }, ...[...document.querySelectorAll('header.bar')].map((e) => ({ who: 'bar', ...w.box(e) }))];
+    w.start = (css: string) => {
+      const was = new Map([...document.querySelectorAll('#screens *')].map((e) => [e, w.box(e)]));
+      (document.querySelector(css) as HTMLElement).click();
+      w.held = w.ours(); w.held.forEach((x: Animation) => x.pause());
+      const els = [...new Set(w.held.map((a: any) => a.effect.target))] as Element[];
+      w.parts = els.map((e, i) => [`${e.closest('.mo-exit') ? 'old' : 'new'} ${i} ${e.className.split?.(' ').slice(0, 2).join('.') || e.tagName.toLowerCase()}`, e]);
+      w.was = Object.fromEntries(w.parts.map(([who, e]: [string, Element]) => [who, was.get(e)]));
+      w.words = w.parts.filter(([who, e]: [string, Element]) => who.startsWith('old') && e.textContent?.trim()).map(([who]: [string]) => who);
+      return w.held.length;
     };
-    w.start = (css: string) => { (document.querySelector(css) as HTMLElement).click(); const a = w.ours(); a.forEach((x: Animation) => x.pause()); w.held = a; return a.length; };
     w.at = (t: number) => { w.held.forEach((a: Animation) => { a.currentTime = t; }); return w.look(); };
   });
   return page;
@@ -46,13 +48,17 @@ it('changes the page without a jump', async () => {
   const chrome = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--mute-audio'] });
   const said: string[] = [], say = (s: string) => { said.push(s); console.log(s); };
   try {
-    const page = await open(chrome), before: Row[] = await page.evaluate(() => (window as any).look());
-    const n = await page.evaluate(() => (window as any).start('#screens .home-next .so-go'));
+    const page = await open(chrome);
+    const n = await page.evaluate(() => (window as any).start('#screens .home-start'));
     say(`home -> lesson: ${n} movements`);
     expect(n, 'the change of page is wired').toBeGreaterThan(5);
     const all = await steps(page), names = all[0].map((r) => r.who);
+    const { was, words } = await page.evaluate(() => ({ was: (window as any).was, words: (window as any).words })) as { was: Record<string, Row>; words: string[] };
+    say(`pieces: ${names.join(', ')}`);
     // Where the old one stood is where it starts to leave.
-    for (const r of before.filter((r) => r.who.startsWith('new'))) { const o = all[0].find((x) => x.who === r.who.replace('new', 'old'))!; expect(Math.abs(o.x - r.x) + Math.abs(o.y - r.y), `${r.who} starts where it stood`).toBeLessThan(0.6); expect(o.o).toBeCloseTo(r.o, 1); }
+    for (const who of names.filter((n) => n.startsWith('old'))) { const o = all[0].find((x) => x.who === who)!; expect(Math.abs(o.x - was[who].x) + Math.abs(o.y - was[who].y), `${who} starts where it stood`).toBeLessThan(0.6); expect(o.o).toBeCloseTo(was[who].o, 1); }
+    // Nothing is ever further from its own place than a page and a line travel together: 28 + 14 px. A centred part that loses its centring would be.
+    for (const who of names) { const t = track(all, who), home = who.startsWith('old') ? was[who].x : t.at(-1)!.x; expect.soft(Math.max(...t.map((r) => Math.abs(r.x - home))), `${who} stays near its place`).toBeLessThan(42.5); }
     let seen = 0, worstX = 0, worstO = 0;
     for (const who of names) {
       const t = track(all, who), side = who.slice(0, 3);
@@ -66,13 +72,13 @@ it('changes the page without a jump', async () => {
         if (side === 'old' && t[i].o > 0.001 && t[i].o < 0.999) seen++;
       }
       if (side === 'new') { expect(t[0].o, `${who} starts unseen`).toBeLessThan(0.001); expect(t.at(-1)!.o).toBeGreaterThan(0.999); }
-      if (side === 'old' && !who.includes('.')) expect(t.at(-1)!.o).toBeLessThan(0.001);
+      if (side === 'old') expect(t.at(-1)!.o).toBeLessThan(0.001);
       if (who === 'stage' || who === 'bar') expect(Math.max(...t.map((r) => Math.abs(r.x - t[0].x) + Math.abs(r.y - t[0].y)))).toBe(0);
     }
     // After .2 s no word of the old page is left, also not the names on the path.
-    for (const r of all[13]) if (/^old (\d+|names)$/.test(r.who)) expect.soft(r.o, `${r.who} after 217 ms`).toBeLessThan(0.001);
-    expect(all[0].some((r) => r.who === 'old names'), 'the names on the path are looked at').toBe(true);
-    const o0 = track(all, 'old 0'), n0 = track(all, 'new 0');
+    expect(words.length, 'old words').toBeGreaterThan(0);
+    for (const r of all[13]) if (words.includes(r.who)) expect.soft(r.o, `${r.who} after 217 ms`).toBeLessThan(0.001);
+    const o0 = track(all, words[0]), n0 = track(all, names.find((n) => n.startsWith('new'))!);
     say(`steps with the old panel half gone: ${seen}; biggest step ${worstX.toFixed(1)} px and ${worstO.toFixed(2)} opacity in one frame`);
     say(`old panel: ${o0.slice(0, 14).map((r) => r.o.toFixed(2)).join(' ')}`);
     say(`new panel: ${n0.slice(0, 28).map((r) => r.o.toFixed(2)).join(' ')}`);
@@ -94,11 +100,12 @@ it('changes the page without a jump', async () => {
 
     // Changed again in the middle: it goes on from where it is.
     await page.evaluate(() => { (window as any).start('.sp-back'); });
-    const mid: Row[] = await page.evaluate(() => (window as any).at(80));
-    await page.evaluate(() => (window as any).start('#screens .home-next .so-go'));
-    const next: Row[] = await page.evaluate(() => (window as any).at(0));
+    await page.evaluate(() => (window as any).at(80));
+    await page.evaluate(() => (window as any).start('#screens .home-start'));
+    const [next, had]: [Row[], Record<string, Row>] = await page.evaluate(() => { const w = window as any; return [w.at(0), w.was]; });
     let gap = 0, gapO = 0;
-    for (const r of mid.filter((r) => /^new \d+$/.test(r.who))) { const o = next.find((x) => x.who === r.who.replace('new', 'old'))!; gap = Math.max(gap, Math.abs(o.x - r.x)); gapO = Math.max(gapO, Math.abs(o.o - r.o)); }
+    for (const o of next.filter((r) => r.who.startsWith('old'))) { gap = Math.max(gap, Math.abs(o.x - had[o.who].x)); gapO = Math.max(gapO, Math.abs(o.o - had[o.who].o)); }
+    expect(Object.keys(had).length).toBeGreaterThan(2);
     say(`turned round after 80 ms: a gap of ${gap.toFixed(2)} px and ${gapO.toFixed(3)} opacity`);
     expect(gap).toBeLessThan(0.6); expect(gapO).toBeLessThan(0.02);
     await page.evaluate(() => (window as any).held.forEach((a: Animation) => a.finish()));
@@ -110,7 +117,7 @@ it('changes the page without a jump', async () => {
       w.shifts.length = 0;
       (document.querySelector('.sp-back') as HTMLElement).click();
       const t0 = performance.now();
-      await new Promise<void>((done) => { const f = () => { const t = performance.now() - t0; out.push({ t, x: cam.position.x, y: cam.position.y, z: cam.position.z, off: cam.view?.offsetX ?? 0, o: +getComputedStyle(document.querySelector('#screens .home-unit') ?? document.body).opacity }); if (t < 1500) requestAnimationFrame(f); else done(); }; requestAnimationFrame(f); });
+      await new Promise<void>((done) => { const f = () => { const t = performance.now() - t0; out.push({ t, x: cam.position.x, y: cam.position.y, z: cam.position.z, off: cam.view?.offsetX ?? 0, o: +getComputedStyle(document.querySelector('#screens .home-foot') ?? document.body).opacity }); if (t < 1500) requestAnimationFrame(f); else done(); }; requestAnimationFrame(f); });
       return { out, shifts: w.shifts.reduce((a: number, b: number) => a + b, 0), left: w.ours().length, exit: document.querySelector('.mo-exit')?.childElementCount };
     });
     const end = live.out.at(-1)!, far = (a: typeof end) => Math.hypot(a.x - end.x, a.y - end.y, a.z - end.z), jump = Math.max(...live.out.slice(1).map((a, i) => Math.hypot(a.x - live.out[i].x, a.y - live.out[i].y, a.z - live.out[i].z)));
@@ -119,7 +126,7 @@ it('changes the page without a jump', async () => {
     expect(live.left).toBe(0); expect(live.exit).toBe(0); expect(live.shifts).toBeLessThan(0.001);
 
     // Where the athlete stands, change by change: in the gym (metres) and in the picture (pixels), and small pictures of the 3D alone.
-    for (const [name, css] of [['home-lesson', '#screens .home-next .so-go'], ['lesson-home', '.sp-back'], ['home-athlete', '.bar-athlete'], ['athlete-home', '.bar-learn']]) {
+    for (const [name, css] of [['home-lesson', '#screens .home-start'], ['lesson-home', '.sp-back'], ['home-athlete', '.bar-athlete'], ['athlete-home', '.bar-learn']]) {
       const w = await page.evaluate(async (css) => {
         const st = (window as any).somatic.stage, seen = document.querySelector('#stage canvas') as HTMLCanvasElement, film = new OffscreenCanvas(1920, 900), g = film.getContext('2d')!;
         const out: { t: number; at: number[]; px: number; py: number }[] = []; let k = 0;
@@ -138,12 +145,18 @@ it('changes the page without a jump', async () => {
       say(`${name}: athlete from ${a.at.map((v) => v.toFixed(2))} to ${b.at.map((v) => v.toFixed(2))} m, in the picture from ${a.px.toFixed(0)},${a.py.toFixed(0)} to ${b.px.toFixed(0)},${b.py.toFixed(0)}; biggest step in one frame ${big.px.toFixed(0)} px (${big.m.toFixed(2)} m in the gym) at ${big.t.toFixed(0)} ms, ${w.out.length} frames in 2.7 s`);
     }
 
-    // With reduced motion nothing travels.
-    const calm = await open(chrome, true);
-    await calm.evaluate(() => (window as any).start('#screens .home-next .so-go'));
-    const still = await steps(calm, 250);
-    for (const who of still[0].map((r) => r.who)) { const t = track(still, who); expect(Math.max(...t.map((r) => Math.abs(r.x - t[0].x))), `${who} stands still`).toBeLessThan(0.02); }
-    say('reduced motion: only fades');
     expect(errors).toEqual([]);
   } finally { await chrome.close(); writeFileSync(`${OUT}/motion.txt`, said.concat(errors).join('\n')); }
 }, 150000);
+
+it('only fades with reduced motion', async () => {
+  const chrome = await chromium.launch({ channel: 'chrome', args: ['--use-angle=metal', '--enable-gpu', '--mute-audio'] });
+  try {
+    const calm = await open(chrome, true);
+    await calm.evaluate(() => (window as any).start('#screens .home-start'));
+    const still = await steps(calm, 250);
+    for (const who of still[0].map((r) => r.who)) { const t = track(still, who); expect(Math.max(...t.map((r) => Math.abs(r.x - t[0].x))), `${who} stands still`).toBeLessThan(0.02); }
+    console.log(`reduced motion: only fades, ${still[0].length} pieces stood still`);
+    expect(errors).toEqual([]);
+  } finally { await chrome.close(); }
+}, 100000);
