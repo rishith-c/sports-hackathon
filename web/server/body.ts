@@ -1,4 +1,4 @@
-// Apple's own body models, inside macOS: a jump film in, the body in 3D and the player cut out of the picture back.
+// Apple's own body models, inside macOS: a jump film in, the joints in every picture and the player cut out of it back.
 // A small Swift program does the looking (body/body.swift). It is compiled on first use. Nothing is kept.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -30,11 +30,10 @@ export function warmBody(): Promise<string> {
   })().catch((e: Error) => { built = undefined; throw new Error(`The body reader did not compile: ${e.message.slice(0, 200)}`); });
 }
 
-const share = z.number().min(-2).max(3), metres = z.number().min(-5).max(5), time = z.number().min(0).max(60_000);
+const share = z.number().min(-2).max(3), time = z.number().min(0).max(60_000);
 const Answer = z.object({
   width: z.number().positive(), height: z.number().positive(),
   flat: z.array(z.object({ t: time, points: z.record(z.string(), z.tuple([share, share, share])) })),
-  deep: z.array(z.object({ t: time, joints: z.record(z.string(), z.tuple([metres, metres, metres, share, share])) })),
   cutouts: z.array(z.object({ what: z.enum(MOMENTS), t: time, png: z.string().regex(/^iVBOR[\w+/=]+$/), box: z.tuple([share, share, share, share]) })),
   ms: z.record(z.string(), z.number()),
 });

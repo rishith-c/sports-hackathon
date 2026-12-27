@@ -5,8 +5,8 @@ import AVFoundation
 import CoreImage
 import Vision
 
-/// Pictures a second for the 3D model, in the jump and around it, and for the quick 2D one. The page's own tracker fills in between.
-let RATE = 12.0, CALM = 5.0, QUICK = 30.0
+/// The most pictures a second it looks at.
+let QUICK = 30.0
 let WORKERS = 8
 
 struct Fail: Error { let why: String; init(_ why: String) { self.why = why } }
@@ -24,12 +24,8 @@ func each<T>(_ n: Int, _ work: @escaping (Int) -> T?) -> [T?] {
 }
 
 typealias Two = VNHumanBodyPoseObservation.JointName
-typealias Three = VNHumanBodyPose3DObservation.JointName
 /// Names on the page, and Apple's.
 let FLAT: [(String, Two)] = [("nose", .nose), ("leftEar", .leftEar), ("rightEar", .rightEar), ("leftShoulder", .leftShoulder), ("rightShoulder", .rightShoulder),
-  ("leftElbow", .leftElbow), ("rightElbow", .rightElbow), ("leftWrist", .leftWrist), ("rightWrist", .rightWrist), ("leftHip", .leftHip), ("rightHip", .rightHip),
-  ("leftKnee", .leftKnee), ("rightKnee", .rightKnee), ("leftAnkle", .leftAnkle), ("rightAnkle", .rightAnkle)]
-let DEEP: [(String, Three)] = [("root", .root), ("spine", .spine), ("neck", .centerShoulder), ("head", .centerHead), ("crown", .topHead), ("leftShoulder", .leftShoulder), ("rightShoulder", .rightShoulder),
   ("leftElbow", .leftElbow), ("rightElbow", .rightElbow), ("leftWrist", .leftWrist), ("rightWrist", .rightWrist), ("leftHip", .leftHip), ("rightHip", .rightHip),
   ("leftKnee", .leftKnee), ("rightKnee", .rightKnee), ("leftAnkle", .leftAnkle), ("rightAnkle", .rightAnkle)]
 
@@ -45,7 +41,7 @@ func neural<R: VNRequest>(_ r: R) -> R {
 func warm() {
   var blank: CVPixelBuffer?
   CVPixelBufferCreate(nil, 640, 640, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &blank)
-  for r in [VNDetectHumanBodyPoseRequest(), VNDetectHumanBodyPose3DRequest(), VNGeneratePersonInstanceMaskRequest()] { try? VNImageRequestHandler(cvPixelBuffer: blank!).perform([neural(r)]) }
+  for r in [VNDetectHumanBodyPoseRequest(), VNGeneratePersonInstanceMaskRequest()] { try? VNImageRequestHandler(cvPixelBuffer: blank!).perform([neural(r)]) }
 }
 
 func main() async throws {
@@ -98,54 +94,28 @@ func look(_ film: [(t: Double, picture: CVPixelBuffer)], _ moments: [String: Dou
   }
   lap("flat")
 
-  // A small person in a big picture is often missed in 3D, so only the part around the player is shown to the model.
-  let tall = player.compactMap { $0?.box.height }.max() ?? 0
-  func around(_ b: Body, _ room: Double) -> CGRect {
-    let h = tall * Double(height), side = h * room, c = CGPoint(x: b.box.midX * Double(width), y: b.box.midY * Double(height))
-    return CGRect(x: (c.x - side / 2) / Double(width), y: (c.y - side / 2) / Double(height), width: side / Double(width), height: side / Double(height)).intersection(WHOLE)
-  }
-  var wanted: [Int] = [], next = -1.0
-  let busy = ((moments["dip"] ?? 300) - 300)...max(moments["dip"] ?? 0, (moments["land"] ?? 60_000) + 350)
-  for i in film.indices where film[i].t >= next { wanted.append(i); next = film[i].t + 1000 / (busy.contains(film[i].t) ? RATE : CALM) - 8 }
-  let nearest = moments.mapValues { t in film.indices.min { abs(film[$0].t - t) < abs(film[$1].t - t) }! }
-  wanted = Array(Set(wanted + nearest.values)).sorted()
+  // The cut-outs are made from the part around the player, so they are sharp also when the player is small.
+  let tall = player.compactMap { $0?.box.height }.max() ?? 0, side = tall * Double(height) * 1.7
   let paint = CIContext(), names = moments.keys.sorted { moments[$0]! < moments[$1]! }
-  var deep: [[String: Any]?] = [], cutouts: [[String: Any]?] = []
-  let group = DispatchGroup()
-  DispatchQueue.global().async(group: group) { deep = each(wanted.count) { k in
-    let i = wanted[k]
+  let cutouts: [[String: Any]?] = each(names.count) { k in
+    let i = film.indices.min { abs(film[$0].t - moments[names[k]]!) < abs(film[$1].t - moments[names[k]]!) }!
     guard let b = player[i] else { return nil }
-    let r = neural(VNDetectHumanBodyPose3DRequest()), part = around(b, 1.5)
-    r.regionOfInterest = part
-    try? VNImageRequestHandler(cvPixelBuffer: film[i].picture).perform([r])
-    guard let o = r.results?.first else { return nil }
-    var joints: [String: [Double]] = [:]
-    for (name, joint) in DEEP {
-      guard let p = try? o.recognizedPoint(joint).position.columns.3, let q = try? o.pointInImage(joint) else { return nil }
-      // Turned the way the camera sees it, still measured from the hips.
-      let v = o.cameraOriginMatrix * simd_float4(p.x, p.y, p.z, 0)
-      joints[name] = [short(Double(v.x)), short(Double(v.y)), short(Double(v.z)), short(part.minX + q.x * part.width), short(1 - part.minY - q.y * part.height)]
-    }
-    return ["t": short(film[i].t), "joints": joints]
-  } }
-  DispatchQueue.global().async(group: group) { cutouts = each(names.count) { k in
-    let i = nearest[names[k]]!
-    guard let b = player[i], let png = try? cut(film[i].picture, around(b, 1.7), b, paint) else { return nil }
+    let part = CGRect(x: b.box.midX - side / 2 / Double(width), y: b.box.midY - side / 2 / Double(height), width: side / Double(width), height: side / Double(height)).intersection(WHOLE)
+    guard let png = try? cut(film[i].picture, part, b, tall * Double(height), paint) else { return nil }
     return ["what": names[k], "t": short(film[i].t), "png": png.0.base64EncodedString(), "box": png.1.map(short)]
-  } }
-  group.wait()
-  lap("deep")
+  }
+  lap("cut")
 
   let answer: [String: Any] = [
     "width": width, "height": height, "ms": took,
     "flat": film.indices.compactMap { i -> [String: Any]? in player[i].map { ["t": short(film[i].t), "points": $0.points] } },
-    "deep": deep.compactMap { $0 }, "cutouts": cutouts.compactMap { $0 },
+    "cutouts": cutouts.compactMap { $0 },
   ]
   FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: answer))
 }
 
 /// The player without the room and without the others, as a PNG, and where that was in the picture: x, y, width, height from the top left.
-func cut(_ picture: CVPixelBuffer, _ part: CGRect, _ body: Body, _ paint: CIContext) throws -> (Data, [Double]) {
+func cut(_ picture: CVPixelBuffer, _ part: CGRect, _ body: Body, _ tall: Double, _ paint: CIContext) throws -> (Data, [Double]) {
   let w = Double(CVPixelBufferGetWidth(picture)), h = Double(CVPixelBufferGetHeight(picture))
   let image = CIImage(cvPixelBuffer: picture), area = CGRect(x: part.minX * w, y: part.minY * h, width: part.width * w, height: part.height * h).integral.intersection(image.extent)
   let piece = image.cropped(to: area).transformed(by: CGAffineTransform(translationX: -area.minX, y: -area.minY))
@@ -164,11 +134,29 @@ func cut(_ picture: CVPixelBuffer, _ part: CGRect, _ body: Body, _ paint: CICont
   }
   CVPixelBufferUnlockBaseAddress(label, .readOnly)
   guard let mine = votes.max(by: { $0.value < $1.value })?.key else { throw Fail("cut") }
-  let only = try found.generateMaskedImage(ofInstances: IndexSet(integer: mine), from: handler, croppedToInstancesExtent: false)
-  let mask = CIImage(cvPixelBuffer: try found.generateScaledMaskForImage(forInstances: IndexSet(integer: mine), from: handler))
+  // The mask also takes bits of the room, so it only counts near the body. Its soft edge is drawn in a little, or a light rim shows.
+  var mask = CIImage(cvPixelBuffer: try found.generateScaledMaskForImage(forInstances: IndexSet(integer: mine), from: handler))
+    .applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: 2, y: 0, z: 0, w: 0), "inputBiasVector": CIVector(x: -0.8, y: 0, z: 0, w: 0)]).applyingFilter("CIColorClamp")
+  if let near = near(body, tall, area.size, { CGPoint(x: $0[0] * w - area.minX, y: (1 - $0[1]) * h - area.minY) }) { mask = mask.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: near]) }
+  let only = CIImage(cgImage: small).applyingFilter("CIBlendWithRedMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: mask])
   let tight = bounds(of: mask, paint).intersection(CGRect(origin: .zero, size: area.size))
-  guard !tight.isEmpty, let space = CGColorSpace(name: CGColorSpace.sRGB), let png = paint.pngRepresentation(of: CIImage(cvPixelBuffer: only).cropped(to: tight), format: .RGBA8, colorSpace: space) else { throw Fail("cut") }
+  guard !tight.isEmpty, let space = CGColorSpace(name: CGColorSpace.sRGB), let png = paint.pngRepresentation(of: only.cropped(to: tight), format: .RGBA8, colorSpace: space) else { throw Fail("cut") }
   return (png, [(area.minX + tight.minX) / w, (h - area.minY - tight.maxY) / h, tight.width / w, tight.height / h])
+}
+
+/// White around the bones, as wide as a body is there, and black elsewhere. nil when too few joints were seen to be sure.
+func near(_ body: Body, _ tall: Double, _ size: CGSize, _ at: ([Double]) -> CGPoint) -> CIImage? {
+  let p = body.points.mapValues(at)
+  guard p.count > 12, let c = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue) else { return nil }
+  c.setStrokeColor(gray: 1, alpha: 1); c.setFillColor(gray: 1, alpha: 1); c.setLineCap(.round); c.setLineJoin(.round)
+  func line(_ names: [String], _ wide: Double) { let l = names.compactMap { p[$0] }; if l.count > 1 { c.setLineWidth(wide * tall); c.addLines(between: l); c.strokePath() } }
+  func dot(_ name: String, _ r: Double) { if let o = p[name] { c.fillEllipse(in: CGRect(x: o.x - r * tall, y: o.y - r * tall, width: 2 * r * tall, height: 2 * r * tall)) } }
+  for s in ["left", "right"] {
+    line([s + "Shoulder", s + "Elbow", s + "Wrist"], 0.16); line([s + "Shoulder", s + "Hip"], 0.24); line([s + "Hip", s + "Knee"], 0.22); line([s + "Knee", s + "Ankle"], 0.17)
+    dot(s + "Wrist", 0.13); dot(s + "Ankle", 0.15); dot(s + "Ear", 0.13)
+  }
+  line(["leftShoulder", "rightShoulder", "rightHip", "leftHip", "leftShoulder"], 0.2); line(["nose", "leftShoulder"], 0.12); line(["nose", "rightShoulder"], 0.12); dot("nose", 0.14)
+  return c.makeImage().map { CIImage(cgImage: $0).applyingGaussianBlur(sigma: tall * 0.012) }
 }
 
 /// The smallest box around everything in a mask, with a little room.
