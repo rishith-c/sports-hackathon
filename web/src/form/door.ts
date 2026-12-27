@@ -1,3 +1,4 @@
+import { AWAY } from '../goal';
 import './door.css';
 
 /**
@@ -23,11 +24,11 @@ const NAMES: [RegExp, string][] = [
 /** Taught at home, whatever ball the goal names too: "dunk a basketball" is about jumping and "throw a punch" is boxing. A jump shot is a shot. */
 const HOME = /\b(jump(s|ing)?\b(?! ?-?shot)|dunk|vertical|leap|punch|jab|box(ing|er)?\b)/i;
 
-/** Where this goal is taught, or null when the home page teaches it itself. */
+/** Where this goal is taught, or null when the home page teaches it itself. The public page has no form coach, so there every goal gets a path. */
 export function formDoor(goal: string): string | null {
   if (HOME.test(goal)) return null;
   const free = goal.replace(/free ?-?throw/gi, 'free shot'), door = DOORS.find(([words]) => words.test(free));
-  if (!door) return null;
+  if (!door || AWAY) return null;
   const who = NAMES.find(([words]) => words.test(goal))?.[1];
   return `app.html${door[1]}${who && door[1].includes('skill') ? `&player=${who}` : ''}`;
 }

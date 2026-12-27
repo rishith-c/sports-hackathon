@@ -10,6 +10,8 @@ export { savedPath };
 export const AWAY = typeof location !== 'undefined' && !/^(localhost|127\.0\.0\.1|\[::1\]|.*\.local)$/.test(location.hostname);
 /** Shown wherever a goal is typed. */
 export const GOES = `Your goal goes to Astra at OpenAI, which writes the path.${AWAY ? ' On the way it passes through our own computer.' : ''}`;
+/** Said wherever the page asks for pictures of the player. */
+export const PICTURES = `Pictures go to OpenAI${AWAY ? ', through our own computer' : ''}.`;
 
 /** Nobody waits longer than this. Astra has 9 seconds, and the answer of this Mac is ready by then. */
 const LIMIT_MS = 10_000;

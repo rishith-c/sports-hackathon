@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { CutSheets } from './sheets';
 import { isJump, METRICS, type CoachNote, type Exercise, type JumpClip, type Rep, type RepMetrics } from './contract';
+import { AWAY } from './goal';
 
 /** What Astra says about one try. Words only, checked on the server: no number in it is ever Astra's. */
 export interface AstraNote extends CoachNote {
@@ -70,8 +71,8 @@ const WHY: Record<NoWhy, [text: string, again: boolean]> = {
   'too-big': ['This film is too long to send.', false],
   busy: ['Astra has a line of films waiting. Try again in a minute.', true],
   'too-slow': ['Astra took too long this time. Try again.', true],
-  'astra-off': ['Astra is not signed in on this Mac.', true],
-  'no-server': ['Astra only works on the Mac that runs Somatic.', true],
+  'astra-off': [AWAY ? 'Astra is not there right now.' : 'Astra is not signed in on this Mac.', true],
+  'no-server': [AWAY ? 'Astra is not there right now.' : 'Astra only works on the Mac that runs Somatic.', true],
   failed: ['Astra could not answer this time. Try again.', true],
 };
 
@@ -174,10 +175,12 @@ const OFF: Record<string, string> = {
   'no-ffmpeg': 'Astra is off: ffmpeg is missing on this Mac.',
 };
 
+/** What /api/health says: on this Mac what is missing, and on the public page only whether Astra is there. */
+const Health = z.union([z.object({ ready: z.boolean(), astra: z.string() }), z.object({ online: z.boolean() }).transform((h) => ({ ready: h.online, astra: '' }))]);
 /** If Astra can be asked now, and if not, why. Asks nothing of Astra. Never throws. */
 export async function astraReady(): Promise<{ ready: boolean; text: string | null }> {
   try {
-    const health = z.object({ ready: z.boolean(), astra: z.string() }).parse(await (await fetch('/api/health')).json());
+    const health = Health.parse(await (await fetch('/api/health')).json());
     return { ready: health.ready, text: health.ready ? null : OFF[health.astra] ?? WHY['astra-off'][0] };
   } catch { return { ready: false, text: WHY['no-server'][0] }; }
 }
