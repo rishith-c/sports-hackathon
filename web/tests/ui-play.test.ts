@@ -6,9 +6,9 @@ import { BROAD_GAME, FAKE_JUMPS, FAKE_REPS, HIGH_GAME, PUSHUP_GAME } from '../sr
 import { finishLesson, LESSONS, newProgress } from '../src/learn';
 import { savedPath } from '../src/goal';
 import { MOVES } from '../src/moves';
-import { cueWords, doNow, drillWords, gameView, partsSeen, replayTimes } from '../src/ui/game';
-import { amount, heightText, readFeet, reply } from '../src/ui/lesson';
-import { astraWords, loopWords, nextStep, oneFix, resultView } from '../src/ui/result';
+import { cueWords, doNow, drillWords, gameView, gameWords, partsSeen, replayTimes } from '../src/ui/game';
+import { amount, asksAstra, heightText, readFeet, reply } from '../src/ui/lesson';
+import { astraWords, coachWords, loopWords, nextStep, oneFix, resultView } from '../src/ui/result';
 import { Loop } from '../src/loop';
 
 const jump = (n: number, over: Partial<Rep> = {}): Rep => ({ ...FAKE_JUMPS[0], n, start: n * 9000, bottom: n * 9000 + 620, end: n * 9000 + 1900, distanceCm: 180, ...over });
@@ -222,6 +222,21 @@ describe('a player who is stuck', () => {
     expect(doNow({ why: 'feet', picture: picture() })).toBe('One step back, you fill the picture');
     expect(doNow({ why: 'feet', picture: picture(27, 28, 31, 32) })).toBe('Step back until I see your feet');
   });
+  it('asks about the pictures again on the next lesson after a "Not now", and never after a yes', () => {
+    expect([null, false, true].map((on) => asksAstra({ on }))).toEqual([true, true, false]);
+    expect([asksAstra(null), asksAstra(undefined)]).toEqual([false, false]);
+  });
+  it('calls nothing good on the result while Astra still looks, and says why there is no answer', () => {
+    const plain = 'Nothing to fix this time', own = { cue: 'Land softer', seen: 'Your knees: 140°' }, looks = 'Astra is looking at your last jump.', note = { good: 'g', fix: 'Push longer', why: 'It takes you further.', drill: 'd', clear: true };
+    expect(coachWords(null, plain, null)).toEqual([plain]);
+    expect(coachWords(null, plain, { k: 'idle' })).toEqual([plain]);
+    expect(coachWords(null, plain, { k: 'looking' })).toEqual([looks]);
+    expect(coachWords(own, plain, { k: 'looking' })).toEqual([own.cue, own.seen, looks]);
+    expect(coachWords(null, plain, { k: 'fix', fix: note.fix })).toEqual([note.fix]);
+    expect(coachWords(own, plain, { k: 'note', fix: note.fix, note })).toEqual([note.fix, note.why]);
+    expect(coachWords(null, plain, { k: 'no', text: 'Astra took too long this time. Try again.' })).toEqual([plain, 'Astra took too long this time. Try again.']);
+    expect(coachWords(null, '', { k: 'idle' })).toEqual([]);
+  });
   it('names one next step after a lesson', () => {
     const [lesson] = LESSONS, next = { lesson, because: 'Your arms are the biggest gain.' }, fix = { cue: 'Swing your arms further back', metric: 'armSwing' as const, seen: '' };
     expect(nextStep('Swing big', { stars: 2, measured: true, finished: '', fix }, next)).toEqual({ title: `Next: ${lesson.title}`, line: next.because, go: 'next' });
@@ -254,6 +269,22 @@ describe('a player who is stuck', () => {
     expect(cueWords(v, { fix: 'Got it. Walk back.' }, true)).toEqual(['Got it.']);
     expect(cueWords(v, waits, false, true)).toEqual(['']);
     expect(cueWords(v, { fix: 'Push the ground away longer' }, true, true)).toEqual(['Push the ground away longer']);
+  });
+
+  it('keeps the advice in big for a player who walks to the laptop, sits down there or comes back, until the next jump', () => {
+    const v = { text: 'Nice jump!', detail: '' }, cue = { fix: 'Push the ground away longer' }, step = 'Step back until I see your feet';
+    // At the laptop, without his feet: the advice, and small what to do.
+    expect(gameWords(v, cue, { back: true, gone: true })).toEqual([cue.fix, step]);
+    // The help card says what to do, so it must not stand there twice.
+    expect(gameWords(v, cue, { back: true, gone: true, helps: true })).toEqual([cue.fix]);
+    // Back in his place.
+    expect(gameWords(v, cue, { gone: true })).toEqual([cue.fix]);
+    // "Got it" is no advice.
+    for (const astra of [null, { waits: true, fix: 'Got it. Walk back, I’m looking at it.' }, { fix: 'Got it. Walk back.' }]) {
+      expect(gameWords(v, astra, { back: true, gone: true })).toEqual([step]);
+      expect(gameWords(v, astra, { gone: true })).toEqual(['Let’s go!']);
+    }
+    expect(gameWords(v, null, {})).toEqual(['Nice jump!', '']);
   });
 
   it('counts a hold in seconds and running in steps', () => {

@@ -199,6 +199,18 @@ export function cueWords({ text, detail }: { text: string; detail: string }, ast
   return [over ? '' : last ? said.replace(/ Walk back[,.] ?/, ' ').trim() : said];
 }
 
+/** Advice about the last jump, Astra's or our own. "Got it" is none. */
+export const adviceIn = (astra: GameOptions['astra']) => (astra?.fix && !astra.fix.startsWith('Got it.') ? astra.fix : null);
+
+/**
+ * Everything the line under the number says. `gone`: he has stepped out of the picture since the last jump. `helps`: the help card says
+ * what to do. Astra needs longer than the way to the laptop, so advice stays in big until the next jump, wherever he is.
+ */
+export function gameWords(v: { text: string; detail: string }, astra: GameOptions['astra'], { back = false, gone = false, helps = false, last = false, left = false }) {
+  const cue = adviceIn(astra), step = back ? [doNow({ why: 'feet' })] : [];
+  return cue ? [cue, ...(helps ? [] : step)] : back ? step : gone ? ['Let’s go!'] : cueWords(v, astra, last, left);
+}
+
 /** A line that keeps its place: the old words fade out in 120 ms, then the new ones come. A timer ends it, also in a hidden tab. */
 function line(node: HTMLElement, put: (words: string[]) => void) {
   let now = '', fade: Animation | null = null;
@@ -255,13 +267,14 @@ function createGame() {
     over([opts.says ?? (opts.stepped && v.number && !gone ? 'Counted, with a step after the landing' : '')], !begun);
     counted(gone ? ['', ''] : opts.drill && v.number ? drillWords(opts.drill) : [v.number, v.unit], !begun);
     // How to stand goes at once when the game begins: from then on the page says it, and it must not be there twice.
-    told(opts.back ? [doNow({ why: 'feet' })] : gone ? ['Let’s go!'] : cueWords(v, opts.astra, last, left), !begun || (phase === 'ready' && state.phase !== 'ready'));
+    told(gameWords(v, opts.astra, { back: opts.back, gone, helps, last, left }), !begun || (phase === 'ready' && state.phase !== 'ready'));
     begun = true; phase = state.phase;
     view.dataset.tone = v.tone;
     // Only the film itself is dark. The room round the athlete is white.
     view.toggleAttribute('data-film', /film|points/.test(opts.says ?? ''));
     view.toggleAttribute('data-missing', v.missing);
     view.toggleAttribute('data-back', !!opts.back);
+    view.toggleAttribute('data-cue', !!adviceIn(opts.astra));
     // While the camera picture is big, the lens says what to do right under it, and this screen steps back.
     const lens = Number(document.querySelector<HTMLElement>('.lens')?.style.getPropertyValue('--big')) > 0.05;
     view.toggleAttribute('data-lens', lens);

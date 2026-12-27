@@ -3,6 +3,8 @@
 .sp-page, .sp-game { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
 /* The runway fades out over the words, however tall the caption is. */
 :is(.sp-page, .sp-game) > .sp-foot::before { content: ''; position: absolute; z-index: -1; inset: -90px -100vw -26px; background: linear-gradient(transparent, rgb(var(--ground) / .86) 90px, rgb(var(--ground) / .95)); }
+/* In the game the athlete's shoes come close to the words. The fade is full where the number stands, and not before. */
+.sp-game > .sp-foot::before { top: -56px; }
 /* No number of the runway stands behind a title. */
 .sp-page > .sp-foot::before { background: linear-gradient(transparent, rgb(var(--ground)) 86px); }
 .sp-foot { position: absolute; inset: auto 0 26px; width: min(780px, calc(100vw - 430px)); margin: 0 auto; display: flex; flex-direction: column; align-items: center; text-align: center; }
