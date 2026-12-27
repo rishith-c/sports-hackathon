@@ -302,7 +302,7 @@ export class Play {
     const before = this.lastClip();
     this.session.jump(clip);
     if (this.lastClip() !== before || (phase !== 'getReady' && phase !== 'playing')) return;
-    this.missed = this.session.state.phase === 'getReady' ? 'That jump did not count: the camera lost you. Jump again.' : 'That jump did not count: it was not seen from start to landing.';
+    this.missed = this.session.state.phase === 'getReady' ? 'Stand still for a moment, then jump.' : 'Stand still for a moment, then jump. I need to see you from head to feet.';
     this.o.draw();
   }
 

@@ -113,9 +113,11 @@ const WAYS = {
   looking: ["Got it. Walk back, I'm looking at it"],
   /** After the last jump of a set nobody walks back. */
   lookingLast: ["Got it. I'm looking at it"],
-  noNumber: ["I couldn't measure that one", 'No number for that one'],
-  /** A try that nobody could measure: the camera lost him, or it did not see all of it. */
-  lost: ["I couldn't measure that one. Let's go again", "No number for that one. Let's go again"],
+  /** A jump without a number still counts, and the advice follows. */
+  counted: ['Got it'],
+  cut: ['You landed outside the picture. Start one step further back'],
+  /** Something like a try, and the finder had nothing: what makes the next one count. */
+  lost: ['Stand still for a moment, then jump'],
   there: ['There', "That's it", 'Good'],
   slower: ['Slower', 'Slow down', 'Take your time'],
   up: ['Up', 'Drive up'],
@@ -314,13 +316,13 @@ export class LiveCoach {
   }
 
   /** A measured jump: the number, how it compares, and at most one thing to change. */
-  jump({ exercise, rep, heightError, distanceErrorCm }: Pick<JumpClip, 'exercise' | 'rep'> & Partial<JumpClip>) {
+  jump({ exercise, rep, heightError, distanceErrorCm, cut }: Pick<JumpClip, 'exercise' | 'rep'> & Partial<JumpClip>) {
     this.open = false;
     const cm = jumpCm(exercise, rep), error = exercise === 'highjump' ? heightError : distanceErrorCm, off = Math.max(SAME_CM[exercise], error ?? 0);
     const before = this.jumps[this.jumps.length - 1] ?? null, wasFocus = this.focus, sure = sureCue(this.lesson, { rep }), wrong = this.lesson.rules.find((r) => r.cue === sure) ?? null;
     const n = Math.round(cm ?? 0), by = (than: number) => Math.abs(n - Math.round(than)), parts: string[] = [];
     let compare: string | null = null, best = false;
-    if (cm === null) parts.push(this.way('noNumber'));
+    if (cm === null) { if (cut) parts.push(this.way('cut')); else if (!this.eyes) parts.push(this.way('counted')); }
     else {
       parts.push(`${n}`);
       if (error && !this.toldError) { this.toldError = true; parts.push(this.count('error', Math.ceil(error))); }

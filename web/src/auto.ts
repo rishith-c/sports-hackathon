@@ -30,8 +30,8 @@ export interface AutoState {
 type Look = Omit<AutoState, 'on' | 'asked'>;
 interface Ask { cut: Promise<CutSheets | null>; one: Try; clip: JumpClip | null }
 
-/** The question covers every try. An older yes was only about jumps, and was kept under another name. */
-const KEY = 'somatic.astra.tries';
+/** Where the answer is kept: to the question about jumps, and to the one about every try. A yes to the first is none to the second. */
+const JUMPS = 'somatic.astra', TRIES = 'somatic.astra.every';
 /** Astra looks at pictures up to 0.6 s after the landing. */
 const BEFORE = 400, AFTER = 640;
 /** A jump that nobody counted, from the dip to standing again, and how much of the picture has to change on average for it. */
@@ -78,8 +78,7 @@ export class Auto {
   state: AutoState;
   /** Another page needs the pictures too. */
   want = false;
-  /** The page sets this once it shows the line and the off switch for sets too. Until then only jumps are looked at. */
-  sets = false;
+  private all = false;
   private running: Ask | null = null;
   /** One jump that counted, or up to two that only may have been jumps. */
   private next: Ask[] = [];
@@ -112,14 +111,22 @@ export class Auto {
   private job: Omit<Try, 'times' | 'numbers'> | null = null;
 
   constructor(private readonly draw: () => void, private readonly send: typeof askSheets = askSheets, readonly keeper: Pick<SheetKeeper, 'saw' | 'body' | 'cut' | 'stop' | 'moved' | 'hold' | 'forget' | 'cutSet'> = new SheetKeeper()) {
+    this.state = { ...this.answer(), ...NOTHING };
+  }
+
+  /** The page sets this once its question, its line and its off switch speak of every try, and not only of jumps. Until then no set is looked at, and what the player answered before does not count for it. */
+  get sets() { return this.all; }
+  set sets(on: boolean) { this.all = on; this.state = { ...this.state, ...this.answer() }; }
+  private get key() { return this.all ? TRIES : JUMPS; }
+  private answer(): Pick<AutoState, 'on' | 'asked'> {
     let kept: string | null = null;
-    try { kept = sessionStorage.getItem(KEY); } catch { /* A browser that keeps nothing asks after every reload. */ }
-    this.state = { on: kept === 'yes' ? true : kept === 'no' ? false : null, asked: kept === 'yes' || kept === 'no', ...NOTHING };
+    try { kept = sessionStorage.getItem(this.key); } catch { /* A browser that keeps nothing asks after every reload. */ }
+    return { on: kept === 'yes' ? true : kept === 'no' ? false : null, asked: kept === 'yes' || kept === 'no' };
   }
 
   /** What the player answered. It can be changed at any time. Off drops what waits and stops what is on its way. */
   set(on: boolean) {
-    try { sessionStorage.setItem(KEY, on ? 'yes' : 'no'); } catch { /* Then it is only for now. */ }
+    try { sessionStorage.setItem(this.key, on ? 'yes' : 'no'); } catch { /* Then it is only for now. */ }
     if (!on) { this.stop(); this.before = []; if (this.held) this.held = { ...this.held, one: { ...this.held.one, before: [] } }; }
     this.state = { ...(on ? this.state : NOTHING), on, asked: true };
     this.draw();

@@ -420,9 +420,17 @@ it('waits with a set until the one before it is answered, so that no verdict is 
   expect(auto.verdicts).toEqual(SET.reps);
 });
 
-it('does not take an old yes for jumps as a yes for every try', () => {
-  store.set('somatic.astra', 'yes');
-  expect(make().auto.state).toMatchObject({ on: null, asked: false });
+it('does not take a yes for jumps as a yes for every try, also not one that was given a moment ago', () => {
+  const { auto } = make();
+  auto.set(true);
+  expect(make().auto.state).toMatchObject({ on: true, asked: true });
+  auto.sets = true;
+  expect(auto.state).toMatchObject({ on: null, asked: false });
+  auto.set(true);
+  const later = make().auto;
+  later.sets = true;
+  expect(later.state).toMatchObject({ on: true, asked: true });
+  expect([...store]).toEqual([['somatic.astra', 'yes'], ['somatic.astra.every', 'yes']]);
 });
 
 it('stops asking when the player leaves the result before the answer is here', async () => {
