@@ -8,6 +8,12 @@ import { J, sideJoints, type PoseFrame, type Side } from './types';
  */
 
 const G = 9.81, DEG = 180 / Math.PI;
+
+/**
+ * How far a player may be turned away from straight side on for a broad jump, in degrees. In made-up jumps the distance comes
+ * out 8 cm short at 15 degrees and 33 cm at 30. Real side-on films read 7 to 10 degrees.
+ */
+export const SIDE_ON = 20;
 /** Shorter than this in the air is a hop or a step, not a jump. 240 ms is 7 cm. */
 const MIN_FLIGHT = 240, MAX_FLIGHT = 1100;
 /** The ankle is already this high when the toes leave the floor, and still this high when they touch it again. */
@@ -31,6 +37,8 @@ export interface JumpInput {
   side?: Side | null;
   /** 0 means towards or away from the camera. Knees and arms cannot be measured from there, so they stay null. */
   facing?: 1 | -1 | 0;
+  /** Degrees away from straight side on. A broad jump is only measured up to SIDE_ON. */
+  turned?: number;
   /** From a fast film. When it is missing it is worked out from the frames, with a bigger error. */
   contact?: Contact | null;
   /** How much later than `contact` the frames show the take-off, in milliseconds. The body is read at the moment the frames show. */
@@ -326,8 +334,12 @@ export function measureJump(input: JumpInput): JumpClip | null {
   const from = stood('ankle', takeoff - 700, takeoff - 130), onto = stood('ankle', land + 70, land + 420);
   const travel: V | null = from && onto ? [onto[0] - from[0], 0, onto[2] - from[2]] : null, gone = travel ? Math.hypot(...travel) : 0;
 
+  const aside = input.facing !== 0;
+  // A broad jump at an angle to the picture looks shorter than it is, and one towards or away from the camera moves
+  // the floor under the feet, which looks like an early landing: a real one came out 106 ms short. So there is no height or distance.
+  const askew = far && (!aside || (input.turned ?? 0) > SIDE_ON);
   let takeoffAngle: number | null = null;
-  if (far && travel && gone > 0.3 && flying.length >= 4) {
+  if (far && !askew && travel && gone > 0.3 && flying.length >= 4) {
     const along = flying.map((i) => dot(hips[i], travel) / gone), ts = flying.map((i) => (k.t[i] - takeoff) / 1000);
     const mt = ts.reduce((a, b) => a + b, 0) / ts.length, ma = along.reduce((a, b) => a + b, 0) / along.length;
     const vx = ts.reduce((s, t, i) => s + (t - mt) * (along[i] - ma), 0) / ts.reduce((s, t) => s + (t - mt) ** 2, 0);
@@ -336,9 +348,8 @@ export function measureJump(input: JumpInput): JumpClip | null {
     const vy = ts.reduce((s, t, i) => s + (t - mt) * (ys[i] - my), 0) / ts.reduce((s, t) => s + (t - mt) ** 2, 0);
     if (vx > 0.3) takeoffAngle = to1(Math.atan2(vy, vx) * DEG);
   }
-  const distance = far && sized && travel && stature ? gone * 100 - (TOE_AHEAD + HEEL_BEHIND) * stature * 100 : null;
+  const distance = far && !askew && sized && travel && stature && !wasLost(frames, side, takeoff) ? gone * 100 - (TOE_AHEAD + HEEL_BEHIND) * stature * 100 : null;
 
-  const aside = input.facing !== 0;
   const swing = whole && aside ? armSwing(k, start - 150, takeoff - 40, dip.at, travel && gone > 0.3 ? travel : input.facing ? [input.facing, 0, 0] : null) : null;
   const felt = air.length ? airFlight(air, takeoff - 500, land + 700) : null;
   // Apple reads one AirPod and an app cannot choose which. With one in the ear and one elsewhere, nobody knows where a hit was
@@ -349,22 +360,37 @@ export function measureJump(input: JumpInput): JumpClip | null {
     n: input.n, start: whole ? start : Math.max(first, dip.at), bottom: dip.at, end: Math.min(last, Math.max(caught.at + 200, land + 250)),
     seenBy: impact !== null || felt ? 'both' : 'camera',
     lowAngle: before && aside ? Math.round(low) : null, lineOff: null, downMs: whole ? Math.round(dip.at - start) : null, upMs: Math.round(shown - dip.at), shake: null, headTilt: null,
-    heightCm: to1(heightFor(flightMs)), distanceCm: distance !== null && distance > 20 ? Math.round(distance) : null, flightMs: Math.round(flightMs),
+    heightCm: askew ? null : to1(heightFor(flightMs)), distanceCm: distance !== null && distance > 20 ? Math.round(distance) : null, flightMs: askew ? null : Math.round(flightMs),
     extendAngle: aside ? Math.round(straight) : null, armSwing: swing, takeoffAngle, landAngle: landed && aside ? Math.round(caught.v) : null, impact: impact === null ? null : to1(impact),
   };
-  return { exercise, rep, frames, takeoff, top, land, heightError: to1(Math.max(0.3, heightOff(flightMs, contact.offMs))), video: input.video ?? null };
+  return { exercise, rep, frames, takeoff, top, land, heightError: askew ? null : to1(Math.max(0.3, heightOff(flightMs, contact.offMs))), video: input.video ?? null };
 }
 
 /** Shoulder to hip to knee to ankle, as a share of body height (Winter's tables). */
 const LONG_BONES = 0.288 + 0.245 + 0.246;
 
 /**
+ * True when the tracker had not found the body properly just before the jump. It then shows it far too small, and the page's
+ * metre scale, learnt from those frames, is still moving during the jump: one real jump read 107 to 154 cm that way, and
+ * 206 to 212 with a steady scale. Nothing in the frames can put that right, so there is no distance.
+ */
+function wasLost(frames: PoseFrame[], side: Side | null, takeoff: number) {
+  const long = longBones(frames, side), near = long.filter((_, i) => Math.abs(frames[i].t - takeoff) < 250), size = near.length ? middle(near) : 0;
+  const before = long.filter((_, i) => frames[i].t > takeoff - 1500 && frames[i].t < takeoff - 100);
+  return before.filter((v) => v < size * 0.75).length > before.length / 3;
+}
+
+function longBones(frames: PoseFrame[], side: Side | null) {
+  const k = new Track(frames, side), [s, h, n, a] = (['shoulder', 'hip', 'knee', 'ankle'] as const).map((p) => k.path(p));
+  return frames.map((_, i) => Math.hypot(...minus(s[i], h[i])) + Math.hypot(...minus(h[i], n[i])) + Math.hypot(...minus(n[i], a[i])));
+}
+
+/**
  * Metres in the frames to real metres: the long bones against the height the player typed in. Bones keep their length when
  * the body bends. A turned one only looks shorter, so a high share is used and not the middle.
  */
 export function bodyScale(frames: PoseFrame[], side: Side | null, stature: number): number | null {
-  const k = new Track(frames, side), [s, h, n, a] = (['shoulder', 'hip', 'knee', 'ankle'] as const).map((p) => k.path(p));
-  const long = frames.map((_, i) => Math.hypot(...minus(s[i], h[i])) + Math.hypot(...minus(h[i], n[i])) + Math.hypot(...minus(n[i], a[i]))).sort((x, y) => x - y);
+  const long = longBones(frames, side).sort((x, y) => x - y);
   const size = long[Math.floor(long.length * 0.7)];
   return size > 0.5 ? (stature * LONG_BONES) / size : null;
 }
@@ -373,13 +399,13 @@ export function bodyScale(frames: PoseFrame[], side: Side | null, stature: numbe
  * Which side of the player faces the camera, and which way the player faces: 1 is right, -1 is left, 0 is towards or away
  * from the camera. From the depth of shoulders and hips, for trackers that report every joint.
  */
-export function viewOf(frames: PoseFrame[]): { side: Side; facing: 1 | -1 | 0 } {
+export function viewOf(frames: PoseFrame[]): { side: Side; facing: 1 | -1 | 0; turned: number } {
   const x = (f: PoseFrame, i: number, c = 0) => f.joints[i * 3 + c], mid = (f: (f: PoseFrame) => number) => middle(frames.map(f));
   const across = mid((f) => Math.abs(x(f, J.leftShoulder) - x(f, J.rightShoulder)) + Math.abs(x(f, J.leftHip) - x(f, J.rightHip)));
   const nearer = mid((f) => x(f, J.leftShoulder, 2) - x(f, J.rightShoulder, 2) + x(f, J.leftHip, 2) - x(f, J.rightHip, 2));
   // Seen from the right side the player faces right, unless the picture is a mirror. The feet settle it.
   const toes = mid((f) => x(f, J.leftFoot) + x(f, J.rightFoot) - x(f, J.leftHeel) - x(f, J.rightHeel));
-  return { side: nearer > 0 ? 'left' : 'right', facing: across > Math.abs(nearer) ? 0 : toes >= 0 ? 1 : -1 };
+  return { side: nearer > 0 ? 'left' : 'right', facing: across > Math.abs(nearer) ? 0 : toes >= 0 ? 1 : -1, turned: Math.atan2(across, Math.abs(nearer)) * DEG };
 }
 
 /** The furthest the arms got behind the line of the back, in degrees. */
@@ -445,6 +471,8 @@ export class JumpFinder {
     return { ...c, frames, seen: seenGood };
   }
 
+  recent(ms: number) { const { frames } = this, end = frames.length ? frames[frames.length - 1].t : 0; return frames.filter((f) => f.t > end - ms); }
+
   reset() { this.frames = []; this.seen = null; this.quietUntil = this.lookAt = -Infinity; }
 }
 
@@ -455,10 +483,10 @@ export class JumpFinder {
  */
 const TAKEOFF_LATE_MS = 27;
 /**
- * What can still be off at either end, with the share the frame rate adds. Wider than those five jumps alone would ask for:
- * the times read by eye are good to 16 ms, and made-up jumps do not need the correction above.
+ * What can still be off at either end, with the share the frame rate adds. Set so that 95 of 100 made-up jumps stay inside it.
+ * They and the real ones disagree by about 20 ms on the correction above, and this covers both.
  */
-const LEFT_MS = 13, FRAME_SHARE = 0.37;
+const LEFT_MS = 20, FRAME_SHARE = 0.37;
 /** A hop to the start line is shorter than this. 280 ms is 9.6 cm. */
 const SHORTEST_MS = 280;
 /** The landing is over by then: the knees have reached their lowest point. */
@@ -495,6 +523,12 @@ export class JumpWatcher {
       this.found = null;
       return this.measure(c);
     } catch { return null; }
+  }
+
+  /** Degrees away from straight side on in the last second, to ask for a turn before the jump. Null until there are enough frames. */
+  get turned(): number | null {
+    const last = this.finder.recent(1000);
+    return last.length < 5 ? null : viewOf(last).turned;
   }
 
   private measure(c: Contact & { frames: PoseFrame[]; seen?: number[][] }): JumpClip | null {
