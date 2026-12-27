@@ -7,13 +7,6 @@ import './tokens.css';
 import './play.css';
 
 /** Small helpers the lesson and the result use too. */
-type Study = { why: string; year: number; link: string };
-/** One quiet line that opens the study. */
-export function because({ why, year, link }: Study) {
-  const a = el('a', 'sp-why', `Why: ${why}, study from ${year}`);
-  Object.assign(a, { href: link, target: '_blank', rel: 'noreferrer' });
-  return a;
-}
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', ...inside: (string | Node)[]) {
   const node = document.createElement(tag);
   node.className = cls;
@@ -93,6 +86,8 @@ export interface GameOptions {
   saved?: boolean;
   /** The feet are not in the picture: only that is said. The last number does not come back after it. */
   back?: boolean;
+  /** The player goes down for the next jump. "Got it" about the last one is over then. */
+  jumping?: boolean;
   /** The player stepped right after the last landing (clip.stepped). The jump still counts. False says nothing about the landing. */
   stepped?: boolean;
   /** What stands on the court just now, over the number: "Your film", "Your athlete". While it is there the words are white, on the dark film. */
@@ -181,8 +176,12 @@ export function gameView(spec: GameSpec, state: GameState, reps: Rep[], landed: 
 /** Better, same or worse than the try before, with what was measured. Never a word without a number. */
 export const drillWords = ({ verdict, value }: NonNullable<GameOptions['drill']>) => (value === null ? ['Not seen', ''] : verdict ? [{ better: 'Better', same: 'Same', worse: 'Worse' }[verdict], `${Math.round(value)}°`] : [String(Math.round(value)), '°']);
 
-/** One line of advice at a time: Astra's, when it looks or has answered, else what was measured. */
-export const cueWords = ({ text, detail }: { text: string; detail: string }, astra: GameOptions['astra']) => (astra?.fix ? [astra.fix] : astra?.waits ? ['Got it. Walk back, I’m looking at it.'] : [text, detail]);
+/** One line of advice at a time: Astra's, when it looks or has answered, else what was measured. After the last jump nobody walks back. */
+export function cueWords({ text, detail }: { text: string; detail: string }, astra: GameOptions['astra'], last = false, over = false) {
+  const said = astra?.fix || (astra?.waits ? 'Got it. Walk back, I’m looking at it.' : '');
+  if (!said.startsWith('Got it.')) return said ? [said] : [text, detail];
+  return [over ? '' : last ? said.replace(/ Walk back[,.] ?/, ' ').trim() : said];
+}
 
 /** A line that keeps its place: the old words fade out in 120 ms, then the new ones come. A timer ends it, also in a hidden tab. */
 function line(node: HTMLElement, put: (words: string[]) => void) {
@@ -214,7 +213,7 @@ function createGame() {
   const view = el('section', 'so sp-game', title, foot, skip);
 
   let spec: GameSpec, state: GameState, reps: Rep[] = [], key: string | null = null;
-  let first = true, begun = false, gone = false, landed = true, showing = false, timer: ReturnType<typeof setTimeout>, opts: GameOptions = {}, help: ReturnType<typeof helpLine> | null = null, melting = false;
+  let first = true, begun = false, gone = false, left = false, phase: GameState['phase'] = 'ready', landed = true, showing = false, timer: ReturnType<typeof setTimeout>, opts: GameOptions = {}, help: ReturnType<typeof helpLine> | null = null, melting = false;
   const write = (node: HTMLElement, value: string) => { if (node.textContent !== value) node.textContent = value; };
 
   function melt(good: boolean) {
@@ -223,29 +222,33 @@ function createGame() {
     help = null;
   }
   function draw() {
-    const v = gameView(spec, state, reps, landed, showing);
-    write(title, spec.title); write(set, v.set);
-    gone ||= !!opts.back;
-    over([opts.says ?? (opts.stepped && v.number && !gone ? 'Counted, with a step after the landing' : '')], !begun);
-    counted(gone ? ['', ''] : opts.drill && v.number ? drillWords(opts.drill) : [v.number, v.unit], !begun); told(opts.back ? [doNow({ why: 'feet' })] : gone ? ['Let’s go!'] : cueWords(v, opts.astra), !begun);
-    begun = true;
-    view.dataset.tone = v.tone;
-    // Only the film itself is dark. The room round the athlete is white.
-    view.toggleAttribute('data-film', /film|points/.test(opts.says ?? ''));
-    view.toggleAttribute('data-missing', v.missing);
-    // While the camera picture is big, the lens says what to do right under it, and this screen steps back.
-    const lens = Number(document.querySelector<HTMLElement>('.lens')?.style.getPropertyValue('--big')) > 0.05;
-    view.toggleAttribute('data-lens', lens);
-    // Until the line is gone, nothing else takes its place.
-    const { stuck } = opts, helps = !!stuck || melting;
-    view.toggleAttribute('data-stuck', helps);
-    skip.hidden = helps || !opts.onSkip;
+    const v = gameView(spec, state, reps, landed, showing), { stuck } = opts, last = state.phase === 'done';
+    // First the help comes or goes. Until its line is gone nothing else takes its place, so no line and no button stands here twice.
     if (stuck && !help && !melting) {
       help = helpLine((way) => { melt(false); opts[way]?.(); }, opts);
       foot.append(help.view);
       arrive([help.view]);
     } else if (!stuck && help) melt(true);
     if (stuck) help?.draw(stuck);
+    const helps = !!help || melting;
+    view.toggleAttribute('data-stuck', helps);
+    skip.hidden = helps || last || !opts.onSkip;
+
+    write(title, spec.title); write(set, v.set);
+    gone ||= !!opts.back;
+    over([opts.says ?? (opts.stepped && v.number && !gone ? 'Counted, with a step after the landing' : '')], !begun);
+    counted(gone ? ['', ''] : opts.drill && v.number ? drillWords(opts.drill) : [v.number, v.unit], !begun);
+    // How to stand goes at once when the game begins: from then on the page says it, and it must not be there twice.
+    told(opts.back ? [doNow({ why: 'feet' })] : gone ? ['Let’s go!'] : cueWords(v, opts.astra, last, left), !begun || (phase === 'ready' && state.phase !== 'ready'));
+    begun = true; phase = state.phase;
+    view.dataset.tone = v.tone;
+    // Only the film itself is dark. The room round the athlete is white.
+    view.toggleAttribute('data-film', /film|points/.test(opts.says ?? ''));
+    view.toggleAttribute('data-missing', v.missing);
+    view.toggleAttribute('data-back', !!opts.back);
+    // While the camera picture is big, the lens says what to do right under it, and this screen steps back.
+    const lens = Number(document.querySelector<HTMLElement>('.lens')?.style.getPropertyValue('--big')) > 0.05;
+    view.toggleAttribute('data-lens', lens);
     if (slots.children.length !== v.slots.length) slots.replaceChildren(...v.slots.map(() => el('i')));
     v.slots.forEach((is, i) => { (slots.children[i] as HTMLElement).dataset.is = is; });
     slots.setAttribute('aria-valuenow', String(Math.round(v.fraction * 100)));
@@ -259,12 +262,16 @@ function createGame() {
     timer = setTimeout(() => { showing = false; draw(); }, 2500);
   }
   function update(s: GameSpec, g: GameState, o: GameOptions) {
+    // Only the moment it begins counts: it can still be on when the jump itself comes.
+    left ||= !!o.jumping && !opts.jumping;
     spec = s; state = g; opts = o; saved.hidden = !o.saved;
     // The state object can be used again by the engine, so a new rep is known by its times.
     const now = g.last && g.rep ? `${g.set}-${g.rep}-${g.last.end}` : null;
     if (!now && g.set === 1) reps = [];
     if (now && now !== key) {
-      reps = [...reps, g.last!]; gone = false;
+      reps = [...reps, g.last!]; gone = left = false;
+      // The words about the jump before are over, also when the new ones are the same.
+      told([''], true);
       if (!first) {
         clearTimeout(timer);
         landed = false; showing = true;

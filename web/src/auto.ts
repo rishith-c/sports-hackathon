@@ -3,6 +3,7 @@ import type { SessionState } from './app';
 import { isJump, type JumpClip } from './contract';
 import { type CutSheets, SheetKeeper } from './sheets';
 import { closer, plan } from './shots';
+import { missedJump, type Stand, standOf } from './tries';
 import type { PoseFrame } from './types';
 
 /**
@@ -32,11 +33,9 @@ const KEY = 'somatic.astra';
 const BEFORE = 400, AFTER = 640;
 /** A jump that nobody counted, from the dip to standing again, and how much of the picture has to change on average for it. */
 const SPAN = 2400, MOVED = 0.012;
-/** The most movement has passed when it is this much calmer again. */
-const CALMER = 0.8;
 /** A jump is counted at the latest this long after the landing. */
 const COUNTED_MS = 1200;
-const MAX_GUESSES = 8;
+const MAX_GUESSES = 8, KEEP_MS = 8000;
 const NOTHING: Look = { k: 'idle', fix: null, note: null, text: null, clip: null, uncounted: false };
 
 /** The moments of a jump that was counted, on the page clock. */
@@ -79,6 +78,12 @@ export class Auto {
   /** Movement before this has been looked at. */
   private from = 0;
   private counted = 0;
+  /** The game has seen the whole player ready once in this set. Nothing goes to Astra by itself before that. */
+  private ready = false;
+  private playing = false;
+  private bodies: Stand[] = [];
+  /** Astra could not judge the last one that only may have been a jump. It is said when nothing better came. */
+  private unsure: Look | null = null;
   /** The last try, for once(). */
   private held: Ask | null = null;
   /** The last two pieces of advice in this lesson, so that Astra can say if they worked. A try gets the ones that were there when it was made: nobody can follow advice that comes later. */
@@ -113,7 +118,13 @@ export class Auto {
   /** Every camera picture. */
   saw(video: HTMLVideoElement, t: number) { if (this.open) this.keeper.saw(video, t); }
   /** Every tracked body. */
-  body(f: PoseFrame) { if (this.open) this.keeper.body(f); }
+  body(f: PoseFrame) {
+    if (!this.open) return;
+    this.keeper.body(f);
+    const b = this.active && standOf(f, this.playing);
+    if (b) this.bodies.push(b);
+    while (this.bodies[0]?.t < f.t - KEEP_MS) this.bodies.shift();
+  }
 
   /** A jump that counted. */
   jump(clip: JumpClip, goal: string, teaches?: string) {
@@ -130,8 +141,10 @@ export class Auto {
     const now = performance.now(), on = 'game' in s && s.phase !== 'result' && isJump(s.lesson.spec.exercise) && !madeUp && !s.madeUp;
     if (on && !this.active) {
       this.active = true;
-      this.from = now;
       this.counted = 0;
+      this.ready = false;
+      this.unsure = null;
+      this.bodies = [];
       this.held = null;
       this.guesses = 0;
       this.stop();
@@ -140,9 +153,12 @@ export class Auto {
     if ('game' in s && on) {
       if (s.lesson.id !== this.lesson) { this.lesson = s.lesson.id; this.before = []; }
       this.job = { exercise: s.lesson.spec.exercise, goal: s.lesson.spec.goal, teaches: 'teaches' in s.lesson ? String(s.lesson.teaches) : undefined };
-      if (s.phase !== 'rest') this.look(now);
+      this.playing = s.phase === 'playing';
+      // Whatever he did before was the way from the laptop to his place.
+      if (this.playing && !this.ready) { this.ready = true; this.from = now; }
+      if (this.ready && s.phase !== 'rest') this.look(now);
     } else if (this.active) {
-      this.active = false;
+      this.active = this.playing = false;
       this.until = madeUp ? 0 : now + 1500;
       if (s.phase !== 'result' || madeUp || s.madeUp) { this.held = null; this.stop(); return this.become(NOTHING); }
       // Nothing was measured: what Astra said about the last movement is all there is, or it is asked now.
@@ -150,14 +166,11 @@ export class Auto {
     }
   }
 
-  /** While nobody counts: the most movement has just passed, so Astra gets it. */
+  /** A jump has passed and nobody counted it, so Astra gets it. A walk is none. */
   private look(now: number) {
-    const { moved } = this.keeper, seen = busiest(moved, this.from, now);
-    if (!seen || !moved.length) return;
-    const late = moved.filter((m) => m.t > now - 700), calm = late.reduce((sum, m) => sum + m.v, 0) / Math.max(1, late.length);
-    // A jump that counts comes a moment after the landing, and then this movement was that jump.
-    if (now - seen.to < COUNTED_MS - 700 || calm > seen.v * CALMER) return;
-    this.from = seen.to - SPAN / 3;
+    const seen = missedJump(this.bodies, this.keeper.moved, this.from, now);
+    if (!seen || now < seen.done) return;
+    this.from = seen.done;
     const one = this.blind(seen);
     // A jump that counted is what the player wants to hear about, when he asks.
     if (!this.held?.clip) this.held = one;
@@ -167,11 +180,16 @@ export class Auto {
   /** The set is over, and Astra has said nothing yet. */
   private last(now: number) {
     if (this.running) return this.become({ ...NOTHING, k: 'looking', uncounted: true });
-    const seen = busiest(this.keeper.moved, now - 7000, now);
-    this.held ??= seen && this.blind(seen);
-    if (!this.held || !this.state.on) return;
-    this.become({ ...NOTHING, k: 'looking', uncounted: true });
-    this.ask(this.held);
+    const seen = this.ready ? missedJump(this.bodies, this.keeper.moved, this.from, now) : null, one = seen && this.blind(seen);
+    if (one) this.held = one;
+    if (one && this.state.on) {
+      this.become({ ...NOTHING, k: 'looking', uncounted: true });
+      return this.ask(one);
+    }
+    if (this.unsure && this.state.on) return this.become(this.unsure);
+    // Only for a player who asks for it: the liveliest moment, whatever it was.
+    const any = this.held ? null : busiest(this.keeper.moved, now - 7000, now);
+    this.held ??= any && this.blind(any);
   }
 
   private blind(seen: { from: number; to: number }): Ask | null {
@@ -185,7 +203,7 @@ export class Auto {
     if (!this.running) return void this.run(one);
     if (one.clip) this.next = [one];
     // Whoever has jumped walks to the laptop next, so the newest movement is not always the jump.
-    else if (!this.running.clip) this.next = [...this.next, one].slice(-2);
+    else if (!this.next.some((n) => n.clip)) this.next = [...this.next, one].slice(-2);
   }
 
   private async run(ask: Ask) {
@@ -210,6 +228,7 @@ export class Auto {
     const next = !ask.clip && note?.clear && !this.active ? [] : this.next;
     // In the middle of a set "that was no jump" only means that the player walked around, and it never takes the place of a real note.
     if (ask.clip || note?.clear || (!this.active && !next.length && this.state.k !== 'note')) this.become(note ? { ...about, k: 'note', fix: note.clear ? note.fix : null, note } : { ...about, k: 'no', text: s.k === 'no' ? s.text : null });
+    else if (note) this.unsure = { ...about, k: 'note', note };
     this.next = next.slice(1);
     if (next[0]) void this.run(next[0]);
   }

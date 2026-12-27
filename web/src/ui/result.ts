@@ -76,6 +76,8 @@ export function resultView(spec: GameSpec, state: GameState, reps: Rep[], earned
   const hand = handOnly(spec, reps), clean = reps.filter((r) => assess(spec.rules, r).outcome === 'good').length;
   // Only the AirPod on the foot was there: a distance with its error, and nothing about the form. So no form is praised.
   const felt = spec.exercise === 'broadjump' && reps.length > 0 && reps.every((r) => r.seenBy === 'airpods'), cue = felt && foot?.cue;
+  // A game that only asks for a jump has no form to judge. What was measured still counts.
+  const free = best !== null && !spec.rules.some((r) => r.is === 'atMost' || r.value > 1), measured = won.measured || free;
   const off = foot?.jumps.find((j) => j.distanceCm && j.distanceCm.value === best)?.distanceCm?.off;
   const fix = cue ? { cue: cue.say.replace(/\.$/, ''), seen: `${cue.seen}. Aim: ${cue.target[0].toLowerCase()}${cue.target.slice(1)}.${cue.study ? '' : ' That is our own rule of thumb.'}` } : felt ? null : oneFix(spec, reps);
   const big = hand ? { name: `${title}, hand speed`, value: String(Math.round(Math.max(...reps.map((r) => r.handSpeed!)))), unit: '°/s' }
@@ -83,15 +85,15 @@ export function resultView(spec: GameSpec, state: GameState, reps: Rep[], earned
     : !jump ? { name: title, value: String(reps.length), unit: `done, ${clean} clean` }
     : best === null ? { name: title, value: spec.exercise === 'broadjump' ? 'No distance' : 'No height', unit: '' } : { name: felt ? `${seen > 1 ? `Best of ${seen}` : title}, ${off ? `give or take ${Math.round(off)} cm` : 'about'}` : seen > 1 ? `${title}, best of ${seen}` : title, value: String(Math.round(best)), unit: 'cm' };
   // A zero says nothing, so it is left out.
-  const facts = !won.measured ? [] : won.xp ? [[`+${won.xp}`, 'XP']] : won.xp === null && state.score ? [[String(state.score), 'points']] : [];
+  const facts = !measured ? [] : won.xp ? [[`+${won.xp}`, 'XP']] : won.xp === null && state.score && !felt ? [[String(state.score), 'points']] : [];
   if (won.measured && jump && !felt && clean) facts.push([`${clean} of ${reps.length}`, 'clean']);
-  if (won.measured && earned) facts.push([String(earned.streak), 'day streak']);
+  if (measured && earned) facts.push([String(earned.streak), 'day streak']);
   const news = [
     earned?.unlocked && (won.unlocked ? `${won.unlocked.title} is open` : 'The next lesson is open'),
     earned?.leveledUp && `You reached level ${earned.level}`, earned?.dailyGoalReached && 'Daily goal reached',
   ].filter((x): x is string => !!x);
   const { finished, need } = path && won.measured ? onPath(path, won.stars) : { finished: '', need: '' };
-  return { big, stars: felt && !path ? 0 : won.stars, measured: won.measured, facts, news, finished, need, hand, felt, fix };
+  return { big, stars: won.stars, measured, free, facts, news, finished, need, hand, felt, fix };
 }
 
 function table(name: string, head: string[], rows: string[][]) {
@@ -127,16 +129,18 @@ function details(spec: GameSpec, reps: Rep[], foot?: FootJump[]) {
 
 const NOTHING: Record<Why, string> = {
   feet: 'Your feet were outside the picture. Put the laptop 3 metres away, side on.',
-  arms: 'Your arms were outside the picture. Close the screen a little, then try again.',
+  arms: 'Your arms were outside the picture. Close the screen a little, or move back.',
   nobody: 'Nobody was in the picture. Stand 3 metres from the laptop, side on.',
   camera: 'The camera gave no picture. Check it, then try again.',
 };
 
 /** The one next step: the next lesson and why, or this one again and what changes. */
-export function nextStep(title: string, v: Pick<ReturnType<typeof resultView>, 'stars' | 'measured' | 'finished' | 'fix'>, next?: { lesson: Lesson; because: string } | null, pass?: string) {
+export function nextStep(title: string, v: Pick<ReturnType<typeof resultView>, 'stars' | 'measured' | 'finished' | 'fix'> & { free?: boolean }, next?: { lesson: Lesson; because: string } | null, pass?: string) {
   if (v.finished) return { title: v.finished, line: '', go: 'new' as const };
-  if (v.stars && next) return { title: `Next: ${next.lesson.title}`, line: next.because, go: 'next' as const };
-  if (v.stars) return { title: 'Well done', line: '', go: 'next' as const };
+  // No star can be won in a free game, so it is passed by jumping, unless there is something to try.
+  const passed = v.stars > 0 || (!!v.free && !v.fix);
+  if (passed && next) return { title: `Next: ${next.lesson.title}`, line: next.because, go: 'next' as const };
+  if (passed) return { title: 'Well done', line: '', go: 'next' as const };
   return { title: `Once more: ${title}`, line: !v.measured ? 'Stand side on, with your whole body in view.' : v.fix ? `This time: ${v.fix.cue[0].toLowerCase()}${v.fix.cue.slice(1)}.` : pass ? `To pass: ${pass}` : 'One star is all you need.', go: 'again' as const };
 }
 
@@ -192,14 +196,15 @@ export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState
   row.setAttribute('role', 'img');
   row.setAttribute('aria-label', `${v.stars} of 3 stars`);
   const best = el('div', 'sp-best', el('h1', /[a-z]/i.test(v.big.value) ? 'sp-words' : '', el('span', '', `${v.big.name}${opts.saved ? ' · Saved game' : ''}`), value));
-  if (v.measured && (!v.felt || opts.path)) best.append(row);
+  if (v.measured && !v.free) best.append(row);
 
   // What the coach says stands by the number. Astra's words take the place of ours when they come.
   const coach = el('p', 'sp-coach');
   coach.setAttribute('role', 'status');
+  const plain = v.hand ? 'With the camera I can see your arm too' : v.felt ? 'With the camera I can see your form too' : v.free ? '' : 'Nothing to fix this time';
   let was = '';
   const say = (astra?: AstraSays | null) => {
-    const note = astra?.note, words = note ? [note.fix, note.why] : fix ? [fix.cue, fix.seen] : v.measured ? [v.hand ? 'With the camera I can see your arm too' : v.felt ? 'With the camera I can see your form too' : 'Nothing to fix this time', ''] : [], now = words.join('\n');
+    const note = astra?.note, words = note ? [note.fix, note.why] : fix ? [fix.cue, fix.seen] : v.measured && plain ? [plain, ''] : [], now = words.join('\n');
     if (now === was) return;
     coach.replaceChildren(...words.map((text, i) => el(i ? 'span' : 'strong', '', text)));
     if (was) arrive([coach]);
@@ -212,7 +217,7 @@ export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState
   const { path } = opts, on = path && currentLesson(path.progress, path.lessons), lesson: Partial<PathLesson> | undefined = path?.lessons.find((l) => l.id === path.id);
   // Without onNext this was the last lesson for today: then the black button is "Continue".
   const after = !opts.onNext ? null : opts.next ?? (on && on.id !== path.id ? { lesson: on, because: on.teaches } : null);
-  const step = nextStep(spec.title, v, after, (lesson as { pass?: string } | undefined)?.pass), caption = el('div', 'sp-foot', el('h2', '', step.title), el('p', 'sp-lead', step.line)), actions = el('div', 'sp-ways');
+  const step = nextStep(spec.title, v, after, lesson?.pass), caption = el('div', 'sp-foot', el('h2', '', step.title), el('p', 'sp-lead', step.line)), actions = el('div', 'sp-ways');
   const onNext = opts.onNext ?? opts.onContinue, way = (text: string, main: boolean, click: () => void) => button(text, main ? 'so-go sm-primary' : 'sp-plain', click);
   // One black button. The other ways on are quiet, and there is always one.
   if (step.go === 'next' && onNext) actions.append(way(opts.onNext ? 'Next lesson' : 'Continue', true, onNext), way('Again', false, opts.onAgain));

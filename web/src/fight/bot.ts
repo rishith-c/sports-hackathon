@@ -28,10 +28,10 @@ export interface Level {
 
 export const LEVELS: readonly Level[] = [
   { name: 'Rookie', about: 'Slow, and easy to read', windup: 700, every: 1900, strength: [0.15, 0.45], guard: 0.1, reaction: 550, walk: 0.9, again: 0, slip: 0.35, stands: 0.25, weight: 1 },
-  { name: 'Regular', about: 'Hits back when you wait', windup: 600, every: 950, strength: [0.35, 0.7], guard: 0.3, reaction: 420, walk: 1.2, again: 0.2, slip: 0.18, stands: 0.5, weight: 1.15 },
-  { name: 'Quick', about: 'Light punches, one after the other', windup: 500, every: 600, strength: [0.35, 0.65], guard: 0.42, reaction: 340, walk: 1.6, again: 0.5, slip: 0.12, stands: 0.65, weight: 1.2 },
-  { name: 'Heavy', about: 'Few punches, and each one counts', windup: 620, every: 850, strength: [0.75, 1], guard: 0.5, reaction: 340, walk: 1.2, again: 0.2, slip: 0.08, stands: 0.9, weight: 1.6 },
-  { name: 'Champion', about: 'Fast, hard, and rarely wrong', windup: 300, every: 620, strength: [0.75, 1], guard: 0.68, reaction: 240, walk: 1.7, again: 0.4, slip: 0.03, stands: 0.95, weight: 2.2 },
+  { name: 'Regular', about: 'Hits back when you wait', windup: 600, every: 420, strength: [0.4, 0.8], guard: 0.3, reaction: 420, walk: 1.2, again: 0.2, slip: 0.18, stands: 0.5, weight: 1.5 },
+  { name: 'Quick', about: 'Light punches, one after the other', windup: 500, every: 400, strength: [0.4, 0.7], guard: 0.42, reaction: 340, walk: 1.6, again: 0.5, slip: 0.12, stands: 0.65, weight: 1.6 },
+  { name: 'Heavy', about: 'Few punches, and each one counts', windup: 620, every: 600, strength: [0.75, 1], guard: 0.5, reaction: 340, walk: 1.2, again: 0.2, slip: 0.08, stands: 0.9, weight: 2 },
+  { name: 'Champion', about: 'Fast, hard, and rarely wrong', windup: 300, every: 450, strength: [0.78, 1], guard: 0.7, reaction: 240, walk: 1.7, again: 0.45, slip: 0.03, stands: 0.95, weight: 2.7 },
 ];
 
 /** What he knows about you: where you stood and what you did a moment ago. Never what your sensors say. */
@@ -81,7 +81,7 @@ export class Bot {
     this.wait = dice() < l.again ? 60 : l.every * (0.6 + 0.8 * dice());
     const big = me.bar >= 1;
     out.walk = 0;
-    out.attack = { punch: PUNCHES[Math.floor(dice() * 3)], strength: (l.strength[0] + (l.strength[1] - l.strength[0]) * dice()) * (0.6 + 0.4 * ease), windup: big ? Math.max(800, l.windup * 1.3) : l.windup, big };
+    out.attack = { punch: PUNCHES[Math.floor(dice() * 3)], strength: (l.strength[0] + (l.strength[1] - l.strength[0]) * dice()) * (0.5 + 0.5 * ease), windup: big ? Math.max(800, l.windup * 1.3) : l.windup, big };
     return out;
   }
 }

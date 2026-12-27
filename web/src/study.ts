@@ -1,5 +1,6 @@
 // A whole film in, every jump in it out: measured, with small pictures of each for Astra. Everything here runs in the page.
 import { z } from 'zod';
+import { FrameClock } from './camera';
 import type { JumpClip } from './contract';
 import { JumpWatcher } from './jump';
 import { createPoseWatcher, FloorTracker } from './pose';
@@ -114,18 +115,19 @@ function finder(aspect: number, heightCm: number | null, on: Pick<Reading, 'fram
   };
 }
 
-/** On the live camera, while it is being recorded. Times count from the first picture after `begin`, as in the film. */
-export async function readLive(video: HTMLVideoElement, heightCm: number | null, on: Reading, signal: AbortSignal): Promise<{ begin(): void; end(): void }> {
-  const find = finder(video.videoWidth / video.videoHeight, heightCm, on), watch = await createPoseWatcher('full', (f) => { if (!signal.aborted) find.tracked(f); });
+/** On the live camera, while it is being recorded. `begin` gets the page time when the recorder was started: that is the beginning of its film. */
+export async function readLive(video: HTMLVideoElement, heightCm: number | null, on: Reading, signal: AbortSignal): Promise<{ begin(at: number): void; end(): void }> {
+  const find = finder(video.videoWidth / video.videoHeight, heightCm, on), clock = new FrameClock(), watch = await createPoseWatcher('full', (f) => { if (!signal.aborted) find.tracked(f); });
   signal.throwIfAborted();
-  let zero = -1, open = false;
-  const each = (_: number, m: VideoFrameCallbackMetadata) => {
+  let zero = Infinity;
+  const each = (now: number, m: VideoFrameCallbackMetadata) => {
     if (signal.aborted) return;
-    if (open) { if (zero < 0) zero = m.mediaTime; const now = m.mediaTime - zero, t = now * 1000 + 1; find.keep(video, t); watch(video, t); on.at(1, now, now); }
+    const page = clock.at(now, m), t = page === null ? 0 : page - zero + 1;
+    if (t >= 1) { find.keep(video, t); watch(video, t); on.at(1, t / 1000, t / 1000); }
     video.requestVideoFrameCallback(each);
   };
   video.requestVideoFrameCallback(each);
-  return { begin() { open = true; }, end: find.end };
+  return { begin(at) { zero = at; }, end: find.end };
 }
 
 export interface Read { pictures: number; missed: number; ms: number; way: 'every picture' | 'played' }
