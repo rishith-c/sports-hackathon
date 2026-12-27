@@ -31,7 +31,8 @@ h1 { font-size: 27px; font-weight: 750; font-stretch: 75%; white-space: nowrap; 
 #findings p + p { margin-top: 0.35em; }
 #findings strong { font-weight: 700; }
 nav { display: flex; flex-wrap: wrap; gap: 8px; }
-button {
+/* No weight of its own: the built page loads this after ui/tokens.css, and then it won over every plain button of the new screens. */
+:where(button) {
   font: inherit; font-size: 16px; font-weight: 600; color: var(--ink); background: #fff; border: 1.5px solid #a9b6ea;
   border-radius: 5px; padding: 8px 13px; cursor: pointer;
 }
