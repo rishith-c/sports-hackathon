@@ -23,7 +23,15 @@ const paths = {
   eyeOff: '<path d="m2 2 20 20M4 5q-2 2-3 7 7 10 15 6M9 5q8-2 14 7l-3 4M9 9q-2 8 6 6"/>',
   reps: '<path d="M3 8h18l-4-4M21 16H3l4 4"/>',
   lab: '<path d="M9 2h6m-5 0v7L3 19q-1 3 2 3h14q3 0 2-3L14 9V2M7 14h10"/>',
+  back: '<path d="M21 12H3m8-8-8 8 8 8"/>',
+  learn: '<path d="M3 20V4q5-2 9 1 4-3 9-1v16q-5-2-9 1-4-3-9-1ZM12 5v16"/>',
+  compete: '<path d="M6 5H2q0 7 6 7m10-7h4q0 7-6 7M12 15v5m-4 1h8M6 3h12q0 12-6 12T6 3Z"/>',
+  me: '<path d="M7.5 7a4.5 4.5 0 1 0 9 0 4.5 4.5 0 1 0-9 0ZM3.5 21c0-9 17-9 17 0"/>',
+  lock: '<path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2Zm6 4v3"/>',
+  airpods: '<path d="M7 7q-5 1-5 5v4q0 2 4 2h1V7Zm10 0q5 1 5 5v4q0 2-4 2h-1V7ZM4 10a8 8 0 0 1 16 0"/>',
 };
+
+export type Icon = keyof typeof paths;
 
 export function icon(name: keyof typeof paths) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -57,4 +65,23 @@ export function mount(host: HTMLElement, view: HTMLElement) {
   host.replaceChildren(view);
   host.hidden = false;
   host.scrollTop = 0;
+}
+export function button(label: string, className: string, click: () => void, symbol?: Icon) {
+  const node = el('button', className, label);
+  node.type = 'button';
+  node.onclick = click;
+  if (symbol) node.prepend(icon(symbol));
+  return node;
+}
+
+export function stars(earned: number) {
+  const row = el('span', 'sm-stars');
+  row.setAttribute('role', 'img');
+  row.setAttribute('aria-label', `${earned} of 3 stars`);
+  for (let i = 0; i < 3; i++) {
+    const star = icon('star');
+    if (i >= earned) star.classList.add('sm-empty');
+    row.append(star);
+  }
+  return row;
 }

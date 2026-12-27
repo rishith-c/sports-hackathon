@@ -1,58 +1,72 @@
 import '@fontsource-variable/saira/wdth.css';
 import '../style.css';
-import { FAKE_REPS, PUSHUP_GAME, SQUAT_GAME } from '../fixtures';
-import type { GameSpec, GameState, Rep } from '../contract';
-import { COLD, Stage } from '../stage';
-import { gameScreen, goalScreen, resultScreen } from './index';
+import { FAKE_REPS, FAKE_JUMPS, PUSHUP_GAME, SQUAT_GAME, BROAD_GAME, HIGH_GAME } from '../fixtures';
+import { isJump, type GameSpec, type GameState, type Rep } from '../contract';
+import { COLD, SolidBody, Stage } from '../stage';
+import { currentLesson, finishLesson, finishOwnGoal, lessonById, LESSONS, newProgress, UNITS, type Lesson } from '../learn';
+import { gameScreen, goalScreen, lessonScreen, pathScreen, resultScreen } from './index';
 import { sampleMove } from './sample';
 import { assess } from './stats';
-import { el, icon } from './ui';
+import { button, el, icon, mount } from './ui';
 import './preview.css';
 
 const host = document.getElementById('screens')!;
-const controls = document.getElementById('preview')!;
 const exercise = document.querySelector<HTMLSelectElement>('#exercise')!;
+const player = document.querySelector<HTMLSelectElement>('#player')!;
+const selector = document.querySelector<HTMLSelectElement>('#phase')!;
 const next = document.querySelector<HTMLButtonElement>('#next')!;
-const phases = ['Goal', 'Waiting', 'Error', 'Ready', 'Playing', 'Rest', 'Result'] as const;
+const phases = ['Home', 'Goal', 'Waiting', 'Error', 'Lesson', 'Ready', 'Playing', 'Rest', 'Result', 'Unseen'] as const;
 type Phase = typeof phases[number];
-let phase: Phase = 'Goal';
+const games = [BROAD_GAME, HIGH_GAME, PUSHUP_GAME, SQUAT_GAME];
+let phase: Phase = 'Home';
 let timer: number;
-
-// The live 3D body, moved by sample frames. main.ts does the same with frames from the camera.
-const stage = new Stage(document.getElementById('stage')!, 'right');
+let lesson: Lesson | null = null;
+let spec = BROAD_GAME;
+const now = new Date();
+const stageHost = document.getElementById('stage')!;
+const stage = new Stage(stageHost, 'right');
+stage.setBody(new SolidBody('right', '#eef2ff'));
 const speed = document.getElementById('speed')!;
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 let drawn = 0, since = performance.now();
-function draw(now: number) {
+function draw(time: number) {
   requestAnimationFrame(draw);
-  drawn++;
-  if (now - since >= 1000) {
-    speed.textContent = `${Math.round((drawn * 1000) / (now - since))} frames a second`;
-    drawn = 0;
-    since = now;
-  }
-  // The other screens cover the whole window.
   if (phase !== 'Ready' && phase !== 'Playing' && phase !== 'Rest') return;
-  const move = exercise.value === 'squat' ? 'squat' : 'pushup';
-  stage.show(sampleMove(move, phase === 'Playing' ? now : 0), COLD);
-  stage.leaveRoom(0.14);
+  drawn++;
+  if (time - since >= 1000) {
+    speed.textContent = `${Math.round(drawn * 1000 / (time - since))} fps`;
+    drawn = 0;
+    since = time;
+  }
+  stage.show(sampleMove(spec.exercise, phase === 'Playing' && !reduced.matches ? time : 0), COLD);
   stage.look(0.3);
   stage.render();
 }
-controls.querySelector('strong')!.prepend(icon('lab'));
+document.querySelector('#preview strong')!.prepend(icon('lab'));
 
-// Deterministic samples for the preview only. The live screens take GameState from main.
-function sampleGame(spec: GameSpec, screen: Phase, set: number, rep: number) {
+// Keep a fixed margin throughout a set, even when cue text changes.
+new ResizeObserver(() => {
+  stage.leaveRoom(stageHost.clientWidth < 700 ? .16 : .19);
+}).observe(stageHost);
+
+function sampleGame(game: GameSpec, screen: Phase, set: number, rep: number, perfect = false) {
   const reps: Rep[] = [];
-  const sequence = [0, 1, 2, 3, 4, 0, 0, 0, 1, 0, 0, 0];
-  const amount = (set - 1) * spec.repsPerSet + rep;
+  const samples = isJump(game.exercise) ? FAKE_JUMPS : FAKE_REPS;
+  const amount = (set - 1) * game.repsPerSet + rep;
   let score = 0, streak = 0, form = 1, cue: string | null = null;
   for (let i = 0; i < amount; i++) {
-    const source = FAKE_REPS[sequence[i % sequence.length]];
-    const start = (i + 1) * 2500;
-    const bottom = start + (source.bottom - source.start);
-    const rep = { ...source, n: i + 1, start, bottom, end: start + (source.end - source.start) };
-    reps.push(rep);
-    const result = assess(spec.rules, rep);
+    const source = samples[perfect ? 0 : i % samples.length];
+    const current = { ...source, n: i + 1 };
+    for (const rule of game.rules) {
+      if (perfect) current[rule.metric] = rule.value;
+      if (screen === 'Unseen') current[rule.metric] = null;
+    }
+    if (screen === 'Unseen') {
+      current.distanceCm = null;
+      current.heightCm = null;
+    }
+    reps.push(current);
+    const result = assess(game.rules, current);
     score += result.points;
     if (result.outcome === 'good') streak++;
     if (result.outcome === 'retry') streak = 0;
@@ -60,67 +74,120 @@ function sampleGame(spec: GameSpec, screen: Phase, set: number, rep: number) {
     cue = result.cue;
   }
   const state: GameState = {
-    phase: screen === 'Result' ? 'done' : screen === 'Rest' ? 'rest' : screen === 'Ready' ? 'ready' : 'playing',
+    phase: screen === 'Result' || screen === 'Unseen' ? 'done' : screen === 'Rest' ? 'rest' : screen === 'Ready' ? 'ready' : 'playing',
     set, rep, score, streak, form, cue: rep ? cue : null, last: rep ? reps.at(-1)! : null,
   };
   return { state, reps };
 }
 
-function show(screen: Phase, set = 1, rep = 1) {
-  clearTimeout(timer);
-  phase = screen;
-  const spec = exercise.value === 'squat' ? SQUAT_GAME : PUSHUP_GAME;
-  for (const [name, button] of buttons) button.setAttribute('aria-pressed', String(name === phase));
-  next.hidden = true;
+function samplePlayer() {
+  let p = newProgress();
+  const count = player.value === 'New' ? 0 : player.value === 'Finished' ? LESSONS.length : 1;
+  for (const [i, item] of LESSONS.slice(0, count).entries()) {
+    const game = item.spec;
+    const { state, reps } = sampleGame(game, 'Result', game.sets, game.repsPerSet, true);
+    const date = new Date(now);
+    date.setDate(date.getDate() - count + i + 1);
+    p = finishLesson(p, item, state, reps, date).progress;
+  }
+  return p;
+}
 
+// Practice progress never touches the player's saved data.
+let progress = samplePlayer();
+function home(busy = false, error: string | null = null) {
+  pathScreen(host, {
+    units: UNITS, progress, now, busy, error, onGoal: goal => plan(goal, true),
+    onLesson(id) { lesson = lessonById(id); show('Lesson'); },
+    onCompete() {
+      const view = el('section', 'sm-page sm-lesson');
+      const content = el('div', 'sm-instructions');
+      content.append(el('h1', '', 'Compete'), el('p', 'sm-meta', 'No sample competitions yet.'),
+        button('Back to lessons', 'sm-primary', () => show('Home')));
+      view.append(content);
+      mount(host, view);
+    },
+  });
+}
+
+function plan(goal: string, fromHome: boolean) {
+  const match = /high|vertical/i.test(goal) ? HIGH_GAME : /jump|leap/i.test(goal) ? BROAD_GAME
+    : /squat|leg/i.test(goal) ? SQUAT_GAME : /push/i.test(goal) ? PUSHUP_GAME : null;
+  if (fromHome) home(true);
+  else show('Waiting');
+  timer = window.setTimeout(() => {
+    if (!match) {
+      const error = 'This preview has saved games for jumps, push-ups and squats.';
+      if (fromHome) home(false, error);
+      else show('Error');
+      return;
+    }
+    lesson = null;
+    exercise.value = match.exercise;
+    show('Ready');
+  }, 950);
+}
+
+function show(screen: Phase, set = 1, rep = 1, played = false) {
+  clearTimeout(timer);
+  if (speed.hidden) { since = performance.now(); drawn = 0; }
+  phase = screen;
+  selector.value = screen;
+  next.hidden = true;
+  speed.hidden = !['Ready', 'Playing', 'Rest'].includes(screen);
+  if (phase === 'Home') {
+    lesson = null;
+    home();
+    return;
+  }
   if (phase === 'Goal' || phase === 'Waiting' || phase === 'Error') {
     goalScreen(host, {
       busy: phase === 'Waiting',
-      error: phase === 'Error' ? 'Couldn’t build that game. Try another goal.' : null,
-      onGoal(goal) {
-        if (/squat|leg/i.test(goal)) exercise.value = 'squat';
-        else if (/push/i.test(goal)) exercise.value = 'pushup';
-        show('Waiting');
-        timer = window.setTimeout(() => show('Ready'), 1400);
-      },
+      error: phase === 'Error' ? 'No saved game for that goal in this preview.' : null,
+      onGoal: goal => plan(goal, false),
     });
-    const input = host.querySelector('input')!;
-    if (phase === 'Waiting' && !input.value) input.value = spec.goal;
     return;
   }
-
+  if (phase === 'Lesson') {
+    lesson ??= currentLesson(progress) ?? LESSONS[0];
+    exercise.value = lesson.spec.exercise;
+    lessonScreen(host, lesson, { onStart: () => show('Ready'), onBack: () => show('Home') });
+    return;
+  }
+  spec = lesson?.spec ?? games.find(g => g.exercise === exercise.value)!;
   if (phase === 'Ready') rep = 0;
-  if (phase === 'Result') set = spec.sets;
-  if (phase === 'Rest' || phase === 'Result') rep = spec.repsPerSet;
+  const finished = phase === 'Result' || phase === 'Unseen';
+  if (finished) set = spec.sets;
+  if (phase === 'Rest' || finished) rep = spec.repsPerSet;
   const { state, reps } = sampleGame(spec, phase, set, rep);
-  if (phase === 'Result') {
-    resultScreen(host, spec, state, reps, { saved: true, onNew: () => show('Goal'), onAgain: () => show('Ready') });
+  if (finished) {
+    const settled = lesson ? finishLesson(progress, lesson, state, reps, now) : finishOwnGoal(progress, spec, state, reps, now);
+    if (played) progress = settled.progress;
+    resultScreen(host, spec, state, reps, {
+      saved: !lesson, earned: settled.earned, onContinue: () => show('Home'),
+      onNew: () => show('Goal'), onAgain: () => show('Ready'),
+    });
     return;
   }
   stage.setForm(state.form);
-  gameScreen(host, spec, state, { saved: true });
+  gameScreen(host, spec, state, { saved: !lesson });
   next.hidden = false;
   const endOfSet = rep === spec.repsPerSet;
-  const finished = endOfSet && set === spec.sets;
-  next.textContent = phase === 'Ready' ? 'Start set' : phase === 'Rest' ? 'Next set'
-    : finished ? 'See results' : endOfSet ? 'Rest' : 'Next rep';
+  const end = endOfSet && set === spec.sets;
+  next.textContent = phase === 'Ready' ? 'Start' : phase === 'Rest' ? 'Next set'
+    : end ? 'Results' : endOfSet ? 'Rest' : isJump(spec.exercise) ? 'Next jump' : 'Next rep';
   next.onclick = () => {
     if (phase === 'Ready') show('Playing', 1, 0);
     else if (phase === 'Rest') show('Playing', set + 1, 0);
-    else if (finished) show('Result');
+    else if (end) show('Result', set, rep, true);
     else if (endOfSet) show('Rest', set);
     else show('Playing', set, rep + 1);
   };
 }
 
-const buttons = new Map<Phase, HTMLButtonElement>();
-for (const name of phases) {
-  const button = el('button', '', name);
-  button.type = 'button';
-  button.onclick = () => show(name);
-  controls.querySelector('div')!.append(button);
-  buttons.set(name, button);
-}
-exercise.onchange = () => show(phase);
-show('Goal');
+for (const name of phases) selector.add(new Option(name, name));
+selector.onchange = () => { lesson = null; show(selector.value as Phase); };
+player.onchange = () => { progress = samplePlayer(); show('Home'); };
+exercise.onchange = () => { lesson = null; show(phase === 'Home' || phase === 'Lesson' ? 'Ready' : phase); };
+show('Home');
 requestAnimationFrame(draw);

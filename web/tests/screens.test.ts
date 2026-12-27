@@ -73,3 +73,57 @@ describe('measured results', () => {
     expect(formatMetric('shake', 0.04)).toBe('0.04 g');
   });
 });
+
+import { BROAD_GAME, FAKE_JUMPS, HIGH_GAME } from '../src/fixtures';
+import { finishLesson, LESSONS, newProgress, UNITS } from '../src/learn';
+import { pathData, rewards } from '../src/screens/learning';
+import { sampleMove } from '../src/screens/sample';
+import { bestJump, detailMetrics, lastJump, repKey } from '../src/screens/stats';
+
+describe('learning screens', () => {
+  const now = new Date(2026, 11, 27, 12);
+  it('uses the supplied order, lets optional lessons be skipped and keeps future lessons locked', () => {
+    const [first, extra, next] = LESSONS;
+    const units = [{ ...UNITS[0], lessons: [first, { ...extra, optional: true }, next] }];
+    const start = pathData(units, newProgress(), now);
+    expect(start.path[0].steps.map(s => s.status)).toEqual(['open', 'locked', 'locked']);
+    const p = newProgress();
+    p.lessons[first.id] = { stars: 2, best: 230, xp: 10, times: 1, lastDay: null };
+    const middle = pathData(units, p, now);
+    expect(middle.current?.id).toBe(next.id);
+    expect(middle.path[0].steps.map(s => s.status)).toEqual(['done', 'open', 'open']);
+    expect(middle.stars).toBe(2);
+    p.lessons[next.id] = p.lessons[first.id];
+    expect(pathData(units, p, now).current).toBeNull();
+  });
+
+  it('does not turn a missed game into a bad form score or invent XP', () => {
+    const item = LESSONS[0];
+    const missed = finishLesson(newProgress(), item, { ...playing, phase: 'done' }, [], now);
+    expect(rewards(item.spec, [], missed.earned)).toMatchObject({ measured: false, best: null, quality: null, xp: 0 });
+    expect(rewards(PUSHUP_GAME, [good])).toMatchObject({ measured: true, quality: 100, xp: null });
+    expect(rewards(PUSHUP_GAME, [{ ...good, lowAngle: 170, downMs: 5, lineOff: 90 }]).quality).toBe(0);
+  });
+
+  it('keeps jump distance separate from height and ignores missing data', () => {
+    expect(bestJump(BROAD_GAME.exercise, FAKE_JUMPS)).toBeNull();
+    expect(bestJump(HIGH_GAME.exercise, FAKE_JUMPS)).toBe(38);
+    expect(bestJump('broadjump', [...FAKE_JUMPS, { ...good, distanceCm: 164 }])).toBe(164);
+    expect(lastJump('highjump', { ...playing, last: FAKE_JUMPS[1] })).toBe(31);
+    expect(lastJump('highjump', { ...playing, last: FAKE_JUMPS[1], rep: 0 })).toBeNull();
+    expect(formatMetric('heightCm', undefined)).toBe('Not seen');
+    expect(formatMetric('flightMs', 557)).toBe('0.56 s');
+    expect(detailMetrics(PUSHUP_GAME, [good])).not.toContain('heightCm');
+    expect(detailMetrics(BROAD_GAME, FAKE_JUMPS)).toContain('distanceCm');
+    expect(repKey(playing)).not.toBe(repKey({ ...playing, set: 2 }));
+  });
+
+  it('shows a flight and a landing for both sample jumps', () => {
+    for (const exercise of ['highjump', 'broadjump'] as const) {
+      const air = sampleMove(exercise, 1158);
+      expect(air.footHeight).toBeCloseTo(.38, 2);
+      expect(air.joints.every(Number.isFinite)).toBe(true);
+      expect(sampleMove(exercise, 1800).footHeight).toBe(0);
+    }
+  });
+});

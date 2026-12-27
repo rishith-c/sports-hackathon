@@ -1,0 +1,95 @@
+.sm-home, .sm-lesson { background: white; }
+.sm-home::before, .sm-home::after, .sm-lesson::before, .sm-lesson::after { display: none; }
+.sm-home .sm-wrap { width: min(100%, 1120px); margin: 0 auto; display: grid; grid-template-columns: 185px minmax(0, 1fr); gap: 4vw; }
+.sm-home-top { border-right: 2px solid #e4eafa; padding-right: 20px; }
+.sm-nav { display: grid; margin-top: 38px; gap: 12px; position: sticky; top: 24px; }
+.somatic-screens .sm-nav button { font-size: 20px; justify-content: flex-start; min-height: 56px; padding: 10px 16px; border: 2px solid transparent; }
+.sm-nav button[aria-current="page"] { border-color: #9ce6d6; background: #e2fbf4; color: #087361; }
+.sm-nav .sm-compete { color: #e99118; }
+.sm-nav .sm-me { color: var(--hot); }
+.sm-learn-view, .sm-goal-box { min-width: 0; }
+.sm-home-goal { display: flex; align-items: center; gap: 16px; }
+.sm-home-goal .sm-mascot { width: 19%; flex-shrink: 0; }
+.sm-goal-box { width: 100%; }
+.sm-home h1, .sm-lesson h1 { font-size: clamp(32px, 3.5vw, 54px); }
+.sm-goal-box .sm-form { margin-top: 16px; }
+.sm-goal-box .sm-examples { flex-flow: row nowrap; justify-content: flex-start; overflow: auto; gap: 9px; margin-top: 10px; padding: 6px 4px 10px; scrollbar-width: none; }
+.somatic-screens .sm-goal-box .sm-example { font-size: 16px; flex: none; padding: 9px 11px; }
+.sm-status { margin-top: 12px; color: var(--soft); }
+.sm-status:empty { display: none; }
+.sm-status.sm-error { color: var(--hot); }
+.sm-daily, .sm-daily > span, .sm-start, .sm-unit-head, .sm-stars { display: flex; align-items: center; gap: 8px; }
+.sm-daily { justify-content: space-around; margin: 24px 0; font-weight: 700; font-size: clamp(17px, 1.65vw, 24px); }
+.sm-ring { display: grid; place-items: center; position: relative; width: 1.3em; aspect-ratio: 1; border-radius: 50%; background: conic-gradient(var(--ghost) calc(var(--fraction) * 1turn), #dae2fc 0); }
+.sm-ring::before { position: absolute; inset: 4px; border-radius: 50%; content: ''; background: white; }
+.sm-ring .sm-icon { z-index: 1; width: .7em; }
+.sm-unit { margin-bottom: 30px; }
+.sm-unit-head { border-radius: 20px; justify-content: space-between; padding: 16px 26px; background: #088572; color: white; font-weight: 600; }
+.sm-unit:nth-child(3n+2) .sm-unit-head { background: var(--court); }
+.sm-unit:nth-child(3n+3) .sm-unit-head { background: var(--hot); }
+.sm-unit-head h2 { font-size: clamp(26px, 2.6vw, 38px); margin-top: 5px; }
+.sm-track-wrap { position: relative; margin-top: 38px; }
+.sm-track-wrap > svg { position: absolute; top: 0; width: 100%; height: 150px; fill: none; }
+.sm-track-wrap > svg path { stroke: #cdd7f5; stroke-width: 3px; stroke-dasharray: 5 6; vector-effect: non-scaling-stroke; }
+.sm-track-wrap .sm-active-line { stroke: var(--ghost); stroke-dasharray: none; }
+.sm-trail { position: relative; padding: 0; list-style: none; height: 229px; }
+.sm-point { position: absolute; left: var(--x); top: var(--y); width: min(168px, 20%); translate: -50% -36px; }
+.somatic-screens .sm-step { width: 100%; flex-direction: column; padding: 0; border: 0; background: transparent; gap: 14px; font-size: 18px; }
+.somatic-screens .sm-step:disabled { opacity: 1; color: var(--soft); }
+.sm-dot { display: grid; place-items: center; width: 76px; height: 68px; border-radius: 50%; flex: none; background: #e9eefb; box-shadow: 0 6px #c4cff0; font-size: 24px; }
+.sm-point[data-status="done"] .sm-dot { background: var(--ghost); color: white; box-shadow: 0 6px #05715e; }
+.sm-point[data-status="open"] .sm-dot { background: var(--hot); color: white; box-shadow: 0 6px #a30e3a; }
+.sm-step[aria-current="step"] .sm-dot { outline: 4px solid #ffd1df; outline-offset: 6px; }
+.sm-point-text { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.sm-optional { font-size: 16px; color: var(--soft); }
+.sm-start { color: var(--hot); font-size: 18px; }
+.sm-stars { justify-content: center; gap: 2px; }
+.sm-stars .sm-empty { filter: grayscale(1); opacity: .4; }
+.sm-profile-stats { display: grid; grid-template-columns: 1fr auto; font-size: 21px; }
+.sm-profile-stats > * { border-top: 2px solid var(--sheet); padding: 20px 0; }
+.sm-profile-stats dd { font-weight: bold; }
+.sm-lesson .sm-wrap { width: min(100%, 720px); margin: auto; }
+.sm-instructions { text-align: center; }
+.sm-instructions .sm-mascot, .sm-celebrate .sm-mascot { width: min(36%, 19vh); }
+.sm-instructions h2 { margin-top: 14px; font-size: 26px; }
+.sm-meta, .sm-sensor, .sm-reward { color: var(--soft); font-weight: 600; margin: 12px 0; font-size: 20px; }
+.sm-instructions ol { margin: 24px auto; text-align: left; font-size: 22px; line-height: 1.55; width: fit-content; }
+.sm-instructions .sm-primary { min-width: 220px; }
+.sm-count .sm-jump { font-size: clamp(64px, 8vw, 128px); }
+.sm-count .sm-missing { font-size: clamp(30px, 4vw, 55px); padding-top: 14px; }
+.sm-celebrate .sm-stars { margin-top: 10px; font-size: 26px; }
+.sm-actions { flex-wrap: wrap; }
+
+@media (max-width: 960px) {
+  .sm-home .sm-wrap { display: block; padding-bottom: 65px; }
+  .sm-home-top { border: none; margin-bottom: 20px; }
+  .sm-nav { display: flex; margin: 0; position: fixed; inset: auto 0 var(--bar, 0px); z-index: 3; background: white; border-top: 2px solid var(--sheet); justify-content: space-evenly; gap: 0; padding: 6px 0; }
+  .somatic-screens .sm-nav button { font-size: 16px; padding-inline: 12px; }
+  .sm-track-wrap { margin: 15px 0; }
+  .sm-track-wrap > svg { display: none; }
+  .sm-trail { height: auto; }
+  .sm-point { position: relative; width: auto; left: auto; top: auto; translate: none; }
+  .sm-point:not(:last-child)::before { content: ''; position: absolute; height: 100%; width: 49px; left: 44px; top: 50%; border-top: 3px dashed #cdd7f5; border-right: 3px dashed #cdd7f5; border-top-right-radius: 80% 65%; }
+  .sm-point:nth-child(even)::before { transform: scaleX(-1); }
+  .somatic-screens .sm-step { position: relative; padding-left: 6px; flex-direction: row; justify-content: flex-start; gap: 20px; min-height: 107px; text-align: left; }
+  .sm-point:nth-child(even) .sm-step { padding-left: 56px; }
+  .sm-point-text { align-items: flex-start; }
+}
+@media (max-width: 700px) {
+  .sm-home-goal { position: relative; }
+  .sm-home-goal .sm-mascot { position: absolute; width: 83px; top: -3px; }
+  .sm-home-goal h1 { padding-left: 93px; min-height: 70px; font-size: 30px; display: flex; align-items: center; }
+  .sm-goal-box .sm-form { padding: 7px 8px 10px; flex-direction: row; align-items: center; }
+  .sm-goal-box .sm-field { gap: 5px; }
+  .sm-goal-box .sm-field input { font-size: 17px; }
+  .sm-goal-box .sm-target { display: none; }
+  .sm-goal-box .sm-primary { width: 47px; height: 44px; padding: 0; }
+  .sm-goal-box .sm-primary span { position: absolute; clip-path: inset(50%); }
+  .sm-daily { justify-content: space-between; font-size: 15px; margin: 15px 0 23px; }
+  .sm-daily > span { gap: 4px; }
+  .sm-unit-head { padding: 14px 17px; font-size: 15px; }
+  .sm-unit-head > span { white-space: nowrap; }
+  .sm-instructions ol { font-size: 19px; }
+  .sm-count .sm-jump { font-size: 52px; }
+  .sm-count .sm-missing { font-size: 27px; }
+}

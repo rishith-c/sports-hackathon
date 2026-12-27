@@ -1,4 +1,5 @@
 import type { Exercise, GameSpec, GameState, Rep, RepMetrics, Rule } from '../contract';
+import { isJump } from '../contract';
 
 type Metric = keyof RepMetrics;
 
@@ -8,7 +9,7 @@ export function assess(rules: Rule[], rep: Rep) {
   let cue: string | null = null;
   for (const rule of rules) {
     const value = rep[rule.metric];
-    if (value == null) continue;
+    if (value == null || !Number.isFinite(value)) continue;
     seen++;
     if (rule.is === 'atMost' ? value <= rule.value : value >= rule.value) {
       points += rule.points;
@@ -61,7 +62,7 @@ export function metricName(key: Metric, exercise: Exercise) {
 }
 
 export function formatMetric(key: Metric, value: number | null | undefined) {
-  if (value == null) return 'Not seen';
+  if (value == null || !Number.isFinite(value)) return 'Not seen';
   if (key === 'downMs' || key === 'upMs' || key === 'flightMs') return `${+(value / 1000).toFixed(2)} s`;
   if (key === 'heightCm' || key === 'distanceCm') return `${Math.round(value)} cm`;
   if (key === 'shake' || key === 'impact') return `${+value.toFixed(3)} g`;
@@ -73,7 +74,7 @@ export function measurements(spec: GameSpec, reps: Rep[]) {
   const metrics = new Set(spec.rules.map(rule => rule.metric));
   if (spec.exercise === 'squat') metrics.delete('lineOff');
   return Array.from(metrics, metric => {
-    const values = reps.map(r => r[metric]).filter(v => v != null);
+    const values = reps.map(r => r[metric]).filter((v): v is number => v != null && Number.isFinite(v));
     const mean = values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : null;
     const target = spec.rules.filter(r => r.metric === metric).map(rule =>
       `${formatMetric(metric, rule.value)} or ${rule.is === 'atMost' ? 'less' : 'more'}`
@@ -103,5 +104,46 @@ export function feedback(spec: GameSpec, state: GameState): Feedback {
   if (!state.last || state.rep === 0) return { tone: 'ready', text: state.cue || 'Let’s go!', detail: '' };
   const { outcome, cue } = assess(spec.rules, state.last);
   if (outcome === 'unseen') return { tone: outcome, text: 'Form not seen', detail: '' };
-  return { tone: outcome, text: state.cue || cue || (outcome === 'good' ? 'Nice rep!' : 'Try again'), detail: '' };
+  const praise = isJump(spec.exercise) ? 'Nice jump!' : 'Nice rep!';
+  return { tone: outcome, text: state.cue || cue || (outcome === 'good' ? praise : 'Try again'), detail: '' };
+}
+
+/** A new rep can arrive in the same mutable state object as the previous one. */
+export function repKey(state: GameState): string | null {
+  if (state.phase !== 'playing' || state.rep === 0 || !state.last) return null;
+  return `${state.set}-${state.rep}-${state.last.end}`;
+}
+
+export function movement(exercise: Exercise) {
+  const names: Record<string, string> = {
+    pushup: 'Push-ups', squat: 'Squats', broadjump: 'Broad jumps', highjump: 'High jumps',
+  };
+  return names[exercise] ?? 'Reps';
+}
+
+/** Broad jumps use horizontal distance. Height is never a substitute for a missed landing. */
+export function jumpCm(exercise: Exercise, rep: Rep | null) {
+  const value = exercise === 'broadjump' ? rep?.distanceCm : exercise === 'highjump' ? rep?.heightCm : null;
+  return value != null && Number.isFinite(value) ? value : null;
+}
+
+export function bestJump(exercise: Exercise, reps: Rep[]) {
+  const seen = reps.map(rep => jumpCm(exercise, rep)).filter(value => value !== null);
+  return seen.length ? Math.max(...seen) : null;
+}
+
+export function lastJump(exercise: Exercise, state: GameState) {
+  return state.rep > 0 ? jumpCm(exercise, state.last) : null;
+}
+
+export function detailMetrics(spec: GameSpec, reps: Rep[]) {
+  const keys = isJump(spec.exercise)
+    ? ['heightCm', 'distanceCm', 'flightMs', 'lowAngle', 'extendAngle', 'armSwing', 'takeoffAngle', 'landAngle', 'impact'] as const
+    : ['lowAngle', 'lineOff', 'downMs', 'upMs', 'shake', 'headTilt'] as const;
+  const available = keys.filter(key => {
+    if (key === 'lineOff') return spec.exercise === 'pushup';
+    if (key === 'distanceCm' || key === 'takeoffAngle') return spec.exercise === 'broadjump';
+    return !isJump(spec.exercise) || key === 'heightCm' || reps.some(r => r[key] != null);
+  });
+  return Array.from(new Set<Metric>([...available, ...spec.rules.map(r => r.metric)]));
 }
