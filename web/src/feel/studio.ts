@@ -12,8 +12,8 @@ export const placeOf = (clip: string) => STUDIO[clip];
 export const has = (clip: string) => Object.hasOwn(STUDIO, clip);
 
 const SAY = '/api/say';
-let there: Promise<boolean> | null = null, asking = new AbortController(), awake = -Infinity;
-const kept = new Map<string, Promise<Made | null>>();
+let there: Promise<boolean> | null = null, awake = -Infinity;
+const kept = new Map<string, Promise<Made | null>>(), asking = new Map<string, AbortController>();
 
 /** Is there a server that can speak? The question also loads its voice, so it is asked when the page opens. A no is asked again later. */
 export function askStudio(): Promise<boolean> {
@@ -38,23 +38,27 @@ export function studioWakes() {
 export function studioMakes(text: string): Promise<Made | null> {
   const had = kept.get(text);
   if (had) return had;
-  const { signal } = asking, once = async (): Promise<Made> => {
+  const stop = new AbortController(), { signal } = stop, once = async (): Promise<Made> => {
     const answer = await fetch(SAY, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }), signal });
     if (!answer.ok) throw new Error(`the voice answered ${answer.status}`);
     const buffer = await new OfflineAudioContext(1, 1, 24000).decodeAudioData(await answer.arrayBuffer());
     return { buffer, place: [0, buffer.duration * 1000] };
   };
-  const made = askStudio().then((ready) => (ready ? once().catch((e) => { if (signal.aborted) throw e; return once(); }) : null)).catch((e) => {
+  const made: Promise<Made | null> = askStudio().then((ready) => (ready ? once().catch((e) => { if (signal.aborted) throw e; return once(); }) : null)).catch((e) => {
     if (!signal.aborted) console.warn('Somatic could not make a sentence:', e);
     return null;
-  }).then((m) => { if (!m) kept.delete(text); return m; });
+  }).then((m) => {
+    if (asking.get(text) === stop) asking.delete(text);
+    if (!m && kept.get(text) === made) kept.delete(text);
+    return m;
+  });
   kept.set(text, made);
+  asking.set(text, stop);
   if (kept.size > 40) kept.delete(kept.keys().next().value!);
   return made;
 }
 
-/** Nobody waits any more for the sentences that are still being made. */
-export function studioStops() {
-  asking.abort();
-  asking = new AbortController();
+/** Nobody waits any more for this sentence, or for any that is still being made. */
+export function studioStops(text?: string) {
+  for (const [t, stop] of asking) if (text === undefined || t === text) { stop.abort(); asking.delete(t); kept.delete(t); }
 }

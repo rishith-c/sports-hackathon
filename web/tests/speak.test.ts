@@ -84,8 +84,8 @@ afterEach(() => {
 
 describe('an answer that grows while it is said', () => {
   it.each([['at once', 100], ['in time', 900], ['a little late', 3000]])('says the second part right after the first, made %s', async (_, ms) => {
-    const { speak } = await load();
-    speak(FIRST);
+    const { speak, say } = await load();
+    say(FIRST);
     await wait(2300);
     server.ms = ms;
     expect(speak(SECOND, { more: true })).toBeGreaterThan(1500);
@@ -96,8 +96,8 @@ describe('an answer that grows while it is said', () => {
   });
 
   it('asks for the next sentence while the first is made, and does not wait for it', async () => {
-    const { speak } = await load(), t0 = performance.now();
-    speak(`${FIRST} ${SECOND}`, { urgent: true });
+    const { say } = await load(), t0 = performance.now();
+    say(`${FIRST} ${SECOND}`, { urgent: true });
     await wait(10);
     expect(server.asked.map((a) => a.text)).toEqual([FIRST, SECOND]);
     await wait(8000);
@@ -106,8 +106,8 @@ describe('an answer that grows while it is said', () => {
   });
 
   it('cuts a very long sentence at its commas, because the server takes 200 letters', async () => {
-    const { speak } = await load(), long = `${'your hands were still at your thighs, '.repeat(9)}and that is it.`;
-    speak(long);
+    const { say } = await load(), long = `${'your hands were still at your thighs, '.repeat(9)}and that is it.`;
+    say(long);
     await wait(30_000);
     expect(server.asked.length).toBeGreaterThan(1);
     expect(server.asked.every((a) => a.text.length <= 200)).toBe(true);
@@ -135,8 +135,8 @@ describe('an answer that grows while it is said', () => {
   });
 
   it('is not stopped by an empty part: the last text is often the one before', async () => {
-    const { speak } = await load();
-    speak(FIRST);
+    const { speak, say } = await load();
+    say(FIRST);
     await wait(2000);
     speak('', { more: true });
     speak('  ', { more: true });
@@ -146,13 +146,13 @@ describe('an answer that grows while it is said', () => {
   });
 
   it('is thrown away by hush, by the player who starts to talk, by the switch, and by an urgent line', async () => {
-    const { feel, speak, hush, playerTalks } = await load();
+    const { feel, speak, hush, playerTalks, say } = await load();
     const stops: [string, () => void, string[]][] = [
       ['hush', hush, []], ['empty text', () => speak(''), []], ['the player', () => playerTalks(true), []], ['the switch', () => feel.setOn(false), []], ['urgent', () => speak('Go', { urgent: true }), ['go']],
     ];
     for (const [name, stop, then] of stops) {
       heard.all.length = 0;
-      speak(FIRST);
+      say(FIRST);
       await wait(2000);
       speak(SECOND, { more: true });
       await wait(500);
@@ -166,8 +166,8 @@ describe('an answer that grows while it is said', () => {
   });
 
   it('does not lose its turn to an ordinary line', async () => {
-    const { speak } = await load();
-    speak(FIRST);
+    const { speak, say } = await load();
+    say(FIRST);
     await wait(2300);
     speak(SECOND, { more: true });
     speak('Go lower');
@@ -182,9 +182,9 @@ describe('sentences that are still being made', () => {
   const NEW = ['Your knees bent well.', 'Swing both arms at once.', 'Then push.'];
 
   it('come behind the recorded part, which starts at once, in order, however late they are', async () => {
-    const { speak } = await load();
+    const { speak, say } = await load();
     server.ms = 4000;
-    speak(`34. ${NEW[0]}`);
+    say(`34. ${NEW[0]}`);
     speak(NEW[1], { more: true });
     expect(what()).toEqual(['n34']);
     await wait(1000);
@@ -208,21 +208,83 @@ describe('sentences that are still being made', () => {
     }
   });
 
-  it('are left out after nine seconds, and what comes behind them is still said', async () => {
-    const { speak } = await load();
+  it('are left out after nine seconds of Astra\'s advice, and what comes behind them is still said', async () => {
+    const { say } = await load();
     server.ms = 60_000;
-    speak(`34. ${NEW[0]} Hold still.`);
+    say(`34. ${NEW[0]} Hold still.`);
     await wait(30_000);
     expect(what()).toEqual(['n34', 'hold still']);
     oneVoice();
   });
 });
 
+describe('the coach\'s own line, with a voice server that never answers', () => {
+  const never = async () => { const all = await load(); server.ms = 1e9; return all; };
+
+  it('is said at once when all of it was made ahead', async () => {
+    const { speak } = await never(), t = performance.now();
+    speak("152. Got it. I'm looking at it");
+    await wait(5000);
+    expect(what()).toEqual(['n152', 'got it', 'im looking at it']);
+    expect(heard.all[0].from - t).toBeLessThan(20);
+    oneVoice();
+  });
+
+  it('leaves out every piece that is not there after 0.7 seconds, and the server hears that nobody waits', async () => {
+    const { speak, caption } = await never(), t = performance.now();
+    speak("340. Give or take 12. Got it. I'm looking at it");
+    await wait(5000);
+    expect(what()).toEqual(['got it', 'im looking at it']);
+    expect(heard.all[0].from - t).toBeLessThanOrEqual(720);
+    expect(server.asked.map((a) => [a.text, a.gone])).toEqual([['340.', true], ['Give or take 12.', true]]);
+    speak('Hold still. This is new. Got it');
+    expect(what().at(-1)).toBe('hold still');
+    const first = heard.all.at(-1)!;
+    await wait(first.to - performance.now() + 720);
+    expect(what().slice(-2)).toEqual(['hold still', 'got it']);
+    expect(caption()?.text).toBe('Hold still. This is new. Got it');
+    oneVoice();
+  });
+
+  it('says "Got it" after a jump when nothing of the line was made ahead', async () => {
+    const { speak, caption } = await never(), t = performance.now();
+    speak('340. This is new');
+    await wait(1000);
+    expect(what()).toEqual(['got it']);
+    expect(heard.all[0].from - t).toBeLessThanOrEqual(720);
+    expect(caption()?.text).toBe('340. This is new');
+    await wait(5000);
+    speak('340');
+    await wait(5000);
+    expect(what()).toEqual(['got it']);
+  });
+
+  it('is never said when it is older than 2.5 seconds', async () => {
+    const { speak, say } = await load();
+    server.ms = 4000;
+    say('New one.');
+    expect(speak('Hold still')).toBeGreaterThan(0);
+    await wait(12_000);
+    expect(what()).toEqual(['New one.']);
+  });
+
+  it('does not stop Astra\'s own line from coming later', async () => {
+    const { speak, say } = await load();
+    server.ms = 6000;
+    speak('340. Got it');
+    await wait(3000);
+    say('Reach back toward the windows');
+    await wait(12_000);
+    expect(what()).toEqual(['got it', 'Reach back toward the windows']);
+    oneVoice();
+  });
+});
+
 describe('one voice, or none', () => {
   it('stays a caption when it cannot be made, and tries again for the next line', async () => {
-    const { speak, caption } = await load();
+    const { say, caption } = await load();
     server.breaks = true;
-    speak(FIRST);
+    say(FIRST);
     await wait(3100);
     expect(server.asked).toHaveLength(2);
     expect(what()).toEqual([]);
@@ -230,7 +292,7 @@ describe('one voice, or none', () => {
     await wait(5000);
     expect(caption()).toBeNull();
     server.breaks = false;
-    speak(SECOND);
+    say(SECOND);
     await wait(1600);
     expect(what()).toEqual([SECOND]);
   });
@@ -248,6 +310,7 @@ describe('one voice, or none', () => {
 
   it('makes a number and a cue that nobody made ahead, also for the old calls', async () => {
     const { feel } = await load();
+    server.ms = 400;
     feel.measured(340);
     await wait(4000);
     expect(what()).toEqual(['340']);
