@@ -1,0 +1,34 @@
+{
+  "expo": {
+    "name": "Somatic",
+    "slug": "somatic",
+    "scheme": "somatic",
+    "version": "1.0.0",
+    "orientation": "default",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.somatic.app",
+      "appleTeamId": "6MP9LDJ552",
+      "deploymentTarget": "26.0",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSMotionUsageDescription": "Somatic reads the motion of your AirPods to measure your jumps.",
+        "NSCameraUsageDescription": "Somatic watches your body with the camera to measure your jumps. A film leaves your phone only when you tap to send it to Astra.",
+        "NSLocalNetworkUsageDescription": "Somatic sends a jump film to your own Mac only when you tap to ask Astra.",
+        "NSAppTransportSecurity": { "NSAllowsArbitraryLoads": false, "NSAllowsLocalNetworking": true },
+        "UIStatusBarStyle": "UIStatusBarStyleDarkContent",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "plugins": [
+      ["expo-audio", { "microphonePermission": false, "enableBackgroundPlayback": false }],
+      ["expo-video", { "supportsBackgroundPlayback": false, "supportsPictureInPicture": false }],
+      ["expo-font", { "fonts": ["./node_modules/@expo-google-fonts/saira/500Medium/Saira_500Medium.ttf", "./node_modules/@expo-google-fonts/saira/600SemiBold/Saira_600SemiBold.ttf", "./node_modules/@expo-google-fonts/saira-semi-condensed/700Bold/SairaSemiCondensed_700Bold.ttf", "./node_modules/@expo-google-fonts/saira-semi-condensed/800ExtraBold/SairaSemiCondensed_800ExtraBold.ttf"] }],
+      "expo-asset",
+      "./plugins/with-stage-folder",
+      "./plugins/without-cocoapods"
+    ],
+    "experiments": { "swiftPackageManager": true }
+  }
+}

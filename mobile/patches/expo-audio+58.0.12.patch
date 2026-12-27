@@ -1,0 +1,48 @@
+diff --git a/node_modules/expo-audio/Package.swift b/node_modules/expo-audio/Package.swift
+new file mode 100644
+index 0000000..93f009d
+--- /dev/null
++++ b/node_modules/expo-audio/Package.swift
+@@ -0,0 +1,29 @@
++// swift-tools-version: 6.2
++import PackageDescription
++
++// Added by a patch in Somatic: expo-audio 58 ships no Swift package. SwiftPM needs the one Objective-C file in its own target.
++// Expo builds this through a symlink next to ExpoModulesCoreHeaders, so that path is relative to the symlink.
++let package = Package(
++  name: "expo-audio",
++  platforms: [.iOS("16.4")],
++  products: [.library(name: "ExpoAudio", targets: ["ExpoAudio"])],
++  dependencies: [.package(path: "../ExpoModulesCoreHeaders")],
++  targets: [
++    .target(
++      name: "ExpoAudioObjC",
++      path: "ios",
++      sources: ["AudioTapProcessor.m"],
++      publicHeadersPath: "."
++    ),
++    .target(
++      name: "ExpoAudio",
++      dependencies: [
++        "ExpoAudioObjC",
++        .product(name: "ExpoModulesCoreHeaders", package: "ExpoModulesCoreHeaders")
++      ],
++      path: "ios",
++      exclude: ["ExpoAudio.podspec", "AudioTapProcessor.h", "AudioTapProcessor.m"]
++    )
++  ],
++  swiftLanguageModes: [.v5]
++)
+diff --git a/node_modules/expo-audio/ios/AudioPlayer.swift b/node_modules/expo-audio/ios/AudioPlayer.swift
+index 0f68a52..1595ee6 100644
+--- a/node_modules/expo-audio/ios/AudioPlayer.swift
++++ b/node_modules/expo-audio/ios/AudioPlayer.swift
+@@ -1,5 +1,8 @@
+ import ExpoModulesCore
+ import Combine
++#if canImport(ExpoAudioObjC)
++import ExpoAudioObjC
++#endif
+ 
+ private enum AudioConstants {
+   static let playbackStatus = "playbackStatusUpdate"
