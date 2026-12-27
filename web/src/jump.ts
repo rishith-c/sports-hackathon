@@ -74,6 +74,13 @@ class Track {
   /** Where a part was at this moment, evened out over its neighbours in time. */
   at(part: Part, t: number, sigma: number): V { return smooth(this.t, this.path(part), t, sigma); }
 
+  /** The camera really saw these parts then, in seven of ten frames, and did not only guess them. */
+  saw(parts: ('elbow' | 'wrist')[], from: number, to: number): boolean {
+    const some = this.frames.filter((f) => f.picture && f.t >= from && f.t <= to), sides: Side[] = this.side ? [this.side] : ['left', 'right'];
+    const clear = some.filter((f) => sides.some((s) => parts.every((p) => pic(f, sideJoints(s)[p], 2) >= 0.5)));
+    return clear.length >= some.length * 0.7;
+  }
+
   /** Angle at the middle joint, in degrees. The joints are evened out first: noise always bends a straight leg. */
   angle(a: Part, mid: Part, b: Part, t: number, sigma: number): number {
     const m = this.at(mid, t, sigma);
@@ -145,9 +152,10 @@ function footPoints(seen: number[][] | undefined, side: Side | null): { ids: num
 
 /**
  * Finds take-off and landing from the frames alone. The feet follow free fall while they are up, so all frames of the
- * flight help to place both ends, and the answer is finer than the time between two frames.
+ * flight help to place both ends, and the answer is finer than the time between two frames. With the take-off known, only
+ * the landing is looked for, which places it better.
  */
-export function findContact(frames: PoseFrame[], seen?: number[][], side: Side | null = sideSeen(seen)): Contact | null {
+export function findContact(frames: PoseFrame[], seen?: number[][], side: Side | null = sideSeen(seen), left?: number): Contact | null {
   if (frames.length < 10) return null;
   const k = new Track(frames, side), ts = k.t, first = ts[0], last = ts[ts.length - 1];
   const hip = k.path('hip'), grid = every(first, last, 10);
@@ -195,10 +203,11 @@ export function findContact(frames: PoseFrame[], seen?: number[][], side: Side |
   };
   // A rough look with a few frames first. Then the floor right before and after, and all frames close to the answer.
   const some = near.filter((_, n) => n % Math.ceil(near.length / 40) === 0);
-  look(every(peak - 480, peak - 20, 20), every(peak + 20, peak + 480, 20), some);
+  const from = (list: number[]) => (left === undefined ? list : [left]);
+  look(from(every(peak - 480, peak - 20, 20)), every(peak + 20, peak + 480, 20), some);
   before = rest(a - 520, a - 110) ?? before; after = rest(b + 90, b + 480) ?? after;
-  look(every(a - 60, a + 60, 12), every(b - 60, b + 60, 12), near);
-  look(every(a - 9, a + 9, 3), every(b - 9, b + 9, 3), near);
+  look(from(every(a - 60, a + 60, 12)), every(b - 60, b + 60, 12), near);
+  look(from(every(a - 9, a + 9, 3)), every(b - 9, b + 9, 3), near);
 
   const inAir = near.filter((i) => ts[i] > a && ts[i] < b);
   if (inAir.length < 3 || b - a > MAX_FLIGHT) return null;
@@ -503,7 +512,12 @@ export function viewOf(frames: PoseFrame[]): { side: Side; facing: 1 | -1 | 0; t
   return { side: nearer > 0 ? 'left' : 'right', facing: across > Math.abs(nearer) ? 0 : toes >= 0 ? 1 : -1, turned: Math.atan2(across, Math.abs(nearer)) * DEG };
 }
 
-/** The furthest the arms got behind the line of the back, in degrees. */
+/** Leaning further forward than this, arms well behind the hips still lie along the back and read about 0. */
+const LEANS = 45, CLEARLY_BACK = 20;
+/**
+ * The furthest the arms got behind the line of the back, in degrees. Null when the arm was hidden, or when it lies along the
+ * back of someone who leans far forward: that looks like no swing, and the film shows the arms far behind.
+ */
 function armSwing(k: Track, from: number, to: number, dipAt: number, ahead: V | null): number | null {
   let forward = ahead;
   if (!forward) {
@@ -513,7 +527,8 @@ function armSwing(k: Track, from: number, to: number, dipAt: number, ahead: V | 
   }
   const size = Math.hypot(forward[0], forward[2]);
   if (size < 0.03) return null;
-  let most = 0;
+  if (!k.saw(['elbow', 'wrist'], from, to)) return null;
+  let most = 0, back = -Infinity, lean = 0;
   for (const t of every(Math.max(k.t[0], from), to, 15)) {
     const s = k.at('shoulder', t, 40), down = minus(k.at('hip', t, 40), s), e = k.at('elbow', t, 40), w = k.at('wrist', t, 40);
     const arm: V = [(e[0] + w[0]) / 2 - s[0], (e[1] + w[1]) / 2 - s[1], (e[2] + w[2]) / 2 - s[2]];
@@ -524,9 +539,11 @@ function armSwing(k: Track, from: number, to: number, dipAt: number, ahead: V | 
     if (turn > 180) turn -= 360;
     if (turn < -180) turn += 360;
     // Shoulders do not go further back than this: beyond it the arms are over the head, on their way forward.
-    if (turn > -110) most = Math.max(most, -turn);
+    if (turn <= -110) continue;
+    most = Math.max(most, -turn);
+    if (-turn > back) { back = -turn; lean = Math.atan2(-d[0], -d[1]) * DEG; }
   }
-  return Math.round(most);
+  return lean > LEANS && most < CLEARLY_BACK ? null : Math.round(most);
 }
 
 // Finding a jump while the player is being watched
@@ -574,14 +591,29 @@ export class JumpFinder {
 }
 
 /**
- * The page's tracker evens out every joint, and its filter opens slowly, so it shows a take-off late and a landing on time.
- * Fitted on five real filmed jumps, of which three are filmed well, against moments read from the film by eye (good to 16 ms):
- * the flight came out 19 to 31 ms short. Not checked on other jumps yet. Made-up jumps need only about 5 ms. The tape measure decides.
+ * The moment the picture shows the feet off the floor: the lowest point of both feet has risen by this share of the body. A
+ * shoe rolls onto its tip before it leaves, and then the points creep up by 5 to 8 cm. The fit in findContact took that for
+ * the jump and was up to 52 ms early on four real broad jumps, most of all with the feet tucked high.
  */
-const TAKEOFF_LATE_MS = 27;
+const RISEN = 0.05;
+function liftOff(frames: PoseFrame[], c: Contact): number | null {
+  const all = frames.filter((f) => f.picture), low = (f: PoseFrame) => Math.max(...[J.leftHeel, J.rightHeel, J.leftFoot, J.rightFoot].map((i) => pic(f, i, 1)));
+  const still = all.filter((f) => f.t > c.takeoff - 500 && f.t < c.takeoff - 120);
+  if (still.length < 4) return null;
+  const floor = middle(still.map(low)), up = middle(all.map((f) => low(f) - (pic(f, J.leftEar, 1) + pic(f, J.rightEar, 1)) / 2)) * RISEN, risen = (f: PoseFrame) => floor - low(f) - up;
+  const i = all.findIndex((f) => f.t > c.takeoff - 60 && risen(f) > 0);
+  if (i < 1 || all[i].t > c.takeoff + 130) return null;
+  const a = risen(all[i - 1]), b = risen(all[i]);
+  return a < 0 ? all[i - 1].t - (a / (b - a)) * (all[i].t - all[i - 1].t) : all[i].t;
+}
+/**
+ * How much later than the real take-off that is. On the four real jumps, against moments read from the film by eye (good to 17
+ * ms), the take-off then comes out 5, 2, 7 and 27 ms early. Made-up jumps need 28 to 43 ms. The tape measure decides.
+ */
+const TAKEOFF_LATE_MS = 26;
 /**
  * What can still be off at either end, with the share the frame rate adds. Set so that 95 of 100 made-up jumps stay inside it.
- * They and the real ones disagree by about 20 ms on the correction above, and this covers both.
+ * The four real broad jumps stay inside it too. The worst was a landing seen 51 ms early or 46 ms late.
  */
 const LEFT_MS = 24, FRAME_SHARE = 0.37;
 /** A hop to the start line is shorter than this. 280 ms is 9.6 cm. */
@@ -631,8 +663,10 @@ export class JumpWatcher {
   private measure(c: Contact & { frames: PoseFrame[]; seen?: number[][] }): JumpClip | null {
     const { frames } = c, { exercise, bodyHeightCm, place } = this.set, inAir = frames.filter((f) => f.t > c.takeoff && f.t < c.land).length;
     const view = c.seen ? {} : viewOf(frames);
-    const contact = { takeoff: c.takeoff - TAKEOFF_LATE_MS, land: c.land, offMs: LEFT_MS + (FRAME_SHARE * (c.land - c.takeoff)) / Math.max(1, inAir) };
-    const clip = measureJump({ exercise, n: this.n + 1, frames, ...view, contact, late: TAKEOFF_LATE_MS, bodyHeightCm, air: this.air_, place });
+    const shown = liftOff(frames, c), late = shown === null ? 0 : TAKEOFF_LATE_MS;
+    const takeoff = (shown ?? c.takeoff) - late, again = shown === null ? null : findContact(frames, c.seen, sideSeen(c.seen), takeoff), land = again && Math.abs(again.land - c.land) < 80 ? again.land : c.land;
+    const contact = { takeoff, land, offMs: LEFT_MS + (FRAME_SHARE * (land - takeoff)) / Math.max(1, inAir) };
+    const clip = measureJump({ exercise, n: this.n + 1, frames, ...view, contact, late, bodyHeightCm, air: this.air_, place });
     if (!clip || clip.land - clip.takeoff < SHORTEST_MS || clip.rep.bottom < this.from || clip.takeoff <= this.from) return null;
     this.n++;
     // Slow starters begin their dip before the game says go. The game only takes what happened after that.
