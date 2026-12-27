@@ -12,7 +12,7 @@ const paint = (m: THREE.Material, color: string) => { (m as THREE.MeshPhysicalMa
 /** What each look in gear.py is made of. */
 const LOOKS: Record<string, (ghost: number) => THREE.Material> = {
   shell: (g) => finish('shell', g), black: (g) => finish('black', g), joint: (g) => finish('joint', g), metal: (g) => finish('metal', g), accent: (g) => finish('accent', g),
-  foam: (g) => paint(finish('foam', g), BONE), cloth: (g) => finish('knit', g, 'accent'), cotton: (g) => paint(finish('knit', g), BONE), tread: (g) => finish('rubber', g, 'accent'),
+  foam: (g) => paint(finish('foam', g), BONE), cloth: (g) => finish('knit', g, 'accent'), cotton: (g) => paint(finish('rubber', g), BONE), tread: (g) => finish('rubber', g, 'accent'),
 };
 
 type Piece = { choice: string; look: string; geometry: THREE.BufferGeometry };
