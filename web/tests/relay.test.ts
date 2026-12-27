@@ -86,9 +86,9 @@ it('brings the first jumps along with a goal, through both sides', async () => {
   expect(got).toEqual({ goal: 'jump further', saw });
 });
 
-it('lets 6 a minute through for one visitor and 60 an hour in all', () => {
+it('lets so many a minute through for one visitor and so many an hour in all', () => {
   let t = 0;
-  const ok = gate(() => t);
+  const ok = gate(() => t, 60, 6);
   expect(Array.from({ length: 7 }, () => ok('ada'))).toEqual([true, true, true, true, true, true, false]);
   expect(ok('ben')).toBe(true);
   t = 60_000;
@@ -98,18 +98,18 @@ it('lets 6 a minute through for one visitor and 60 an hour in all', () => {
   expect(ok('new')).toBe(true);
 });
 
-it('answers one at a time, lets four wait, and tells the next that it is busy', async () => {
+it('answers three at a time, lets four wait, and tells the next that it is busy', async () => {
   let now = 0, most = 0, go = () => {};
   const held = new Promise<void>((r) => { go = r; }), work = async () => { most = Math.max(most, ++now); await held; await new Promise((r) => setTimeout(r, 5)); now--; };
   await start({ path: async () => { await work(); return savedPath('x'); }, talk: async () => { await work(); return DONE; } });
   let refused = 0;
-  const all = await Promise.all(Array.from({ length: 7 }, async (_, i) => {
+  const all = await Promise.all(Array.from({ length: 9 }, async (_, i) => {
     const r = await (i % 2 ? ask('/talk', { messages: [] }, { 'x-somatic-visitor': visitor(i) }) : ask('/path', undefined, { 'x-somatic-visitor': visitor(i) }));
     if (r.status === 503 && ++refused === 2) go();
     return [r.status, (await said(r)).at(-1).why];
   }));
-  expect(most).toBe(1);
-  expect(all.filter(([s]) => s === 200).length).toBe(5);
+  expect(most).toBe(3);
+  expect(all.filter(([s]) => s === 200).length).toBe(7);
   expect(all.filter(([s, why]) => s === 503 && why === 'busy').length).toBe(2);
 });
 
@@ -249,13 +249,13 @@ it('takes only one to three real JPEGs of a sensible size', async () => {
   expect((await look(page('look', { job: JOB, sheets: [1, 2, 3].map((t) => sheet(jpeg(1560, 1176, 290_000), [{ t }])) }))).status).toBe(200);
 });
 
-it('lets 3 a minute through for one visitor and 20 an hour in all, and a goal never waits for pictures', async () => {
+it('lets 20 a minute through for one visitor and 200 an hour in all, and a goal never waits for pictures', async () => {
   await start({ look: async () => NOTE });
   const body = { job: JOB, sheets: [sheet()] }, status = [];
-  for (let i = 0; i < 4; i++) status.push((await looks(body)).status);
-  expect(status).toEqual([200, 200, 200, 503]);
-  for (let i = 0; i < 18; i++) status.push((await looks(body, { 'x-somatic-visitor': visitor(i) })).status);
-  expect(status.filter((s) => s === 200).length).toBe(20);
+  for (let i = 0; i < 21; i++) status.push((await looks(body)).status);
+  expect(status).toEqual([...Array(20).fill(200), 503]);
+  for (let i = 0; i < 185; i++) status.push((await looks(body, { 'x-somatic-visitor': visitor(i) })).status);
+  expect(status.filter((s) => s === 200).length).toBe(200);
   expect((await ask('/path')).status).toBe(200);
   let go = () => {};
   const held = new Promise<void>((r) => { go = r; });
@@ -264,6 +264,13 @@ it('lets 3 a minute through for one visitor and 20 an hour in all, and a goal ne
   expect((await ask('/path')).status).toBe(200);
   go();
   expect((await slow).status).toBe(200);
+});
+
+it('has room for ten people on one Wi-Fi, who all count as one visitor', async () => {
+  await start({ look: async () => NOTE });
+  const all: number[] = [];
+  for (let i = 0; i < 10; i++) for (const one of [() => ask('/path'), () => ask('/talk', { messages: [] }), () => ask('/talk', { messages: [] }), () => looks({ job: JOB, sheets: [sheet()] })]) all.push((await one()).status);
+  expect(all).toEqual(Array(40).fill(200));
 });
 
 // ---- The coach's voice
