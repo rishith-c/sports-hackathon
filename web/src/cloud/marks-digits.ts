@@ -71,7 +71,7 @@ function glyph(c: string) {
   return g;
 }
 
-const TITANIUM = { value: new THREE.Color('#d2bfa6') }, FEEL = { value: new THREE.Vector3(0.25, 1, 0.25) }, NONE = { value: 0 };
+const TITANIUM = { value: new THREE.Color(globalThis.document?.documentElement?.dataset.look === 'dark' ? '#d2bfa6' : '#d6d9dc') }, FEEL = { value: new THREE.Vector3(0.25, 1, 0.25) }, NONE = { value: 0 };
 /** Titanium as it comes off a machine: a polished front, one clean bevel that catches the light, and dark brushed sides. `lift` turns small digits further up, away from the dark floor. */
 export function machined(lift = 0): THREE.Material {
   const m = finish('shell'), first = m.onBeforeCompile.bind(m);

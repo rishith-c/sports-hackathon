@@ -1,6 +1,6 @@
-import { NUMBERS, WORDS } from './clips';
 import { Lane } from './lane';
 import { Player } from './player';
+import { voice } from './studio';
 
 /** The one way out for sound. feel.* and speak() share it, so there is only ever one voice. */
 export const player = new Player();
@@ -44,8 +44,8 @@ export function onVoice(cb: Heard): () => void {
 }
 
 /** Where each recorded line is: [start, length] in milliseconds. */
-export const placeOf = (clip: string) => WORDS[clip] ?? NUMBERS[clip];
-export const has = (clip: string) => Object.hasOwn(WORDS, clip) || Object.hasOwn(NUMBERS, clip);
+export const placeOf = (clip: string) => voice.words[clip] ?? voice.numbers[clip];
+export const has = (clip: string) => Object.hasOwn(voice.words, clip) || Object.hasOwn(voice.numbers, clip);
 /** Cues are filed by their own sentence. */
 export const cueKey = (text: string) => text.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
 

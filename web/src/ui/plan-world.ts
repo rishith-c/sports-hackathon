@@ -13,6 +13,8 @@ export interface DayLabel { n: number; x: number; y: number; size: number; front
 
 /** From one day to the next in metres, where day 1 lies, and how many days the paint knows. */
 const STEP = 0.5, FIRST = 3.2, MOST = 14;
+/** He stands between two boards, on neither. */
+const BEHIND = 0.25;
 const at = (n: number) => FIRST - (n - 1) * STEP;
 /** The whole plan, with room for the words at the left. The other camera stands close to him, for home. */
 const WIDE: Eye = [3.7, 0.5, 1, 0.4, 0.24, 4];
@@ -37,16 +39,18 @@ class Paint {
   /** For each day: done, today, under the pointer, and how far its orange is painted. */
   readonly days = { value: Array.from({ length: MOST }, () => new THREE.Vector4()) };
   readonly rest = { value: new Float32Array(MOST) };
-  readonly count = { value: MOST }; readonly goal = { value: 1 };
+  readonly count = { value: MOST };
+  /** 1 on the plan. Close by, on the home page, the days behind him have no numbers and are only drawn as lines: the caption stands there. */
+  readonly wide = { value: 0 }; readonly here = { value: 1 };
   private sheet = print();
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   constructor() {
     const from = 2.5, to = MOST * STEP + 0.8;
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(3.4, from + to).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor,
-      uniforms: { days: this.days, rest: this.rest, count: this.count, goal: this.goal, sheet: { value: this.sheet } },
+      uniforms: { days: this.days, rest: this.rest, count: this.count, wide: this.wide, here: this.here, sheet: { value: this.sheet } },
       vertexShader: `varying vec2 p; void main() { vec4 w = modelMatrix * vec4(position, 1.); p = vec2(w.x - ${LINE.x.toFixed(3)}, ${FIRST.toFixed(3)} - w.z); gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: `varying vec2 p; uniform vec4 days[${MOST}]; uniform float rest[${MOST}]; uniform float count, goal; uniform sampler2D sheet;
+      fragmentShader: `varying vec2 p; uniform vec4 days[${MOST}]; uniform float rest[${MOST}]; uniform float count, wide, here; uniform sampler2D sheet;
         const float H = ${LINE.half.toFixed(3)}, B = .085, S = ${STEP.toFixed(3)}; const vec3 INK = vec3(.045, .046, .05), ORANGE = vec3(.80, .088, .012);
         float thin(float d, float half1, float w) { return clamp((max(half1, .6 * w) - abs(d)) / w + .5, 0., 1.) * min(1., max(.62, 2. * half1 / w)); }
         float letter(vec2 q, float i, vec2 dx, vec2 dy) { return q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1. ? 0. : textureGrad(sheet, vec2((q.x + i) / ${(MOST + 1).toFixed(1)}, q.y), dx * vec2(${(1 / (MOST + 1)).toFixed(5)}, 1.), dy * vec2(${(1 / (MOST + 1)).toFixed(5)}, 1.)).r; }
@@ -55,21 +59,21 @@ class Paint {
           // The two long lines run to the goal, which is the one thick line.
           float ends = clamp((end - p.y) / py + .5, 0., 1.);
           c = mix(c, INK, thin(abs(p.x) - H, .009, px) * ends * .92);
-          c = mix(c, INK, thin(p.y - end, .032, py) * clamp((H + .16 - abs(p.x)) / px + .5, 0., 1.) * goal);
+          c = mix(c, INK, thin(p.y - end, .032, py) * clamp((H + .16 - abs(p.x)) / px + .5, 0., 1.));
           int i = int(floor(p.y / S + .5));
           if (i >= 0 && float(i) < count) {
             vec4 s = days[i]; float along = p.y - float(i) * S, off = rest[i];
             // The number of the day beside the line, upright for the camera.
             vec2 mid = vec2(H + .27, float(i) * S), up = normalize(mid - vec2(cameraPosition.x - ${LINE.x.toFixed(3)}, ${FIRST.toFixed(3)} - cameraPosition.z)), q = p - mid, u = vec2(dot(q, vec2(up.y, -up.x)) / .27, dot(q, up) / .5) + .5;
-            c = mix(c, mix(vec3(.30), vec3(.05), max(s.y, max(s.x, s.z))), letter(u, float(i) + 1., dFdx(u), dFdy(u)));
+            c = mix(c, mix(vec3(.30), vec3(.05), max(s.y, max(s.x, s.z))), letter(u, float(i) + 1., dFdx(u), dFdy(u)) * max(wide, step(here + .5, float(i) + 1.)));
             // A day of rest is only a thin line.
             c = mix(c, INK, thin(along, .006, py) * step(abs(p.x), H) * off * mix(.55, 1., s.z));
             float body = clamp(min((H - abs(p.x)) / px, (B - abs(along)) / py) + .5, 0., 1.) * (1. - off * (1. - s.y));
             float rim = body * (1. - clamp(min((H - abs(p.x)) / px - max(.014 / px, 1.1), (B - abs(along)) / py - max(.012 / py, 1.)) + .5, 0., 1.));
             c = mix(c, INK, rim * mix(.6, 1., s.z)); c *= 1. - body * .12 * s.z;
-            c = mix(c, vec3(.030, .031, .034), body * s.x);
+            c = mix(c, vec3(.030, .031, .034), body * s.x * wide);
             vec2 far = normalize(vec2(${LINE.x.toFixed(3)} - cameraPosition.x, 0.) + vec2(0., cameraPosition.z - ${FIRST.toFixed(3)} + float(i) * S)), k = vec2(p.x, along), v = vec2(dot(k, vec2(far.y, -far.x)) / .11, dot(k, far) / .17) + .5;
-            c = mix(c, vec3(1.), letter(v, 0., dFdx(v), dFdy(v)) * body * s.x);
+            c = mix(c, mix(vec3(.05), vec3(1.), wide), letter(v, 0., dFdx(v), dFdy(v)) * body * s.x);
             c = mix(c, ORANGE, body * s.y * clamp((s.w * 2.04 * H - H - p.x) / px + .5, 0., 1.));
           }
           gl_FragColor = vec4(c, 1.);
@@ -85,6 +89,8 @@ export class PlanWorld implements View {
   free = { left: 0, right: 0, top: 0, bottom: 0 };
   /** The whole plan, or close to him as on the home page. */
   wide = false;
+  /** Room over his head for a jump. */
+  high = false;
   private days: DayMark[] = []; private today = 1;
   private paint: Paint | null = null; private cast: Cast | null = null;
   private on = 1; private jump: { to: number; t: number; from: number; far: number; done?: () => void } | null = null;
@@ -153,7 +159,7 @@ export class PlanWorld implements View {
   labels(): DayLabel[] {
     if (!this.cast || !this.paint) return [];
     const w = this.cast.host.clientWidth, h = this.cast.host.clientHeight;
-    return [...this.days.map((d) => d.n), 0].map((n) => { const a = this.see(LINE.x + LINE.half + (n ? 0.47 : 0.3), 0, at(n || this.days.length + 1)); return { n, x: a.x, y: a.y, size: a.s, front: a.x > this.free.left && a.x < w - 40 && a.y < h - this.free.bottom }; });
+    return [...this.days.map((d) => d.n), 0].map((n) => { const a = this.see(LINE.x + LINE.half + (n ? 0.47 : 0.42), 0, at(n || this.days.length + 1.5)); return { n, x: a.x, y: a.y, size: a.s, front: this.glide > 0.7 && a.x > this.free.left && a.x < w - 40 && a.y < h - this.free.bottom }; });
   }
 
   frame(dt: number, c: Cast): Shot {
@@ -167,28 +173,29 @@ export class PlanWorld implements View {
   private camera(dt: number, c: Cast): Shot {
     const w = c.host.clientWidth || 1440, h = c.host.clientHeight || 900, f = this.free, on = this.jump ? this.jump.to : this.on;
     // Close by, his feet stand over the caption, however tall it is, and his head stays where it was.
-    const foot = Math.min(0.66, 1 - f.bottom / h), tall = (3.46 * 0.52) / Math.max(0.2, foot - 0.14), close: Eye = [LINE.x, ((foot - 0.5) * tall) / Math.cos(0.3) + 0.03, at(on) + LINE.behind, 0.85, 0.3, tall];
-    const want = this.wide ? WIDE : close, key = [this.wide, w, h, this.wide ? 0 : on, this.wide ? 0 : Math.round(f.bottom / 8)].join();
+    const foot = Math.min(0.66, 1 - f.bottom / h), tall = (3.46 * 0.52) / Math.max(0.2, foot - (this.high ? 0.3 : 0.14)), close: Eye = [LINE.x, ((foot - 0.5) * tall) / Math.cos(0.3) + 0.03, at(on) + BEHIND, 0.85, 0.3, tall];
+    const want = this.wide ? WIDE : close, key = [this.wide, this.high, w, h, this.wide ? 0 : on, this.wide ? 0 : Math.round(f.bottom / 8)].join();
     if (key !== this.aimed) { const first = !this.eye; this.from = first ? (want.map((v, i) => v + (still() ? 0 : [0, 0.1, 0, -0.1, 0.05, 0.6][i])) as Eye) : this.eye; this.glide = still() ? 1 : 0; this.aimed = key; }
-    this.glide = Math.min(1, this.glide + dt / 1.5);
+    this.glide = Math.min(1, this.glide + dt / 1.2);
     const u = soft(this.glide); this.eye = this.from!.map((v, i) => v + (want[i] - v) * u) as Eye;
     const p = this.pointer, k = still() ? 0 : 1; this.sway[0] = near(this.sway[0], p ? (p.x / w - 0.5) * -0.04 * k : 0, dt, 2.5); this.sway[1] = near(this.sway[1], p ? (p.y / h - 0.5) * 0.024 * k : 0, dt, 2.5);
     const e = this.eye; return { at: new THREE.Vector3(e[0], e[1], e[2]), yaw: e[3] + this.sway[0], rise: e[4] + this.sway[1], tall: e[5], wide: 0.1 };
   }
 
   private body(dt: number, c: Cast) {
-    const here = { x: LINE.x, z: at(this.on) + LINE.behind }, g = c.hero.group, eye = c.camera.position, zero = [{ turn: 0, ahead: 0 }, { turn: 0, ahead: 0 }];
+    const here = { x: LINE.x, z: at(this.on) + BEHIND }, g = c.hero.group, eye = c.camera.position, zero = [{ turn: 0, ahead: 0 }, { turn: 0, ahead: 0 }];
     // At rest he looks down the runway, and is still seen from the side.
     const cam = toward(eye.x - here.x, eye.z - here.z), rest = cam + clamp(wrap(Math.PI / 2 - cam), -1.2, 1.2);
-    let face = this.face ??= rest, calm = 1, joints = standing(), feet: { turn: number; lift: number; ahead: number }[] = REST.map((r) => ({ ...r, lift: 0 })), kind = 'rest';
+    if (this.face === null || (this.drawn < 5 && !this.jump)) this.face = rest; // the camera stands only after the first pictures
+    let face = this.face, calm = 1, joints = standing(), feet: { turn: number; lift: number; ahead: number }[] = REST.map((r) => ({ ...r, lift: 0 })), kind = 'rest';
     const j = this.jump;
     if (j) {
       const m = times(j.far); j.t += dt; const t = j.t - TURN * 0.7, q = turning(j.t / TURN, wrap(Math.PI / 2 - j.from), REST, zero);
       face = j.from + q.body; feet = q.feet; calm = 1 - part(j.t, 0, TURN); if (t > 0) joints = hop(t, j.far); kind = 'jump';
       if (t > m.land && j.done) { j.done(); j.done = undefined; }
-      if (t > m.end - 0.25) { for (let i = 0; i < 99; i += 3) joints[i] -= j.far; this.on = j.to; here.z = at(this.on) + LINE.behind; this.jump = null; this.face = face = Math.PI / 2; this.turn = { t: 0, from: face, by: wrap(rest - face) }; calm = 0; feet = zero.map((z) => ({ ...z, lift: 0 })); this.ending = { t: m.end - 0.25, far: j.far }; }
+      if (t > m.end - 0.25) { for (let i = 0; i < 99; i += 3) joints[i] -= j.far; this.on = j.to; here.z = at(this.on) + BEHIND; this.jump = null; this.face = face = Math.PI / 2; this.turn = { t: 0, from: face, by: wrap(rest - face) }; calm = 0; feet = zero.map((z) => ({ ...z, lift: 0 })); this.ending = { t: m.end - 0.25, far: j.far }; }
     } else if (this.act) {
-      this.act.t += dt; const f = move(this.act.name, this.act.t * 1000); joints = f.joints; calm = 0; feet = zero.map((z) => ({ ...z, lift: 0 })); kind = this.act.name;
+      face = this.face = near(face, face + wrap(rest - face), dt, 3); this.act.t += dt; const f = move(this.act.name, this.act.t * 1000); joints = f.joints; calm = 0; feet = zero.map((z) => ({ ...z, lift: 0 })); kind = this.act.name;
       // He shows it on his own mark: a broad jump does not carry him into the next days.
       if (this.act.name !== 'pushup') { const x = standsAt(joints)[0] - standsAt(standing())[0]; if (Math.abs(x) > 0.02) for (let i = 0; i < 99; i += 3) joints[i] -= x; }
     } else {
@@ -215,7 +222,7 @@ export class PlanWorld implements View {
   }
 
   private lights(dt: number) {
-    const p = this.paint!; p.count.value = this.days.length || MOST;
+    const p = this.paint!; p.count.value = this.days.length || MOST; p.here.value = this.on; p.wide.value = near(p.wide.value, this.wide ? 1 : 0, dt, 4);
     this.days.forEach((d, i) => {
       const v = p.days.value[i], now = d.n === this.on && !this.jump && this.on === this.today; if (!v) return;
       v.x = near(v.x, d.done && !now ? 1 : 0, dt, 5); if (now && v.y < 0.5) { v.y = 1; v.w = dt > 1 ? 1 : 0; } else if (!now) v.y = near(v.y, 0, dt, 6);

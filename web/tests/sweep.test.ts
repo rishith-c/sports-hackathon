@@ -5,7 +5,7 @@ import { madeUpJump } from '../src/cloud/moves';
 import type { Cast, View } from '../src/cloud/scene';
 import { clock, LONG, looks, SHORT, Sweep, words } from '../src/cloud/sweep';
 import { sweepFirst } from '../src/cloud/sweep-first';
-import { LOOKS } from '../src/cloud/sweep-looks';
+import { LOOKS, type LinePass } from '../src/cloud/sweep-looks';
 import { fitEye, moment, onto, project, type Eye } from '../src/cloud/sweep-camera';
 import type { PoseFrame } from '../src/types';
 
@@ -75,7 +75,7 @@ function court() {
   const show = (v: View | null) => { view?.leave?.(c); view = v; v?.enter?.(c); };
   const state = () => JSON.stringify([scene.children.map((o) => [o.uuid, o.visible]), lamps.map((l) => l.intensity), scene.environmentIntensity, (body.material as THREE.Material).uuid, group.position.toArray(), group.visible, renderer.autoClear, renderer.shadowMap.autoUpdate]);
   const before = state(), ready = scene.onBeforeRender;
-  return { show, drawn, frame(dt = 1 / 60) { view?.frame(dt, c); composer.render(); }, break() { fails = true; }, get view() { return view; }, same() { expect(state()).toBe(before); expect(composer.passes).toBe(passes); expect(scene.onBeforeRender).toBe(ready); } };
+  return { show, drawn, body, composer, frame(dt = 1 / 60) { view?.frame(dt, c); composer.render(); }, break() { fails = true; }, get view() { return view; }, same() { expect(state()).toBe(before); expect(composer.passes).toBe(passes); expect(scene.onBeforeRender).toBe(ready); } };
 }
 const measured = { ...jump, rep: { ...jump.rep, distanceCm: 203 } }, normal: View = { frame: () => ({ at: new THREE.Vector3(), yaw: 0, rise: 0, tall: 2, wide: 1 }) };
 
@@ -103,6 +103,18 @@ describe('before the normal replay', () => {
       lead.stop(); const told = said.length; s.show(normal); await vi.advanceTimersByTimeAsync(20_000);
       expect(next).not.toHaveBeenCalled(); expect(said.length).toBe(told); s.same();
     }
+  });
+
+  it('gives the athlete back his own materials after each picture, so that he can be dressed meanwhile', async () => {
+    const { s } = await run(0.2), other = new THREE.MeshStandardMaterial(); expect((s.body.material as THREE.Material).type).toBe('MeshStandardMaterial');
+    s.body.material = other; s.frame(); expect(s.body.material).toBe(other); s.show(normal); expect(s.body.material).toBe(other);
+  });
+
+  it('gives the film its own colours, and the room the colours of the stage as soon as the film is gone', () => {
+    const s = court(), sweep = new Sweep({ exercise: 'broadjump', takeoff: jump.takeoff, top: jump.top, land: jump.land, aspect: ASPECT, cm: 203, frames: filmed(eye), pictures: jump.frames.map((f) => ({ t: f.t, image: {} as HTMLImageElement })) }), sides = () => (s.composer.passes[2] as unknown as LinePass).u.film.value.toArray();
+    s.show(sweep); for (let i = 0; i < 400 && !sweep.ready; i++) s.frame();
+    const at = (t: number) => { sweep.held = t; s.frame(); return sides(); };
+    expect([at(0.2), at(0.7), at(1.5), at(3)]).toEqual([[1, 1], [0, 1], [0, 0], [0, 0]]); s.show(normal); s.same();
   });
 
   it('goes on to the replay when drawing fails in the middle', async () => {

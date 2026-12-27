@@ -1,6 +1,8 @@
-import { type Hit, HITS, NUMBERS, WORDS } from './clips';
+import { type Hit, HITS } from './clips';
 import hitsUrl from './hits.webm?url';
 import numbersUrl from './numbers.webm?url';
+import { askStudio, voice } from './studio';
+import studioUrl from './studio.webm?url';
 import wordsUrl from './words.webm?url';
 
 /** Later than this and a sound no longer belongs to the picture, so it is left out. */
@@ -39,16 +41,16 @@ export class Player {
   private hits: Playing[] = [];
   private voice: Playing | null = null;
 
-  /** Fetches and decodes. Works before the first click. */
-  async load() {
+  /** Fetches and decodes. Works before the first click. `ask`: is our own voice server there? */
+  async load(ask = true) {
     const get = async (name: keyof Player['files'], url: string) => {
       const file = await fetch(url);
       if (!file.ok) throw new Error(`${name}: ${file.status}`);
       // The voice was made at 24 kHz. Keeping it so takes half the memory: 85 MB.
       this.files[name] = await new OfflineAudioContext(1, 1, name === 'hits' ? 48000 : 24000).decodeAudioData(await file.arrayBuffer());
     };
-    await Promise.all([get('hits', hitsUrl), get('words', wordsUrl)]);
-    await get('numbers', numbersUrl);
+    await Promise.all([get('hits', hitsUrl), (ask ? askStudio() : Promise.resolve(false)).then((studio) => get('words', studio ? studioUrl : wordsUrl))]);
+    if (!voice.studio) await get('numbers', numbersUrl);
   }
 
   /** Browsers allow sound only after a click or a key, so call this inside one. */
@@ -111,7 +113,7 @@ export class Player {
   }
 
   say(clip: string) {
-    const [file, place] = clip in WORDS ? [this.files.words, WORDS[clip]] as const : [this.files.numbers, NUMBERS[clip]] as const;
+    const [file, place] = clip in voice.words ? [this.files.words, voice.words[clip]] as const : [this.files.numbers, voice.numbers[clip]] as const;
     if (!this.ready || !file || !place) return;
     const at = this.ctx!.currentTime;
     this.voice = this.start(file, place, at, this.voiceOut);
@@ -128,7 +130,7 @@ export class Player {
 
   /** One of the recordings, for speak(). */
   recording(clip: string): AudioBuffer | undefined {
-    return clip in WORDS ? this.files.words : this.files.numbers;
+    return clip in voice.words ? this.files.words : this.files.numbers;
   }
 
   /** Plays a piece of speech, at `when` or now. Gives null while the browser has not allowed sound yet. */

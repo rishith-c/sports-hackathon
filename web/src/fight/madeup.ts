@@ -1,3 +1,5 @@
+import type { AirSample } from '../head';
+import { Hitter } from '../madeup-hits';
 import type { Fight } from './rules';
 
 /** A made-up player with one AirPod in the fist, for ?practice and for the tests. He has no more than a real one: one hand, punches at least 420 ms apart, and a sensor that is sure only later. */
@@ -44,5 +46,30 @@ export class MadeUpFighter {
     fight.swing('right', this.dice() < 0.3 ? 'hook' : 'cross');
     this.sureAt = this.wall + 60 + 140 * this.dice();
     this.next = this.wall + Math.max(420, this.between(skill.gap));
+  }
+}
+
+/** The made-up player of ?practice: a made-up AirPod in a made-up fist. Its readings go the same way as real ones. */
+export class MadeUpFist {
+  private readonly arm = new Hitter('punch');
+  private at = -Infinity;
+  private next = 0;
+  private rest = -Infinity;
+  private seen = false;
+  constructor(private readonly fight: Fight, private readonly dice: () => number) {}
+  /** 25 readings a second, as Apple sends them. */
+  step(now: number, to: { airpod(s: AirSample): void }) {
+    const { fight, dice, arm } = this;
+    if (now - this.at < 40) return;
+    this.at = now;
+    const { bot, you } = fight, shows = bot.act === 'windup';
+    // He sees two of three attacks and keeps his fist still. That is his guard.
+    if (shows && !this.seen && dice() < 0.66) this.rest = now + 700;
+    this.seen = shows;
+    if (fight.phase === 'fight' && now > Math.max(this.next, this.rest) && Math.abs(bot.x - you.x) < 1.5 && !['gone', 'back', 'fall'].includes(bot.act)) {
+      arm.hit(now, { speed: 480 + 560 * dice(), punch: 'cross', back: 240 });
+      this.next = now + 620 + 700 * dice();
+    }
+    to.airpod({ t: now, up: 0, side: 0, total: 1, pitch: 0, roll: 0, turn: arm.air(now).speed, bud: null });
   }
 }

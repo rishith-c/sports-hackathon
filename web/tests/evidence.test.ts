@@ -6,7 +6,7 @@ import { buildPath, type RawPath } from '../server/goal/path';
 import { savedPath } from '../server/goal/saved';
 import { SKILLS } from '../server/goal/skills';
 import { BROAD_TARGETS, type BroadFact } from '../src/learn/broad-targets';
-import { question } from '../server/talk/coach';
+import { answerFrom, question } from '../server/talk/coach';
 
 const words = (s: string) => s.split(/\s+/).length;
 const HEALTH = /injur|\bpains?\b|\bpainful|\bheal(s|ed|ing)?\b|prevent|\bsafe|cure|therap|\brisk|medical|doctor|disease/i;
@@ -57,6 +57,13 @@ describe('finding a study', () => {
     expect(evidenceIn('should I swing my arms to jump higher?').map((e) => e.id)).toEqual(['arms-high']);
     expect(evidenceIn('how do I get better?', 'pushup').length).toBeGreaterThan(0);
     for (const q of ['what is your name?', 'tell me a joke', '']) expect(evidenceIn(q)).toEqual([]);
+  });
+  it('lets the coach say a number from a study, only that one, and only as a study', () => {
+    const said = (say: string, ask = 'how do I jump further with a broad jump, how many weeks?') => answerFrom({ say, act: 'none', ready: null, move: null, jump: null, goal: null }, [{ who: 'player', text: ask }], {}, 'astra')?.say ?? '';
+    expect(said('In one study, boys gained 21 cm in 8 weeks.')).toBe('In one study, boys gained 21 cm in 8 weeks.');
+    for (const no of ['You will gain 21 cm in 8 weeks.', 'In one study, boys gained 34 cm.', 'You jumped 21 cm further.']) expect(said(no), no).toBe('');
+    expect(said('In one study, boys gained 21 cm in 8 weeks.', 'my knee hurts, how many weeks of broad jumps?')).not.toMatch(/21/);
+    expect(said('In one study, boys gained 21 cm in 8 weeks.', 'tell me a joke')).toBe('');
   });
   it('reaches the coach, but never after pain', () => {
     const ask = (...t: string[]) => question(t.map((text) => ({ who: 'player' as const, text })), {});
