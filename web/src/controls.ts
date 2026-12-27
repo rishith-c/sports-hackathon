@@ -1,5 +1,5 @@
 import type { CameraState } from './camera';
-import type { AskState } from './coach';
+import type { AutoState } from './auto';
 import './ui/tokens.css';
 
 interface On {
@@ -11,7 +11,9 @@ interface On {
   onSound(): void;
   onStop(): void;
   onAll(): void;
+  /** The last jump alone. */
   onAsk(): void;
+  onWatch(on: boolean): void;
 }
 interface View {
   hidden: boolean;
@@ -28,7 +30,8 @@ interface View {
   /** A path takes the place of the lessons, and there is a way back. */
   path: boolean;
   lines: (string | null)[];
-  astra: { ready: boolean; text: string | null; asked: AskState | null } | null;
+  /** For jumps of a real player. `can`: there is a jump it may be asked about. `done`: the set is over. */
+  astra: { ready: boolean; text: string | null; look: AutoState; can: boolean; done: boolean } | null;
 }
 
 const CSS = `
@@ -52,6 +55,7 @@ const CSS = `
 #controls > div .so-quiet:has(svg) { padding: 0; width: 44px; height: 44px; border-radius: 22px; } #controls > div .so-quiet:has(svg) span { position: absolute; clip-path: inset(50%); }
 #controls > div .so-quiet { background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--edge-light); color: var(--strong); }
 #controls > div .so-quiet:hover { background: var(--glass-deep); }
+#controls section .watch { gap: 2px 10px; font-size: 14px; } #controls .watch button { height: auto; padding: 0; background: none; box-shadow: none; color: var(--text); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
 #controls svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #controls input { width: 72px; }
 `;
@@ -103,11 +107,15 @@ export function controls(on: On) {
   const label = make('p', 'Practice with a made-up player', 'made-up');
   const state = make('p'), warn = make('p', '', 'strong'), all = button('All lessons', on.onAll);
   const astraText = make('p'), askButton = button('Ask Astra about this jump', on.onAsk);
+  // One quiet line for as long as pictures can leave this Mac.
+  const watching = make('p'), off = button('Turn off', () => on.onWatch(false));
+  const watch = make('div', '', 'watch');
+  watch.append(watching, off);
   row.append(all, stop, sound, open);
   astraText.setAttribute('role', 'status');
   warn.setAttribute('role', 'status');
   more.append(first, state);
-  notes.append(warn, astraText, askButton);
+  notes.append(warn, astraText, askButton, watch);
   box.append(notes, more, row, label);
   document.head.append(make('style', CSS));
   document.body.append(box);
@@ -128,15 +136,20 @@ export function controls(on: On) {
       write(warn, [...v.lines, !on.practice && !v.active && !v.byHand && c.phase !== 'live' && c.phase !== 'starting' ? c.text : null].filter(Boolean).join('\n'));
       all.hidden = !v.path;
 
-      const a = v.astra, s = a?.asked;
-      askButton.hidden = !a?.ready || !(!s || (s.k === 'no' && s.again) || s.k === 'cancelled');
-      write(astraText, !a ? null
-        : !a.ready ? a.text
-        : !s || s.k === 'cancelled' ? 'Your film is still only on this Mac. If you ask Astra, up to 36 small pictures of this jump go to OpenAI.'
-        : s.k === 'sending' ? 'Sending the pictures of your jump to Astra'
-        : s.k === 'watching' ? (s.fix ? `Next time: ${s.fix}` : 'Astra is looking at your jump. It takes about 10 seconds.')
-        : s.k === 'no' ? s.text
-        : s.note.clear ? [`Astra: ${s.note.good}`, `Next time: ${s.note.fix}`, s.note.why, s.note.drill && `At home: ${s.note.drill}`].filter(Boolean).join('\n') : `Astra could not judge this film. ${s.note.why}\n${s.note.fix}`);
+      const a = v.astra, l = a?.look, waits = !!a?.done && l?.k === 'idle';
+      // The line that says pictures leave this Mac stands as long as they can.
+      write(watching, l?.on ? 'Astra watches your jumps. Pictures go to OpenAI.' : null);
+      watch.hidden = !l?.on;
+      askButton.hidden = !a?.ready || !a.done || !a.can || !(l!.k === 'idle' || l!.k === 'no');
+      write(astraText, !a || !l ? null
+        : waits ? (!a.ready ? a.text : a.can ? 'The pictures are still only on this Mac. If you ask Astra, up to 36 small pictures of this jump go to OpenAI.' : null)
+        // In a game the page itself has the words.
+        : !a.done ? null
+        : l.k === 'looking' ? 'Astra is looking at your jump. It takes about 10 seconds.'
+        : l.k === 'fix' ? `Next time: ${l.fix}`
+        : l.k === 'no' ? l.text
+        : l.k !== 'note' || !l.note ? null
+        : l.note.clear ? [l.uncounted && 'The camera did not count this one, so there is no number.', `Astra: ${l.note.good}`, `Next time: ${l.note.fix}`, l.note.why, l.note.drill && `At home: ${l.note.drill}`].filter(Boolean).join('\n') : `Astra could not judge this one. ${l.note.why}\n${l.note.fix}`);
       notes.hidden = [...notes.children].every((e) => (e as HTMLElement).hidden);
     },
   };

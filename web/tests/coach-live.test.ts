@@ -73,7 +73,7 @@ describe('before a jump', () => {
       const a = new Athlete(exercise, 0, KEY.stand);
       // Told apart from the invitation, which comes half a second after the player stands still.
       for (let i = 0; i < 3; i++) a.to(null, 4300).jump(seed % 2 ? { arms: 20 } : {}).to(null, 3700);
-      const r = run(webFilm(a, a.end, WEB, dice(seed)), { exercise, rules: (exercise === 'highjump' ? HIGH_GAME : BROAD_GAME).rules });
+      const r = run(webFilm(a, a.end, { ...WEB, far: 9 }, dice(seed)), { exercise, rules: (exercise === 'highjump' ? HIGH_GAME : BROAD_GAME).rules });
       if (seed < 5) r.print(`${exercise}${seed % 2 ? ', arms too short' : ''}`, a.jumps.flatMap((j) => [[j.start, 'starts the dip'], [j.bottom, 'lowest'], [j.takeoff, 'leaves the floor'], [j.landed, 'lands']] as [number, string][]));
       for (const j of a.jumps) expect(during(r, j.start + 130, j.landed + 300), `${exercise} ${seed}`).toEqual([]);
       expect(r.clips.length).toBe(3);
@@ -111,12 +111,12 @@ describe('before a jump', () => {
   it('praises what got better, when it was measured', () => {
     const said: string[] = [], coach = new LiveCoach((l) => { said.push(l.text); });
     coach.begin({ exercise: 'broadjump', rules: BROAD_GAME.rules });
-    coach.jump({ exercise: 'broadjump', rep: { ...BROAD_GOOD, distanceCm: 180, armSwing: 20 } });
+    coach.jump({ exercise: 'broadjump', rep: { ...BROAD_GOOD, distanceCm: 180, landAngle: 150, armSwing: 20 } });
     coach.jump({ exercise: 'broadjump', rep: { ...BROAD_GOOD, distanceCm: 181, armSwing: 60 } });
-    coach.jump({ exercise: 'broadjump', rep: { ...BROAD_GOOD, distanceCm: 182, armSwing: null } });
-    expect(said.slice(0, 2)).toEqual(['180. One to beat. Swing your arms further back', '181. Better arm swing']);
-    // The arms were not seen in the third one, so nothing is said about them.
-    expect(said[2]).not.toMatch(/arm/i);
+    coach.jump({ exercise: 'broadjump', rep: { ...BROAD_GOOD, distanceCm: 182, landAngle: null, armSwing: 20 } });
+    expect(said.slice(0, 2)).toEqual(['180. One to beat. Land softer, bend your knees', '181. Softer landing']);
+    // The landing was not seen in the third one, and the camera is not sure enough of an arm swing: nothing about either, and no praise for the whole.
+    expect(said[2]).not.toMatch(/arm|land|target/i);
   });
 
   it('says so when nobody is there, and does not nag', () => {
