@@ -93,7 +93,7 @@ function build(host: HTMLElement, first: HomeOptions) {
     if (k === key) return;
     key = k;
     write(streak.children[1], String(data.streak)); write(streak.children[2], data.streak === 1 ? ' day' : ' days');
-    write(xp.children[1], String(o.progress.xp)); write(today.children[1], String(data.daily.xp)); write(today.children[2], ` of ${data.daily.goal} today`);
+    write(xp.children[1], String(o.progress.xp)); write(today.children[1], data.daily.reached ? 'Done' : String(data.daily.xp)); write(today.children[2], data.daily.reached ? ' for today' : ` of ${data.daily.goal} today`);
     ring.style.setProperty('--part', String(data.fraction)); streak.classList.toggle('on', data.streak > 0); today.classList.toggle('on', data.daily.reached);
     more.replaceChildren(...[[`Level ${data.level.level}`, `${data.level.into} of ${data.level.needed} XP`], ['Lessons done', `${data.completed} of ${data.total}`], ['Stars', String(data.stars)], ['Longest streak', days(o.progress.bestStreak)]]
       .flatMap(([a, b]) => [el('dt', '', a), el('dd', '', b)]));
