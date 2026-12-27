@@ -9,35 +9,12 @@ const lesson = (d: Draft): Lesson => ({
 });
 
 const WEAR = 'Put one AirPod under a wristband on that arm, if you have one.';
-const soft = (points: number): Rule => ({ metric: 'handSpeed', is: 'atMost', value: 350, cue: 'Softer hands', points });
 
 /**
  * Ready-made units for sports that hit with the hand. hits.ts counts them, with an AirPod under a wristband or with the camera alone.
  * The limits are starting values chosen by hand, not yet checked on real people.
  */
 export const SPORTS: Unit[] = [
-  {
-    id: 'pickleball', title: 'Pickleball',
-    lessons: [
-      lesson({
-        id: 'pickleball-soft', title: 'Soft hands', teaches: 'Push the ball, do not swing at it', exercise: 'dink', reps: 8,
-        how: ['Stand with your paddle arm towards the camera.', WEAR, 'Lift the ball over the net with a slow arm. Rest after each one.'],
-        rules: [soft(100)], why: 'A soft shot drops close to the net, where it is hard to attack.',
-      }),
-      lesson({
-        id: 'pickleball-same', title: 'Same again', teaches: 'Ten soft shots, all alike', exercise: 'dink', reps: 10,
-        how: ['Same short swing every time.', 'Each one is compared with your own last ones.'],
-        rules: [soft(30), { metric: 'speedOff', is: 'atMost', value: 25, cue: 'Same speed again', points: 70 }],
-        why: 'When every swing is the same, you know where the ball will go.',
-      }),
-      lesson({
-        id: 'pickleball-beat', title: 'Keep it going', teaches: 'Twenty shots on a steady beat', exercise: 'dink', reps: 20, xp: 30,
-        how: ['Find a calm beat and stay on it.', 'Bring the paddle back to the middle after each shot.'],
-        rules: [soft(30), { metric: 'beatOff', is: 'atMost', value: 25, cue: 'Keep your own beat', points: 70 }],
-        why: 'Long rallies are won by the player who stays calm.',
-      }),
-    ],
-  },
   {
     id: 'boxing', title: 'Boxing',
     lessons: [

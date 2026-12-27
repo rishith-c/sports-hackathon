@@ -20,7 +20,7 @@ export interface StartOn {
   look?(goal: string): void;
 }
 
-export const GOALS = ['Jump further', 'Jump higher', 'Push-ups', 'Squats', 'Pickleball', 'Boxing'];
+export const GOALS = ['Jump further', 'Jump higher', 'Push-ups', 'Squats', 'Boxing'];
 const STEPS = ['goal', 'heightCm', 'level', 'minutes', 'camera'] as const;
 const SKIPPED: Answers = { goal: GOALS[0], heightCm: null, level: 'regular', minutes: 10, camera: 'iphone' };
 const LESSONS = { 5: 'one lesson', 10: 'two lessons', 15: 'three lessons' };

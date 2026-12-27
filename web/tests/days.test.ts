@@ -25,7 +25,7 @@ function wholeDay(p: Progress, now: Date, good = 3, on: DaysPath = path): Progre
 const focus = (p: Progress, now: Date, n: number, on: DaysPath = path) => dayPlan(on, p, now).days[n - 1].steps.find((s) => s.kind === 'lesson');
 
 describe('the 14 days', () => {
-  it.each<[string, DaysPath]>([['a jump', path], ['a high jump', savedPath('jump higher')], ['push-ups', savedPath('20 push-ups')], ['sore knees', savedPath('my knee hurts')], ['pickleball', SPORTS[0]], ['boxing', SPORTS[1]], ['a library unit', UNITS[0]]])('are whole for %s', (_, on) => {
+  it.each<[string, DaysPath]>([['a jump', path], ['a high jump', savedPath('jump higher')], ['push-ups', savedPath('20 push-ups')], ['sore knees', savedPath('my knee hurts')], ['boxing', SPORTS.find(s => s.id === 'boxing')!], ['a library unit', UNITS[0]]])('are whole for %s', (_, on) => {
     const plan = dayPlan(on, begin(on), day(1));
     expect(plan.days.map((d) => d.n)).toEqual(KINDS.map((_, i) => i + 1));
     for (const d of plan.days) {

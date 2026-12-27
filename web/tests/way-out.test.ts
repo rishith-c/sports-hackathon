@@ -52,7 +52,7 @@ const lying = (): ((t: number) => PoseFrame) => { const a = new Athlete('pushup'
 
 describe('there is always a way on', () => {
   for (const [name, lessons] of GAMES) for (const see of ['desk', 'nobody', 'dark'] as const) it(`${name}, ${see}`, () => {
-    const sport = name === 'Boxing' || name === 'Pickleball', reach: Record<string, (t: ReturnType<typeof table>) => void> = {
+    const sport = name === 'Boxing', reach: Record<string, (t: ReturnType<typeof table>) => void> = {
       lesson: () => {},
       getReady: (t) => { t.play.session.start(); t.run(4000, see); },
       playing: (t) => {

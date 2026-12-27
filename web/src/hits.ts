@@ -3,7 +3,7 @@ import { jointAngle } from './moves/body';
 import { J, sideJoints, type HandSample, type PoseFrame, type Side } from './types';
 
 /**
- * Counts hits of the hand: soft pickleball shots ("dinks") and boxing punches.
+ * Counts hits of the hand: boxing punches and legacy swings.
  * The best sensor is one AirPod in the hitting hand, or under a wristband on that arm. Without it the tracked forearm is used, and the rep says seenBy 'camera'.
  * What is measured is how fast the forearm turns, in degrees a second. It is never the speed of a ball or the force of a punch.
  */
