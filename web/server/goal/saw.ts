@@ -43,7 +43,7 @@ const FAULTS: Partial<Record<Exercise, [RegExp, SkillId][]>> = {
   broadjump: [
     [/\b(arms?|hands?|swing|elbows?|fingertips)\b/i, 'arms'],
     [/\b(land(s|ing|ed)?|touch(es)? down|fall(ing)? back|steps? back|stumble)\b/i, 'landing'],
-    [/\b(straight up|upwards?|upright|more up than|not forward|instead of forward|too high|ceiling)\b/i, 'angle'],
+    [/\b(straight up|upwards?|upright|(go|goes|going|jump|jumps|travel|rise)( \w+)? up|up (more|rather|instead)|more up|not (far )?forward|instead of forward|too high|ceiling)\b/i, 'angle'],
     [/\b(dip|crouch|shallow|squat|hips back|at the bottom)\b/i, 'dip'],
     [/\b(push|(knees?|legs?|hips?)( \w+){0,4} (bent|straight)|toes leave)\b/i, 'legs']],
 };
@@ -54,8 +54,10 @@ FAULTS.pushup = [[/\b(hips?|sag|line|back|stomach)\b/i, 'pushLine'], [/\b(low|lo
 /** The lesson that Astra's note asks for. Null when the film was not clear, or when it is about something we have no lesson for. */
 export function faultIn(note: Note | null | undefined, exercise: Exercise): SkillId | null {
   if (!note?.clear) return null;
-  const find = (text: string) => (FAULTS[exercise] ?? []).map(([re, s]) => ({ s, at: text.search(re) })).filter((f) => f.at >= 0).sort((a, b) => a.at - b.at)[0]?.s ?? null;
-  return find(firstPart(note.fix)) ?? find(`${note.fix} ${note.cue}`);
+  const find = (text: string) => (FAULTS[exercise] ?? []).map(([re, s]) => ({ s, at: text.search(re) })).filter((f) => f.at >= 0).sort((a, b) => a.at - b.at).map((f) => f.s);
+  // Advice alone, like "push with long arms", has to name one thing. A wrong lesson is worse than none.
+  const said = shortfall(note), all = find(note.fix);
+  return (said && find(said)[0]) || (all.length === 1 ? all[0]! : null);
 }
 
 const firstPart = (fix: string) => fix.split(/(?<=[a-z])[.!;](?:\s|$)|,? so\b|, but\b/i)[0]!.trim();
@@ -81,7 +83,7 @@ export function look(saw: Saw | null, exercise: Exercise, skill: SkillId, limit:
   }
   const known = values.filter((v) => v !== null).length, misses = bad.filter(Boolean).length;
   if (!known || (s.exercise ?? exercise) !== exercise) return { order: null, fine: false, because: null };
-  if (misses * 2 <= known) return { order: null, fine: true, because: `Your ${WHICH[bad.indexOf(false)]} ${what} had this already. Now do it again and again.` };
+  if (misses * 2 <= known) return { order: null, fine: true, because: `Your ${WHICH[bad.indexOf(false)]} ${what} had this already. Now make it a habit.` };
   const i = bad.indexOf(true), v = values[i]!, seen = WORDS[skill].seen;
   return { order: 20 - Math.min(9, Math.abs(v - limit) / Math.abs(s.hard - s.easy)), fine: false, because: seen ? `In your ${WHICH[i]} ${what} ${seen(Math.round(v), limit)}.` : null };
 }

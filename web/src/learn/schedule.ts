@@ -146,9 +146,13 @@ export function replay(d: DaysLog, today: string): Planned[] {
     const day: Planned = { n, kind, date: due, state: 'ahead', focus, slots, late: 0, before, taught: [...taught] };
     if (n === 1 && d.first) slots[0].done = log.find((e) => e.key === 'test' && e.day === d.start) ?? { day: d.start, key: 'test', good: 0, tries: 0, stars: 0, cm: null };
     if (!pending) {
-      for (from = Math.max(from, fed); from < log.length && slots.some((s) => !s.done); from++) {
-        const open = slots.find((s) => !s.done && s.key === log[from].key);
-        if (open) open.done = log[from];
+      let ended = '';
+      for (from = Math.max(from, fed); from < log.length && (log[from].day <= ended || slots.some((s) => !s.done)); from++) {
+        const e = log[from], open = slots.find((s) => !s.done && s.key === e.key);
+        // Played again on the same day: the better one stands, and a measured one before one that was not.
+        const again = open ? undefined : slots.find((s) => s.key === e.key && e.tries && (!s.done!.tries || e.good > s.done!.good));
+        if (open || again) (open ?? again)!.done = e;
+        if (!ended && slots.every((s) => s.done)) ended = e.day;
       }
       if (slots.every((s) => s.done)) {
         day.state = 'done';

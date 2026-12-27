@@ -253,3 +253,78 @@ describe('one line, one voice', () => {
     oneVoice();
   });
 });
+
+describe('VoiceStudio on our own server', () => {
+  /** What the server was asked to say, and whether the page stopped waiting for it. */
+  let asked: { text: string; gone: boolean }[], broken: boolean, ms: number;
+  const open = async (ready: boolean) => {
+    asked = []; broken = false; ms = 1500;
+    vi.stubGlobal('location', { href: 'http://localhost:5173/' });
+    vi.stubGlobal('OfflineAudioContext', class { decodeAudioData = async (b: ArrayBuffer) => ({ clip: new TextDecoder().decode(b), duration: 1 }); });
+    vi.stubGlobal('fetch', (_: string, o: RequestInit = {}) => {
+      if (o.method !== 'POST') return Promise.resolve(ready ? Response.json({ ready }) : new Response('<!doctype html>'));
+      const it = { text: JSON.parse(String(o.body)).text as string, gone: false };
+      asked.push(it);
+      return new Promise((done, fail) => {
+        o.signal!.addEventListener('abort', () => { it.gone = true; fail(new DOMException('gone', 'AbortError')); });
+        setTimeout(() => done(broken ? new Response('', { status: 502 }) : new Response(`studio: ${it.text}`)), ms);
+      });
+    });
+    const voice = await load(), { askStudio } = await import('../src/feel/studio');
+    expect(await askStudio()).toBe(ready);
+    return voice;
+  };
+
+  it('says a new line sentence by sentence, and the first one does not wait for the second', async () => {
+    const { speak } = await open(true);
+    speak(`${FIRST} ${SECOND}`, { urgent: true });
+    const start = performance.now();
+    await wait(1600);
+    expect(asked.map((a) => a.text)).toEqual([FIRST, SECOND]);
+    expect(heard.all[0].from - start).toBeLessThan(1520);
+    await wait(3000);
+    expect(what()).toEqual([`studio: ${FIRST}`, `studio: ${SECOND}`]);
+    oneVoice();
+  });
+  it('stops at once for a new jump, and the server hears that nobody waits any more', async () => {
+    const { speak } = await open(true);
+    speak(FIRST);
+    await wait(300);
+    speak('', { urgent: true });
+    await wait(5000);
+    expect(what()).toEqual([]);
+    expect(asked).toEqual([{ text: FIRST, gone: true }]);
+  });
+  it('asks twice, then the other voice takes over for the rest of the visit, so nobody hears nothing', async () => {
+    const { speak, caption } = await open(true);
+    broken = true;
+    speak(FIRST);
+    await wait(3100);
+    expect(asked).toHaveLength(2);
+    expect(what()).toEqual([`mac: ${FIRST}`]);
+    expect(caption()?.text).toBe(FIRST);
+    await wait(9000);
+    broken = false;
+    speak('Hold still');
+    speak(SECOND, { urgent: true });
+    expect(what().slice(1)).toEqual(['hold still', `mac: ${SECOND}`]);
+    expect(asked).toHaveLength(2);
+    oneVoice();
+  });
+  it('says a cue and a number that nobody made ahead, also for the old calls', async () => {
+    const { feel } = await open(true);
+    feel.measured(218);
+    await wait(2000);
+    expect(what()).toEqual(['studio: 218']);
+    expect(feel.cue('Push the wall behind you')).toBe(true);
+    await wait(4000);
+    expect(what().at(-1)).toBe('studio: push the wall behind you');
+  });
+  it('leaves everything to the other voice on a page without that server', async () => {
+    const { speak } = await open(false);
+    speak('Hold still.');
+    speak(FIRST, { urgent: true });
+    expect(asked).toEqual([]);
+    expect(what().at(-1)).toBe(`mac: ${FIRST}`);
+  });
+});

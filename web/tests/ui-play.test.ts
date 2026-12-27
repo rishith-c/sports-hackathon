@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/app/game';
 import type { GameState, Rep } from '../src/contract';
+import { footCue, type FootJump } from '../src/air/foot';
 import { BROAD_GAME, FAKE_JUMPS, FAKE_REPS, HIGH_GAME, PUSHUP_GAME } from '../src/fixtures';
 import { finishLesson, LESSONS, newProgress } from '../src/learn';
 import { savedPath } from '../src/goal';
@@ -218,5 +219,15 @@ describe('a player who is stuck', () => {
     expect(nextStep('Swing big', { stars: 0, measured: true, finished: '', fix }, next)).toEqual({ title: 'Once more: Swing big', line: 'This time: swing your arms further back.', go: 'again' });
     expect(nextStep('Swing big', { stars: 0, measured: false, finished: '', fix: null }, next)).toMatchObject({ go: 'again', line: 'Stand side on, with your whole body in view.' });
     expect(nextStep('Swing big', { stars: 1, measured: true, finished: '', fix }, null)).toMatchObject({ title: 'Well done', go: 'next' });
+  });
+
+  it('gives a distance that only the foot felt with its error, and praises no form', () => {
+    const spec = { ...BROAD_GAME, sets: 1, repsPerSet: 3, rules: [{ metric: 'distanceCm' as const, is: 'atLeast' as const, value: 1, cue: 'Jump', points: 100 }] };
+    const reps = [171, 183, 160].map((cm, i) => jump(i + 1, { seenBy: 'airpods', distanceCm: cm, lowAngle: null, armSwing: null }));
+    const jumps = reps.map((r) => ({ n: r.n, distanceCm: { value: r.distanceCm!, off: 15 } })) as unknown as FootJump[];
+    const v = resultView(spec, after(reps, spec), reps, undefined, undefined, { jumps, cue: footCue([{ ...jumps[2], clean: false, toesUp: null, wobble: null, tucked: null }]) });
+    expect(v).toMatchObject({ big: { name: 'Best of 3, give or take 15 cm', value: '183', unit: 'cm' }, stars: 0, felt: true, fix: { cue: 'Stick to the spot where you land', seen: 'A step after the landing. Aim: one landing, no step. That is our own rule of thumb.' } });
+    expect(JSON.stringify(v.facts)).not.toContain('clean');
+    expect(nextStep('Jump with your AirPod', v, null)).toMatchObject({ go: 'again', line: 'This time: stick to the spot where you land.' });
   });
 });

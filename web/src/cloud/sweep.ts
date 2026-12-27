@@ -87,7 +87,7 @@ export class Sweep implements View {
   private readonly camera = new THREE.PerspectiveCamera();
   private film!: Film; private marks!: Marks; private pass!: SweepPass; private last!: LinePass;
   private textures: THREE.Texture[] = []; private warm = 0; private undo: (() => void)[] = []; private told = new Set<string>(); private view = 1.6;
-  private cast: Cast | null = null; private said: string | null = null; private set: (l: Look) => void = () => {};
+  private cast: Cast | null = null; private said: string | null = null; private wear: (l: Look) => () => void = () => () => {};
 
   constructor(private readonly clip: SweepClip, private readonly cb: { moment?(m: SweepMoment): void; words?(text: string | null): void } = {}, private readonly options: SweepOptions = {}) {
     const plan = options.long ? LONG : SHORT; this.plan = clip.madeUp ? { ...plan, first: 'drawn', lines: plan.lines.filter((l) => l.to !== 'points') } : plan; this.when = clock(clip, !!options.long);
@@ -126,10 +126,15 @@ export class Sweep implements View {
     else this.marks = this.far ? new Marks(ink).far(this.run > 0 ? 0 : this.far, this.run > 0 ? this.far : 0, 0) : new Marks(ink).high(0.7, 0.1, this.clip.cm / 100);
     const marks = this.marks.group; scene.add(marks); this.undo.push(() => scene.remove(marks));
     // The room stays the stage's own from the first picture to the last. Only the body changes what it is made of. As points it is not seen, but its shadow is.
-    const plain = [clay(false), clay(true)], unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), skins: { m: THREE.Mesh; own: THREE.Material | THREE.Material[] }[] = [];
-    hero.group.traverse((o) => { if (o instanceof THREE.Mesh) skins.push({ m: o, own: o.material }); });
-    this.undo.push(() => { for (const { m, own } of skins) m.material = own; for (const p of [...plain, unseen]) p.dispose(); });
-    this.set = (l) => { marks.visible = l === 'mark'; for (const { m, own } of skins) m.material = l === 'clay' ? plain[+!!m.geometry.attributes.ao] : l === 'drawn' ? unseen : own; };
+    const plain = [clay(false), clay(true)], unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+    this.undo.push(() => { for (const p of [...plain, unseen]) p.dispose(); });
+    // Only while it is drawn: in between, others may load and dress him, and they have to find his own materials.
+    this.wear = (l) => {
+      marks.visible = l === 'mark'; if (l !== 'clay' && l !== 'drawn') return () => {};
+      const own: [THREE.Mesh, THREE.Material | THREE.Material[]][] = [];
+      hero.group.traverse((o) => { if (o instanceof THREE.Mesh) { own.push([o, o.material]); o.material = l === 'drawn' ? unseen : plain[+!!o.geometry.attributes.ao]; } });
+      return () => { for (const [m, was] of own) m.material = was; };
+    };
 
     composer.passes = [this.pass, ...passes.slice(1, -1), this.last];
     this.last.setSize(c.host.clientWidth, c.host.clientHeight);
@@ -229,9 +234,9 @@ export class Sweep implements View {
         into.scissor.set(x, 0, w, into.height); into.scissorTest = w < into.width;
         r.setRenderTarget(into); r.clear();
         if (!isFilm(l)) {
-          this.set(l);
+          const off = this.wear(l);
           if (fresh) { r.shadowMap.needsUpdate = true; fresh = false; }
-          r.render(this.cast!.scene, this.camera);
+          try { r.render(this.cast!.scene, this.camera); } finally { off(); }
         }
         if (isFlat(l)) { this.film.wear(l); r.render(this.film.scene, this.film.camera); }
       };
@@ -239,7 +244,7 @@ export class Sweep implements View {
       const { now, before, line } = looks(this.plan, this.time), W = into.width, X = line === null ? W : Math.round(line * W);
       if (!this.ready) this.prepare(r, one, W);
       one(now, 0, X); one(before, X, W - X);
-      const u = this.last.u; u.line.value = line ?? -1; u.film.value.set(+isFilm(now), +isFilm(before)); u.wide.value = this.cast.host.clientWidth;
+      const u = this.last.u; u.line.value = line ?? -1; u.film.value.set(+isFilm(now), +isFilm(line === null ? now : before)); u.wide.value = this.cast.host.clientWidth;
     } catch (e) { this.broke(e); }
   }
 

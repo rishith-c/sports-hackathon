@@ -24,6 +24,13 @@ describe('the painted runway of the white studio', () => {
       }
     }
   });
+  it('keeps his feet over a tall caption, and his head where it is', () => {
+    const { spots } = runway(6);
+    for (const bottom of [0, 200, 290, 340, 400, 480]) {
+      const { see } = lens(follow(spots[2], bottom / H), W, H), feet = see(spots[2].x, 0, spots[2].z), head = see(spots[2].x, 1.8, spots[2].z);
+      expect(feet.x).toBeCloseTo(W / 2); expect(feet.y).toBeLessThan(Math.min(0.66 * H, H - bottom) + 12); expect(Math.abs(head.y / H - 0.14)).toBeLessThan(0.03);
+    }
+  });
   it('knows which board is under the pointer', () => {
     expect(boardUnder(LINE.x, LINE.first - 2, 6)).toBe(2); expect(boardUnder(LINE.x, LINE.first - 2.5, 6)).toBe(-1); expect(boardUnder(LINE.x + 1, LINE.first - 2, 6)).toBe(-1); expect(boardUnder(LINE.x, LINE.first - 6, 6)).toBe(-1);
   });

@@ -16,6 +16,8 @@ export interface SessionOptions {
   /** Hits of the hand: the moment one lands, before it is counted, and a combination to say out loud. */
   onHit?: HitOptions['onHit'];
   onCall?: HitOptions['onCall'];
+  /** An AirPod on the foot finds broad jumps alone, with nobody in the picture. */
+  foot?(): boolean;
   /** Why the camera has nothing to measure, asked when a game ends without one measured value. */
   unseen?(): Unseen;
   save(progress: Progress): boolean | void | Promise<boolean | void>;

@@ -1,0 +1,32 @@
+/* The words of the plan, beside the runway. The goal at the top, today at the bottom over the one button. */
+.plan { position: fixed; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.plan button { pointer-events: auto; }
+.plan-top, .plan-now { position: absolute; left: var(--edge); width: min(430px, 33vw); animation: plan-in .5s .5s var(--out) both; }
+/* First the camera goes back and the days swing out from under the words, then the words come. */
+@keyframes plan-in { from { opacity: 0; } }
+.plan-top { top: clamp(96px, 13vh, 124px); }
+.plan h1 { font-size: clamp(34px, 5vh, 46px); font-weight: 550; line-height: 1.08; letter-spacing: -.022em; text-wrap: balance; }
+.plan-line { margin-top: 10px; font-size: 18px; line-height: 1.4; color: var(--strong); }
+.plan-saw { margin-top: clamp(14px, 2.6vh, 26px); font-size: 17px; line-height: 1.42; color: var(--strong); text-wrap: pretty; }
+.plan-saw small { display: block; margin-top: 6px; font-size: 15px; line-height: 1.4; color: var(--soft); }
+
+.plan-now { bottom: 44px; }
+.plan h2 { font-size: 26px; font-weight: 550; line-height: 1.15; letter-spacing: -.018em; }
+/* Room for the longest day, so that neither its name nor the button moves while the days change. */
+.plan-day { height: calc(var(--rows, 4) * 34px + 92px); }
+.plan-purpose { margin-top: 6px; font-size: 17px; line-height: 1.4; color: var(--soft); text-wrap: pretty; }
+.plan-steps { margin-top: 8px; list-style: none; }
+.plan-steps li { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 34px; font-size: 18px; color: var(--soft); }
+.plan-steps li[aria-current] { color: var(--text); font-weight: 550; }
+.plan-steps small { font-size: 16px; font-weight: 400; color: var(--soft); white-space: nowrap; } .plan-steps svg { display: block; width: 18px; color: var(--text); }
+.so .plan-start { height: 48px; min-width: 132px; margin-top: 18px; padding: 0 28px; border-radius: 24px; background: var(--text); color: var(--on-text); font-size: 17px; font-weight: 550; white-space: nowrap; transition: transform .35s var(--spring), opacity .15s; }
+.so .plan-start:hover { opacity: .86; } .so .plan-start:active { transform: scale(.965); transition-duration: .09s; }
+
+/* Beside the boards: the best number of a day, today, and the name of the day under the pointer. */
+.plan-marks { position: absolute; inset: 0; list-style: none; }
+.plan-marks li, .plan-end { position: absolute; left: 0; top: 0; opacity: 0; will-change: transform; white-space: nowrap; transition: opacity .25s; }
+.so .plan-marks button { display: flex; align-items: center; min-width: 44px; height: 24px; padding: 0 8px; font-size: 15px; color: var(--soft); }
+.so .plan-marks [aria-current] { color: var(--text); font-weight: 550; }
+.plan-end { font-size: 19px; font-weight: 550; }
+
+@media (max-height: 760px) { .plan-top { top: 88px; } .plan-now { bottom: 26px; } .plan-line { margin-top: 6px; font-size: 17px; } .plan-saw { font-size: 16px; } .plan-day { height: calc(var(--rows, 4) * 30px + 88px); } .plan-steps li { height: 30px; font-size: 17px; } .so .plan-start { margin-top: 14px; } .plan h2 { font-size: 24px; } .plan-purpose { font-size: 16px; } }

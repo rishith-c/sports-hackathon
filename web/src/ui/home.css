@@ -11,20 +11,21 @@
 .home-row { position: relative; display: flex; justify-content: center; margin: 20px 0 26px; }
 .so .home-start { height: 48px; min-width: 132px; padding: 0 28px; border-radius: 24px; background: var(--text); color: var(--on-text); font-size: 17px; font-weight: 550; transition: transform .35s var(--spring), opacity .15s; }
 .so .home-start:hover { opacity: .86; } .so .home-start:active { transform: scale(.965); transition-duration: .09s; }
+.so .home-plan { height: 48px; margin-left: 10px; padding: 0 14px; font-size: 17px; font-weight: 550; color: var(--strong); transition: opacity .15s; } .so .home-plan:hover { opacity: .6; }
 .home-unit { display: flex; align-items: center; gap: 2px; margin-left: 18px; font-size: 16px; white-space: nowrap; }
 .home-count { margin-left: 9px; color: var(--soft); }
 .so .home-turn { display: grid; place-items: center; width: 36px; height: 44px; border-radius: 12px; color: var(--soft); font-size: 15px; transition: color .15s, opacity .15s; }
 .so .home-turn:hover { color: var(--text); } .so .home-turn:disabled { opacity: .25; }
 
 .home-dock { position: relative; width: 100%; }
-.home-goal { display: flex; align-items: center; gap: 2px; height: 58px; padding: 0 7px; border-radius: 29px; background: var(--glass-deep); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--edge-light); transition: box-shadow .2s; }
-.home-goal:focus-within { box-shadow: inset 0 0 0 1px rgb(var(--fore) / .3), 0 12px 36px -8px rgb(0 0 0 / .14); }
-.so .home-goal input { flex: 1; min-width: 0; height: 100%; padding: 0 8px; font-size: 17px; outline: 0; }
+.home-goal { display: flex; align-items: center; gap: 2px; width: min(440px, 100%); height: 46px; margin: 0 auto; border-bottom: 1px solid rgb(var(--fore) / .16); transition: border-color .2s; }
+.home-goal:focus-within { border-color: rgb(var(--fore) / .6); }
+.so .home-goal input { flex: 1; min-width: 0; height: 100%; padding: 0 6px; font-size: 17px; outline: 0; }
 .home-goal input::placeholder { color: var(--faint); opacity: 1; }
-.so .home-talk { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--soft); font-size: 18px; transition: background .15s, color .15s; }
-.so .home-talk:hover { background: var(--lift); color: var(--text); }
-.so .home-send { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--text); color: var(--on-text); font-size: 17px; transition: opacity .15s, transform .35s var(--spring); }
-.home-goal:has(input:placeholder-shown) .home-send { opacity: .18; } .so .home-send:active { transform: scale(.94); transition-duration: .09s; }
+.so .home-talk, .so .home-send { display: grid; place-items: center; width: 44px; height: 44px; color: var(--soft); font-size: 18px; transition: color .15s, opacity .15s; }
+.so .home-talk:hover { color: var(--text); }
+.so .home-send { color: var(--text); }
+.home-goal:has(input:placeholder-shown) .home-send { opacity: 0; pointer-events: none; }
 
 /* The runway fades out under the words instead of crossing them. */
 .home-foot::before { content: ''; position: absolute; z-index: -1; inset: -46px -150px -60px; background: radial-gradient(closest-side, rgb(var(--ground) / .97) 52%, rgb(var(--ground) / .8) 70%, transparent); }
@@ -38,7 +39,7 @@
 .home-foot:has(.home-goal input:focus) :is(.home-caption, .home-row), .busy :is(.home-caption, .home-row) { opacity: 0; pointer-events: none; }
 .home-foot:has(.home-goal input:focus) .home-row button { pointer-events: none; }
 .home-status { position: absolute; inset: auto 0 calc(100% + 18px); font-size: 22px; letter-spacing: -.01em; text-wrap: balance; } .home-status:empty { display: none; }
-.home:not(.busy) .home-status { position: static; order: -1; margin-bottom: 12px; font-size: 16px; color: var(--soft); }
+.home:not(.busy) .home-status { position: static; margin-top: 12px; font-size: 16px; color: var(--soft); }
 .busy .home-status::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 11px; border-radius: 50%; background: currentColor; vertical-align: 3px; animation: home-beat .9s ease-in-out infinite alternate; }
 @keyframes home-beat { to { opacity: .15; transform: scale(.6); } }
 

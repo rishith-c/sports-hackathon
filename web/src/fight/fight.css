@@ -1,0 +1,48 @@
+/* The fight fills the world. At the bottom stand the two percents, as large as a scoreboard, and between them one caption. */
+.fight { position: fixed; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.fight button { pointer-events: auto; }
+.fi-foot { position: absolute; left: 50%; bottom: 30px; width: min(760px, calc(100vw - 48px)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; text-align: center; }
+.fight:not([data-at=fight]) .fi-foot::before { content: ''; position: absolute; z-index: -1; inset: -50px -170px -60px; background: radial-gradient(closest-side, rgb(var(--ground) / .97) 52%, rgb(var(--ground) / .8) 70%, transparent); }
+.fight h1 { min-height: 1.1em; font-size: clamp(32px, 5vh, 46px); font-weight: 550; line-height: 1.08; letter-spacing: -.022em; text-wrap: balance; }
+.fi-says { min-height: 1.4em; margin-top: 8px; font-size: 20px; line-height: 1.4; color: var(--strong); text-wrap: balance; }
+.fi-row { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 18px; }
+.fi-row .so-go { min-width: 168px; }
+
+/* The five opponents: only their names. The black one is chosen, a line under a name means beaten. */
+.fi-levels { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 26px; margin-bottom: 14px; }
+.so .fi-levels button { height: 46px; font-size: 21px; font-weight: 550; color: var(--soft); transition: color .15s; }
+.so .fi-levels button:hover, .so .fi-levels [aria-pressed=true] { color: var(--text); }
+.fi-levels [data-beaten] { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 7px; }
+.so .fi-levels [aria-pressed=true] { font-size: 25px; font-weight: 580; }
+
+/* In the fight */
+.fight[data-at=fight] .fi-foot { width: min(560px, 36vw); bottom: 34px; }
+.fight[data-at=fight] .fi-says { font-size: 18px; color: var(--soft); }
+.fi-hud { position: absolute; inset: auto 0 28px; display: flex; justify-content: space-between; padding: 0 max(var(--edge), calc(50vw - 640px)); }
+.fi-side { min-width: 230px; }
+.fi-bot { text-align: right; }
+.fi-name { font-size: 20px; font-weight: 550; color: var(--strong); }
+.fi-percent { font-size: clamp(74px, 12vh, 112px); font-weight: 580; line-height: 1; letter-spacing: -.045em; transform-origin: 0 100%; }
+.fi-bot .fi-percent { transform-origin: 100% 100%; }
+.fi-under { display: flex; align-items: center; gap: 16px; margin-top: 10px; }
+.fi-bot .fi-under { flex-direction: row-reverse; }
+.fi-lives { display: flex; gap: 8px; }
+.fi-lives i { width: 14px; height: 14px; border-radius: 50%; background: var(--text); transition: transform .35s var(--spring), opacity .2s; }
+.fi-lives [data-gone] { transform: scale(.5); opacity: .22; }
+.fi-bar { width: 120px; height: 6px; border-radius: 3px; background: var(--lift-more); overflow: hidden; }
+.fi-bar i { display: block; height: 100%; background: var(--text); transform: scaleX(0); transform-origin: 0 50%; transition: transform .2s var(--out); }
+.fi-bot .fi-bar i { transform-origin: 100% 50%; }
+.fi-bar[data-full] i { background: #ff5a1f; }
+.fi-time { position: absolute; top: 26px; left: 50%; transform: translateX(-50%); font-size: 30px; font-weight: 550; color: var(--strong); }
+.fi-count { position: absolute; inset: 16vh 0 auto; text-align: center; font-size: 30vh; font-weight: 580; line-height: 1; letter-spacing: -.05em; }
+.so .fi-back { position: absolute; top: 20px; left: calc(var(--edge) - 12px); height: 44px; padding: 0 12px; font-size: 17px; color: var(--soft); transition: opacity .15s; }
+.so .fi-back:hover { opacity: .6; }
+.fi-madeup { position: absolute; top: 30px; right: var(--edge); font-size: 17px; color: var(--soft); }
+
+/* The three numbers that were really measured */
+.fi-numbers { display: flex; justify-content: center; gap: 0 54px; margin-top: 16px; }
+.fi-numbers div { display: flex; flex-direction: column; align-items: center; }
+.fi-numbers dd { font-size: clamp(52px, 8.4vh, 78px); font-weight: 580; line-height: 1.05; letter-spacing: -.04em; }
+.fi-numbers dt { font-size: 17px; color: var(--soft); }
+.fi-numbers .fi-none dd { display: flex; align-items: center; height: 1.05em; font-size: clamp(52px, 8.4vh, 78px); }
+.fi-numbers .fi-none dd { font-size: 22px; height: clamp(55px, 8.8vh, 82px); font-weight: 500; letter-spacing: 0; color: var(--soft); }

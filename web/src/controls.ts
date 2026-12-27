@@ -31,6 +31,10 @@ interface View {
   path: boolean;
   lines: (string | null)[];
   /** For jumps of a real player. `can`: there is a jump it may be asked about. `done`: the set is over. */
+  /** Ask whether Astra may watch. */
+  ask: boolean;
+  /** Astra on a page without a jump of its own. */
+  look: AutoState | null;
   astra: { ready: boolean; text: string | null; look: AutoState; can: boolean; done: boolean } | null;
 }
 
@@ -111,11 +115,14 @@ export function controls(on: On) {
   const watching = make('p'), off = button('Turn off', () => on.onWatch(false));
   const watch = make('div', '', 'watch');
   watch.append(watching, off);
+  // Asked once, on a page that has no place of its own for the question.
+  const question = make('p'), choice = make('div', '', 'watch');
+  choice.append(question, button('Yes', () => on.onWatch(true)), button('Not now', () => on.onWatch(false)));
   row.append(all, stop, sound, open);
   astraText.setAttribute('role', 'status');
   warn.setAttribute('role', 'status');
   more.append(first, state);
-  notes.append(warn, astraText, askButton, watch);
+  notes.append(warn, choice, astraText, askButton, watch);
   box.append(notes, more, row, label);
   document.head.append(make('style', CSS));
   document.body.append(box);
@@ -136,20 +143,15 @@ export function controls(on: On) {
       write(warn, [...v.lines, !on.practice && !v.active && !v.byHand && !['off', 'live', 'starting'].includes(c.phase) ? c.text : null].filter(Boolean).join('\n'));
       all.hidden = !v.path;
 
-      const a = v.astra, l = a?.look, waits = !!a?.done && l?.k === 'idle';
+      const a = v.astra, l = v.look ?? a?.look, waits = !!a?.done && l?.k === 'idle';
       // The line that says pictures leave this Mac stands as long as they can.
-      write(watching, l?.on ? 'Astra watches your jumps. Pictures go to OpenAI.' : null);
+      write(watching, l?.on ? `Astra watches ${v.look ? 'you' : 'your jumps'}. Pictures go to OpenAI.` : null);
       watch.hidden = !l?.on;
       askButton.hidden = !a?.ready || !a.done || !a.can || !(l!.k === 'idle' || l!.k === 'no');
-      write(astraText, !a || !l ? null
-        : waits ? (!a.ready ? a.text : a.can ? 'The pictures are still only on this Mac. If you ask Astra, up to 36 small pictures of this jump go to OpenAI.' : null)
-        // In a game the page itself has the words.
-        : !a.done ? null
-        : l.k === 'looking' ? 'Astra is looking at your jump. It takes about 10 seconds.'
-        : l.k === 'fix' ? `Next time: ${l.fix}`
-        : l.k === 'no' ? l.text
-        : l.k !== 'note' || !l.note ? null
-        : l.note.clear ? [l.uncounted && 'The camera did not count this one, so there is no number.', `Astra: ${l.note.good}`, `Next time: ${l.note.fix}`, l.note.why, l.note.drill && `At home: ${l.note.drill}`].filter(Boolean).join('\n') : `Astra could not judge this one. ${l.note.why}\n${l.note.fix}`);
+      // What Astra says stands on the page itself. Here is only what the player can decide.
+      write(astraText, waits && !l!.on ? (!a!.ready ? a!.text : a!.can ? 'The pictures are still only on this Mac. If you ask Astra, up to 36 small pictures of this jump go to OpenAI.' : null) : null);
+      write(question, v.ask ? 'Let Astra watch? Pictures go to OpenAI.' : null);
+      choice.hidden = !v.ask;
       notes.hidden = [...notes.children].every((e) => (e as HTMLElement).hidden);
     },
   };
