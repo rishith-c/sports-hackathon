@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import { api, type Parts } from '../server/api';
 import { readSheets, sizeOf } from '../server/look';
 
-const NOTE = { good: 'a', fix: 'b', why: 'c', drill: 'e', cue: 'd', moments: [], clear: true };
+const NOTE = { good: 'a', fix: 'b', why: 'c', drill: 'e', cue: 'd', say: 'f', better: 'first' as const, moments: [], clear: true };
 /** The parts of a JPEG that are looked at, with this size in it. */
 const jpeg = (w = 1560, h = 967, bytes = 4000) => {
   const b = Buffer.alloc(bytes);
