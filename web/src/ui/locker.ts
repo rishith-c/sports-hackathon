@@ -1,6 +1,6 @@
 import './tokens.css';
 import './locker.css';
-import { ACCENTS, BASES, BODIES, BUILDS, HAIR_COLORS, HAIRS, HEADS, LIGHTS, SHELLS, SHOES, SKINS, surprise, VISORS, type Avatar } from '../cloud/avatar';
+import { ACCENTS, BASES, BODIES, BUILDS, HAIR_COLORS, HAIRS, HEADS, JERSEYS, LIGHTS, SHELLS, SHOES, SKINS, surprise, VISORS, type Avatar } from '../cloud/avatar';
 import { Album, type Pictured } from '../cloud/locker';
 
 type Part = keyof Avatar;
@@ -17,7 +17,7 @@ export const STEPS: Record<Avatar['body'], Step[]> = { machine: [
   { name: 'Body', first: 'build', rows: [{ part: 'build', name: 'Build', as: 'picture', options: BUILDS }, { part: 'shoes', name: 'Shoes', as: 'picture', options: SHOES }] },
 ], human: [
   { name: 'Skin and hair', first: null, rows: [{ part: 'skin', name: 'Skin', as: 'cloth', options: SKINS }, { part: 'hair', name: 'Hair', as: 'word', options: HAIRS }, { part: 'hairColor', name: 'Hair color', as: 'cloth', options: HAIR_COLORS }] },
-  { name: 'Kit', first: null, rows: [{ part: 'shell', name: 'Jersey', as: 'cloth', options: SHELLS }, { part: 'accent', name: 'Trim', as: 'cloth', options: ACCENTS }, { part: 'base', name: 'Shoes', as: 'cloth', options: BASES }] },
+  { name: 'Kit', first: null, rows: [{ part: 'jersey', name: 'Jersey', as: 'cloth', options: JERSEYS }, { part: 'accent', name: 'Trim', as: 'cloth', options: ACCENTS }, { part: 'base', name: 'Shoes', as: 'cloth', options: BASES }] },
 ] };
 
 /** One up or down from here, round through "no number". */
@@ -28,6 +28,8 @@ export function nextNumber(n: number | null, by: 1 | -1): number | null {
 /** What was typed, as a number for the chest. Nothing typed is no number. */
 export const typedNumber = (s: string): number | null => { const d = s.replace(/\D/g, '').slice(-2); return d ? Number(d) : null; };
 
+/** How bright a colour looks, 0 to 1. */
+const bright = (hex: string) => [0.3, 0.59, 0.11].reduce((s, w, i) => s + (w * parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16)) / 255, 0);
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const button = (cls: string, text: string, does?: () => void) => { const b = el('button', cls, text); b.type = 'button'; if (does) b.addEventListener('click', does); return b; };
 
@@ -89,7 +91,8 @@ export function lockerScreen(host: HTMLElement, opts: LockerOptions): void {
     field.addEventListener('keydown', (e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); go(e.key === 'ArrowUp' ? 1 : -1); } });
     draws.push(() => {
       const n = now.number; if (document.activeElement !== field || typedNumber(field.value) !== n) field.value = n === null ? '' : String(n).padStart(2, '0');
-      value.textContent = n === null ? 'Type two digits' : ''; none.hidden = n === null; row.style.setProperty('--c', SHELLS[now.shell].color); plate.dataset.shell = now.shell; plate.dataset.body = now.body;
+      value.textContent = n === null ? 'Type two digits' : ''; none.hidden = n === null; const color = now.body === 'human' ? JERSEYS[now.jersey].color : SHELLS[now.shell].color;
+      row.style.setProperty('--c', color); plate.dataset.body = now.body; plate.classList.toggle('dark', bright(color) < 0.5);
       if (n === null) field.removeAttribute('aria-valuenow'); else field.setAttribute('aria-valuenow', String(n));
       field.setAttribute('aria-valuetext', n === null ? 'No number' : String(n));
     });
