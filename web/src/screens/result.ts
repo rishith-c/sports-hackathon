@@ -3,7 +3,6 @@ import type { Earned } from '../learn';
 import { rewards } from './learning';
 import { bestJump, detailMetrics, formatMetric, measurements, metricName } from './stats';
 import { brand, button, el, icon, mount, stars } from './ui';
-import { mascot } from './mascot';
 
 function stat(symbol: 'star' | 'fire' | 'reps', label: string, value: number | string) {
   const box = el('div');
@@ -85,7 +84,7 @@ export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState
   const best = bestJump(spec.exercise, reps);
   const stats = el('dl', 'sm-stats');
   const heading = jump ? best === null ? 'Best jump not seen' : `Best jump · ${Math.round(best)} cm` : 'Game complete!';
-  intro.append(mascot(result.measured ? 'cheer' : 'tired'), el('h1', '', heading), el('p', 'sm-subtitle', spec.title));
+  intro.append(el('h1', '', heading), el('p', 'sm-subtitle', spec.title));
   if (result.measured) {
     intro.append(stars(result.stars));
     stats.append(result.xp === null ? stat('star', 'Score', state.score) : stat('star', 'XP', `+${result.xp}`),

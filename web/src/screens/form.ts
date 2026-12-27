@@ -1,7 +1,7 @@
 import { EXERCISES } from '../contract';
 import type { CourtView, FormActions, FormState, Inset, SkillInfo } from '../form/types';
-import { streakOn } from '../learn';
-import { button, el, icon, stars } from './formUI';
+import { streakOn, todayOn } from '../learn';
+import { button, el, icon, shotPlayers, stars } from './formUI';
 import { playback } from './playback';
 import { back, lessonPanel, readingPanel, recordPanel } from './capture';
 import { matchingSkills } from './formStats';
@@ -79,8 +79,15 @@ function home(panel: HTMLElement, s: Home, a: FormActions) {
   const {heading,dialog} = picker(s,a);
   const summary = el('div','summary');
   summary.append(heading, el('p','muted', s.skill.best === null ? 'Record or upload a video for a form grade.' : 'Best form score ' + s.skill.best + ' / 100'));
-  const check = button('Check my form',() => a.check(),'primary','scan');
-  summary.append(check);
+  const check = button('Grade my form',() => a.check(),'primary','scan');
+  const today = todayOn(s.progress,new Date());
+  const daily = el('div','daily');
+  const meter = el('progress');
+  meter.max = today.goal;
+  meter.value = today.xp;
+  meter.setAttribute('aria-label','Daily XP goal');
+  daily.append(meter,el('span','',today.reached ? 'Daily goal reached' : 'Today · ' + today.xp + ' of ' + today.goal + ' XP'));
+  summary.append(check,daily);
   const title = el('div','line');
   title.append(el('h2','','Lesson path'),el('span','muted',s.skill.done + ' of ' + s.skill.total));
   const progress = el('div','progress');
@@ -102,7 +109,7 @@ function home(panel: HTMLElement, s: Home, a: FormActions) {
     b.append(node,text);
     if (current) {
       b.setAttribute('aria-current','step');
-      text.append(el('small','',lesson.teaches));
+      text.append(el('small','','Start lesson · ' + lesson.teaches));
       b.append(icon('arrow'));
     } else if (earned) b.append(stars(earned));
     else b.append(el('span','reward',lesson.xp + ' XP'));
@@ -125,10 +132,12 @@ function bounds({root,panel}: Screen): Inset {
   const rect = panel.getBoundingClientRect();
   const compact = root.clientWidth <= 760;
   const bar = root.querySelector<HTMLElement>('.sf-playback');
+  const live = root.querySelector<HTMLElement>('.sf-live:not([hidden])');
   const film = root.querySelector<HTMLElement>('.sf-film');
   const tools = root.querySelector<HTMLElement>('.sf-tools,.sf-review-tools,.sf-demo-label');
   const top = tools ? Math.ceil(tools.getBoundingClientRect().bottom) : 16;
-  const bottom = bar ? root.clientHeight - bar.getBoundingClientRect().top : (compact ? rect.height : 0) + 16;
+  const footer = bar ?? live;
+  const bottom = footer ? root.clientHeight - footer.getBoundingClientRect().top : (compact ? rect.height : 0) + 16;
   const right = film && !film.hidden ? root.clientWidth - film.getBoundingClientRect().left : 0;
   // The follow camera aims at the torso. Leave the shooting hand and ball clear at release.
   const reach = root.dataset.skill === 'shot' && bar ? Math.max(0, root.clientHeight - top - bottom) * .19 : 0;
@@ -137,6 +146,7 @@ function bounds({root,panel}: Screen): Inset {
 
 function build(host: HTMLElement, s: FormState, a: FormActions, court: CourtView, key: string): Screen {
   const root = el('div','root');
+  root.classList.add('so');
   root.dataset.phase = s.phase;
   root.dataset.skill = s.skill.id;
   const panel = el('section','panel');
@@ -163,8 +173,8 @@ function build(host: HTMLElement, s: FormState, a: FormActions, court: CourtView
   if (s.skill.id === 'shot' && studying) {
     const tools = el('div','tools');
     const choice = el('div','seg');
-    for (const who of ['klay','ray'] as const) {
-      const pick = button(who === 'klay' ? 'Klay Thompson' : 'Ray Allen',() => {
+    for (const {id: who,label} of shotPlayers) {
+      const pick = button(label,() => {
         court.show({pro:who}); transport?.refresh();
         for (const b of choice.children) b.setAttribute('aria-pressed', String(b === pick));
       },'pro');
@@ -178,6 +188,8 @@ function build(host: HTMLElement, s: FormState, a: FormActions, court: CourtView
   const observer = new ResizeObserver(() => court.inset(bounds(screen)));
   observer.observe(root); observer.observe(panel);
   if (transport) observer.observe(transport.el);
+  const live = root.querySelector('.sf-live');
+  if (live) observer.observe(live);
   const video = root.querySelector('.sf-film');
   if (video) observer.observe(video);
   return screen;

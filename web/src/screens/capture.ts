@@ -23,7 +23,7 @@ export function upload(a: FormActions) {
     input.value = '';
     if (file) a.clip(file);
   };
-  box.append(input, button('Choose a video', () => input.click(), 'button', 'upload'));
+  box.append(input, button('Pick a clip', () => input.click(), 'button', 'upload'));
   return box;
 }
 
@@ -62,8 +62,8 @@ export function lessonPanel(panel: HTMLElement, s: Phase<'lesson'>, a: FormActio
   panel.append(focus,setup(skill.setup));
   const settings = devices(panel,a);
   const buttons = el('div','actions');
-  buttons.append(button('Open camera', () => a.openCamera(),'primary','camera'),upload(a));
-  panel.append(buttons,el('p','privacy','Your video stays on this device.'));
+  buttons.append(button('Record', () => a.openCamera(),'primary','camera'),upload(a));
+  panel.append(buttons,el('p','privacy','Your film stays on this laptop.'));
   return settings;
 }
 
@@ -76,8 +76,14 @@ export function recordPanel(root: HTMLElement, panel: HTMLElement, s: Phase<'rec
   const counter = el('strong','timer');
   const bigCount = el('div','countdown');
   bigCount.setAttribute('aria-live','assertive');
-  const total = el('span','muted');
-  root.append(bigCount);
+  const live = el('div','live');
+  const count = el('strong','attempt-count');
+  const unit = el('span','attempt-unit');
+  const label = el('div','attempt-label');
+  const cue = el('p','live-cue');
+  label.append(count,unit);
+  live.append(label,cue);
+  root.append(bigCount,live);
   const control = button('Record', () => a.record(),'primary','camera');
   const stop = button('Stop and grade', () => a.stop(),'primary','stop');
   const retry = button('Try camera again', () => a.openCamera(),'primary','retry');
@@ -88,7 +94,7 @@ export function recordPanel(root: HTMLElement, panel: HTMLElement, s: Phase<'rec
   const title = el('h1','capture-title');
   placeholder.append(icon('camera'));
   preview.append(placeholder,status,counter);
-  panel.append(title,preview,guide,total);
+  panel.append(title,preview,guide);
   const settings = devices(panel,a);
   panel.append(controls);
   let video: HTMLVideoElement | null = null;
@@ -117,8 +123,13 @@ export function recordPanel(root: HTMLElement, panel: HTMLElement, s: Phase<'rec
     counter.textContent = timeLabel(seconds ?? 0);
     guide.textContent = camera === 'blocked' ? 'You can also use a video from this device.'
       : next.hint || (!inView ? s.skill.setup : recording ? s.lesson.teaches : 'Record ' + quantity(s.lesson.attempts,s.skill) + ' with your whole body in view.');
-    total.hidden = !recording || found === 0;
-    total.textContent = quantity(found,s.skill) + ' found';
+    live.hidden = !recording;
+    count.textContent = String(found);
+    unit.textContent = s.skill.noun[found === 1 ? 0 : 1] + ' found';
+    cue.textContent = next.hint?.startsWith('Step back') ? 'Step back'
+      : !inView ? 'Move into view'
+      : s.lesson.id === s.skill.id + '-check' ? 'Keep going'
+      : s.lesson.teaches.length <= 32 ? s.lesson.teaches : s.lesson.title;
     bigCount.hidden = !counting;
     bigCount.textContent = counting ? String(countdown) : '';
     control.hidden = camera === 'blocked' || started;

@@ -1,3 +1,9 @@
+/** Both the demonstration and side-by-side replay use the same player choices. */
+export const shotPlayers = [
+  { id: 'klay', label: 'Klay Thompson' },
+  { id: 'ray', label: 'Ray Allen' },
+] as const;
+
 /** Keep dynamic copy out of SVG and HTML markup. */
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: string) {
   const node = document.createElement(tag);
@@ -40,6 +46,8 @@ export function icon(name: keyof typeof paths) {
 export function button(label: string, action: () => void, cls = 'button', glyph?: keyof typeof paths) {
   const node = el('button', cls, label);
   node.type = 'button';
+  if (cls === 'primary') node.classList.add('so-go');
+  if (cls === 'button') node.classList.add('so-quiet');
   if (glyph) node.prepend(icon(glyph));
   node.onclick = action;
   return node;

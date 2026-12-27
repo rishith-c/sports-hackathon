@@ -1,5 +1,5 @@
 import type { CourtView, FormActions, FormState, StatRow } from '../form/types';
-import { button, el, icon, stars } from './formUI';
+import { button, el, icon, shotPlayers, stars } from './formUI';
 import { bestAttempt, measured, quantity, target } from './formStats';
 import { playback } from './playback';
 import { upload } from './capture';
@@ -175,10 +175,9 @@ export function resultPanel(root: HTMLElement, panel: HTMLElement, s: Result, a:
   }
   attempts.selectedIndex = best;
   const beside = el('select','select');
-  beside.setAttribute('aria-label','Compare with a pro');
+  beside.setAttribute('aria-label','Compare with');
   beside.add(new Option('Just me',''));
-  beside.add(new Option('With Klay Thompson','klay'));
-  beside.add(new Option('With Ray Allen','ray'));
+  for (const {id,label} of shotPlayers) beside.add(new Option('With ' + label,id));
   beside.value = s.lesson.pro ?? '';
   tools.append(attempts,beside);
   root.append(tools);
@@ -189,7 +188,7 @@ export function resultPanel(root: HTMLElement, panel: HTMLElement, s: Result, a:
     beside.hidden = !compare;
     stats.select(index);
     if (show) {
-      const pro = beside.value === 'klay' || beside.value === 'ray' ? beside.value : null;
+      const pro = shotPlayers.find(player => player.id === beside.value)?.id ?? null;
       court.show({attempt,beside:compare ? pro : null});
       transport.refresh();
     }
