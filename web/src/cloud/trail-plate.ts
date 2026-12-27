@@ -111,7 +111,7 @@ export class Plates {
   private made: { dispose(): void }[] = [];
   private tint = new THREE.Color();
   /** The light of the current ring on his legs. */
-  readonly lamp = new THREE.PointLight(ORANGE, 0, 2.6, 2);
+  readonly lamp = new THREE.PointLight(ORANGE, 0, 1.7, 2);
 
   constructor(readonly at: Spot[], marks: Mark[], /** Where the camera is, so the stars face it. */ eye: Spot, mirror: Reflector | null) {
     const n = at.length; this.n.value = n;
@@ -165,14 +165,13 @@ export class Plates {
         this.places.push(new THREE.Matrix4().makeTranslation(p.x + Math.cos(a) * mid, high, p.z + Math.sin(a) * mid).multiply(new THREE.Matrix4().makeRotationY(-a)).multiply(new THREE.Matrix4().makeRotationZ(-tilt)).multiply(new THREE.Matrix4().makeRotationY(Math.PI)));
       }
     });
-    const pocket = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.55, metalness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const pocket = new THREE.MeshLambertMaterial({ color: '#ffffff', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const star = new THREE.MeshPhysicalMaterial({ color: '#ffe9c9', metalness: 1, roughness: 0.2, emissive: '#ffd9a6', emissiveIntensity: 1.5 });
     const flatStar = starShape(0.05, 0.0004), fullStar = starShape(0.041, 0.004);
     this.pockets = new THREE.InstancedMesh(flatStar, pocket, n * 3); this.stars = new THREE.InstancedMesh(fullStar, star, n * 3);
     this.places.forEach((m, i) => this.pockets.setMatrixAt(i, m));
     this.pockets.frustumCulled = this.stars.frustumCulled = false;
     const ground = floor(this.spots, this.light, this.n, see), path = line(marks, this.far, this.level);
-    this.lamp.position.y = 0.16;
     this.solid.add(ground, path, this.pockets, this.stars); this.group.add(this.solid, this.lamp);
     // The mirror looks up from under the floor, where plates and lines would only stand in its way.
     if (mirror) {
@@ -196,12 +195,13 @@ export class Plates {
       const awake = Math.min(1, Math.max(l.done, l.now, l.open * 0.6) + 0.35 * l.hover);
       this.rims[i].color.setRGB(0.045, 0.047, 0.053).lerp(this.tint.setRGB(0.5, 0.41, 0.31), awake);
       most = Math.max(most, now * lift);
-      this.tint.copy(this.rims[i].color).multiplyScalar(0.22);
+      this.tint.copy(this.rims[i].color).multiplyScalar(0.16); // dull, so a star not won yet never shines
       l.stars.forEach((s, k) => { this.pockets.setColorAt(i * 3 + k, this.tint); this.stars.setMatrixAt(i * 3 + k, m.copy(this.places[i * 3 + k]).scale(new THREE.Vector3().setScalar(Math.max(0.0001, s)))); });
     });
     this.stars.instanceMatrix.needsUpdate = this.pockets.instanceColor!.needsUpdate = true;
     const l = Math.hypot(eye.x - on.x, eye.z - on.z);
-    this.lamp.position.set(on.x + ((eye.x - on.x) / l) * 0.42, 0.16, on.z + ((eye.z - on.z) / l) * 0.42);
+    // High enough that the rim does not throw it straight at the camera.
+    this.lamp.position.set(on.x + ((eye.x - on.x) / l) * 0.32, 0.32, on.z + ((eye.z - on.z) / l) * 0.32);
     this.lamp.intensity = most * 0.36;
   }
 

@@ -6,11 +6,11 @@ export type Free = { left: number; right: number; top: number; bottom: number };
 export type Eye = [x: number, y: number, z: number, yaw: number, rise: number, tall: number];
 
 /** Radius of a plate and of the test's, how high the glass lies, from one plate to the next, and the athlete's height. */
-export const R = 0.44, BIG = 0.58, TOP = 0.05, STEP = 1.23, TALL = 1.8;
+export const R = 0.44, BIG = 0.58, TOP = 0.05, STEP = 1.19, TALL = 1.8;
 export const radius = (i: number, n: number) => (i === n - 1 ? BIG : R);
 
 /** The curve in the gym. x runs toward the camera's wall, so the trail starts near and swings away to the lamps. */
-export const CURVE = { x0: 3.89, z0: 1.08, long: 5.2, amp: 1.54, turns: 1.584, phase: 0.055, lean: 0 };
+export const CURVE = { x0: 3.62, z0: 0.86, long: 4.79, amp: 1.59, turns: 1.545, phase: 0.058, lean: 0.02 };
 const curve = (u: number, c: typeof CURVE): Spot => ({ x: c.x0 - c.long * u, z: c.z0 + c.lean * u + c.amp * Math.sin(2 * Math.PI * (c.turns * u + c.phase)) });
 
 /** A point of the line between the plates. s counts plates: 1.5 is half way from the second to the third. */
@@ -59,7 +59,7 @@ export function picture(e: Eye, spots: Spot[], on: number, w: number, h: number)
 
 /** How large a name is written, 1 beside the athlete, and half the room it may need, in pixels. */
 export const size = (s: number) => Math.min(1.08, Math.max(0.74, 0.5 + s / 420));
-export const NAME = { half: 104, high: 40 };
+export const NAME = { half: [112, 84, 96], high: 40 }; // half a name's width with its stars, alone, with its lock
 
 type Seen = ReturnType<typeof picture>;
 /** How much two boxes lie over each other, each a middle, a top and half a width: the smaller of the two overlaps. */
@@ -69,9 +69,9 @@ const clash = (ax: number, ay: number, aw: number, ah: number, bx: number, by: n
 export function names({ plates, feet, head }: Seen, on: number, l: number, r: number) {
   const set: { x: number; y: number; half: number; high: number; at: number; bad: number }[] = [];
   for (const [i, p] of plates.entries()) {
-    const k = size(p.s), half = NAME.half * k, high = NAME.high * k;
+    const k = size(p.s), half = NAME.half[i < on ? 0 : i === on ? 1 : 2] * k, high = NAME.high * k;
     let best = null as (typeof set)[number] | null;
-    for (const at of [0, 0.4, -0.4, 0.8, -0.8]) {
+    for (const at of [0, 0.35, -0.35, 0.7, -0.7, 1, -1]) {
       const x = p.x + at * p.rx, y = p.y + p.ry * Math.sqrt(1 - at * at * 0.8) + 5;
       let bad = Math.abs(at) * 5 + Math.max(0, l - x + half) + Math.max(0, x + half - r);
       if (i !== on) bad += clash(x, y, half, high, feet.x, head.y, 0.27 * feet.s, feet.y - head.y) * 2;

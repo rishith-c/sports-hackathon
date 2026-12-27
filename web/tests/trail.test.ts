@@ -60,7 +60,7 @@ describe('the path on the stage', () => {
     for (const [name, on] of [['addEventListener', true], ['removeEventListener', false]] as const) vi.stubGlobal(name, (k: string, f: (e: unknown) => void) => { if (on) heard[k] = f; else delete heard[k]; });
     vi.stubGlobal('document', { addEventListener() {}, removeEventListener() {} });
     const host = { clientWidth: W, clientHeight: H, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0 }) } as unknown as HTMLElement;
-    cast = { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(30, W / H, 0.05, 60), hero: { group: new THREE.Group() } as Cast['hero'], host, live: null, pose: (f) => { posed = f; } };
+    cast = { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(30, W / H, 0.05, 60), hero: { group: new THREE.Group() } as Cast['hero'], host, live: null, pose: (f: PoseFrame) => { posed = f; } } as Partial<Cast> as Cast;
   });
   afterEach(() => vi.unstubAllGlobals());
   /** Runs the stage's own loop, with the same camera. */
