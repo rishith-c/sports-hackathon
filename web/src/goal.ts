@@ -1,5 +1,6 @@
 import { GoalPath } from '../server/goal/path';
 import { NOTES, savedPath } from '../server/goal/saved';
+import type { Saw } from '../server/goal/saw';
 
 export type { Card, GoalPath, PathLesson } from '../server/goal/path';
 /** A path with no AI, at once. For practice, and for a page without the dev server. */
@@ -17,12 +18,12 @@ const LIMIT_MS = 15_000;
  * Turns a goal into a path of 5 to 8 lessons. onPart gets the path so far each time a lesson is finished: always replace
  * the whole path, and at the end with what comes back. Never rejects. Without the AI it is a saved path, and `note` says so.
  */
-export async function plan(goal: string, onPart?: (soFar: GoalPath) => void, signal?: AbortSignal): Promise<GoalPath> {
+export async function plan(goal: string, onPart?: (soFar: GoalPath) => void, signal?: AbortSignal, saw?: Saw): Promise<GoalPath> {
   let note: string = NOTES.missing;
   try {
     const limit = AbortSignal.timeout(LIMIT_MS);
     const answer = await fetch('/api/path', {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ goal }),
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ goal, saw }),
       signal: signal ? AbortSignal.any([signal, limit]) : limit,
     });
     if (answer.ok && answer.body) {
@@ -40,5 +41,5 @@ export async function plan(goal: string, onPart?: (soFar: GoalPath) => void, sig
     }
     if (!answer.ok && ((await answer.json().catch(() => null)) as { why?: string } | null)?.why === 'busy') note = 'Many people are asking Astra right now, so this is a saved path.';
   } catch { /* No server, too slow, or not a path. */ }
-  return savedPath(goal, note);
+  return savedPath(goal, note, undefined, saw);
 }
