@@ -16,6 +16,9 @@ body:has(.so) { background: #0d0e10; }
 :where(.so) button { cursor: pointer; }
 .so :focus-visible { outline: 2.5px solid var(--titanium); outline-offset: 3px; }
 :where(.so-glass) { background: var(--glass); -webkit-backdrop-filter: blur(26px) saturate(1.25); backdrop-filter: blur(26px) saturate(1.25); border-radius: var(--r-l); }
+/* On a computer that cannot draw it smoothly, the panels are plain dark glass without the blur. See cloud/pace.ts. */
+.so-light .so { --glass: rgb(14 15 17 / .9); --glass-deep: rgb(10 11 12 / .95); }
+.so-light .so, .so-light .so * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 /* The one main action on a screen. */
 .so .so-go { display: inline-flex; align-items: center; justify-content: center; gap: 12px; height: 64px; padding: 0 32px; border-radius: 32px; background: var(--orange); color: var(--on-orange); font-size: 21px; font-weight: 650; transition: transform .35s var(--spring), background .2s; }
 .so .so-go:hover { background: #ff8c3d; transform: scale(1.025); }
