@@ -96,7 +96,7 @@ def face_full(p):
     return ((abs(a) / w)**2.6 + (abs(y) / .093)**2.6 + 1e-12)**(1 / 2.6) * .085 - .085
 FACES = {'oval': (face, 1.603), 'wide': (face_wide, 1.610), 'full': (face_full, 1.603)}      # each outline and the height of its middle
 def helmet(p, face=face): return cut(head(p), both(face(p) - .0003, -(head(p) + .011), .001), .0010)
-def visor(p, face=face): return both(both(head(p) + .0004, face(p) + .0006, .0012), -(head(p) + .012), .002)
+def visor(p, face=face): return both(both(head(p) + .0004, face(p) + .0006, .0012), -(head(p) + .030), .002)      # thick, so that even a coarse grid keeps front and back apart; build() drops the back
 def ear(q): return both(cone(q, (.060, 1.578, .012), (.084, 1.578, .010), .0185, .0170), head(q) - .0028, .0014)
 def neck(p): return cone(p, (0, 1.40, -.010), (0, 1.555, .026), .0475, .043)
 
@@ -407,10 +407,11 @@ LOOKS = ['shell', 'black', 'joint', 'glass', 'light', 'accent', 'metal']
 BY = {p[0]: p for p in PARTS}
 def only(name): return name.split('.')[1] if '.' in name else 'slip' if name in ('boot', 'instep', 'line', 'sole') else ''      # the choice a part belongs to
 def near(name): return [p for p in PARTS if only(p[0]) in ('', only(name) or 'oval', '' if only(name) else 'slip')]
+CLOSE = ('chest', 'cap', 'helmet', 'yoke', 'visor')      # the parts a player sees up close, so their rims are fine in the light file too
 def build(job):
     name, h = job
     _, look, f, lo, hi, k, bone, mir = BY[name]; k = k * .62 if h > .009 and name in ('handplate', 'plate') else k      # thin plates need the finer grid on the copies too
-    P, N, T = MADE[name](60 if h < .009 else 20) if name in MADE else refine(f, *nets(f, lo, hi, h * k)[::2], h * k, {'hip': .0025, 'thigh': .0033, 'chest': .0040, 'elbow': .0024, 'knee': .0026}.get(name, .0033) if h < .009 else .0060, (3 if look == 'shell' or name.split('.')[0] in ('helmet', 'thighcore', 'elbow', 'knee', 'yoke', 'elbowpin', 'kneepin') else 1) if h < .009 else 1); W = bone(P); f_ok = abs(f(P)).max()
+    P, N, T = MADE[name](60 if h < .009 else 20) if name in MADE else refine(f, *nets(f, lo, hi, h * k)[::2], h * k, {'hip': .0025, 'thigh': .0033, 'chest': .0040, 'elbow': .0024, 'knee': .0026}.get(name, .0033) if h < .009 else {'chest': .0045}.get(name, .0070) if name.split('.')[0] in CLOSE else .0060, (3 if look == 'shell' or name.split('.')[0] in ('helmet', 'thighcore', 'elbow', 'knee', 'yoke', 'elbowpin', 'kneepin') else 1) if h < .009 else 3 if name.split('.')[0] in CLOSE else 1); W = bone(P); f_ok = abs(f(P)).max()
     box = np.array([lo, hi]); edge = min((P.min(0) - box[0]).min(), (box[1] - P.max(0)).min())
     if name not in MADE and (f_ok > 2e-3 or edge < h * k * .5): print('CHECK', name, 'off surface', round(float(f_ok), 5), 'box margin', round(float(edge), 4))
     vol = np.einsum('ij,ij->i', P[T[:, 0]], np.cross(P[T[:, 1]], P[T[:, 2]])).sum()
@@ -425,6 +426,7 @@ def build(job):
         if k and name != 'pelvis' and p[0] != name and p[1] not in ('glass', 'light'):
             on = w[:, NAMES.index(k)] > .995
             if on.any(): deep[on] |= p[2](sym(P[on]) if p[7] else P[on]) < -.0015
+    if name.startswith('visor.'): deep |= head(P) < -.006      # behind the glass
     if name == 'hip': deep |= (abs(socket(P, .0035)) < .001) & (reach(P) < -.014) & (((P - HC) * N).sum(1) < 0)      # the inside of the shell, behind the round top of the thigh
     T = T[~deep[T].all(1)]; keep, T = np.unique(T, return_inverse=True); T = T.reshape(-1, 3); P, N, w = P[keep], N[keep], w[keep]
     if mir:
@@ -449,5 +451,5 @@ def write(file, h, pool):
         parts.append(dict(look=look, only=tag, vertices=len(P), triangles=len(T), pos=add(np.concatenate([P / box * 32767, ao[:, None] * 32767], 1).round().astype('<i2')), nor=add(np.concatenate([N * 32767, 0 * ao[:, None]], 1).round().astype('<i2')), idx=add(o.astype(np.uint8)), wgt=add(wb.astype(np.uint8)), tri=add(T.reshape(-1).astype('<u4'))))
     (OUT / f'{file}.bin').write_bytes(blob); (OUT / f'{file}.json').write_text(json.dumps(dict(box=box, bones=NAMES, parts=parts))); print(file, sum(p['triangles'] for p in parts if p['only'] in ('', 'slip', 'oval')), 'triangles on screen,', sum(p['triangles'] for p in parts), 'in the file,', len(blob) // 1024, 'KB', {r[0]: len(r[4]) for r in done})
 if __name__ == '__main__':
-    with ProcessPoolExecutor(6) as pool:
+    with ProcessPoolExecutor(3) as pool:
         write('figure', .0080, pool); write('figure-far', .0143, pool)
