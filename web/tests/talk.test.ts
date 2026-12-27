@@ -195,6 +195,8 @@ describe('right after a jump', () => {
     const far: Partial<Now> = { exercise: 'broadjump', jumps: [171, null], last: { ...last, heightCm: 21, distanceCm: null }, error: undefined };
     for (const t of ['how far was that', 'was that better', 'whats that in feet']) expect(ask(t, far)).toMatch(/^I did not get the distance/);
     expect(ask('how far did i go', { ...far, jumps: [171, 187] })).toBe('187 centimetres. Your best this game.');
+    expect(ask('how far did i go', { ...far, jumps: [171, 187], error: 8.2 })).toBe('187 centimetres, give or take 9. Your best this game.');
+    expect(ask('was that better', { ...far, jumps: [181, 187], error: 8.2 })).toMatch(/^About the same/);
     expect(ask('whats that in feet', { ...far, jumps: [187] })).toBe('About 6 feet 2, or 187 centimetres.');
   });
   it('says so when it has seen nothing', () => {

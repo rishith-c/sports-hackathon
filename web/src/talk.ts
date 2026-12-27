@@ -53,9 +53,10 @@ export function nowOf(s: SessionState, missed: string | null = null, today = new
   const streak = streakOn(s.progress, today);
   if (s.phase === 'home') return { streak };
   const { spec, title } = s.lesson, exercise = isJump(spec.exercise) ? spec.exercise as Now['exercise'] : undefined, reps: Rep[] = 'reps' in s ? s.reps : [];
+  const clip = 'lastJump' in s ? s.lastJump : null, error = exercise === 'broadjump' ? clip?.distanceErrorCm : clip?.heightError;
   return {
     streak, lesson: title, move: s.move?.name, exercise, rules: spec.rules, last: reps.at(-1),
-    jumps: exercise && reps.map((r) => jumpCm(exercise, r)), error: ('lastJump' in s && exercise === 'highjump' && s.lastJump?.heightError) || undefined,
+    jumps: exercise && reps.map((r) => jumpCm(exercise, r)), error: error || undefined,
     missed: missed ?? undefined, left: 'reps' in s ? Math.max(0, spec.sets * spec.repsPerSet - reps.length) : undefined,
   };
 }

@@ -19,7 +19,7 @@ export interface Now {
   exercise?: 'broadjump' | 'highjump';
   /** Every jump that counted in this game, in centimetres, oldest first. null when its size was not measured. Without this nothing is said about a best. */
   jumps?: (number | null)[];
-  /** How many centimetres the last height can be off. */
+  /** How many centimetres the size of the last jump can be off. */
   error?: number;
   /** Why the jump after `last` did not count. */
   missed?: string;
@@ -214,7 +214,7 @@ export function fact(text: string, now: Now): Fact | null {
       return all(Math.abs(cm - before) <= sure ? `About the same: ${pair}. That is too close to call.` : cm > before ? `Yes, better: ${pair}.` : `Not this time: ${pair}. Go again.`);
     }
     if (air) return real(last.flightMs) ? all(`You were in the air for ${spoken('flightMs', last.flightMs)} seconds.`, true) : null;
-    if (size) return all(cm === null ? none : unit ? inches(cm) : `${cms(cm)}${jumping === 'highjump' && now.error ? `, give or take ${Math.ceil(now.error)}` : ''}.${isBest ? ' Your best this game.' : ''}`, cm !== null);
+    if (size) return all(cm === null ? none : unit ? inches(cm) : `${cms(cm)}${now.error ? `, give or take ${Math.ceil(now.error)}` : ''}.${isBest ? ' Your best this game.' : ''}`, cm !== null);
     if (limb) {
       const [, ...which] = parts, bad = which.find(([m]) => facts.missed.some((r) => r.metric === m));
       return { say: part(now, facts, bad ?? which[0], how), done: !how && !fix };
