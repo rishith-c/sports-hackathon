@@ -23,6 +23,8 @@ interface View {
   /** A game is running. */
   active: boolean;
   tracking: boolean;
+  /** The game goes on without a camera. */
+  byHand: boolean;
   /** A path takes the place of the lessons, and there is a way back. */
   path: boolean;
   lines: (string | null)[];
@@ -123,7 +125,7 @@ export function controls(on: On) {
       stop.hidden = !v.active;
       write(open.querySelector('span')!, c.phase === 'live' || c.phase === 'starting' ? 'Camera' : 'Camera is off');
       // In a game the game itself says what is wrong with the camera.
-      write(warn, [...v.lines, !on.practice && !v.active && c.phase !== 'live' && c.phase !== 'starting' ? c.text : null].filter(Boolean).join('\n'));
+      write(warn, [...v.lines, !on.practice && !v.active && !v.byHand && c.phase !== 'live' && c.phase !== 'starting' ? c.text : null].filter(Boolean).join('\n'));
       all.hidden = !v.path;
 
       const a = v.astra, s = a?.asked;
