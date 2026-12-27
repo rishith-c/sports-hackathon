@@ -8,6 +8,7 @@
     "postinstall": "node scripts/setup.mjs",
     "dev": "vite --port 5173 --strictPort",
     "build": "tsc --noEmit && vite build",
+    "stage": "vite build -c vite.stage.config.ts",
     "preview": "vite preview --port 5173 --strictPort",
     "test": "vitest run",
     "fake": "node scripts/fake-bridge.mjs"
