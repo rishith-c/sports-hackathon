@@ -70,15 +70,15 @@ This work runs on Rishith's Mac, so use other ports: `npx vite --port 5174 --str
 
 ## The iPhone app
 
-**New focus from 11:55: jumping.** You say "add 10 cm to my broad jump". The phone's own AI writes the session and says where to keep your AirPods (ears, waistband, sock, wrist or pocket). You film a jump. The phone measures it at once, an athlete made of fine grains does it again above a sea of cloud at sunset, and Astra watches the film and gives the one thing to fix. The sun goes down as you train. Push-ups and squats still work, but come second.
+**The app: Duolingo for getting better at a movement, jumping first.** You say "add 10 cm to my broad jump". The phone's own AI turns that into your own path of short lessons. Each lesson teaches one skill, says where to keep your AirPods (ears, waistband, sock, wrist or pocket), and then you film a few jumps. The phone measures them at once, a solid 3D athlete does your jump again on a blue court, and Astra watches the film and gives the one thing to fix. You earn stars, XP and a streak. Push-ups and squats work too, but come second.
 
-**The look** is Rishith's app Cursive: real skies melting into warm white, big calm type, a lot of detail. No sports balls and no cartoon style.
+**The look is Suhas's:** white, his green ball mascot, navy, red, green and gold, chunky buttons that press down, and the solid figure on the blue court. The phone and the web share it. No sunsets.
 
 Rishith's agents build `mobile/` and `coach/`. Nobody else edits them yet.
 
 - **Aadi:** the most useful thing now is real jumps. Film 10 or more, side on, whole body in view, phone still, slow motion at 240 frames a second if the phone has it. Lay down a tape measure, and write down the real distance of each broad jump. We test our measuring against your list. Put the numbers in `docs/results.md`, and AirDrop the films to Rishith's Mac. Never put films of people in the repo. `reps.ts` for push-ups and squats comes after that.
 - **Mario:** `game/engine.ts` as plain TypeScript with no browser code, since the phone runs it. One jump counts as one rep. You also have the Apple Developer account: bring a cable, because we need the app on a real iPhone.
-- **Suhas:** a jump path in `web/src/learn/`, then a tough look at the phone screens.
+- **Suhas:** your look leads. A jump path in `web/src/learn/` first, then a tough look at the phone screens.
 
 | Part | What it does |
 |---|---|
@@ -87,8 +87,9 @@ Rishith's agents build `mobile/` and `coach/`. Nobody else edits them yet.
 | `mobile/modules/goal-ai/` | Your words to a session with Apple's on-device AI |
 | `mobile/src/flow/`, `web/src/jump.ts` | The order of everything, and turning tracked frames into numbers |
 | `mobile/src/screens/` | Every screen, React Native |
+| `mobile/src/art/` | The mascot, moving, and the lesson pictures |
 | `mobile/src/feel/` | Touch, recorded sounds, spoken cues |
-| `mobile/src/stage/`, `web/src/cloud/` | The 3D athlete and the sunset world |
+| `mobile/src/stage/`, `web/src/cloud/` | The solid 3D athlete on the court |
 | `coach/`, `mobile/src/coach/` | Sends the film to Astra through Rishith's Mac |
 | `mobile/src/link.ts` | The messages between all of these |
 

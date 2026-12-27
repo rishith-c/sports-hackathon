@@ -21,20 +21,18 @@ export type AirPodsEvent = { json: string };
 
 /**
  * The 3D page runs in a web view behind the native screens. These are the only messages it takes.
- * The world: a grass summit above a sea of cloud, with the sun going down while you train. The athlete is made of grains.
+ * The world: a solid athlete on a blue court. The home path and the cards are native and do not use it.
  */
 export type ToStage =
-  /** Where the camera is. home: the sky and the clouds, no athlete. plan: the grains gather. ready and play: you, live. replay: your jump. result: held at the top of your best jump. */
+  /** Where the camera is. home: an empty court. plan: the athlete shows the movement. ready and play: you, live. replay: your jump. result: held at the top of your best jump. */
   | { k: 'scene'; name: 'home' | 'plan' | 'ready' | 'play' | 'replay' | 'result' }
-  /** 0 late afternoon, 0.5 sun on the clouds, 1 first stars. Moves slowly towards the value. It follows how far through the session you are. */
-  | { k: 'sun'; v: number }
   /** A real tracked frame. Beats `move` while frames keep coming. */
   | { k: 'pose'; f: PoseFrame }
   /** Show this movement with a made-up athlete, when no real person is tracked. */
   | { k: 'move'; name: Exercise | null }
   /** Play a measured jump, slow at the top. The page answers with `moment` messages. */
   | { k: 'replay'; jump: JumpClip }
-  /** 0 to 1 from GameState.form. 1 holds together, 0 comes apart in the wind. */
+  /** 0 to 1 from GameState.form. Parts that broke a rule turn red. */
   | { k: 'form'; v: number }
   /** A rep just ended. */
   | { k: 'rep'; good: boolean }
