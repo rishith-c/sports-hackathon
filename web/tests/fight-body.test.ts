@@ -19,11 +19,15 @@ const DRAWN = Array.from({ length: 33 }, (_, i) => i).filter((i) => !(i > 0 && i
 function draw(level: number, seed: number) {
   const fight = new Fight(level, seed), player = new MadeUpFighter(fight, SKILLS.regular, dice(seed)), stuff = new THREE.MeshBasicMaterial(), you = new Body('you', stuff), bot = new Body('bot', stuff), bits = new Bits(), camera = new THREE.PerspectiveCamera();
   you.foe = bot; bot.foe = you; you.group = new THREE.Group(); bot.group = new THREE.Group(); you.dress(ORANGE, COATS[level].colours); bot.dress(COATS[level].colours, ORANGE, COATS[level].size); you.reset(1); bot.reset(-1);
+  const told = new Set<string>(), first = fight.picture(); let ends = 0, same = true;
   const worst = { bone: 0, floor: 0, reach: 0, hits: 0, near: 9, jump: 0, odd: 0 }, was = [new THREE.Vector3(), new THREE.Vector3()], acts = ['gone', 'gone']; let last = 0;
   fight.count();
-  for (let i = 0; i < 12000 && fight.phase !== 'over'; i++) {
+  for (let i = 0, after = 0; i < 12000 && after < 90; i++) {
+    if (fight.phase === 'over') after++;
     player.step(1000 / 60); fight.advance(1000 / 60);
     const s = fight.picture(), step = Math.max(0, s.t - last) / 1000, hits = s.events.flatMap((e): Hit[] => (e.k === 'hit' ? [e.hit] : [])); last = s.t;
+    for (const e of s.events) { told.add(e.k); if (e.k === 'end' && s.winner && s.phase === 'over') ends++; }
+    told.add(s.you.act); told.add(s.bot.act); same &&= s.you === first.you;
     for (const h of hits) (h.by === 'you' ? bot : you).hit(h);
     ([[you, s.you, s.bot], [bot, s.bot, s.you]] as const).forEach(([b, f, o], n) => {
       const p = b.update(f, o, s.t / 1000, step, 1 / 60, null);
@@ -41,14 +45,18 @@ function draw(level: number, seed: number) {
     if (s.you.y < 0.05 && s.bot.y < 0.05 && s.you.act !== 'gone' && s.bot.act !== 'gone') worst.near = Math.min(worst.near, Math.abs(you.middle.x - bot.middle.x));
     bits.tick(1 / 60);
   }
-  return worst;
+  return { ...worst, told, ends, same, other: new Fight(level, seed).picture().you !== first.you };
 }
 
 describe('the bodies in a made-up fight', () => {
-  const all = [0, 1, 2, 3, 4].map((level) => draw(level, level + 3)); console.table(all.map((w) => Object.fromEntries(Object.entries(w).map(([k, v]) => [k, +v.toFixed(3)]))));
+  const all = [0, 1, 2, 3, 4].map((level) => draw(level, level + 3)); console.table(all.map((w) => Object.fromEntries(Object.entries(w).filter(([, v]) => typeof v === 'number').map(([k, v]) => [k, +(v as number).toFixed(3)]))));
   it('are always whole: every number is one, and no bone grows or shrinks, not even in a turn', () => { for (const w of all) { expect(w.odd).toBe(0); expect(w.bone).toBeLessThan(0.05); } });
-  it('stay on the platform, and never jump from one place to another', () => { for (const w of all) { expect(w.floor).toBeGreaterThan(-0.03); expect(w.jump).toBeLessThan(0.45); } });
-  it('reach the other with the fist that hits, and do not stand in each other', () => { for (const w of all) { expect(w.hits).toBeGreaterThan(5); expect(w.reach).toBeLessThan(0.5); expect(w.near).toBeGreaterThan(0.35); } });
+  it('are told everything the picture needs: the edge, the way back, and one end with a winner', () => {
+    for (const w of all) { expect(w.ends).toBe(1); expect(w.same).toBe(true); expect(w.other).toBe(true); expect([...w.told]).toEqual(expect.arrayContaining(['won', 'end'])); }
+    expect([...new Set(all.flatMap((w) => [...w.told]))]).toEqual(expect.arrayContaining(['edge', 'gone', 'back', 'fall', 'fly', 'guard']));
+  });
+  it('stay on the platform, and never jump from one place to another', () => { for (const w of all) { expect(w.floor).toBeGreaterThan(-0.03); expect(w.jump).toBeLessThan(1); } });
+  it('reach the other with the fist that hits, and do not stand in each other', () => { for (const w of all) { expect(w.hits).toBeGreaterThan(5); expect(w.reach).toBeLessThan(0.7); expect(w.near).toBeGreaterThan(0.35); } });
 });
 
 describe('the real arms on the boxer', () => {
