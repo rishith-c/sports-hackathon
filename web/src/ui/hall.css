@@ -1,0 +1,11 @@
+/* Only in Mario's hall: its wood and its lamps are bright, so the words get a shade behind them. The other rooms do not need this file. */
+html[data-room=hall] #stage::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; transition: opacity .3s;
+  background: linear-gradient(rgb(8 9 11 / .82), rgb(8 9 11 / .5) 9%, transparent 21%), linear-gradient(0deg, rgb(8 9 11 / .9), rgb(8 9 11 / .72) 24%, transparent 52%);
+}
+/* The page of a sport and the result have their words on the left, and a question stands in the middle with nobody behind it. */
+html[data-room=hall] body:has(.sports, .sp-best) #stage::after { background: linear-gradient(rgb(8 9 11 / .82), rgb(8 9 11 / .5) 9%, transparent 21%), linear-gradient(90deg, rgb(8 9 11 / .86), rgb(8 9 11 / .6) 18%, transparent 42%), linear-gradient(0deg, rgb(8 9 11 / .86), transparent 26%); }
+html[data-room=hall] body:has(.sp-ask) #stage::after { background: rgb(8 9 11 / .72); }
+/* These were made for a plain floor, and a round dark spot on a court looks like a stain. */
+html[data-room=hall] :is(.home-foot, .any-foot)::before { display: none; }
+html[data-room=hall] .so .home-spot { color: #f4f1ec; text-shadow: 0 1px 10px rgb(8 9 11 / .9), 0 0 3px rgb(8 9 11 / .8); }

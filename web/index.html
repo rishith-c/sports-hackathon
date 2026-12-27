@@ -11,7 +11,7 @@
       html:not(.ready) body { visibility: hidden !important; }
       html:not(.ready)::before { content: 'Somatic'; position: fixed; inset: 0; display: grid; place-items: center; font: 550 30px/1 system-ui, sans-serif; color: #8d877d; animation: waiting .4s .5s both; }
       @keyframes waiting { from { opacity: 0; } }</style>
-    <script>document.documentElement.dataset.look = new URLSearchParams(location.search).has('dark') ? 'dark' : 'white';</script>
+    <script>{ const asked = new URLSearchParams(location.search), page = document.documentElement.dataset; page.room = asked.has('dark') ? 'gym' : asked.has('studio') ? 'studio' : 'hall'; page.look = page.room === 'studio' ? 'white' : 'dark'; }</script>
   </head>
   <body>
     <main>

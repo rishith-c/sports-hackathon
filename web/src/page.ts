@@ -1,5 +1,6 @@
 import '@fontsource-variable/saira/wdth.css';
 import './style.css';
+import './ui/hall.css';
 import { Vector3 } from 'three';
 import type { FromStage, ToStage } from '../../mobile/src/link';
 import type { SessionState } from './app';

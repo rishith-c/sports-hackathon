@@ -98,7 +98,9 @@ export function cost(e: Eye, spots: Spot[], on: number, w: number, h: number, fr
   const l = free.left + 16, r = w - free.right - 8, t = free.top + 10, b = h - free.bottom - 8;
   const over = (v: number) => (v > 0 ? v + 8 : 0);
   const high = feet.y - head.y, half = 0.27 * feet.s;
-  let bad = over(t - head.y) + over(Math.max(feet.x, head.x + 0.05 * feet.s) + half - r) * 2 + over(0.48 * h - high) * 2 + Math.max(0, high - 0.58 * h);
+  // With a lot of words under him there is less room, and then he is smaller: his head must stay in the picture.
+  const least = Math.min(0.48 * h, 0.8 * (b - t));
+  let bad = over(t - head.y) * 3 + over(Math.max(feet.x, head.x + 0.05 * feet.s) + half - r) * 2 + over(least - high) * 2 + Math.max(0, high - 0.58 * h);
   plates.forEach((p, i) => {
     bad += over(l - p.x + p.rx) + over(p.x + p.rx - r) + over(t - p.y + p.ry);
     if (i !== on && p.y < feet.y && p.y + p.ry > head.y) bad += Math.max(0, Math.min(half + p.rx - Math.abs(p.x - feet.x), 2 * p.rx)) * 1.1; // he hides this much of it
