@@ -1,3 +1,4 @@
+import { mastery } from './mastery';
 import type { Exercise } from '../contract';
 import { SKILLS } from './skills';
 import type { FormLesson, Skill, Stat } from './types';
@@ -36,7 +37,7 @@ function course(skill: Skill): FormLesson[] {
     out.push(make(skill, out.length + 1, 'Quick like Klay', 'Dip and shoot in one smooth move', ['Start with the ball at your waist.', 'Up and gone, no stop on the way.'], pick('release', 'releaseElbow').map((s) => (s.id === 'release' ? { ...s, good: [0.2, 0.75] } : s)), { pro: 'klay', xp: 40 }));
     out.push(make(skill, out.length + 1, 'High like Ray', 'Let go high, with a long finish', ['Bring the ball up above your head.', 'Reach for the sky and hold it.'], pick('armUp', 'follow', 'releaseElbow').map((s) => (s.id === 'armUp' ? { ...s, good: [54, 82] } : s)), { pro: 'ray', xp: 40 }));
   } else if (graded.length === 1) out.push(make(skill, out.length + 1, 'Again, a bit better', graded[0].low?.cue ?? graded[0].high!.cue, tipOf(graded[0]).how, graded), make(skill, out.length + 2, 'Your best set', 'The tightest limits on this path', ['Same movement every time.', 'Good form first.'], graded.map((s) => ease(s, -0.5)), { xp: 40 }));
-  return out;
+  return [...out, ...mastery(skill, out)];
 }
 
 export const COURSES: Record<string, FormLesson[]> = Object.fromEntries(SKILLS.map((s) => [s.id, course(s)]));
