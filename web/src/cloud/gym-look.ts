@@ -48,7 +48,9 @@ export function roomMaterial(light: THREE.Texture, dirt: THREE.Texture) {
   return new THREE.ShaderMaterial({
     uniforms: { ...air, light: { value: light }, grain: { value: dirt } },
     vertexShader: `attribute vec3 paint, feel; varying vec3 at, world, out1, color1, feel1; varying vec2 spot;
-      void main() { at = position; out1 = normal; color1 = paint; feel1 = feel; spot = vec2(uv.x * .5, uv.y); vec4 w = modelMatrix * vec4(position, 1.); world = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      void main() { at = position; out1 = normal; color1 = paint; feel1 = feel; spot = vec2(uv.x * .5, uv.y); vec4 w = modelMatrix * vec4(position, 1.); world = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
+        // From behind a side wall the camera looks through it.
+        float eye = -cameraPosition.z; if (abs(eye) > 6.9 && position.x * sign(eye) > 6.9 && abs(position.x) < 7.39) gl_Position = vec4(0., 0., 2., 1.); }`,
     fragmentShader: `varying vec3 at, world, out1, color1, feel1; varying vec2 spot; ${AIR} ${SURFACE}
       void main() {
         float kind = floor(feel1.x + .5), rough = feel1.y, metal = feel1.z; vec3 n = normalize(out1), v = normalize(gIn(cameraPosition) - at), base = color1, c;
@@ -57,13 +59,14 @@ export function roomMaterial(light: THREE.Texture, dirt: THREE.Texture) {
         if (kind == 4.) c = gLamp * 1.5;
         else if (kind == 6.) c = gTop * 1.2 + vec3(.004);
         else if (kind == 5.) { // frosted glass
-          float lift = smoothstep(${f(PANES.low)}, ${f(PANES.high)}, at.y); c = (at.x > 0. ? gRim : gKey) * (.10 + .14 * lift) * (.85 + .3 * texture2D(grain, flat1 * .4).r);
+          float lift = smoothstep(${f(PANES.low)}, ${f(PANES.high)}, at.y); float open = at.x > 0. ? gOpenBack[int(clamp((at.z - (${f(PANES.first)})) / ${f(PANES.every)}, 0., 6.))] : 1., slat = .5 + .5 * smoothstep(.1, .3, abs(fract(at.y / .12) - .5));
+          c = (at.x > 0. ? gRim : gKey) * (.10 + .14 * lift) * (.85 + .3 * texture2D(grain, flat1 * .4).r) * mix(open * .9 * slat, 1., step(.5, open)) + gAir * .03 * slat;
         } else {
           vec4 big = texture2D(grain, flat1 * .11 + at.zx * .003), near = texture2D(grain, flat1 * .9 + .37);
           if (kind == 0.) { // poured concrete: clouds, grain, holes, the marks of the boards
             vec4 mid = texture2D(grain, flat1.yx * vec2(.33, .27));
             base *= (.52 + .62 * big.r + .3 * (mid.r - .5)) * (.86 + .28 * near.g) * (1. - .55 * near.b) * (1. - .16 * mid.a);
-            n = normalize(n + (vec3(near.g, mid.g, near.r) - .5) * .12);
+            n = normalize(n + (vec3(near.g, near.r, mid.r) - .5) * .05);
           } else if (kind == 1.) { // paint, worn to the steel in places
             float worn = smoothstep(.66, .74, near.r * .6 + big.r * .4 + near.a * .35); base = mix(base * (.8 + .4 * near.g), vec3(.36, .35, .33), worn); metal = mix(metal, 1., worn); rough = mix(rough + .2 * (near.r - .5), .38, worn);
           } else if (kind == 2.) { rough = clamp(rough + .35 * (near.r - .5) + .25 * near.a, .12, 1.); base *= .78 + .4 * near.r; }
@@ -117,18 +120,22 @@ export function floorMaterial(light: THREE.Texture, dirt: THREE.Texture, anisotr
         vec4 w = gWear(p); vec4 near = texture2D(grain, p * .9), fine = texture2D(grain, p * 2.7 + .2);
         vec3 base = vec3(.044, .043, .042) * (.45 + 1.1 * w.x) * (.84 + .32 * fine.g) * (1. - .5 * near.b) + vec3(.05) * near.a * .5 * w.y; float rough = w.z;
         base *= 1. - .75 * w.w;
-        if (abs(p.y) < ${f(LANE.half)} && p.x > ${f(LANE.from)} && p.x < ${f(LANE.to)}) { // rubber with small flecks
-          vec2 u = vec2((p.x - (${f(LANE.from)})) / ${f(LANE.to - LANE.from)}, .5 - p.y / ${f(LANE.half * 2)}); float mark = texture2D(marks, u).g;
-          float rim = min(${f(LANE.half)} - abs(p.y), min(p.x - (${f(LANE.from)}), ${f(LANE.to)} - p.x));
-          base = vec3(.013, .013, .0135) * (.7 + .6 * fine.g) * (.75 + .5 * near.r) + vec3(.02) * near.a * .35; rough = .74;
-          base = mix(base, vec3(.42, .40, .36) * (.75 + .35 * fine.g), mark * .8);
-          float start = smoothstep(.0225 + fwidth(p.x), .0225, abs(p.x + .0225)); base = mix(base, vec3(.50, .38, .24) * (.7 + .45 * near.r) * (1. - .35 * near.a), start);
-          base *= mix(.35, 1., smoothstep(.004, .012, rim));
-        }
+        // Chalk and shoe marks where people take off and land.
+        float dust = smoothstep(.46, .72, near.r * .55 + fine.r * .45) * (exp(-(p.x + .35) * (p.x + .35) * 5. - p.y * p.y * 2.6) + .5 * exp(-(p.x - 2.1) * (p.x - 2.1) * 2. - p.y * p.y * 2.6));
+        base += vec3(.05, .048, .045) * dust;
+        // The lane: black rubber with fine grooves, a hair higher than the floor, so its edge catches light and has a dark gap beside it.
+        float deep1 = min(${f(LANE.half)} - abs(p.y), min(p.x - (${f(LANE.from)}), ${f(LANE.to)} - p.x)), px = max(fwidth(deep1), .0004), lane = clamp(deep1 / px + .5, 0., 1.);
+        base *= mix(1., .3, clamp((deep1 + .011) / px + .5, 0., 1.) * min(1., .011 / px));
+        vec2 u = vec2((p.x - (${f(LANE.from)})) / ${f(LANE.to - LANE.from)}, .5 - p.y / ${f(LANE.half * 2)}); float mark = texture2D(marks, u).g, groove = smoothstep(.32, .5, abs(fract(p.y / .02) - .5)) * (1. - smoothstep(.002, .008, fwidth(p.y)));
+        vec3 rubber = vec3(.0125, .0125, .013) * (.65 + .6 * fine.g) * (.7 + .6 * near.r) * (1. - .55 * groove) + vec3(.02) * near.a * .4 + vec3(.022, .021, .02) * dust;
+        rubber = mix(rubber, vec3(.42, .40, .36) * (.7 + .45 * fine.g) * (1. - .5 * near.b), mark * .8);
+        float start = clamp((.0225 - abs(p.x + .0225)) / max(fwidth(p.x), .0004) + .5, 0., 1.); rubber = mix(rubber, vec3(.50, .38, .24) * (.6 + .6 * near.r) * (1. - .4 * near.a), start * .92);
+        rubber += vec3(.05) * clamp((.007 - deep1) / px + .5, 0., 1.) * min(1., .007 / px);
+        base = mix(base, rubber, lane); rough = mix(rough, .72, lane);
         float shade = getShadowMask();
         vec3 key = gKey * l.r * mix(.12, 1., shade), rim = gRim * l.g, lamp = gLamp * l.b, open = gAir * l.a, over = gTop * gOver(at, n);
         vec3 c = base * (key + rim + lamp + open + over);
-        c += .04 * (key * gShine(n, ${v3(KEY.clone().negate())}, v, rough) + rim * gShine(n, ${v3(BACK.clone().negate())}, v, rough));
+        c += .04 * (1. + 5. * near.a * (1. - lane)) * (key * gShine(n, ${v3(KEY.clone().negate())}, v, rough) + rim * gShine(n, ${v3(BACK.clone().negate())}, v, rough));
         gl_FragColor = vec4(gDither(inAir(c, world)), 1.);
       }`,
   });
@@ -138,6 +145,6 @@ export function floorMaterial(light: THREE.Texture, dirt: THREE.Texture, anisotr
 export const WORN = /* glsl */ `
 vec4 gWear(vec2 p) {
   float a = texture2D(grain, p * .13 + .1).r, b = texture2D(grain, p.yx * .37 + .6).r, path = exp(-p.y * p.y * .5) * .5; // people walk along the lane
-  float worn = smoothstep(.35, .75, a * .6 + b * .4 + path * .25); vec2 q = abs(fract(p / 1.5 + .5) - .5) * 1.5, w = max(fwidth(p), vec2(.0005)), gap = clamp((.0025 + w * .5 - q) / w, 0., 1.) * min(vec2(1.), .005 / w);
-  return vec4(a * .6 + b * .4, worn, mix(.26, .62, worn), max(gap.x, gap.y));
+  float worn = smoothstep(.40, .66, a * .6 + b * .4 + path * .16); vec2 q = abs(fract(p / 1.5 + .5) - .5) * 1.5, w = max(fwidth(p), vec2(.0005)), gap = clamp((.0025 + w * .5 - q) / w, 0., 1.) * min(vec2(1.), .005 / w);
+  return vec4(a * .6 + b * .4, worn, mix(.16, .68, worn), max(gap.x, gap.y));
 }`;
