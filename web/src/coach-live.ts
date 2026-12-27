@@ -1,5 +1,5 @@
 import { sureCue } from './advice';
-import { isJump, type Exercise, type JumpClip, type Rep, type RepMetrics, type Rule } from './contract';
+import { type Exercise, isHit, isJump, type JumpClip, type Rep, type RepMetrics, type Rule } from './contract';
 import { viewOf } from './jump';
 import { faults, OFF } from './learn/clear';
 import { frontOn, isPushup, MOVES, notReady, onHands, pushupSeen, type Move } from './moves';
@@ -50,6 +50,9 @@ export interface Lesson {
   repsPerSet?: number;
   /** The player's best jump before today, in centimetres. */
   best?: number | null;
+  /** What this lesson and the one after it are called. The coach begins with the one and ends with the other. */
+  title?: string;
+  next?: string | null;
 }
 
 type Metric = keyof RepMetrics;
@@ -62,6 +65,8 @@ interface Now { v: number; d: number }
 const AHEAD = 0.12;
 /** Knee angle at the bottom of the dip, and how far the arms go back, when the lesson has no rule for them. */
 const DEEP = 110, ARMS = 40;
+/** The hips went down this far, for a body of about a metre from the floor to there: that was the dip of a try, and no step of a walk. */
+const DIPPED = 0.1;
 /** Faster down than this, in metres a second, or with the knees bending faster than this, in degrees a second, is a jumper with a rhythm of their own. No word can come in time, so none is said. */
 const OWN_RHYTHM = 0.5, QUICK_KNEES = 170;
 /** A dip in one go is over by then. Only a player who takes longer, or who was told to go lower, is waiting for a word. */
@@ -80,6 +85,8 @@ const SAME_CM = { broadjump: 5, highjump: 2 };
 
 /** Several ways to say the same thing. The next one is taken each time, so no line comes twice in a row. */
 const WAYS = {
+  hello: ['Here we go', 'Right', 'Okay'],
+  next: ['Next up', 'Up next'],
   gone: ["I can't see you. Move back a little", 'Step into the picture'],
   close: ['Step back a little', 'A bit further back', 'One more step back'],
   far: ['Come a little closer', 'One step closer'],
@@ -105,6 +112,8 @@ const WAYS = {
   /** Astra has the pictures and gives the advice. */
   looking: ["Got it. Walk back, I'm looking at it"],
   noNumber: ["I couldn't measure that one", 'No number for that one'],
+  /** A try that nobody could measure: the camera lost him, or it did not see all of it. */
+  lost: ["I couldn't measure that one. Let's go again", "No number for that one. Let's go again"],
   there: ['There', "That's it", 'Good'],
   slower: ['Slower', 'Slow down', 'Take your time'],
   up: ['Up', 'Drive up'],
@@ -160,6 +169,10 @@ export class LiveCoach {
   private kept: { text: string; focus: Rule | null; why: string } | null = null;
 
   private lesson: Lesson = { exercise: 'highjump', rules: [] };
+  /** Said at the end of a set or a lesson, once the coach has finished talking about the last try. */
+  private closing: { text: string; why: string; over: number } | null = null;
+  /** The next lesson the coach named last. */
+  private named: string | null = null;
   private move: Move | null = null;
   private stage: Phase = 'framing';
   private now = 0;
@@ -188,6 +201,8 @@ export class LiveCoach {
   private bodySince = -Infinity;
   private load = { deepest: 0, fastest: 0, arms: 0, heldSince: null as number | null, lowers: 0, lowerAt: -Infinity, armsAt: -Infinity, went: false };
   private invited = false;
+  /** He tried, and no number has come for it. */
+  private open = false;
   private jumps: number[] = [];
   private best: number | null = null;
   /** How far off a number can be is said once, with the first one. */
@@ -226,10 +241,15 @@ export class LiveCoach {
     this.best = lesson.best ?? null;
     this.jumps = [];
     this.last = this.focus = null;
-    this.welcomed = this.invited = false;
+    this.welcomed = this.invited = this.open = false;
+    this.lastSeen = -Infinity;
+    // Whatever is still being said is about the game before.
+    if (this.now) this.hush(true);
     this.inSet = this.total = this.confirmed = this.nags = 0;
     this.forget();
     this.phase('framing');
+    if (lesson.title && lesson.title !== this.named) this.talk(`${this.way('hello')}. ${lesson.title}`, 'a lesson begins', this.now);
+    this.named = null;
   }
 
   phase(p: Phase) {
@@ -240,16 +260,32 @@ export class LiveCoach {
     this.fineSince = null;
     if (p === 'ready' && was !== 'jumping') { this.invited = false; this.becomes('still', this.now); this.out = false; }
     if (p === 'rest' || p === 'done') this.inSet = 0;
-    // After a jump the coach is still talking about that jump, and that matters more.
-    if (p === 'rest' && this.free) this.talk(this.way('set'), 'the set is over', this.now);
-    if (p === 'done' && this.free) this.talk(this.way('done'), 'the lesson is over', this.now);
+    if (p === 'replay' || p === 'rest' || p === 'done') this.open = false;
+    // The next set begins with a word again.
+    if (p === 'rest') this.welcomed = false;
+    const { next } = this.lesson, over = this.now + 20_000;
+    this.closing = p === 'rest' ? { text: this.way('set'), why: 'the set is over', over } : p === 'done' ? { text: [this.way('done'), ...(next ? [this.way('next'), next] : [])].join('. '), why: 'the lesson is over', over } : null;
+    if (p === 'done') this.named = next ?? null;
+    this.close();
+  }
+
+  /** What was said about the last jump, by the coach or by Astra, matters more and comes first. */
+  private close() {
+    if (!this.closing || !this.free) return;
+    if (this.now > this.closing.over || this.talk(this.closing.text, this.closing.why, this.now)) this.closing = null;
+    else this.until = this.now + 400;
   }
 
   /** Every tracked frame with a body in it. */
   frame(f: PoseFrame, now: number) {
     if (!Number.isFinite(f.t) || (this.frames.length && f.t <= this.frames[this.frames.length - 1].t)) return;
     this.now = now;
-    if (f.t - this.lastSeen > 400) this.forget();
+    // A punch or a shot is no jump, and it works at a desk: the game counts it, and nobody has to step back.
+    if (isHit(this.lesson.exercise)) return;
+    const gap = f.t - this.lastSeen;
+    // Lost in the middle of a try: no number can come for that one.
+    if (gap > 250 && this.body !== 'still' && this.body !== 'landed' && this.load.deepest > DIPPED) this.open = true;
+    if (gap > 400) this.forget();
     this.lastSeen = f.t;
     this.frames.push(f);
     while (this.frames[0].t < f.t - 1000) this.frames.shift();
@@ -266,11 +302,16 @@ export class LiveCoach {
   /** About ten times a second, so the coach notices when nobody is there. */
   tick(now: number) {
     this.now = now;
-    if ((this.stage === 'framing' || this.stage === 'ready') && this.frames.length && now - this.lastSeen > 1500) this.wrong('gone', this.lastSeen);
+    this.close();
+    // Nobody was there since the start either: the time runs from the first look. Hits can come from an AirPod alone.
+    if (isHit(this.lesson.exercise)) return;
+    if (this.lastSeen === -Infinity) this.lastSeen = now;
+    if ((this.stage === 'framing' || this.stage === 'ready') && now - this.lastSeen > 1500) this.wrong('gone', this.lastSeen);
   }
 
   /** A measured jump: the number, how it compares, and at most one thing to change. */
   jump({ exercise, rep, heightError, distanceErrorCm }: Pick<JumpClip, 'exercise' | 'rep'> & Partial<JumpClip>) {
+    this.open = false;
     const cm = jumpCm(exercise, rep), error = exercise === 'highjump' ? heightError : distanceErrorCm, off = Math.max(SAME_CM[exercise], error ?? 0);
     const before = this.jumps[this.jumps.length - 1] ?? null, wasFocus = this.focus, sure = sureCue(this.lesson, { rep }), wrong = this.lesson.rules.find((r) => r.cue === sure) ?? null;
     const n = Math.round(cm ?? 0), by = (than: number) => Math.abs(n - Math.round(than)), parts: string[] = [];
@@ -313,6 +354,7 @@ export class LiveCoach {
 
   /** A repetition the game counted. It is the truth: the coach's own count follows it. */
   rep(r: Rep) {
+    this.open = false;
     this.confirmed++;
     const early = this.total === this.confirmed;
     // The coach counts a moment earlier than the game does. When they disagree, the game is right.
@@ -321,7 +363,8 @@ export class LiveCoach {
     if (!wrong || wrong.metric !== this.focus?.metric) this.nags = 0;
     this.focus = wrong;
     this.last = r;
-    if (isPushup(this.move)) this.counted(r, wrong, early);
+    // Hits, push-ups and holds get their number from the game. Where punches are called out, only the calls are heard.
+    if (isPushup(this.move) || this.move?.kind === 'hold' || (isHit(this.lesson.exercise) && !this.lesson.rules.some((x) => x.metric === 'callMs'))) this.counted(r, wrong, early);
   }
 
   /**
@@ -450,7 +493,7 @@ export class LiveCoach {
     if (this.body === 'air') { if (f.footHeight < 0.03 && t - this.bodySince > 200) this.becomes('landed', t); return; }
     // The landing and the seconds after it belong to the measured number.
     if (this.body === 'landed') { if (t - this.bodySince > 1500 && this.calmSince !== null) this.becomes('still', t); return; }
-    if (air && this.body !== 'still') { this.hush(); this.becomes('air', t); return; }
+    if (air && this.body !== 'still') { const real = this.load.deepest > DIPPED; this.open ||= real; this.hush(real); this.becomes('air', t); return; }
     if (this.body === 'push') { if (this.calmSince !== null && t - this.calmSince > 300) this.becomes('still', t); return; }
     if (this.body === 'still') {
       if (drop > 0.05 || (arm.v > this.hang + 25 && drop > -0.03)) this.becomes('loading', t);
@@ -485,6 +528,8 @@ export class LiveCoach {
 
   private standingStill(f: PoseFrame, box: Box | null) {
     if (!this.free || this.calmSince === null) return;
+    // After a try there is always an answer, and it asks for the next one.
+    if (this.open && f.t - this.calmSince > 500) { this.open = false; this.invited = true; this.talk(this.way('lost'), 'a try, and no number for it', this.calmSince); return; }
     // Someone out of place hears that first: a jump that leaves the picture cannot be measured.
     const wrong = this.misplaced(f, box);
     if (wrong) return this.wrong(wrong, f.t);
@@ -605,14 +650,17 @@ export class LiveCoach {
     return this.next(`fix ${rule.metric} ${rule.is}`, [own, ...known.filter((w) => w !== own)]);
   }
 
-  private talk(text: string, why: string, seen: number, urgent = false) {
+  /** False when the voice did not take it. */
+  private talk(text: string, why: string, seen: number, urgent = false): boolean {
     this.lastText = text;
     const ms = this.say({ text, urgent, at: this.now, why, seen });
     this.until = this.now + (typeof ms === 'number' ? ms : guess(text)) + 120;
+    return ms !== 0;
   }
 
-  private hush() {
-    if (this.free) return;
+  /** `all`: also when it is not the coach who is talking. He does not know when Astra's advice is being said. */
+  private hush(all = false) {
+    if (this.free && !all) return;
     this.say({ text: '', urgent: true, at: this.now, why: 'about to leave the floor', seen: this.now });
     this.until = this.now;
   }
