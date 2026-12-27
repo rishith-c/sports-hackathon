@@ -128,6 +128,9 @@ W /= W.sum(1, keepdims=True)
 
 for s, j, k in SIDES:
     x = rest[:, 0] * k
+    # Chest, back and ribs stay with the trunk when the arm goes up. Only the skin next to the shoulder and armpit follows it.
+    z = rest[:, 2]; near_arm = 1 - (1 - ramp(x, .07, .165)) * ramp(z, 1.42, 1.37); ribs = np.where(x < .195, ramp(z, 1.10, 1.23), 1); u = ix[f'upperArm.{s}']
+    part = W[:, u] * (1 - near_arm * ribs); W[:, ix['spine']] += part; W[:, u] -= part
     # The collar bone takes the top corner of the chest and back.
     c = ramp(x, .035, .14) * ramp(rest[:, 2], 1.20, 1.34); part = W[:, ix['spine']] * c; W[:, ix[f'clavicle.{s}']] += part; W[:, ix['spine']] -= part
 
@@ -159,6 +162,9 @@ for s, j, k in SIDES:
     cols = [ix[f'finger.{f + 1}.{q}.{s}'] for f in range(5) for q in 'abc']; W[:, cols] = F * hand[:, None]; W[:, ix[f'hand.{s}']] = hand * (1 - F.sum(1))
 
 W = np.clip(W, 0, None); W /= W.sum(1, keepdims=True)
+# The armpit folds up when the arm goes overhead, so its weights change more slowly there. The cloth is simulated on the same weights.
+pit = lambda p: np.clip(2 * np.exp(-(((np.c_[np.abs(p[:, 0]), p[:, 1:]] - (.172, .020, 1.235)) / (.070, .130, .085)) ** 2).sum(1)), 0, 1)[:, None]
+W = soften(W, 60, pit(rest)); W /= W.sum(1, keepdims=True)
 donor.data.calc_loop_triangles(); tris = get(donor.data, 'loop_triangles', 'vertices', 3, np.int32)
 np.savez(os.path.join(WORK, '..', 'rig.npz'), names=np.array(names), rest=rest.astype(np.float32), tris=tris, W=W.astype(np.float32))
 print('RIG', len(names), W.shape, 'most bones on a vertex', int((W > .002).sum(1).max()), 'over 4:', int(((W > .01).sum(1) > 4).sum()))
@@ -169,6 +175,10 @@ body = evaluated(1, 'skin', W); me = body.data; n = len(me.vertices)
 WB = np.zeros((n, len(names)))
 for v in me.vertices:
     for g in v.groups: WB[v.index, g.group] = g.weight
+# A last smoothing between the new points of the finer mesh.
+c0 = get(me); e0 = get(me, 'edges', 'vertices', 2, np.int32); a0, b0 = np.r_[e0[:, 0], e0[:, 1]], np.r_[e0[:, 1], e0[:, 0]]; d0 = np.bincount(a0, minlength=n)[:, None]
+fold = pit(c0); cols = np.where(WB[fold[:, 0] > .05].max(0) > 0)[0]
+for _ in range(16): WB[:, cols] += .6 * fold * (np.stack([np.bincount(a0, WB[b0, k], n) for k in cols], 1) / d0 - WB[:, cols])
 print('subdivided weights', WB.shape, 'unweighted', int((WB.sum(1) < .5).sum()))
 hi_co = get(hi.data); hi_n = get(hi.data, attr='normal'); shade(hi)
 hi.data.calc_loop_triangles(); tree = BVHTree.FromPolygons(hi_co.tolist(), get(hi.data, 'loop_triangles', 'vertices', 3, np.int32).tolist())
@@ -195,10 +205,10 @@ def inside(px, py, line):
 
 
 # Hair and beard outlines, drawn from the side: (forward, up).
-HAIR = [(.30, 1.646), (.108, 1.645), (.086, 1.632), (.076, 1.604), (.066, 1.592), (.062, 1.556), (.050, 1.552), (.046, 1.588), (.014, 1.588), (.008, 1.545), (-.004, 1.518), (-.022, 1.503), (-.20, 1.500), (-.20, 1.80), (.30, 1.80)]
+HAIR = [(.30, 1.646), (.108, 1.645), (.086, 1.632), (.076, 1.604), (.066, 1.592), (.062, 1.556), (.050, 1.552), (.044, 1.586), (.026, 1.590), (.016, 1.560), (.008, 1.528), (-.008, 1.507), (-.030, 1.498), (-.20, 1.494), (-.20, 1.80), (.30, 1.80)]
 BEARD = [(.062, 1.560), (.071, 1.528), (.092, 1.513), (.100, 1.5285), (.30, 1.5285), (.30, 1.40), (.100, 1.447), (.082, 1.452), (.058, 1.482), (.048, 1.51), (.050, 1.556)]
-ears = in_sets(me, [4, 5]); head = z > 1.42
-hair = np.where(head, inside(fwd - .10 * np.clip(ax - .045, 0, 1) * (z > 1.60), z, HAIR), -.03); hair[ears] = np.minimum(hair[ears], -.004)
+ears = in_sets(me, [4, 5]); print('ear', fwd[ears].min().round(3), fwd[ears].max().round(3), z[ears].min().round(3), z[ears].max().round(3)); head = z > 1.42
+hair = np.where(head, inside(fwd - .10 * np.clip(ax - .045, 0, 1) * (z > 1.60), z + .009 * np.clip(ax / .055, 0, 1) ** 2 * (fwd > .07) * (z > 1.60), HAIR), -.03); hair[ears] = np.minimum(hair[ears], -.004)
 beard = np.where(head, inside(fwd, z, BEARD), -.03)
 # Seen from the front: a moustache, then a line that dips past the mouth and climbs to the ear.
 cheek = np.interp(ax, [0, .012, .024, .033, .040, .052, .062, .070], [1.5262, 1.5262, 1.5240, 1.5150, 1.5050, 1.5080, 1.5210, 1.5460])
@@ -233,7 +243,7 @@ TONE = np.stack([dark, red, np.clip(sweat, 0, 1), lid], 1)
 # Skin that is surely under the jersey, the shorts or a shoe is removed, so it cannot poke through.
 fs = sets(me); c = get(me, 'polygons', 'center'); cx, cz = np.abs(c[:, 0]), c[:, 2]
 core = np.isin(fs, [1, 18, 19, 20, 21, 23, 24]); size = get(me, 'polygons', 'loop_total', 1, np.int32)
-gone = (core & (cx < .25) & (cz > .72) & (((cz < 1.10) & ~np.isin(fs, [20, 21])) | ((cx < .105) & (cz < 1.29)))) | (np.isin(fs, FEET) & (cz < .075)) | np.isin(fs, [2, 3])
+gone = (core & (cx < .25) & (cz > .72) & ((cz < np.where(cx > .12, 1.06, 1.02)) | ((cx < .05) & (cz < 1.16)))) | (np.isin(fs, FEET) & (cz < .075)) | np.isin(fs, [2, 3])
 hid = np.where(gone)[0]
 keep_id = me.attributes.new('old', 'INT', 'POINT'); keep_id.data.foreach_set('value', np.arange(n, dtype=np.int32))
 bm = bmesh.new(); bm.from_mesh(me); bm.faces.ensure_lookup_table(); bmesh.ops.delete(bm, geom=[bm.faces[i] for i in hid], context='FACES'); bm.to_mesh(me); bm.free(); shade(body)

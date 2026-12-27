@@ -91,6 +91,8 @@ export class Athlete implements BodyView {
   private hot = { value: names.map(() => 0) };
   private materials: THREE.Material[] = [];
   private size = 0;
+  /** Finger angles of the last frame and its time, so fingers open and close smoothly. */
+  private fingers = { t: NaN, at: new Float32Array(40) };
 
   static async load(look: Look) { return new Athlete(await load(bodyUrl), look); }
 
@@ -186,6 +188,9 @@ export class Athlete implements BodyView {
     place('neck', neckFrom, turn(dirOf('neck'), X, neckDir, across.clone().lerp(ls.clone().sub(rs).multiplyScalar(across.length() / trunk), 0.5)), neckDir.length() / (S * lenOf('neck')));
     place('head', headFrom, headTurn);
 
+    const gone = f.t - this.fingers.t, ease1 = gone >= 0 && gone < 80 ? 1 - Math.exp(-gone / 26) : 1; this.fingers.t = f.t;
+    /** Moves a finger angle toward where it should be. A jump in time goes straight there. */
+    const settle = (i: number, to: number) => (this.fingers.at[i] += (to - this.fingers.at[i]) * ease1);
     for (const side of SIDES) {
       const { k, along, palm, sign, fingers } = side, s = '.' + side.s, left = side.s === 'L';
       const [shoulder, elbow, wrist, index, pinky, hip, knee, ankle, heel, toe] = left
@@ -228,9 +233,9 @@ export class Athlete implements BodyView {
       const grip = hands?.[left ? 'left' : 'right'], hold = grip ? THREE.MathUtils.clamp(grip.hold, 0, 1) : 0, free = !grip ? EASY : left ? OPEN : LOOSE;
       const ball = grip && hold > 0 ? v3(grip.ball).applyMatrix4(handM.clone().invert()) : null, R = BALL / S;
       // A ball that has left the palm no longer shapes the hand.
-      const on = ball ? hold * (1 - ease(ball.distanceTo(p0.clone().addScaledVector(along, 0.09).addScaledVector(palm, 0.016)) - R, 0.012, 0.045)) : 0;
+      const on = ball ? hold * (1 - ease(ball.distanceTo(p0.clone().addScaledVector(along, 0.09).addScaledVector(palm, 0.016)) - R, 0.03, 0.08)) : 0;
       fingers.forEach(({ j, bend, skin }, i) => {
-        const [fan, ...easy] = free[i], spread = new Q().setFromAxisAngle(palm, sign * rad(THREE.MathUtils.lerp(fan, ON_BALL[i], on)));
+        const [fan, ...easy] = free[i], at = (left ? 0 : 20) + i * 4, spread = new Q().setFromAxisAngle(palm, sign * settle(at, rad(THREE.MathUtils.lerp(fan, ON_BALL[i], on))));
         const m = about(j[0], spread);
         for (let q = 0; q < 3; q++) {
           let angle = rad(easy[q]);
@@ -240,9 +245,10 @@ export class Athlete implements BodyView {
             const from = rad([-42, -22, -14][q]), step = rad([5.5, 5, 3.5][q]); let lo = from, hi = from, best = gap(from), near = from;
             for (let n = 1; n <= 16 && best > 0; n++) { const t = from + n * step, g = gap(t); if (g < best) { best = g; near = t; lo = t - step; hi = t; } }
             if (best > 0) lo = near; else if (hi > lo) for (let n = 0; n < 10; n++) { const c = (lo + hi) / 2; if (gap(c) > 0) lo = c; else hi = c; }
-            angle += (lo - angle) * on;
+            // A joint that cannot reach the ball stays open instead of hooking toward it.
+            angle += (lo - angle) * on * (1 - ease(best, 0.004, 0.03));
           }
-          m.multiply(about(j[q], new Q().setFromAxisAngle(bend[q], angle)));
+          m.multiply(about(j[q], new Q().setFromAxisAngle(bend[q], settle(at + 1 + q, angle))));
           this.bones.get(`finger.${i + 1}.${'abc'[q]}${s}`)!.matrixWorld.multiplyMatrices(handM, m);
         }
       });
@@ -270,11 +276,12 @@ vec4 waves(vec3 x) { vec3 i = floor(x), w = fract(x), u = w * w * w * (w * (w * 
 float grain(vec3 x) { return waves(x).x * .5 + .5; }
 // Tilts the normal by a height that changes by g over the rest pose.
 vec3 bump(vec3 n, vec3 g, vec3 at) { vec2 h = vec2(dot(g, dFdx(vRest)), dot(g, dFdy(vRest))); vec3 sx = dFdx(at), sy = dFdy(at), r1 = cross(sy, n), r2 = cross(n, sx); float det = dot(sx, r1);
-  return normalize(abs(det) * n - sign(det) * (h.x * r1 + h.y * r2)); }
+  vec3 b = abs(det) * n - sign(det) * (h.x * r1 + h.y * r2); float l = dot(b, b); return l > 1e-24 ? b * inversesqrt(l) : n; }
+float sq(float v) { return v * v; }
 float edge(float d, float w) { return smoothstep(-w, w, d); }
 #ifdef SKIN
 // The armpit was baked with the arms down, and it opens when they go up.
-float bakedShade() { vec3 d = vec3(abs(vRest.x) - .178, vRest.y - 1.245, vRest.z + .01) / vec3(.075, .11, .09); return 1. - .75 * exp(-dot(d, d)); }
+float bakedShade() { vec3 d = vec3(abs(vRest.x) - .178, vRest.y - 1.232, vRest.z + .035) / vec3(.075, .11, .09); return 1. - .9 * exp(-dot(d, d)); }
 // Light that enters skin comes out a little further on, red the furthest, so the shadow line is soft and warm.
 vec3 softLight(float d) { vec3 w = vec3(.30, .105, .055); return pow(clamp((d + w) / (1. + w), 0., 1.), 1. + w) ; }
 #else
@@ -284,7 +291,8 @@ vec3 softLight(float d) { return vec3(clamp(d, 0., 1.)); }
 
 const SHADERS = {
   skin: [
-    'vMask = _mask; vTone = _tone;',
+    // The skin under the shoulder straps sits a little lower, as if pressed, so it never shows through them.
+    'vMask = _mask; vTone = _tone; { float s = (abs(position.x) - .10) / .045; transformed -= objectNormal * .006 * exp(-s * s) * smoothstep(1.32, 1.37, position.y) * smoothstep(1.47, 1.43, position.y); }',
     /* glsl */ `
     float wet, rough; vec3 relief;
     { vec3 P = vRest, c = diffuseColor.rgb; float ax = abs(P.x), near = length(fwidth(P)), front = smoothstep(.06, .09, P.z) * step(1.44, P.y);
@@ -292,28 +300,32 @@ const SHADERS = {
       float hairD = (vMask.x - .5) * .06, beardD = (vMask.y - .5) * .06, dim = clamp(dot(c, vec3(.4)) * 2.2, .25, 1.);
       // Uneven colour: blood under the skin, sun on the arms, small spots.
       float big = waves(P * 11.).x, mids = waves(P * 47.).x, fine = waves(P * 210.).x;
-      c *= 1. + .07 * big + .05 * mids + .035 * fine; c = mix(vec3(dot(c, vec3(.3, .55, .15))), c, .69) * .64; c = mix(c, c * vec3(1.10, .88, .86), clamp(.30 + .5 * waves(P * 19. + 7.).x, 0., 1.) * .55);
+      float spots = waves(P * 420. + 3.).x * smoothstep(.0014, .0005, near), blood = waves(P * 85. + 11.).x;
+      c *= 1. + .08 * big + .07 * mids + .06 * fine + .05 * spots; c *= 1. + vec3(.03, -.035, -.045) * blood; c *= 1. - .11 * smoothstep(.70, .95, waves(P * 310. + 31.).x) * smoothstep(-.1, .5, big) * (1. - palm); c = mix(vec3(dot(c, vec3(.3, .55, .15))), c, .69) * .64; c = mix(c, c * vec3(1.10, .88, .86), clamp(.30 + .5 * waves(P * 19. + 7.).x, 0., 1.) * .55);
       c = mix(c, c * vec3(1.10, .76, .74), red * .5);
       c = mix(c, c * vec3(.62, .54, .52), dark * .62);
       vec3 pale = mix(c, vec3(.62, .335, .235), .62); c = mix(c, pale * (.94 + .1 * mids), palm * .85);
       c = mix(c, mix(pale, vec3(.60, .38, .31), .4), nail * .6);
+      // The hollow of the armpit is darker, with a shadow of short hair.
+      vec3 pit = vec3(ax - .184, P.y - 1.231, P.z + .058) / vec3(.022, .024, .044); c *= 1. - .45 * exp(-dot(pit, pit)) * (.85 + .3 * fine);
       // Lips, by their own outline, and the dark line between them.
-      float m = clamp(ax / .0285, 0., 1.), top = 1.5028 + .0076 * pow(1. - m * m, .75) - .0012 * exp(-pow(ax / .0045, 2.)), low = 1.5022 - .0088 * pow(1. - m * m, .62);
-      float lip = edge(min(top - P.y, P.y - low), .0011) * step(ax, .0285) * step(.10, P.z), slit = exp(-pow((P.y - 1.5024) / .0011, 2.)) * step(ax, .029) * step(.09, P.z);
-      c = mix(c, mix(vec3(dot(c, vec3(.3, .55, .15))), c, .75) * vec3(.80, .58, .62), lip * .8); c *= 1. - .72 * slit; c *= 1. - .75 * step(P.z, .098) * step(ax, .027) * step(abs(P.y - 1.5025), .012) * step(.05, P.z);
+      float m = clamp(ax / .0265, 0., 1.), top = 1.5028 + .0076 * pow(1. - m * m, .75) - .0012 * exp(-sq(ax / .0045)), low = 1.5022 - .0078 * pow(1. - m * m, .62);
+      float lip = edge(min(top - P.y, P.y - low) + .0004 * fine, .0019) * step(ax, .0265) * step(.10, P.z), slit = exp(-sq((P.y - 1.5024) / .0011)) * step(ax, .029) * step(.09, P.z);
+      c = mix(c, mix(vec3(dot(c, vec3(.3, .55, .15))), c, .85) * vec3(.70, .47, .47), lip * .75); c *= 1. - .72 * slit; c *= 1. - .75 * step(P.z, .098) * step(ax, .027) * step(abs(P.y - 1.5025), .012) * step(.05, P.z);
       // Brows and lashes: short strokes, dense in the middle.
-      float bx = clamp((ax - .0125) / .040, 0., 1.), by = 1.5872 + .0062 * sin(bx * 2.2) - .0052 * bx * bx, bw = mix(.0040, .0014, smoothstep(.35, 1., bx));
-      float stroke = waves(vec3((ax * .8 - P.y * .9) * 1500., (P.y + ax * .35) * 330., 3.)).x * .5 + .5;
+      float bx = clamp((ax - .0125) / .040, 0., 1.), by = 1.5872 + .0062 * sin(bx * 2.2) - .0052 * bx * bx, bw = mix(.0050, .0022, smoothstep(.35, 1., bx));
+      float stroke = waves(vec3((ax * .8 - P.y * .9) * 2300., (P.y + ax * .35) * 420., 3.)).x * .5 + .5;
       float brow = smoothstep(1.15, .35, abs(P.y - by) / bw) * smoothstep(.0105, .0155, ax) * smoothstep(.0545, .046, ax) * front; brow *= mix(.85, .45 + .55 * smoothstep(.12, .6, stroke), smoothstep(.0009, .0003, near));
       c = mix(c, hair * 1.1, brow * .9);
-      float lash = lid * smoothstep(1.5745, 1.5765, P.y); c = mix(c, hair * .6, clamp(lash * .8 + lid * .2, 0., 1.)); c *= 1. - .22 * exp(-pow((P.y - 1.5835) / .004, 2.)) * exp(-pow((ax - .033) / .013, 2.)) * front;
+      float lash = lid * smoothstep(1.5745, 1.5765, P.y); c = mix(c, hair * .6, clamp(lash * .8 + lid * .2, 0., 1.)); c *= 1. - .22 * exp(-sq((P.y - 1.5835) / .004)) * exp(-sq((ax - .033) / .013)) * front;
       // Hair as it leaves the skin: a shaved scalp, the skin under the curls, and a trimmed beard.
       float dots = mix(.62, smoothstep(.25, .72, grain(P * 1250.)), smoothstep(.0007, .0002, near));
-      float scalp = edge(hairD - .0012 * fine, mix(.004, .0032, style.x)) * step(1.42, P.y);
-      c = mix(c, hair, scalp * mix(.20 + .22 * dots, .93, style.x));
-      float beard = style.y * step(1.42, P.y) * (1. - lip) * smoothstep(-.002, .013, beardD + .0012 * fine), tufts = waves(vec3(P.x * 1500., P.y * 600., P.z * 1500.)).x * .5 + .5;
-      beard = mix(beard * .9, clamp(smoothstep(1. - beard * 1.05, 1.35 - beard * 1.05, tufts * .8 + .2) * .95, 0., 1.), smoothstep(.0007, .0002, near) * .8);
-      c = mix(c, hair * (.5 + .7 * tufts), beard);
+      float scalp = edge(hairD - .0014 * fine - .0022 * mids, mix(.010, .0060, style.x)) * step(1.42, P.y);
+      c = mix(c, hair, scalp * mix(.20 + .22 * dots, mix(.93, .72 + .25 * dots, smoothstep(.014, .004, hairD)), style.x));
+      float beard = style.y * step(1.42, P.y) * (1. - lip) * smoothstep(-.005, .021, beardD + .0025 * mids + .0008 * fine) * mix(.74, .94, smoothstep(1.508, 1.475, P.y)), tufts = waves(vec3(P.x * 1500., P.y * 640., P.z * 1500.)).x * .5 + .5;
+      // Single hairs up close, with skin between them; from afar only their average.
+      beard = mix(beard * (.80 + .12 * fine), beard * .45 + .55 * smoothstep(.92 - beard, 1.25 - beard, tufts), smoothstep(.0007, .00025, near) * step(.001, beard));
+      c = mix(c, hair * (1.3 + .9 * mix(.5, tufts, smoothstep(.0007, .0003, near))), clamp(beard, 0., .92));
       diffuseColor.rgb = c;
       // Shine: oily and sweaty in patches, dull on palms and in hair.
       float patches = smoothstep(-.35, .6, big + .7 * mids + .35 * fine);
@@ -321,8 +333,9 @@ const SHADERS = {
       wet = (.03 + .20 * sweat * patches + .10 * lip + .16 * nail + .14 * scalp * (1. - style.x)) * (1. - .9 * clamp(beard + brow + scalp * style.x, 0., 1.)) * (1. - .7 * palm) * (1. - slit); rough = mix(rough, 1., slit);
       // Pores, tiny folds and, over the joints, deeper creases. They fade out before they get smaller than a pixel.
       relief = vec3(0.); float f1 = smoothstep(.00055, .00018, near), f2 = smoothstep(.0016, .0005, near);
-      if (f2 > 0.) { vec4 b = waves(P * 640.); relief += b.yzw * 640. * mix(mix(.000045, .00010, dark), .00013, beard) * f2 * (1. - nail); }
-      if (f1 > 0.) { vec4 a = waves(P * 1150.); relief += a.yzw * 1150. * mix(.000036, .000075, beard) * f1 * (1. - nail) * smoothstep(-.3, .5, a.x + .4); }
+      if (f2 > 0.) { vec4 b = waves(P * 640.); relief += b.yzw * 640. * mix(mix(.000085, .00015, dark), .00015, beard) * f2 * (1. - nail); }
+      float f3 = smoothstep(.0035, .0012, near); if (f3 > 0.) { vec4 b = waves(P * 235. + 5.); relief += b.yzw * 235. * .000085 * f3 * (1. - nail); }
+      if (f1 > 0.) { vec4 a = waves(P * 1150.); relief += a.yzw * 1150. * mix(.000055, .000085, beard) * f1 * (1. - nail) * smoothstep(-.3, .5, a.x + .4); }
     }`,
     // Creases are darker and redder: light bounces inside them.
     /* glsl */ `reflectedLight.directDiffuse *= mix(vec3(1.), pow(vec3(ambientOcclusion), vec3(.75, 1.05, 1.15)), .75); reflectedLight.directSpecular *= ambientOcclusion * ambientOcclusion;
@@ -333,7 +346,7 @@ const SHADERS = {
   eye: ['', /* glsl */ `
     float wet = 1., rough = .35; vec3 relief = vec3(0.);
     { vec2 d = vec2(abs(vRest.x) - .0326, vRest.y - 1.5748); float r = length(d), a = atan(d.y, d.x), rays = waves(vec3(a * 9., r * 900., sign(vRest.x) * 5.)).x;
-      vec3 white = mix(vec3(.42, .38, .35), vec3(.34, .20, .17), smoothstep(.0065, .0125, r) * .7 + .1 * waves(vRest * 900.).x);
+      vec3 white = mix(vec3(.25, .222, .205), vec3(.20, .118, .10), smoothstep(.0065, .0125, r) * .7 + .1 * waves(vRest * 900.).x);
       vec3 iris = mix(vec3(.030, .013, .006), vec3(.070, .030, .012), smoothstep(.0022, .0046, r) * (.7 + .5 * rays)); iris *= 1. - .85 * smoothstep(.0046, .0059, r);
       vec3 c = mix(white, iris, smoothstep(.0062, .0056, r)); c = mix(c, vec3(.003), smoothstep(.0025, .0021, r));
       // The lids and lashes shade the top and the corners.
@@ -347,8 +360,8 @@ const SHADERS = {
     { float d = (vMask.x - .5) * .06, s = vShell; vec3 q = vRest * 560.; vec4 w = waves(vRest * 160.);
       // The hairs coil: the pattern winds round as it climbs.
       q += .75 * vec3(sin(s * 7. + w.x * 6.), cos(s * 7. + w.y), sin(s * 5. + w.z)) * s; vec4 n = waves(q), n2 = waves(q * 2.3 + 9.);
-      float h = .62 + .42 * n.x + .22 * n2.x + .16 * w.x, short_ = mix(.55, 1., smoothstep(.0, .02, d));
-      diffuseColor.a = clamp((h - s * .98 / short_) * 3. + .5, 0., 1.) * smoothstep(.45, .6, clamp((d - .0005) / .006, 0., 1.) * 1.3 + .4 * n2.x);
+      float h = .62 + .42 * n.x + .22 * n2.x + .16 * w.x, short_ = mix(.35, 1., smoothstep(.0, .016, d));
+      diffuseColor.a = clamp((h - s * .98 / short_) * 3. + .5, 0., 1.) * smoothstep(.45, .6, clamp((d - .0005 - .0022 * waves(vRest * 47.).x) / .008, 0., 1.) * 1.4 + .16 * n2.x);
       diffuseColor.rgb = hair * mix(.35, 1.9, s) * (.8 + .4 * n2.x); relief = n.yzw * 560. * .0006; }`,
     'float deep = mix(.18, 1., vShell); reflectedLight.indirectDiffuse *= deep; reflectedLight.directDiffuse *= mix(.4, 1., vShell); reflectedLight.directSpecular *= deep * .8; reflectedLight.indirectSpecular *= deep * .6;',
   ],
