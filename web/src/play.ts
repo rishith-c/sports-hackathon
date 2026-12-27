@@ -1,11 +1,11 @@
 import type { FromStage, ToStage } from '../../mobile/src/link';
 import { Session, type SessionState } from './app';
-import { isJump, type JumpClip } from './contract';
+import { type GameSpec, isJump, type JumpClip } from './contract';
 import type { Feel } from './feel';
 import type { AirSample } from './head';
-import { JumpWatcher } from './jump';
+import { JumpWatcher, SIDE_ON } from './jump';
 import type { Lesson, Progress } from './learn';
-import { MOVES } from './moves';
+import { findMove, type Move, MOVES } from './moves';
 import { assess, bestJump, jumpCm } from './screens/stats';
 import type { PoseFrame } from './types';
 
@@ -13,6 +13,8 @@ import type { PoseFrame } from './types';
 const HOLD_MS = 1200, STUCK_MS = 15_000;
 /** Nobody in the picture for this long, and the coach says so. */
 const GONE_MS = 2500;
+/** The session gives up on a player after 600 ms without a body. A busy Mac can stall for longer than that, so a jump game waits this long. */
+const HOLD_ON_MS = 1500, PATIENCE_MS = 500;
 
 export const isActive = (s: SessionState) => s.phase === 'getReady' || s.phase === 'playing' || s.phase === 'rest';
 
@@ -44,6 +46,8 @@ export class Play {
   private now = 0;
   private seenAt = 0;
   private until = Infinity;
+  /** What ask() wants played, for the session to check and take. */
+  private wanted: unknown = null;
 
   constructor(private readonly o: Parts) {}
 
@@ -51,12 +55,24 @@ export class Play {
   open(progress: Progress, lessons?: Lesson[]) {
     this.off?.();
     this.was = null;
-    this.session = new Session({ progress, lessons, save: this.o.save });
+    this.session = new Session({ progress, lessons, save: this.o.save, planGame: async () => this.wanted });
     this.off = this.session.subscribe((s) => this.changed(s));
+  }
+
+  /** A game that is no lesson: a movement the coach described, or a game with other numbers. The session checks it first. */
+  async ask(what: Move | GameSpec) {
+    const move = 'joint' in what ? what : null, known = move && findMove(move.name);
+    // Any name the library knows would start the library's movement: "pistol squat" is not its squat.
+    if (known?.as === 'move' && known.move.name === move!.name) return this.session.goal(move!.name);
+    this.wanted = move ? { canMeasure: true, move, why: '' } : { spec: what, saved: false };
+    await this.session.goal('Your coach made this one for you.');
+    this.wanted = null;
   }
 
   /** Every tracked frame with a body in it. Leave out the frames without one: tick() notices when they stop. */
   body(f: PoseFrame, seen?: number[]) {
+    // Back in time: the session is told he was there. Only it hears that. A jump is measured from real frames alone.
+    if (this.waiting) for (let t = this.seenAt + PATIENCE_MS; f.t - this.seenAt < HOLD_ON_MS && t < f.t; t += PATIENCE_MS) this.session.frame({ ...f, t });
     this.seenAt = f.t;
     this.o.stage({ k: 'pose', f });
     const { phase } = this.session.state;
@@ -71,15 +87,24 @@ export class Play {
     this.o.draw();
   }
 
+  /** Seen from the front there are no knees or arms to measure, and no distance. Better said before the jump. */
+  get facing(): boolean {
+    const { phase } = this.session.state;
+    return (phase === 'getReady' || phase === 'playing') && !this.replay && (this.watcher?.turned ?? 0) > SIDE_ON;
+  }
+
   air(s: AirSample) {
     this.session.head(s);
     this.watcher?.air(s);
   }
 
+  /** A jump game is on, where a short stall costs nothing. A push-up in the middle of a stall could be counted wrong. */
+  private get waiting() { return !!this.watcher && this.session.state.phase === 'playing'; }
+
   /** About ten times a second. */
   tick(now: number) {
     this.now = now;
-    this.session.tick(now);
+    this.session.tick(this.waiting && now - this.seenAt < HOLD_ON_MS ? Math.min(now, this.seenAt + PATIENCE_MS) : now);
     if (this.replay && now >= this.until) this.endReplay();
     if (this.session.state.phase === 'getReady' && !this.replay && now - this.seenAt > GONE_MS) this.o.sound.cantSeeYou();
   }
@@ -92,6 +117,20 @@ export class Play {
     this.until = this.now + HOLD_MS;
     const cm = jumpCm(replay.exercise, replay.rep), reps = 'reps' in s ? s.reps : [];
     if (cm !== null) this.o.sound.measured(Math.round(cm), reps.length > 1 && cm >= (bestJump(replay.exercise, reps) ?? Infinity));
+  }
+
+  /** Shows the last jump one more time. */
+  again() {
+    const clip = this.lastClip();
+    if (clip && !this.replay) { this.show(clip); this.o.draw(); }
+  }
+
+  private show(clip: JumpClip) {
+    this.replay = clip;
+    this.until = this.now + STUCK_MS;
+    // The player stands still for a while first. The replay starts just before the dip.
+    const { frames, rep: { start } } = clip;
+    this.o.stage({ k: 'replay', jump: { ...clip, frames: frames.filter((f) => f.t >= start - 300) } });
   }
 
   /** The last jump that counted in this game. */
@@ -126,11 +165,7 @@ export class Play {
         stage({ k: 'form', v: s.game.form });
         stage({ k: 'rep', good });
         if (s.lastJump) {
-          this.replay = s.lastJump;
-          this.until = this.now + STUCK_MS;
-          // The player stands still for a while first. The replay starts just before the dip.
-          const { frames, rep: { start } } = s.lastJump;
-          stage({ k: 'replay', jump: { ...s.lastJump, frames: frames.filter((f) => f.t >= start - 300) } });
+          this.show(s.lastJump);
           this.o.onJump?.(s.lastJump);
         }
       }

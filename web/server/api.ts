@@ -8,15 +8,20 @@ import { join } from 'node:path';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 import type { CoachNote } from '../src/contract';
 import { askAstra, astraState, check, MEASURED, type AstraState, type Job } from './astra';
+import { readMoments, twin, warmBody } from './body';
 import { cutFilm } from './cut';
+import { listenOn } from './ears';
 import { warmPath, writePath } from './path';
 import { StoppedError, stopAll } from './run';
+import { warmTalk, writeTalk } from './talk';
 
 const MAX_FILM = 20 * 1024 * 1024;
 const MAX_GOAL = 64 * 1024;
 /** From the moment a film or a goal is here, waiting in line included. */
 const NOTE_MS = 50_000;
 const PATH_MS = 60_000;
+const TALK_MS = 30_000;
+const BODY_MS = 10_000;
 /** Films waiting behind the one Astra is looking at. */
 const WAITING = 3;
 const TEMP = 'somatic-coach-';
@@ -120,11 +125,12 @@ export interface Parts {
   state?: () => Promise<AstraState>;
   path?: typeof writePath;
   log?: (text: string) => void;
+  talk?: typeof writeTalk;
 }
 
 /** Answers /api/ and leaves everything else to Vite. */
-export function api({ work = coach, state = astraState, path: write = writePath, log = console.log }: Parts = {}) {
-  const notes = line(WAITING, NOTE_MS), paths = line(WAITING, PATH_MS);
+export function api({ work = coach, state = astraState, path: write = writePath, talk = writeTalk, log = console.log }: Parts = {}) {
+  const notes = line(WAITING, NOTE_MS), paths = line(WAITING, PATH_MS), talks = line(WAITING, TALK_MS), bodies = line(0, BODY_MS);
   let known: { at: number; is: Promise<AstraState> } | null = null;
   const astra = () => { if (!known || Date.now() - known.at > 15_000) known = { at: Date.now(), is: state() }; return known.is; };
 
@@ -162,6 +168,23 @@ export function api({ work = coach, state = astraState, path: write = writePath,
           res.end();
           return log(`Path: ${took()}`);
         }
+        case 'POST /api/talk': {
+          let ask: unknown;
+          try { ask = JSON.parse(String(await readBody(req, MAX_GOAL))); } catch (e) { throw e instanceof SyntaxError ? new No('bad-request') : e; }
+          const say = (o: unknown) => { if (res.destroyed) return; head(200, 'application/x-ndjson'); res.write(`${JSON.stringify(o)}\n`); };
+          const done = await talks.take(gone.signal, (signal) => talk(ask, (words) => say({ say: words }), signal));
+          say({ talk: done });
+          res.end();
+          return log(`Talk: ${took()}, ${done.source}`);
+        }
+        case 'POST /api/body': {
+          const moments = readMoments(req.headers['x-moments']);
+          const film = await readBody(req, MAX_FILM);
+          if (film.length < 1000 || film.toString('latin1', 4, 8) !== 'ftyp') throw new No('bad-request');
+          const body = await bodies.take(gone.signal, (signal) => twin(film, moments, signal));
+          send(200, body);
+          return log(`Body: ${took()}`);
+        }
         default: throw new No('bad-request');
       }
     } catch (e) {
@@ -197,7 +220,10 @@ export function somatic(): Plugin {
     // Vite starts a new server whenever a file of this one is saved.
     server.httpServer?.once('close', () => { clean(); process.off('exit', clean).off('SIGINT', quit).off('SIGHUP', quit); });
     warmPath();
+    warmTalk();
+    void warmBody().catch((e) => console.warn(e.message));
     server.middlewares.use(api());
+    listenOn(server.httpServer);
   };
   // Only this Mac can reach it, and no other page gets to read an answer.
   const own = { host: '127.0.0.1', cors: false };
