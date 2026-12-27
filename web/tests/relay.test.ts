@@ -9,6 +9,7 @@ import { POST as talk } from '../deploy/api/talk';
 import { savedPath } from '../server/goal/saved';
 import { gate, type Parts, relay } from '../server/relay';
 import { type AskState, askSheets } from '../src/coach';
+import { METRICS } from '../src/contract';
 
 const SECRET = 'a'.repeat(64), ADA = '0123456789abcdef', DONE = { say: 'Sit back.', act: null, source: 'astra' as const };
 const servers: Server[] = [], logs: string[] = [];
@@ -58,12 +59,26 @@ it('says nothing about this Mac when the path is a saved one', async () => {
 it('refuses what is too long or cannot be read, and cuts a long goal', async () => {
   let got: any;
   await start({ path: async (a) => { got = a; return savedPath('x'); } });
-  expect((await ask('/path', { goal: 'x'.repeat(5000) })).status).toBe(413);
+  expect((await ask('/path', { goal: 'x'.repeat(13_000) })).status).toBe(413);
+  expect((await ask('/talk', { messages: [{ who: 'player', text: 'x'.repeat(5000) }] })).status).toBe(413);
   for (const bad of ['not json', '{}', '[]', 'null', '{"goal":5}']) expect((await ask('/path', bad)).status, bad).toBe(400);
   for (const bad of ['{}', '{"messages":"x"}', '{"messages":[{"who":"system","text":"x"}]}']) expect((await ask('/talk', bad)).status, bad).toBe(400);
   expect((await ask('/path', undefined, { 'x-somatic-visitor': '1.2.3.4' })).status).toBe(400);
   await ask('/path', { goal: 'y'.repeat(900), other: 1 });
   expect(got).toEqual({ goal: 'y'.repeat(200) });
+});
+
+it('brings the first jumps along with a goal, through both sides', async () => {
+  let got: any;
+  await start({ path: async (a) => { got = a; return savedPath('x'); } });
+  on();
+  // As long as they get: three jumps, every number, and the whole note of Astra.
+  const jump = { cm: 182.4, numbers: Object.fromEntries(METRICS.map((m) => [m, 1234.5678])), note: { ...NOTE, good: 'g'.repeat(200), fix: 'f'.repeat(200), why: 'w'.repeat(200), drill: 'd'.repeat(200), cue: 'c'.repeat(48), seen: 's'.repeat(400) } };
+  const saw = { exercise: 'broadjump', jumps: [jump, jump, jump] }, size = JSON.stringify({ goal: 'jump further', saw }).length;
+  expect(size).toBeGreaterThan(4096);
+  expect(size).toBeLessThan(10_000);
+  expect((await path(page('path', { goal: 'jump further', saw }))).status).toBe(200);
+  expect(got).toEqual({ goal: 'jump further', saw });
 });
 
 it('lets 6 a minute through for one visitor and 60 an hour in all', () => {
@@ -170,7 +185,7 @@ it('drops the oldest words of a long talk instead of refusing it', async () => {
   expect(got.messages.at(-1).text.slice(0, 2)).toBe('7 ');
   expect(got.messages.length).toBeGreaterThan(2);
   expect(got.now).toMatchObject(now);
-  expect((await path(page('path', { goal: 'x'.repeat(5000) }))).status).toBe(413);
+  expect((await path(page('path', { goal: 'x'.repeat(13_000) }))).status).toBe(413);
   expect((await path(page('path', { goal: 'x'.repeat(40_000) }))).status).toBe(413);
 });
 
@@ -220,7 +235,8 @@ it('takes only one to three real JPEGs of a sensible size', async () => {
     [{ ...sheet(), jpeg: '/etc/passwd' }], [{ ...sheet(), jpeg: 'file:///etc/passwd' }], [{ ...sheet(), jpeg: 5 }]]) expect((await looks({ job: JOB, sheets })).status).toBe(400);
   expect((await looks({ job: { exercise: 'yoga' }, sheets: [sheet()] })).status).toBe(400);
   expect((await looks({ job: JOB, sheets: [sheet(jpeg(30000, 30000))] })).status).toBe(413);
-  expect((await looks({ job: JOB, sheets: [sheet(jpeg(1560, 1176, 950_000))] })).status).toBe(413);
+  // Refused before all of it was sent, so the sender can also see the line close.
+  expect((await looks({ job: JOB, sheets: [sheet(jpeg(1560, 1176, 950_000))] }).catch(() => ({ status: 413 }))).status).toBe(413);
   expect((await ask('/look', { job: JOB, sheets: [sheet()] }, { 'x-somatic-relay': 'x' })).status).toBe(404);
   expect(asked).toBe(0);
   on();
