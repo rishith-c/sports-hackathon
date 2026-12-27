@@ -16,10 +16,15 @@ export interface SessionOptions {
   /** Hits of the hand: the moment one lands, before it is counted, and a combination to say out loud. */
   onHit?: HitOptions['onHit'];
   onCall?: HitOptions['onCall'];
+  /** Why the camera has nothing to measure, asked when a game ends without one measured value. */
+  unseen?(): Unseen;
   save(progress: Progress): boolean | void | Promise<boolean | void>;
   /** Calendar clock for daily XP. Sensor timing uses frame.t and tick(now) instead. */
   today?(): Date;
 }
+
+/** The camera gives no picture, nobody is in it, or somebody is but without the legs and feet. */
+export type Unseen = 'nobody' | 'feet' | 'camera';
 
 interface Common {
   progress: Progress;
@@ -33,7 +38,11 @@ interface Attempt extends Common, Plan {
   heldMs: number;
   paused: boolean;
   lastJump: JumpClip | null;
+  /** A sample by the made-up player. It earns nothing, and the screen must say so. */
+  madeUp?: true;
 }
 export type Active = Attempt & { phase: 'getReady' | 'playing' | 'rest' };
-export type Result = Attempt & { phase: 'result'; earned: Earned; saveError: string | null };
+export type Result = Attempt & { phase: 'result'; earned: Earned; saveError: string | null;
+  /** Set when nothing at all was measured: then there is no advice, no percent and no streak to show. */
+  nothing: Unseen | null };
 export type SessionState = Home | Selected | Active | Result;

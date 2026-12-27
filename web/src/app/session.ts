@@ -1,5 +1,5 @@
 import { isHit, METRICS, type GameState, type HeadSample, type JumpClip, type Rep } from '../contract';
-import { currentLesson, finishLesson, finishOwnGoal, LESSONS, newProgress, statusOf, type Progress } from '../learn';
+import { currentLesson, finishLesson, finishOwnGoal, type Lesson, LESSONS, levelOf, newProgress, passOver, statusOf, streakOn, type Progress } from '../learn';
 import { HitCounter } from '../hits';
 import { findMove, MoveCounter, type MoveId } from '../moves';
 import type { PoseFrame } from '../types';
@@ -32,6 +32,8 @@ export class Session {
   private lastFrame = -Infinity;
   private segmentStart = -Infinity;
   private lastAir = -Infinity;
+  /** The whole lesson, while a sample of one try is played. */
+  private whole: Lesson | null = null;
   private cancelPlan?: () => void;
   private saving?: Promise<void>;
 
@@ -125,13 +127,48 @@ export class Session {
   start() {
     const s = this.current;
     if (s.phase !== 'lesson' && s.phase !== 'result') return;
-    const { lesson, move, source, saved, progress } = s;
+    this.play(this.wholeOf(s), s);
+  }
+
+  /** One try by the made-up player: the same game, with one rep. */
+  sample(): boolean {
+    const s = this.current;
+    if (s.phase === 'home') return false;
+    this.whole = this.wholeOf(s);
+    this.play({ ...this.whole, spec: { ...this.whole.spec, sets: 1, repsPerSet: 1 } }, s, true);
+    return true;
+  }
+
+  private wholeOf(s: Exclude<SessionState, Home>) { return 'madeUp' in s && s.madeUp && this.whole ? this.whole : s.lesson; }
+
+  /** Starts this lesson at once, from anywhere, also when it is not the player's next one. */
+  begins(lesson: Lesson) {
+    this.back();
+    this.select(lessonPlan(lesson));
+    this.start();
+  }
+
+  /** On to the next lesson, always. One without a star is left behind, and the next one opens all the same. */
+  next() {
+    const s = this.current;
+    if (s.phase === 'home') return;
+    this.resetTracking();
+    this.engine = null;
+    const { lessons } = this, at = s.source === 'lesson' ? lessons.findIndex(l => l.id === s.lesson.id) : -1;
+    const progress = at < 0 ? s.progress : passOver(s.progress, s.lesson.id), ahead = currentLesson(progress, lessons);
+    const next = (at >= 0 && lessons.slice(at + 1).find(l => !l.optional && statusOf(progress, l.id, lessons) !== 'locked')) || (ahead?.id === s.lesson.id ? null : ahead);
+    this.current = home(progress);
+    if (next) this.choose(next.id); else this.publish(this.current);
+    if (progress !== s.progress) this.persist(progress);
+  }
+
+  private play(lesson: Lesson, { move, source, saved, progress }: Exclude<SessionState, Home>, madeUp?: true) {
     this.engine = this.options.makeGame?.(lesson.spec) ?? new Game(lesson.spec);
     this.lastFrame = -Infinity;
     this.resetTracking();
     this.publish({
       phase: 'getReady', lesson, move, source, saved, progress, message: NO_BODY,
-      game: { ...this.engine.state }, reps: [], lastJump: null, heldMs: 0, paused: false,
+      game: { ...this.engine.state }, reps: [], lastJump: null, heldMs: 0, paused: false, ...(madeUp && { madeUp }),
     });
   }
 
@@ -171,7 +208,7 @@ export class Session {
     if (frame && (!Number.isFinite(frame.t) || frame.t <= this.lastFrame)) return;
     const gap = frame ? frame.t - this.lastFrame : Infinity;
     if (frame) this.lastFrame = frame.t;
-    const reason = issue(frame, s.move, s.phase === 'getReady', framing);
+    const reason = this.wrong(s, frame, s.phase === 'getReady', framing);
     if ((!frame || reason) && s.phase === 'playing' && this.heard(s, frame?.t ?? this.lastAir)) return;
     if (!frame || reason) return this.interrupt(s, reason ?? NO_BODY);
     if (gap > LOST_MS && !(s.phase === 'playing' && this.heard(s, frame.t))) {
@@ -180,7 +217,7 @@ export class Session {
         this.interrupt(s, NO_BODY);
         s = this.current;
         if (s.phase !== 'getReady' || s.paused) return;
-        const wrong = issue(frame, s.move, true, framing);
+        const wrong = this.wrong(s, frame, true, framing);
         if (wrong) return this.interrupt(s, wrong);
       }
     }
@@ -205,6 +242,11 @@ export class Session {
     } else if (s.heldMs !== this.counter.held) {
       this.publish({ ...s, heldMs: this.counter.held });
     }
+  }
+
+  /** Hits are counted from the arms, so they need no legs and no stance: a player can sit at a desk. */
+  private wrong(s: Active, frame: PoseFrame | null, ready: boolean, framing: Framing) {
+    return isHit(s.lesson.spec.exercise) && frame && frame.joints.length >= 99 && !framing.tooClose ? null : issue(frame, s.move, ready, framing);
   }
 
   private begin(s: Active, t: number) {
@@ -299,7 +341,7 @@ export class Session {
     if (!active(s)) return;
     this.resetTracking();
     this.engine = null;
-    this.select({ source: s.source, lesson: s.lesson, move: s.move, saved: s.saved });
+    this.select({ source: s.source, lesson: this.wholeOf(s), move: s.move, saved: s.saved });
   }
 
   back() {
@@ -311,7 +353,7 @@ export class Session {
 
   private finish(s: Active) {
     const today = this.options.today?.() ?? new Date();
-    const settled = s.source === 'lesson'
+    const settled = s.madeUp ? this.shown(s, today) : s.source === 'lesson'
       ? finishLesson(s.progress, s.lesson, s.game, s.reps, today)
       : finishOwnGoal(s.progress, s.lesson.spec, s.game, s.reps, today);
     if (s.source === 'lesson' && (this.path || this.options.lessons) && settled.earned.measured) {
@@ -321,20 +363,31 @@ export class Session {
     }
     this.engine = null;
     this.resetTracking();
-    const result: Result = { ...s, ...settled, phase: 'result', message: null, saveError: null };
+    const nothing = s.madeUp || settled.earned.measured ? null : this.options.unseen?.() ?? 'nobody';
+    const result: Result = { ...s, ...settled, phase: 'result', message: null, saveError: null, nothing };
     this.publish(result);
-    if (settled.earned.measured) this.persist(result);
+    if (settled.progress !== s.progress) this.persist(result.progress, result);
+  }
+
+  /** After a sample: nothing is earned, and the next lesson opens. */
+  private shown(s: Active, today: Date): Pick<Result, 'progress' | 'earned'> {
+    const { lessons } = this, progress = s.source === 'lesson' ? passOver(s.progress, s.lesson.id) : s.progress;
+    const unlocked = lessons.find(l => !l.optional && statusOf(s.progress, l.id, lessons) === 'locked' && statusOf(progress, l.id, lessons) === 'open')?.id ?? null;
+    return { progress, earned: {
+      finished: true, measured: false, quality: null, stars: 0, newBest: false, xp: 0, level: levelOf(progress.xp).level, leveledUp: false,
+      streak: streakOn(progress, today).days, streakGrew: false, dailyGoalReached: false, unlocked,
+    } };
   }
 
   /** Preserve write order when a phone store saves asynchronously. A late failure
    * must not replace a newer screen or replay the settlement. */
-  private persist(result: Result) {
+  private persist(progress: Progress, result?: Result) {
     const failed = () => {
-      if (this.current === result) this.publish({ ...result, message: SAVE_FAILED, saveError: SAVE_FAILED });
+      if (result && this.current === result) this.publish({ ...result, message: SAVE_FAILED, saveError: SAVE_FAILED });
     };
     const write = () => {
       try {
-        const saved = this.options.save(result.progress);
+        const saved = this.options.save(progress);
         if (saved === false) failed();
         if (typeof saved === 'object') return saved.then(ok => { if (ok === false) failed(); }, failed);
       } catch { failed(); }
