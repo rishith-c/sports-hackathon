@@ -12,7 +12,7 @@ import { webFilm, type WebCamera } from './web-camera';
  * Simulation results: a made-up athlete and made-up noise, sent through the page's real path one frame at a time. They show
  * that the code holds together, not how good it is on a person: that needs a tape measure, see docs/results.md.
  */
-const camera = (fps: number): WebCamera => ({ fps, jitter: 0.03, drop: 0.05 });
+const camera = (fps: number): WebCamera => ({ fps, jitter: 0.03, drop: 0.05, strict: true });
 const HEIGHT = 178.5;
 
 function play(kind: Kind, seed: number, c: WebCamera, set: Partial<{ bodyHeightCm: number | null; begin: number }> = {}) {
@@ -95,23 +95,48 @@ describe('JumpWatcher, on made-up jumps through the page\'s own tracking', () =>
     expect(play('highjump', 9, { ...camera(30), turned: 80 }).clips[0].clip.rep).toMatchObject({ lowAngle: null, extendAngle: null, landAngle: null, armSwing: null, heightCm: expect.any(Number) });
   });
 
-  it('says how far the player is turned away, and measures no broad jump beyond 20 degrees', () => {
+  it('says how far the player is turned away, also at the edge of the picture', () => {
     for (const turned of [0, 15, 30, 45]) {
       const d = dice(31), a = new Athlete('broadjump', 0).to(null, 2200), w = new JumpWatcher({ exercise: 'broadjump', bodyHeightCm: HEIGHT });
       expect(w.turned).toBeNull();
       webFilm(a, a.end, { ...camera(30), turned }, d).forEach((f) => w.push(f));
-      expect(Math.abs(w.turned! - turned)).toBeLessThan(6);
+      expect(Math.abs(w.turned! - turned), `turned ${turned}`).toBeLessThan(8);
     }
-    expect(play('broadjump', 11, { ...camera(30), turned: 30 }).clips[0].clip).toMatchObject({ heightError: null, rep: { distanceCm: null, heightCm: null, flightMs: null, takeoffAngle: null } });
+  });
+
+  it.each([0, 10, -10, 20, -20, 30, -30])('measures a broad jump with the camera turned %i degrees, with an error that holds', (turned) => {
+    let inside = 0, measured = 0;
+    const promised: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      const { clips, truth } = play('broadjump', 300 + i, { ...camera(30), turned }), clip = clips[0]?.clip;
+      if (clip?.rep.distanceCm == null) continue;
+      measured++; promised.push(clip.distanceErrorCm!);
+      if (Math.abs(clip.rep.distanceCm - truth.distanceCm) <= clip.distanceErrorCm!) inside++;
+    }
+    if (Math.abs(turned) <= 20) expect(measured).toBeGreaterThanOrEqual(18);
+    expect(inside).toBeGreaterThanOrEqual(Math.floor(measured * 0.95));
+    // Someone who stands side on gets a sharp number, someone turned gets a wide one.
+    if (!turned) expect(spread(promised).typical).toBeLessThan(12); else if (Math.abs(turned) >= 20) expect(Math.min(...promised)).toBeGreaterThan(12);
+  }, 60_000);
+
+  it('gives no broad jump numbers to someone who jumps towards the camera, and still a height for a high jump', () => {
+    for (const turned of [60, -60]) for (const { clip } of play('broadjump', 11, { ...camera(30), turned }).clips) expect(clip).toMatchObject({ heightError: null, distanceErrorCm: null, rep: { distanceCm: null, heightCm: null, flightMs: null, takeoffAngle: null } });
     expect(play('highjump', 11, { ...camera(30), turned: 60 }).clips[0].clip.rep.heightCm).toEqual(expect.any(Number));
   });
 
-  it('gives no distance when the tracker had lost the body just before the jump', () => {
-    const d = dice(8), a = new Athlete('broadjump', 0).to(null, 2200).jump(randomPlan('broadjump', d)).to(null, 1200), t = a.jumps[0].takeoff, w = new JumpWatcher({ exercise: 'broadjump', bodyHeightCm: HEIGHT });
-    w.begin(0);
-    const lost = webFilm(a, a.end, camera(30), d).map((f) => (f.t > t - 1300 && f.t < t - 500 ? { ...f, joints: f.joints.map((v, i) => (i % 3 === 0 ? f.joints[69] + (v - f.joints[69]) * 0.6 : v * 0.6)) } : f));
-    const clip = lost.map((f) => w.push(f)).find((c) => c);
-    expect(clip?.rep.distanceCm).toBeNull();
+  it('promises a wider height error when a high jump is filmed from the front', () => {
+    let inside = 0;
+    for (let i = 0; i < 20; i++) { const { clips, truth } = play('highjump', 500 + i, { ...camera(30), turned: 85 }), { clip } = clips[0]; if (Math.abs(clip.rep.heightCm! - truth.heightCm) <= clip.heightError!) inside++; }
+    expect(inside).toBeGreaterThanOrEqual(19);
+  }, 60_000);
+
+  it('leaves out frames in which the model only guessed a body, and without the picture gives no distance after a loss', () => {
+    const d = dice(8), a = new Athlete('broadjump', 0).to(null, 2200).jump(randomPlan('broadjump', d)).to(null, 1200), t = a.jumps[0], film = webFilm(a, a.end, camera(30), d);
+    const lost = film.map((f) => (f.t > t.takeoff - 1300 && f.t < t.takeoff - 500 ? { ...f, joints: f.joints.map((v, i) => (i % 3 === 0 ? f.joints[69] + (v - f.joints[69]) * 0.6 : v * 0.6)), picture: f.picture!.map((v, i) => (i % 3 === 2 ? 0.2 : v * 0.6)) } : f));
+    const run = (frames: PoseFrame[]) => { const w = new JumpWatcher({ exercise: 'broadjump', bodyHeightCm: HEIGHT }); w.begin(0); return frames.map((f) => w.push(f)).find((c) => c); };
+    const clip = run(lost)!;
+    expect(Math.abs(clip.rep.distanceCm! - truthOf(a, t).distanceCm)).toBeLessThanOrEqual(clip.distanceErrorCm!);
+    expect(run(lost.map(({ picture: _, ...f }) => f))?.rep.distanceCm ?? null).toBeNull();
   });
 
   it.each(Object.keys(NOT_JUMPS).filter((k) => k !== 'picking up the phone'))('does not take %s for a jump', (what) => {

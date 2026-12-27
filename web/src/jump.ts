@@ -10,8 +10,8 @@ import { J, sideJoints, type PoseFrame, type Side } from './types';
 const G = 9.81, DEG = 180 / Math.PI;
 
 /**
- * How far a player may be turned away from straight side on for a broad jump, in degrees. In made-up jumps the distance comes
- * out 8 cm short at 15 degrees and 33 cm at 30. Real side-on films read 7 to 10 degrees.
+ * How far a player should be turned away from straight side on for a broad jump, in degrees. Up to here the advice to turn stays
+ * away. Frames without picture points are only measured up to here: made-up jumps come out 8 cm short at 15 degrees and 33 cm at 30.
  */
 export const SIDE_ON = 20;
 /** Shorter than this in the air is a hop or a step, not a jump. 240 ms is 7 cm. */
@@ -37,7 +37,7 @@ export interface JumpInput {
   side?: Side | null;
   /** 0 means towards or away from the camera. Knees and arms cannot be measured from there, so they stay null. */
   facing?: 1 | -1 | 0;
-  /** Degrees away from straight side on. A broad jump is only measured up to SIDE_ON. */
+  /** Degrees away from straight side on. Only used for frames without picture points. */
   turned?: number;
   /** From a fast film. When it is missing it is worked out from the frames, with a bigger error. */
   contact?: Contact | null;
@@ -334,21 +334,24 @@ export function measureJump(input: JumpInput): JumpClip | null {
   const from = stood('ankle', takeoff - 700, takeoff - 130), onto = stood('ankle', land + 70, land + 420);
   const travel: V | null = from && onto ? [onto[0] - from[0], 0, onto[2] - from[2]] : null, gone = travel ? Math.hypot(...travel) : 0;
 
-  const aside = input.facing !== 0;
-  // A broad jump at an angle to the picture looks shorter than it is, and one towards or away from the camera moves
-  // the floor under the feet, which looks like an early landing: a real one came out 106 ms short. So there is no height or distance.
-  const askew = far && (!aside || (input.turned ?? 0) > SIDE_ON);
+  const aside = input.facing !== 0, seenIn = far ? pictureJump(frames, shown, land) : null;
+  // One towards or away from the camera moves the floor under the feet, which looks like an early landing: a real one came
+  // out 106 ms short. So there is no height or distance. Without the picture nothing can put a turned jump right.
+  const askew = far && (seenIn ? seenIn.turned > TOO_FAR_TURNED : !aside || (input.turned ?? 0) > SIDE_ON);
   let takeoffAngle: number | null = null;
   if (far && !askew && travel && gone > 0.3 && flying.length >= 4) {
-    const along = flying.map((i) => dot(hips[i], travel) / gone), ts = flying.map((i) => (k.t[i] - takeoff) / 1000);
+    // In the picture where there is one, for the same reason as the distance.
+    const metres = seenIn ? (stature ?? 1.75) / seenIn.size : 0, way = Math.sign(travel[0]) / Math.cos((seenIn?.turned ?? 0) / DEG);
+    const spot = (i: number, c: number) => ((pic(frames[i], J.leftHip, c) + pic(frames[i], J.rightHip, c)) / 2) * metres;
+    const along = flying.map((i) => (seenIn ? spot(i, 0) * way : dot(hips[i], travel) / gone)), up = flying.map((i) => (seenIn ? -spot(i, 1) : hips[i][1])), ts = flying.map((i) => (k.t[i] - takeoff) / 1000);
     const mt = ts.reduce((a, b) => a + b, 0) / ts.length, ma = along.reduce((a, b) => a + b, 0) / along.length;
     const vx = ts.reduce((s, t, i) => s + (t - mt) * (along[i] - ma), 0) / ts.reduce((s, t) => s + (t - mt) ** 2, 0);
     // Free fall is known, so only the start speed is left to find. That is far steadier than fitting both.
-    const ys = flying.map((i, n) => hips[i][1] + (G / 2) * ts[n] ** 2), my = ys.reduce((a, b) => a + b, 0) / ys.length;
+    const ys = up.map((y, n) => y + (G / 2) * ts[n] ** 2), my = ys.reduce((a, b) => a + b, 0) / ys.length;
     const vy = ts.reduce((s, t, i) => s + (t - mt) * (ys[i] - my), 0) / ts.reduce((s, t) => s + (t - mt) ** 2, 0);
     if (vx > 0.3) takeoffAngle = to1(Math.atan2(vy, vx) * DEG);
   }
-  const distance = far && !askew && sized && travel && stature && !wasLost(frames, side, takeoff) ? gone * 100 - (TOE_AHEAD + HEEL_BEHIND) * stature * 100 : null;
+  const distance = askew ? null : seenIn ? stature && seenIn.length * stature * 100 : far && !frames[0].picture && sized && travel && stature && !wasLost(frames, side, takeoff) ? gone * 100 - (TOE_AHEAD + HEEL_BEHIND) * stature * 100 : null;
 
   const swing = whole && aside ? armSwing(k, start - 150, takeoff - 40, dip.at, travel && gone > 0.3 ? travel : input.facing ? [input.facing, 0, 0] : null) : null;
   const felt = air.length ? airFlight(air, takeoff - 500, land + 700) : null;
@@ -363,7 +366,79 @@ export function measureJump(input: JumpInput): JumpClip | null {
     heightCm: askew ? null : to1(heightFor(flightMs)), distanceCm: distance !== null && distance > 20 ? Math.round(distance) : null, flightMs: askew ? null : Math.round(flightMs),
     extendAngle: aside ? Math.round(straight) : null, armSwing: swing, takeoffAngle, landAngle: landed && aside ? Math.round(caught.v) : null, impact: impact === null ? null : to1(impact),
   };
-  return { exercise, rep, frames, takeoff, top, land, heightError: askew ? null : to1(Math.max(0.3, heightOff(flightMs, contact.offMs))), video: input.video ?? null };
+  return { exercise, rep, frames, takeoff, top, land, heightError: askew ? null : to1(Math.max(0.3, heightOff(flightMs, contact.offMs + (far ? TURN_MS * (seenIn?.turned ?? 0) : TURN_MS_UP * (input.turned ?? 0))))), distanceErrorCm: rep.distanceCm != null && seenIn && stature ? Math.ceil(seenIn.off * stature * 100) : null, video: input.video ?? null };
+}
+
+// How far, in the picture
+
+/**
+ * Half the width of a 16:9 picture and how strongly its lens magnifies, both in picture heights: a phone or a laptop camera
+ * sees about 65 degrees across. Only the angle rests on this, and a small change of size between take-off and landing.
+ */
+const CENTRE = 8 / 9, LENS = 1.4;
+/** The camera stands about half a player's height above the floor. That says how far away a foot is that shows lower or higher. */
+const CAMERA_UP = 0.55;
+/**
+ * Ears above toes for someone who stands, as a share of the height they would type in. In the films the points give 0.906 of
+ * the height from sole to hair, and shoes and hair add 2% to a barefoot height.
+ */
+const EARS_OVER_TOES = 0.924;
+/** Shoulder to ankle in the picture during a jump, as the same kind of share. Over the bend, the stretch and the flight. */
+const LIMBS = 0.8;
+/** The model puts its toe and heel points inside the shoe. Together that is this share of the height, by hand on two filmed jumps. */
+const IN_SHOE = 0.048;
+/**
+ * A floor that moves in the picture, or feet that point at the camera, blur the moments of take-off and landing: by this many
+ * milliseconds for each degree of turn, for a broad jump and for a high jump. From made-up jumps.
+ */
+const TURN_MS = 1.6, TURN_MS_UP = 0.6;
+/** Turned further than this a broad jump gets no number, only the advice to turn side on. */
+const TOO_FAR_TURNED = 40;
+
+const pic = (f: PoseFrame, i: number, c = 0) => f.picture![i * 3 + c];
+/** The same limit as in pose.ts: the model also puts bodies on trees, and then it does not see the legs. */
+export function legSeen(f: PoseFrame): boolean {
+  if (!f.picture) return true;
+  const leg = (s: Side) => { const j = sideJoints(s); return pic(f, j.knee, 2) + pic(f, j.ankle, 2); };
+  return Math.max(leg('left'), leg('right')) >= 1;
+}
+
+/**
+ * The length of a jump from toe to heel, measured in the picture with the player as the ruler, all in body heights. The model's
+ * own metres are no use for this: it judges a turned body by the camera's line of sight, so a player at the edge of a wide
+ * picture reads as turned up to 30 degrees while jumping exactly across it. Where the feet stand in the picture shows the real way.
+ */
+export function pictureJump(all: PoseFrame[], takeoff: number, land: number): { length: number; off: number; turned: number; size: number } | null {
+  const frames = all.filter((f) => f.picture && legSeen(f)), feet = [[J.leftHeel, J.leftFoot], [J.rightHeel, J.rightFoot]] as const;
+  const during = (from: number, to: number) => frames.filter((f) => f.t >= from && f.t <= to), push = during(takeoff - 260, takeoff - 20), touch = during(land + 30, land + 170), stand = during(land + 60, land + 400);
+  if (push.length < 2 || touch.length < 2 || stand.length < 2) return null;
+  const at = (some: PoseFrame[], i: number, c = 0) => middle(some.map((f) => pic(f, i, c))), toes = (some: PoseFrame[]) => (at(some, J.leftFoot, 1) + at(some, J.rightFoot, 1)) / 2;
+  const y0 = toes(push), y1 = toes(stand);
+
+  // Standing straight at the place of the take-off is the best ruler.
+  const tall = frames.filter((f) => f.t < takeoff - 150 && (['left', 'right'] as const).every((s) => {
+    const j = sideJoints(s), [h, k, a] = [j.hip, j.knee, j.ankle].map((i) => [pic(f, i), pic(f, i, 1), 0] as V);
+    return between(minus(h, k), minus(a, k)) > 160;
+  }) && Math.abs((pic(f, J.leftFoot, 1) + pic(f, J.rightFoot, 1)) / 2 - y0) < 0.03).map((f) => (pic(f, J.leftFoot, 1) + pic(f, J.rightFoot, 1) - pic(f, J.leftEar, 1) - pic(f, J.rightEar, 1)) / 2);
+  const limbs = (some: PoseFrame[]) => some.map((f) => Math.max(...(['left', 'right'] as const).map((s) => {
+    const j = sideJoints(s), p = [j.shoulder, j.hip, j.knee, j.ankle];
+    return p.slice(1).reduce((sum, i, n) => sum + Math.hypot(pic(f, i) - pic(f, p[n]), pic(f, i, 1) - pic(f, p[n], 1)), 0);
+  }))).sort((a, b) => a - b), long = limbs(during(takeoff - 700, land + 60));
+  const stood = tall.length >= 4, size = stood ? middle(tall) / EARS_OVER_TOES : long[Math.floor(long.length * 0.7)] / LIMBS;
+  if (!(size > 0.12)) return null;
+
+  // How much nearer the player landed shows twice. A foot further down in the picture is nearer, which is sharp for a small
+  // change, but by how much depends on the height and tilt of the camera. And the bent body looks bigger, which is rougher.
+  const lower = (y1 - y0) / (CAMERA_UP * size), bent = limbs(during(takeoff - 380, takeoff - 100)), bigger = bent.length ? middle(limbs(stand)) / middle(bent) - 1 : 0;
+  const w1 = 1 / (0.012 + 0.5 * Math.abs(lower)) ** 2, w2 = bent.length ? 1 / 0.04 ** 2 : 0, loose = 1 / Math.sqrt(w1 + w2);
+  const grown = Math.min(1.6, Math.max(0.6, 1 + (lower * w1 + bigger * w2) / (w1 + w2))), away = LENS / size;
+
+  const ahead = feet.map(([heel, toe]) => (at(touch, heel) - CENTRE) / (size * grown) - (at(push, toe) - CENTRE) / size);
+  const side = (ahead[0] + ahead[1]) / 2, deep = away * (1 / grown - 1), whole = Math.hypot(side, deep), length = whole - IN_SHOE;
+  const turned = Math.atan2(Math.abs(deep), Math.abs(side)) * DEG;
+  const landed = (at(touch, J.leftHeel) + at(touch, J.rightHeel)) / 2 - CENTRE, slip = Math.abs(side * (landed / size) + deep * away) / whole / grown ** 2;
+  const off = Math.hypot((stood ? 0.04 : 0.08) * length, 0.02, Math.abs(ahead[0] - ahead[1]) / 4, 2 * loose * slip, 0.0035 * turned * length);
+  return { length, off, turned, size };
 }
 
 /** Shoulder to hip to knee to ankle, as a share of body height (Winter's tables). */
@@ -400,7 +475,9 @@ export function bodyScale(frames: PoseFrame[], side: Side | null, stature: numbe
  * from the camera. From the depth of shoulders and hips, for trackers that report every joint.
  */
 export function viewOf(frames: PoseFrame[]): { side: Side; facing: 1 | -1 | 0; turned: number } {
-  const x = (f: PoseFrame, i: number, c = 0) => f.joints[i * 3 + c], mid = (f: (f: PoseFrame) => number) => middle(frames.map(f));
+  // The model sees the body along the camera's line of sight. Turned back by that angle, side on means along the picture.
+  const sight = frames.map((f) => (f.picture ? Math.atan(((pic(f, J.leftHip) + pic(f, J.rightHip)) / 2 - CENTRE) / LENS) : 0)), lines = new Map(frames.map((f, i) => [f, [Math.cos(sight[i]), Math.sin(sight[i])]]));
+  const x = (f: PoseFrame, i: number, c = 0) => { const [cos, sin] = lines.get(f)!, a = f.joints[i * 3], b = f.joints[i * 3 + 2]; return c ? a * sin + b * cos : a * cos - b * sin; }, mid = (f: (f: PoseFrame) => number) => middle(frames.map(f));
   const across = mid((f) => Math.abs(x(f, J.leftShoulder) - x(f, J.rightShoulder)) + Math.abs(x(f, J.leftHip) - x(f, J.rightHip)));
   const nearer = mid((f) => x(f, J.leftShoulder, 2) - x(f, J.rightShoulder, 2) + x(f, J.leftHip, 2) - x(f, J.rightHip, 2));
   // Seen from the right side the player faces right, unless the picture is a mirror. The feet settle it.
@@ -444,7 +521,7 @@ export class JumpFinder {
   private lookAt = -Infinity;
 
   push(f: PoseFrame, seen?: number[]): (Contact & { frames: PoseFrame[]; seen?: number[][] }) | null {
-    if (this.frames.length && f.t <= this.frames[this.frames.length - 1].t) return null;
+    if ((this.frames.length && f.t <= this.frames[this.frames.length - 1].t) || !legSeen(f)) return null;
     // A long gap means the old frames cannot be joined to the new ones.
     if (this.frames.length && f.t - this.frames[this.frames.length - 1].t > 400) { this.frames = []; this.seen = null; }
     this.frames.push(f);
@@ -466,7 +543,9 @@ export class JumpFinder {
     if (f.t < c.land + 450) { this.lookAt = c.land + 450; return null; }
     // A real jump starts with a dip. When the hips hardly rose, it must be a clear one: walking lifts a foot too.
     const dip = Math.min(...hips.filter((_, i) => rough.t[i] > c.takeoff - 800 && rough.t[i] < c.takeoff - 60));
-    if (!(dip < standing - (hips[peak] > standing + 0.09 ? 0.06 : 0.09))) return null;
+    // Someone the camera found only just before the jump was never seen standing. Then the feet must land somewhere else.
+    const met = rough.t[0] < at - 750, way = (from: number, to: number) => middle(rough.path('ankle').filter((_, i) => rough.t[i] > from && rough.t[i] < to).map((p) => p[0]));
+    if (met ? !(dip < standing - (hips[peak] > standing + 0.09 ? 0.06 : 0.09)) : !(Math.abs(way(c.land + 60, c.land + 400) - way(c.takeoff - 300, c.takeoff - 30)) > 0.8)) return null;
     this.quietUntil = f.t + 700;
     return { ...c, frames, seen: seenGood };
   }
@@ -486,7 +565,7 @@ const TAKEOFF_LATE_MS = 27;
  * What can still be off at either end, with the share the frame rate adds. Set so that 95 of 100 made-up jumps stay inside it.
  * They and the real ones disagree by about 20 ms on the correction above, and this covers both.
  */
-const LEFT_MS = 20, FRAME_SHARE = 0.37;
+const LEFT_MS = 24, FRAME_SHARE = 0.37;
 /** A hop to the start line is shorter than this. 280 ms is 9.6 cm. */
 const SHORTEST_MS = 280;
 /** The landing is over by then: the knees have reached their lowest point. */
