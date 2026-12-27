@@ -26,6 +26,8 @@ export class Game implements GameEngine {
         met++;
       } else cue ??= rule.cue;
     }
+    // A push-up is also judged by how it was done. From the front no rule of the lesson can be measured, and that alone decides.
+    if (rep.flaw !== undefined) { seen++; if (rep.flaw === null) met++; else cue ??= rep.flaw; }
     const count = s.rep + 1;
     const phase = count < this.spec.repsPerSet ? 'playing' : s.set < this.spec.sets ? 'rest' : 'done';
     if (phase === 'rest') this.restUntil = rep.end + 1000 * this.spec.restSeconds;
