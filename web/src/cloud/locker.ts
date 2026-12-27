@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { COLD } from '../stage';
 import { J, type PoseFrame } from '../types';
 import { LIGHTS, type Avatar } from './avatar';
-import { signal } from './finish';
+import { Figure } from './figure';
+import { finish, reflections, signal } from './finish';
 import { Contact } from './ground';
 import type { Cast, Shot, View } from './scene';
 
@@ -127,10 +129,10 @@ export const ACTS = {
     heelL: [[0, 0], [1.45, 0], [1.72, 30], [2.05, 26], [2.35, 0], [2.6, 0], [2.77, 25], [2.96, 0], [3.0, 0], [3.17, 20], [3.36, 0]], toeL: [[0, 0], [1.45, 0], [1.74, -16], [2.05, 24], [2.35, 0]],
     ...both('out', [[0, 0], [0.5, 9], [2.3, 9], [3.2, 5], [3.8, 0]]), ...both('swing', [[0, 0], [0.5, -10], [2.3, -9], [2.9, 4], [3.6, 0]]), ...both('bend', [[0, 0], [0.5, 12], [2.4, 10], [3.0, 26], [3.7, 0]]), drop: [[0, 0], [0.45, 0.014], [2.2, 0.014], [2.6, 0.03], [2.77, 0], [2.98, 0.02], [3.17, 0], [3.4, 0.016], [3.8, 0]],
   } },
-  /** Looks down at the chest and lays a hand on it. */
-  chest: { len: 2.7, hold: 1, keys: {
-    own: [[0, 0], [0.2, 1], [1.7, 1], [2.4, 0]], headPitch: [[0, 0], [0.4, 33], [1.45, 30], [2.0, -6], [2.5, 0]], lean: [[0, 0], [0.45, -4], [1.4, -5], [2.0, -4], [2.6, 0]], ...both('roll', [[0, 0], [0.5, -0.02], [1.9, -0.018], [2.5, 0]]),
-    swingL: [[0, 0], [0.5, 28], [1.4, 27], [2.1, -4], [2.5, 0]], outL: [[0, 0], [0.5, 24], [1.4, 24], [2.1, 3], [2.5, 0]], turnL: [[0, 0], [0.5, 43], [1.4, 43], [2.0, 0]], bendL: [[0, 0], [0.5, 114], [0.7, 107], [0.86, 116], [1.4, 114], [2.1, -4], [2.5, 0]], palmL: [[0, 0], [0.5, 59], [1.4, 59], [2, 0]],
+  /** Looks down at the number, then pulls the shoulders back to show it. */
+  chest: { len: 2.6, hold: 0.75, keys: {
+    own: [[0, 0], [0.18, 1], [0.9, 1], [1.5, 0.4], [2.3, 0]], headPitch: [[0, 0], [0.38, 30], [0.85, 28], [1.35, -9], [1.8, -7], [2.4, 0]], headRoll: [[0, 0], [0.4, 5], [0.85, 4], [1.3, 0]], lean: [[0, 0], [0.4, 3], [1.3, -7], [1.8, -6], [2.5, 0]],
+    ...both('roll', [[0, 0], [0.4, 0.008], [1.25, -0.036], [1.8, -0.03], [2.5, 0]], 0.04), ...both('shrug', [[0, 0], [0.95, 0.016], [1.35, -0.004], [2.3, 0]], 0.04), ...both('out', [[0, 0], [0.4, 5], [1.3, 16], [1.8, 13], [2.5, 0]], 0.05), ...both('swing', [[0, 0], [0.4, 4], [1.3, -15], [1.8, -12], [2.5, 0]], 0.05), ...both('bend', [[0, 0], [0.4, 8], [1.3, 26], [1.8, 22], [2.5, 0]], 0.05),
   } },
   /** All new: arms open, looks itself over, then bounces on its toes. */
   whole: { len: 3.6, hold: 0.9, keys: {
@@ -168,35 +170,49 @@ export class Turntable {
   }
 }
 
-const TALL = 0.11, WIDE = 0.78;
+const TALL = 0.1, WIDE = 0.68, RING = 0.652;
+/** Where the platform stands, and the side the camera looks from. */
+export const SPOT = { x: 4.3, z: 0, yaw: 0.44 };
 /** Where the camera goes for each part, above the platform, and how far the athlete turns away from it. */
 export const FRAMING: Record<'all' | 'head' | 'feet' | 'chest', { y: number; tall: number; wide: number; rise: number; face: number }> = {
-  all: { y: 0.84, tall: 2.32, wide: 1.5, rise: 0.07, face: 0.42 }, head: { y: 1.52, tall: 0.78, wide: 0.7, rise: 0.02, face: 0.5 },
-  feet: { y: 0.16, tall: 0.86, wide: 0.95, rise: 0.24, face: 0.72 }, chest: { y: 1.2, tall: 1.12, wide: 0.9, rise: 0.05, face: 0.12 },
+  all: { y: 0.8, tall: 2.24, wide: 1.3, rise: 0.06, face: 0.42 }, head: { y: 1.55, tall: 0.68, wide: 0.6, rise: 0.02, face: 0.5 },
+  feet: { y: 0.15, tall: 0.8, wide: 0.85, rise: 0.22, face: 0.8 }, chest: { y: 1.27, tall: 0.98, wide: 0.8, rise: 0.04, face: 0.14 },
 };
 export const placeOf = (p: AvatarPart | null): keyof typeof FRAMING => (p === 'visor' || p === 'head' || p === 'light' ? 'head' : p === 'shoes' ? 'feet' : p === 'number' ? 'chest' : 'all');
+
+/** Flat light: a fine line at a distance from the middle and the soft glow round it. The line is never thinner than a dot, so it never breaks up. */
+const LINE = `uniform vec3 color; uniform float power; varying vec2 at;
+  void main() { float r = length(at), d = abs(r - RING), w = max(.0021, fwidth(r)), core = exp(-d * d / (w * w)) * min(1., .0021 / w * 1.6);
+    vec3 c = mix(color, vec3(1.), .55) * core * 2.7 + color * (FLAT); gl_FragColor = vec4(c * power, 1.); }`;
 
 function platform() {
   const g = new THREE.Group(), glow = { color: { value: new THREE.Color('#fff') }, power: { value: 1 } }, made: { dispose(): void }[] = [];
   const add = (geo: THREE.BufferGeometry, m: THREE.Material, y = 0) => { const o = new THREE.Mesh(geo, m); o.position.y = y; g.add(o); made.push(geo, m); return o; };
   // Dark satin top with fine lines cut in, like a dial, so a turn can be seen.
   const c = document.createElement('canvas'), n = c.width = c.height = 2048, x = c.getContext('2d')!;
-  x.fillStyle = '#26272b'; x.fillRect(0, 0, n, n); x.translate(n / 2, n / 2);
-  for (let r = 30; r < n / 2; r += 3) { x.strokeStyle = `rgb(${r % 2 ? '255 255 255' : '0 0 0'} / ${0.03 + 0.05 * Math.abs(Math.sin(r * 12.9))})`; x.lineWidth = 1.5; x.beginPath(); x.arc(0, 0, r, 0, 7); x.stroke(); }
-  for (let i = 0; i < 120; i++) { const long = i % 10 === 0; x.save(); x.rotate((i / 120) * Math.PI * 2); x.fillStyle = long ? '#cebfad' : 'rgb(206 191 173 / .5)'; x.fillRect(n * 0.437, long ? -3 : -1.6, n * (long ? 0.034 : 0.018), long ? 6 : 3.2); x.restore(); }
+  x.fillStyle = '#0d0e10'; x.fillRect(0, 0, n, n); x.translate(n / 2, n / 2);
+  for (let i = 0; i < 120; i++) { const long = i % 10 === 0; x.save(); x.rotate((i / 120) * Math.PI * 2); x.fillStyle = long ? '#cebfad' : 'rgb(206 191 173 / .42)'; x.fillRect(n * 0.425, long ? -2.6 : -1.5, n * (long ? 0.03 : 0.016), long ? 5.2 : 3); x.restore(); }
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; made.push(map);
-  const top = add(new THREE.CircleGeometry(WIDE - 0.012, 160).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map, roughness: 0.42, metalness: 0.75, envMapIntensity: 0.55 }), TALL); top.receiveShadow = true;
-  const steel = new THREE.MeshStandardMaterial({ color: '#cebfad', roughness: 0.28, metalness: 1 }), dark = new THREE.MeshStandardMaterial({ color: '#131417', roughness: 0.5, metalness: 0.4, envMapIntensity: 0.7 });
+  const top = add(new THREE.CircleGeometry(WIDE - 0.008, 160).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map, roughness: 0.82, metalness: 0, envMapIntensity: 0.22 }), TALL); top.receiveShadow = true;
+  const steel = new THREE.MeshStandardMaterial({ color: '#cebfad', roughness: 0.3, metalness: 1 }), dark = new THREE.MeshStandardMaterial({ color: '#101114', roughness: 0.42, metalness: 0.5, envMapIntensity: 0.6 });
   const lathe = (p: [number, number][]) => new THREE.LatheGeometry(p.map(([a, b]) => new THREE.Vector2(a, b)), 200);
-  add(lathe([[WIDE, TALL - 0.009], [WIDE - 0.001, TALL - 0.003], [WIDE - 0.005, TALL], [WIDE - 0.013, TALL + 0.0002]]), steel);
-  const side = add(lathe([[WIDE - 0.05, 0.001], [WIDE - 0.05, 0.026], [WIDE - 0.004, 0.034], [WIDE, 0.04], [WIDE, TALL - 0.009]]), dark); side.castShadow = true;
-  const line = add(new THREE.TorusGeometry(WIDE - 0.045, 0.005, 12, 240).rotateX(Math.PI / 2), new THREE.ShaderMaterial({ uniforms: glow, vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: 'uniform vec3 color; uniform float power; void main() { gl_FragColor = vec4(mix(color, vec3(1.), .35) * 4.2 * power, 1.); }' }), 0.018);
-  line.castShadow = false;
-  // Its light on the floor.
-  const spill = add(new THREE.PlaneGeometry(4, 4).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'varying vec2 at; void main() { at = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `uniform vec3 color; uniform float power; varying vec2 at; void main() { float d = max(0., length(at) - ${(WIDE - 0.045).toFixed(3)}); gl_FragColor = vec4(color * power * (.5 * exp(-d * 26.) + .085 * exp(-d * 5.)) * smoothstep(1.2, .7, d), 1.); }` }), 0.008);
-  spill.renderOrder = 2;
+  add(lathe([[WIDE, TALL - 0.008], [WIDE - 0.001, TALL - 0.003], [WIDE - 0.004, TALL], [WIDE - 0.009, TALL + 0.0002]]), steel);
+  const side = add(lathe([[WIDE - 0.045, 0.001], [WIDE - 0.045, 0.022], [WIDE - 0.004, 0.03], [WIDE, 0.036], [WIDE, TALL - 0.008]]), dark); side.castShadow = true;
+  const light = (size: number, y: number, flat: string, ring: number) => {
+    const o = add(new THREE.CircleGeometry(size, 96).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'varying vec2 at; void main() { at = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: LINE.replace('FLAT', flat).replace('RING', ring.toFixed(4)) }), y);
+    o.renderOrder = 2; return o;
+  };
+  // The ring let into the top, its shine on the dark top, and its light on the floor all round.
+  light(WIDE - 0.006, TALL + 0.0012, '.16 * exp(-d * 38.) + .05 * exp(-d * 7.)', RING);
+  light(1.95, 0.0075, '(.2 * exp(-d * 15.) + .05 * exp(-d * 4.)) * step(WIDE1, r) * smoothstep(1.95, 1.2, r)'.replace('WIDE1', (WIDE - 0.046).toFixed(3)), WIDE - 0.03);
   return { group: g, glow, dispose: () => { for (const d of made) d.dispose(); } };
+}
+
+/** Takes light away behind the athlete, so the room falls back and the metal stands out. */
+function shade() {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(14, 6.4).translate(0, 3.2, 0), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'varying vec2 at; void main() { at = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: 'varying vec2 at; void main() { gl_FragColor = vec4(.004, .0045, .006, .56 * smoothstep(0., 1.2, at.y) * smoothstep(7., 4., abs(at.x))); }' }));
+  m.renderOrder = 1; return m;
 }
 
 /** A value that follows another one with weight and no overshoot. */
@@ -209,6 +225,9 @@ export class Locker implements View {
   private table = new Turntable();
   private stand: ReturnType<typeof platform> | null = null;
   private contact: Contact | null = null;
+  private dim: THREE.Mesh | null = null;
+  private lamp = new THREE.PointLight('#fff', 0, 1.6, 1.6);
+  private lights: [THREE.Light, number][] = [];
   private off: (() => void)[] = [];
   private time = 0;
   private act: { name: ActName; t: number } | null = null;
@@ -218,14 +237,14 @@ export class Locker implements View {
   private weight = new Glide(0); private weightTo = 1; private weightAt = 3; private restAt = 9;
   private look = { yaw: new Glide(0), pitch: new Glide(0) };
   private sag = { x: 0, v: 0 }; private lag = { x: 0, v: 0 };
-  private cam = { y: new Glide(1), tall: new Glide(3), wide: new Glide(1.5), rise: new Glide(0.2), yaw: new Glide(YAW - 0.5) };
+  private cam = { y: new Glide(1), tall: new Glide(3), wide: new Glide(1.5), rise: new Glide(0.2), yaw: new Glide(SPOT.yaw - 0.5) };
   private zoom = 1; private reach = 0; private tip = 0; private pulse = 0; private blinkAt = 2;
 
   /** The part being changed. The camera glides there. */
   focus(part: AvatarPart | null) {
     if (part === this.part) return;
     const moved = placeOf(part) !== placeOf(this.part); this.part = part;
-    if (moved) { this.zoom = 1; this.reach = 0; this.tip = 0; this.table.to(this.home(), 0, 2.6); }
+    if (moved) { this.zoom = 1; this.reach = 0; this.tip = 0; this.table.to(this.home(), 0, 3.4); }
   }
   /** The look that is on now. When it changed, the athlete reacts. */
   wear(a: Avatar) {
@@ -246,7 +265,7 @@ export class Locker implements View {
   }
 
   /** The angle that shows the current part best. */
-  private home() { return YAW - Math.PI / 2 - FRAMING[placeOf(this.part)].face; }
+  private home() { return SPOT.yaw - Math.PI / 2 - FRAMING[placeOf(this.part)].face; }
   private acting(): Body {
     const b = Object.fromEntries(CHANNELS.map((c) => [c, 0])) as Body;
     if (this.act) for (const [c, k] of Object.entries(ACTS[this.act.name].keys)) b[c as Channel] = through(k as Keys, this.act.t);
@@ -254,8 +273,12 @@ export class Locker implements View {
   }
 
   enter(c: Cast) {
-    this.stand = platform(); this.contact = new Contact(); this.contact.mesh.position.set(0, TALL + 0.002, 0); this.contact.mesh.scale.set(0.135, 1, 0.216);
-    c.scene.add(this.stand.group, this.contact.mesh);
+    this.stand = platform(); this.contact = new Contact(); this.contact.mesh.position.set(SPOT.x, TALL + 0.0006, SPOT.z); this.contact.mesh.scale.set(0.115, 1, 0.184);
+    this.stand.group.position.set(SPOT.x, 0, SPOT.z); this.dim = shade();
+    c.scene.add(this.stand.group, this.contact.mesh, this.dim, this.lamp);
+    // The stage's own lamps, set for a portrait: less from the front, more from behind and the side.
+    this.lights = c.scene.children.filter((o): o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight).map((l) => [l, l.intensity]);
+    this.lights.forEach(([l], i) => { l.intensity = PORTRAIT[i] ?? l.intensity; });
     this.table = new Turntable(); this.table.angle = this.home() - 0.9; this.table.to(this.home(), 0, 1.7);
     this.act = null; this.left.clear(); this.time = 0; this.restAt = 9; this.weightAt = 3;
     const h = c.host, on = <K extends keyof HTMLElementEventMap>(k: K, f: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => { h.addEventListener(k, f, o); this.off.push(() => h.removeEventListener(k, f, o)); };
@@ -278,26 +301,31 @@ export class Locker implements View {
   leave(c: Cast) {
     for (const f of this.off.splice(0)) f();
     if (this.stand) { c.scene.remove(this.stand.group); this.stand.dispose(); } if (this.contact) { c.scene.remove(this.contact.mesh); this.contact.mesh.geometry.dispose(); (this.contact.mesh.material as THREE.Material).dispose(); }
-    this.stand = this.contact = null; signal.talk.value = 0;
+    if (this.dim) { c.scene.remove(this.dim, this.lamp); this.dim.geometry.dispose(); (this.dim.material as THREE.Material).dispose(); }
+    for (const [l, i] of this.lights) l.intensity = i;
+    this.stand = this.contact = this.dim = null; signal.talk.value = 0;
   }
 
   frame(dt: number, c: Cast): Shot {
     this.time += dt;
     const push = this.table.step(dt), t = this.time, f = FRAMING[placeOf(this.part)], cam = this.cam;
     // A slow drift, calmer when it is close.
-    const near = clamp(f.tall * this.zoom / 2.3, 0.25, 1), w = 3;
-    cam.yaw.to(YAW + Math.sin(t * 0.23) * 0.15 * near, 1.9, dt); cam.rise.to(f.rise + this.tip + Math.sin(t * 0.17 + 1) * 0.02 * near, w, dt);
+    const near = clamp(f.tall * this.zoom / 2.3, 0.25, 1), w = 4.6;
+    cam.yaw.to(SPOT.yaw + Math.sin(t * 0.23) * 0.15 * near, 1.9, dt); cam.rise.to(f.rise + this.tip + Math.sin(t * 0.17 + 1) * 0.02 * near, w, dt);
     cam.tall.to(f.tall * this.zoom * (1 + 0.012 * Math.sin(t * 0.31)), w, dt); cam.wide.to(f.wide * this.zoom, w, dt); cam.y.to(TALL + f.y + this.reach, w, dt);
 
     const b = this.body(dt, push), frame = bodyFrame(b, t * 1000), g = c.hero.group;
-    g.position.set(0, TALL, 0); g.rotation.set(0, this.table.angle, 0); c.pose(frame);
+    g.position.set(SPOT.x, TALL, SPOT.z); g.rotation.set(0, this.table.angle, 0); c.pose(frame);
     const s = this.stand!; s.group.rotation.y = this.table.angle; this.contact!.clear(); this.contact!.add(frame, g);
     this.pulse *= Math.exp(-dt * 2.4); s.glow.power.value = 0.8 + 0.9 * this.pulse + 0.05 * Math.sin(t * 1.5);
     s.glow.color.value.lerp(tint.set(LIGHTS[this.avatar?.light ?? 'white'].color), 1 - Math.exp(-dt * 9));
     // The line on the visor blinks now and then.
     if (t > this.blinkAt + 0.16) this.blinkAt = t + 2.4 + Math.random() * 4;
     signal.talk.value = t > this.blinkAt ? -1.35 * Math.sin(((t - this.blinkAt) / 0.16) * Math.PI) : 0.5 * this.pulse;
-    return { at: new V(0, cam.y.x, 0), yaw: cam.yaw.x, rise: cam.rise.x, tall: cam.tall.x, wide: cam.wide.x };
+    const sx = Math.sin(cam.yaw.x), cz = Math.cos(cam.yaw.x);
+    this.dim!.position.set(SPOT.x - sx * 1.5, 0, SPOT.z - cz * 1.5); this.dim!.rotation.y = cam.yaw.x;
+    this.lamp.position.set(SPOT.x + sx * 0.74, TALL + 0.1, SPOT.z + cz * 0.74); this.lamp.color.copy(s.glow.color.value); this.lamp.intensity = 0.22 * s.glow.power.value;
+    return { at: new V(SPOT.x, cam.y.x, SPOT.z), yaw: cam.yaw.x, rise: cam.rise.x, tall: cam.tall.x, wide: cam.wide.x };
   }
 
   private body(dt: number, push: number): Body {
@@ -333,4 +361,55 @@ export class Locker implements View {
     return b;
   }
 }
-const YAW = 0.62, tint = new THREE.Color();
+/** Sun, rim and front light while the locker is open. */
+const PORTRAIT = [1.7, 4.2, 0.45], tint = new THREE.Color();
+
+// ---- Little pictures of the real pieces, for the panel.
+
+/** How each kind of piece is looked at: what is in the middle, how much is seen in metres, and from how far round and above. */
+const LOOK = {
+  visor: { at: [0.03, 1.568, 0], tall: 0.33, round: 0.5, above: 0.02 }, head: { at: [0.03, 1.57, 0], tall: 0.4, round: 0.7, above: 0.08 },
+  build: { at: [0, 1.06, 0], tall: 1.02, round: 0.32, above: 0 }, shoes: { at: [0.05, 0.05, 0], tall: 0.46, round: 0.62, above: 0.3 },
+  // A ball of the material itself.
+  shell: { at: [0, 0, 0], tall: 2.04, round: 0.5, above: 0.12 }, base: { at: [0, 0, 0], tall: 2.04, round: 0.5, above: 0.12 }, accent: { at: [0, 0, 0], tall: 2.04, round: 0.5, above: 0.12 },
+} as const;
+const STUFF = { shell: 'shell', base: 'black', accent: 'accent' } as const;
+export type Pictured = keyof typeof LOOK;
+let album: Promise<Album> | null = null;
+
+/** A second, small athlete in a room of its own. It puts a piece on, has its picture taken, and takes it off again. */
+export class Album {
+  static open() { return (album ??= Figure.load().then((f) => new Album(f))); }
+  private renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  private scene = new THREE.Scene(); private camera = new THREE.PerspectiveCamera(16, 1, 0.05, 20);
+  private ball: THREE.Mesh;
+  private stuff: Partial<Record<keyof typeof STUFF, THREE.Material>> = {};
+
+  private constructor(private figure: Figure) {
+    const r = this.renderer; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.2;
+    const lamp = (color: string, power: number, x: number, y: number, z: number) => { const l = new THREE.DirectionalLight(color, power); l.position.set(x, y, z); this.scene.add(l); };
+    lamp('#fff1de', 2.2, 2, 3, 2.4); lamp('#ffd2a1', 3.4, -2.6, 1.6, -2); lamp('#dfe6ff', 0.8, 2.4, 0.4, -1.4);
+    this.scene.environment = reflections(r); this.scene.add(figure.group);
+    // Builds are cut into the shared model, so this athlete gets a copy of its own.
+    const own = figure as unknown as { parts?: { geometry: THREE.BufferGeometry }[] }, copies = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+    const copy = (g: THREE.BufferGeometry) => { let c = copies.get(g); if (!c) { c = g.clone(); c.userData = { ...g.userData }; copies.set(g, c); } return c; };
+    for (const m of figure.group.children as THREE.SkinnedMesh[]) m.geometry = copy(m.geometry);
+    if (own.parts) own.parts = own.parts.map((p) => ({ ...p, geometry: copy(p.geometry) }));
+    const round = new THREE.SphereGeometry(1, 96, 64); round.setAttribute('ao', new THREE.BufferAttribute(new Float32Array(round.attributes.position.count).fill(1), 1));
+    this.ball = new THREE.Mesh(round); this.ball.visible = false; this.scene.add(this.ball);
+    const b = still(); b.outL = b.outR = 16; figure.pose(bodyFrame(b), COLD);
+  }
+
+  /** Draws the piece on a canvas, on this look, then goes back to the look itself. */
+  take(kind: Pictured, choice: string, now: Avatar, on: HTMLCanvasElement) {
+    const { at, tall, round, above } = LOOK[kind], r = this.renderer, c = this.camera, g = on.getContext('2d')!;
+    r.toneMappingExposure = kind === 'accent' ? 0.62 : 1.2; r.setSize(on.width, on.height, false); c.aspect = on.width / on.height; c.updateProjectionMatrix();
+    const d = tall / 2 / Math.tan(8 * DEG), to = new V(...at);
+    c.position.set(Math.cos(round) * Math.cos(above), Math.sin(above), Math.sin(round) * Math.cos(above)).multiplyScalar(d).add(to); c.lookAt(to);
+    const stuff = kind in STUFF; this.figure.group.visible = !stuff; this.ball.visible = stuff;
+    if (stuff) this.ball.material = this.stuff[kind as keyof typeof STUFF] ??= finish(STUFF[kind as keyof typeof STUFF]);
+    this.figure.wear({ ...now, ...(kind === 'visor' && { head: 'none' }), [kind]: choice }); r.render(this.scene, c);
+    g.clearRect(0, 0, on.width, on.height); g.drawImage(r.domElement, 0, 0);
+    this.figure.wear(now);
+  }
+}

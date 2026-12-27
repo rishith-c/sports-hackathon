@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readAvatar } from '../src/cloud/avatar';
 import { ACTS, bodyFrame, placeOf, reaction, still, Turntable, type Body } from '../src/cloud/locker';
 import { J } from '../src/types';
-import { nextNumber, ROWS, typedNumber } from '../src/ui/locker';
+import { nextNumber, STEPS, typedNumber } from '../src/ui/locker';
 
 const plain = readAvatar({});
 const dist = (j: number[], a: number, b: number) => Math.hypot(...[0, 1, 2].map((i) => j[a * 3 + i] - j[b * 3 + i]));
@@ -56,6 +56,7 @@ describe('the turning platform', () => {
 
 describe('the panel', () => {
   it('offers every part of the avatar, each choice with a name', () => {
+    const ROWS = STEPS.flatMap((s) => s.rows);
     expect([...ROWS.map((r) => r.part), 'number'].sort()).toEqual(Object.keys(plain).sort());
     for (const r of ROWS) for (const o of Object.values(r.options)) expect(o.name).toMatch(/^[A-Z]/);
   });
