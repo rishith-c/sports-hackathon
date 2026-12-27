@@ -219,9 +219,13 @@ export class CourtStage {
     }
     this.court.tape.value = r.heel * smooth(p.done / 0.8);
     const u = smooth(p.done / 1.6), follow = new THREE.Vector3(hip.x + 0.16, 0.86, 0);
+    // On a laptop there is room to see the whole jump side on, one instant after the other. A tall phone looks back along it.
+    const i = this.inset, side = smooth(((this.host.clientWidth - i.left - i.right) / Math.max(1, this.host.clientHeight - i.top - i.bottom) - 0.85) / 0.5);
+    const mix = THREE.MathUtils.lerp;
+    follow.y += 0.24 * side;
     return {
-      at: follow.lerp(new THREE.Vector3(r.heel * 0.52, 0.78, 0), u),
-      yaw: 0.55 + 0.6 * u, rise: 0.1 + 0.12 * u, tall: 2.5 + 0.15 * u, wide: 1.5 + 0.75 * u,
+      at: follow.lerp(new THREE.Vector3(r.heel * 0.52, mix(0.78, 0.96, side), 0), u),
+      yaw: 0.55 + mix(0.6, -0.27, side) * u, rise: 0.1 + mix(0.12, 0.07, side) * u, tall: 2.5 + 0.55 * side + mix(0.15, 0.1, side) * u, wide: 1.5 + mix(0.75, 2.6, side) * u,
     };
   }
 
