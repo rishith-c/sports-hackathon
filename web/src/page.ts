@@ -155,8 +155,11 @@ const said: string[] = [], coach = new LiveCoach((l) => { said.push(l.text); ret
 feel.setLive(true);
 const playing = () => 'game' in play.session.state;
 /** The player's own path and every measured jump, kept in this browser. The made-up player leaves nothing behind, and starts with the path of the first visit. */
-const FIRST = 'somatic.first', first = practice ? safe('first path', () => sessionStorage.getItem(FIRST)) : null;
-let course: Course = (first && safe('first path', () => JSON.parse(first) as Course)) || (practice ? newCourse() : loadCourse());
+const FIRST = 'somatic.first';
+/** What the first visit hands to practice: the course, the path or sport to begin with, and whether its first lesson was opened already. */
+interface First { course: Course; begun: Way | null; opened?: boolean }
+const first = practice ? safe('first path', () => JSON.parse(sessionStorage.getItem(FIRST) ?? 'null') as First | null) : null;
+let course: Course = first?.course ?? (practice ? newCourse() : loadCourse());
 function keep(next: typeof course) { course = next; if (!practice) saveCourse(course); }
 const jumped = (kind: Exercise) => (kind === 'broadjump' || kind === 'highjump' ? climb(course, kind) : null);
 const best = (kind: Exercise) => jumped(kind)?.best;
@@ -186,7 +189,7 @@ const [far, high] = [savedPath('jump further', '', 'start-far'), savedPath('jump
 const HOME: Unit[] = [{ id: 'start-jumps', title: 'Jump further and higher', lessons: far.flatMap((l, i) => [l, high[i]]) }, ...SPORTS, ...UNITS], ALL = HOME.flatMap((u) => u.lessons);
 /** What the home page shows: the player's own path, or one of the sports. Null is every lesson there is. */
 type Way = Unit & Partial<Pick<GoalPath, 'why' | 'note' | 'exercise'>>;
-let path: Way | null = course.path, planning: AbortController | null = null;
+let path: Way | null = first?.begun ?? course.path, planning: AbortController | null = null;
 function usePath(p: Way | null) { path = p; play.open(play.session.state.progress, p?.lessons ?? ALL); }
 
 /** Pickleball and boxing are ready-made: nobody has to write a path for them. */
@@ -311,7 +314,7 @@ function started(a: Answers) {
   writing = null;
   if (a.heightCm) try { localStorage.setItem(HEIGHT, String(a.heightCm)); } catch { /* Then it is only for now. */ }
   if (a.camera === 'practice' && !practice) {
-    try { sessionStorage.setItem(FIRST, JSON.stringify(course)); } catch { /* Then practice starts with the lessons that are always there. */ }
+    try { sessionStorage.setItem(FIRST, JSON.stringify({ course, begun } satisfies First)); } catch { /* Then practice starts with the lessons that are always there. */ }
     location.search = '?practice';
     return;
   }
@@ -534,6 +537,10 @@ const pick = practice || only ? null : safe('camera choice', () => cameraPick(do
 // Nothing saved: this is the first visit. ?start shows it again.
 if (params.has('start') || (!practice && !only && !course.path && !course.marks.length && !tall() && !loadProgress().xp)) over = 'start';
 play.open(practice ? newProgress() : loadProgress(), path?.lessons ?? ALL);
+if (first && !first.opened) {
+  safe('first path', () => sessionStorage.setItem(FIRST, JSON.stringify({ ...first, opened: true } satisfies First)));
+  train(path);
+}
 feel.prepare();
 press();
 host.addEventListener('click', (e) => { if ((e.target as Element).closest('button')) feel.tap(); });
