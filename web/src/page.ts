@@ -675,6 +675,7 @@ function corner(s: typeof play.session.state) {
       play.missed, 'saveError' in s ? s.saveError : null,
       !practice && spec?.exercise === 'broadjump' && !cm ? `The distance is for someone ${USUAL} cm tall. Type your height in Camera, and it is yours.` : null,
       clip?.cut ? 'You landed outside the picture. Start one step further back.' : null,
+      clip?.exercise === 'broadjump' && clip.rep.distanceCm && (clip.distanceErrorCm ?? 0) > clip.rep.distanceCm / 4 ? 'A rough distance, because you jumped at an angle. Straight across the picture it gets exact.' : null,
       clip?.exercise === 'highjump' && clip.heightError ? `The height can be ${Math.ceil(clip.heightError)} cm off, because of the camera's frame rate.` : null,
     ],
     astra: !madeUp() && auto.watches(s) ? { ...astra, look: auto.state, can: auto.can, done: at === 'result' } : null,
