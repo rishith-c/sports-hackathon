@@ -115,7 +115,7 @@ function replayOf(clip: JumpClip): Replay {
   const s = play.session.state, rules = 'lesson' in s ? s.lesson.spec.rules : [], cue = sureCue({ rules }, clip);
   const cm = jumpCm(clip.exercise, clip.rep), before = best(clip.exercise), last = s.phase === 'result' || s.phase === 'rest';
   return new Replay(clip, {
-    bad: rules.find((r) => r.cue === cue), best: cm !== null && before === Math.round(cm) ? undefined : before, full: whole || last,
+    bad: rules.find((r) => r.cue === cue), best: cm !== null && before !== undefined && before <= Math.round(cm) ? undefined : before, full: whole || last,
     moment: heard,
   });
 }
