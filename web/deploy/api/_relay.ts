@@ -64,6 +64,10 @@ export async function pass(req: Request, kind: keyof typeof FROM_PAGE): Promise<
     // The relay always answers in JSON, or with the sound of a sentence. Anything else is the tunnel talking about itself.
     const type = r.headers.get('content-type') ?? '';
     if (!(/^application\/(json|x-ndjson)/.test(type) || (kind === 'say' && /^audio\/(mp4|wav)$/.test(type)))) { await r.body?.cancel(); return no('astra-off'); }
-    return new Response(r.body, { status: r.status, headers: { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
+    // A sentence is already complete. Keep the fetch response alive until
+    // its audio is read, even when several callers request the same cue.
+    // The text routes still stream each lesson or coaching line as it arrives.
+    const reply = kind === 'say' ? await r.arrayBuffer() : r.body;
+    return new Response(reply, { status: r.status, headers: { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
   } catch { return no('astra-off'); }
 }
