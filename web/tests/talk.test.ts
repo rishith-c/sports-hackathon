@@ -205,6 +205,13 @@ describe('right after a jump', () => {
   it('sees a miss that has no number to say', () => {
     expect(ask('was that good', { rules: [{ metric: 'shake', is: 'atMost', value: 0.08, cue: 'Try not to wobble', points: 100 }], last: { ...last, shake: 0.2 } })).toBe('About 34 centimetres. Next time, try not to wobble.');
   });
+  it('works with only the last jump, and then claims no best', () => {
+    const only = (text: string) => { const a = readAsk({ messages: says(text), now: { lesson: 'Straight up', move: 'highjump', rules, last } }); return atOnce(a.messages, a.now)?.say ?? null; };
+    expect(only('how high was that')).toBe('34 centimetres.');
+    expect(only('was that good')).toBe('About 34 centimetres. Next time, push until your legs are straight.');
+    expect(only('am i above average')).toBe('I only compare you with you. That was 34 centimetres.');
+    for (const t of ['was that my best', 'was that better', 'and the one before']) expect(only(t)).toBeNull();
+  });
   it('leaves other sports and movements to the others', () => {
     for (const t of ['how do i swim faster', 'can i dunk', 'teach me pistol squats']) expect(first(t).fact).toBe(false);
     expect(ask('squats')).toMatch(/^Squat it is/);

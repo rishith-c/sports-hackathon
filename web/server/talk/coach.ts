@@ -51,7 +51,7 @@ export function readAsk(body: unknown): { messages: Message[]; now: Now } {
   return {
     // The newest few are enough to follow a conversation, and keep the question quick.
     messages: messages.slice(-8).map((m) => ({ who: m.who, text: tidy(m.text, 300) })),
-    now: { ...now, lesson: now.lesson && tidy(now.lesson, 60), move: now.move && tidy(now.move, 40), missed: now.missed && tidy(now.missed, 120), last: now.last as RepMetrics | undefined, rules: now.rules as Rule[] | undefined },
+    now: { ...now, exercise: now.exercise ?? (now.move === 'highjump' || now.move === 'broadjump' ? now.move : undefined), lesson: now.lesson && tidy(now.lesson, 60), move: now.move && tidy(now.move, 40), missed: now.missed && tidy(now.missed, 120), last: now.last as RepMetrics | undefined, rules: now.rules as Rule[] | undefined },
   };
 }
 
