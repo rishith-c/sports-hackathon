@@ -13,8 +13,8 @@ const boardAt = (i: number) => LINE.first - i;
 export function runway(n: number): { spots: Spot[]; marks: Mark[] } {
   return { spots: Array.from({ length: n }, (_, i) => ({ x: LINE.x, z: boardAt(i) + LINE.behind })), marks: [] };
 }
-/** The camera goes along with him. He stands in the middle, his head at 14% and his feet at 66% of the height, and the runway runs from the lower left away to the upper right. */
-export const follow = (spot: Spot): Eye => [spot.x, 0.605, spot.z, YAW, 0.3, 3.46];
+/** The camera goes along with him. He stands in the middle, his head at 14% and his feet at 66% of the height, and the runway runs from the lower left away to the upper right. A tall caption takes the `bottom` part of the height: then his feet stand higher and he is smaller. */
+export const follow = (spot: Spot, bottom = 0): Eye => { const feet = Math.max(0.4, Math.min(0.66, 1 - bottom)), tall = ((3.46 * 0.52) / (feet - 0.14)) * (1 + 0.5 * (0.66 - feet)); return [spot.x, ((feet - 0.5) * tall) / Math.cos(0.3) + 0.0255, spot.z, YAW, 0.3, tall]; };
 /** Is this place on the floor on a board, or close to one? */
 export const boardUnder = (x: number, z: number, n: number) => { const i = Math.round(LINE.first - z); return Math.abs(x - LINE.x) < LINE.half + 0.1 && Math.abs(z - boardAt(i)) < 0.3 && i >= 0 && i < n ? i : -1; };
 /** The end of a board: 1 is the side of the camera, where the numbers are, -1 the far side. */
