@@ -17,15 +17,17 @@ import { HeadReader, listenToBridge } from './head';
 import { newProgress, UNITS, type Unit } from './learn';
 import { loadProgress, saveProgress } from './learn/storage';
 import { step } from './levels';
-import { type GameSpec, isJump, type JumpClip, type RepMetrics } from './contract';
+import { type GameSpec, isJump, type JumpClip, type RepMetrics, type Rule } from './contract';
 import { MadeUp } from './madeup';
 import { findMove, MOVES } from './moves';
 import { isActive, Play } from './play';
 import { createPoseReader } from './pose';
+import { assess } from './screens/stats';
 import { talkScreen } from './talkbox';
 import type { PoseFrame } from './types';
 import { gameScreen, numberLands } from './ui/game';
 import { homeScreen } from './ui/home';
+import { Lens, type Part } from './ui/lens';
 import { lessonScreen } from './ui/lesson';
 import { lockerScreen } from './ui/locker';
 import { resultScreen } from './ui/result';
@@ -45,16 +47,27 @@ $('stage').style.height = '100%';
 $('prompt').textContent = '';
 const video = $<HTMLVideoElement>('video'), host = $('screens');
 
+// The camera's picture with the lines on the body: big while the player finds the right place, small in the game.
+const glass = document.createElement('div');
+glass.style.cssText = 'position: fixed; inset: 0; z-index: 1; pointer-events: none;';
+host.before(glass);
+const lens = practice || only ? null : new Lens(glass, video);
+/** The part of the body that a broken rule is about. */
+const PART: Partial<Record<Rule['metric'], Part>> = { lowAngle: 'knee', extendAngle: 'knee', landAngle: 'knee', armSwing: 'arms', lineOff: 'hip', headTilt: 'head' };
+if (!only) $('camera').style.opacity = '0'; // Not display: none, or the browser may stop giving pictures.
+
 // The 3D court. Until its body has loaded, only the last scene and movement matter.
 let court = false, fps = 0;
+const moments: string[] = [];
 const waiting = new Map<string, ToStage>();
 const stage = new CourtStage($('stage'), (m: FromStage) => {
-  if (m.k === 'moment') { play.moment(m.at); if (m.at === 'end') numberLands(host); }
+  if (m.k === 'moment') { moments.push(m.at); play.moment(m.at); if (m.at === 'end') numberLands(host); }
   else if (m.k === 'fps') fps = m.v;
   else if (m.k === 'error') console.error(m.text);
 });
 $('stage').querySelector('canvas')!.style.cssText += 'width:100%;height:100%';
-const show = (m: ToStage) => { if (court) stage.take(m); else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
+// A replay has the court for itself: another view that leaves later would clear it.
+const show = (m: ToStage) => { if (court) { if (m.k === 'replay') stage.show(null); stage.take(m); } else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
 /** The athlete stands there, or moves with the player. For a place with no movement to show, and for a game, where he follows the jump. */
 const athlete = (tall: number): View => ({
   frame(_dt, c) {
@@ -80,6 +93,11 @@ const play: Play = new Play({
   save: (p) => (practice ? true : saveProgress(p)),
   onJump(clip) {
     forget();
+    if (lens) {
+      const s = play.session.state, rules = 'lesson' in s ? s.lesson.spec.rules : [], { cue } = assess(rules, clip.rep), bad = rules.find((r) => r.cue === cue);
+      lens.fix = (bad && PART[bad.metric]) ?? null;
+      lens.jump(clip);
+    }
     if (filmed) void film.clip(clip.rep.start - FILM_BEFORE, clip.land + FILM_AFTER).then((f) => { if (f && play.lastClip() === clip) { shot = { clip, film: f }; draw(); } });
   },
 });
@@ -120,7 +138,7 @@ const panel = controls({
 });
 
 function choose(id: string) { planning?.abort(); planning = null; play.session.choose(id); }
-function begin() { forget(); play.session.start(); }
+function begin() { forget(); if (lens) { lens.fix = null; lens.clear(); } play.session.start(); }
 
 /** The last game, for the coach: what it was, and the last repetition as measured. */
 let last: { spec: GameSpec; title: string; move?: string; rep?: RepMetrics } | null = null;
@@ -219,8 +237,14 @@ function draw() {
       at = to;
       frame();
       if (court) stage.show(place.view?.() ?? null);
-      // Not display: none, or the browser may stop giving pictures.
-      $('camera').style.opacity = to === 'home' || to === 'locker' || to === 'talk' ? '0' : '1';
+      if (lens && to === 'play') lens.clear();
+    }
+    if (lens) {
+      const game = isActive(s) || to === 'replay';
+      if (!game || camera.state.phase !== 'live') lens.state = 'off';
+      else if (lens.state === 'off') lens.state = 'looking';
+      lens.size = !game ? 'hidden' : to === 'framing' ? 'big' : 'small';
+      if ('lesson' in s) lens.sideOn = !s.move || s.move.view === 'side';
     }
   }
   corner(s);
@@ -240,7 +264,7 @@ function corner(s: typeof play.session.state) {
       clip?.exercise === 'broadjump' && tall && clip.rep.distanceCm === null && !play.facing ? 'No distance for that jump. Stand still side on for two seconds, then jump.' : null,
       clip?.exercise === 'highjump' && clip.heightError ? `The height can be ${Math.ceil(clip.heightError)} cm off, because of the camera's frame rate.` : null,
     ],
-    astra: shot && !practice ? { ...astra, asked } : null,
+    astra: shot && !practice && at === 'result' ? { ...astra, asked } : null,
   });
 }
 
@@ -254,7 +278,7 @@ function body(f: PoseFrame) {
 const camera = new Camera(video, (t) => {
   film.saw(t);
   const f = read?.(video, t);
-  if (read) lookedAt = performance.now();
+  if (read) { lookedAt = performance.now(); lens?.draw(f ?? null, lookedAt); }
   if (f) body(f);
 }, (c) => {
   if (c.phase !== 'live') { if (c.phase !== 'starting') play.session.cameraLost(); film.stop(); filmed = null; }
@@ -299,4 +323,4 @@ listenToBridge(new HeadReader(), params.get('airpod') ?? 'ws://127.0.0.1:8765', 
 setInterval(() => { play.tick(performance.now()); draw(); }, 100);
 
 // For the checks in tests/page.check.ts.
-Object.assign(window, { somatic: { camera, stage, play, get bodies() { return bodies; } } });
+Object.assign(window, { somatic: { camera, stage, play, moments, get bodies() { return bodies; } } });

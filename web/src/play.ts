@@ -82,7 +82,7 @@ export class Play {
     if (!clip) return;
     const before = this.lastClip();
     this.session.jump(clip);
-    if (this.lastClip() !== before || this.session.state.phase === 'rest') return;
+    if (this.lastClip() !== before || (phase !== 'getReady' && phase !== 'playing')) return;
     this.missed = this.session.state.phase === 'getReady' ? 'That jump did not count: the camera lost you. Jump again.' : 'That jump did not count: it was not seen from start to landing.';
     this.o.draw();
   }

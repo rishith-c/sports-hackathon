@@ -97,11 +97,13 @@ it.runIf(process.env.CAMERA)('plays with a filmed person as the camera, and film
     await page.click('#screens .sm-primary');
     const seen: string[] = [], end = Date.now() + 80_000;
     console.log('game starts at', await page.evaluate(() => Math.round(performance.now())));
-    const times: number[] = [];
+    const times: number[] = [], taken = new Set<string>();
     let pictures = 0;
     while (Date.now() < end) {
-      const now = await page.evaluate(() => { const p = (window as any).somatic.play, s = p.session.state, j = s.lastJump; return [s.phase, s.message ?? '', p.missed ?? '', s.reps?.length ?? 0, p.replay ? 'replay' : '', j ? `${j.rep.distanceCm} cm far, ${j.rep.heightCm} +- ${j.heightError} cm high, ${j.rep.flightMs} ms, knee ${j.rep.lowAngle}, arms ${j.rep.armSwing}, left the floor at ${Math.round(j.takeoff)}` : ''].join(' / '); });
+      const now = await page.evaluate(() => { const p = (window as any).somatic.play, s = p.session.state, j = s.lastJump; return [s.phase, s.message ?? '', p.missed ?? '', s.reps?.length ?? 0, p.replay ? 'replay' : '', j ? `${j.rep.distanceCm} +- ${j.distanceErrorCm} cm far, ${j.rep.heightCm} +- ${j.heightError} cm high, ${j.rep.flightMs} ms, knee ${j.rep.lowAngle}, arms ${j.rep.armSwing}, left the floor at ${Math.round(j.takeoff)}` : ''].join(' / '); });
       if (now !== seen.at(-1)) { seen.push(now); times.push(await page.evaluate(() => Math.round(performance.now()))); if (now.includes('replay') && pictures++ < 2) { await page.waitForTimeout(1500); if (SHOTS) await page.screenshot({ path: `${SHOTS}/person-${pictures}.png` }); } }
+      const moment = now.split(' ')[0];
+      if (SHOTS && !now.includes('replay') && !taken.has(moment)) { taken.add(moment); await page.waitForTimeout(500); await page.screenshot({ path: `${SHOTS}/person-${moment}.png` }); }
       if (now.startsWith('result') && !now.includes('replay')) break;
       await page.waitForTimeout(100);
     }
@@ -158,6 +160,8 @@ it('plays a whole jump game with the made-up player, from the goal to the stars'
   await shot('play-result');
   expect(seen.at(-1)).toMatch(/^result false/);
   expect(darkest).toBeGreaterThan(20);
+  // Every replay really played, up to its last moment.
+  expect(await page.evaluate(() => (window as any).somatic.moments.filter((m: string) => m === 'end').length)).toBe(3);
   // Home again, where the athlete jumps to the next plate.
   const first = await page.evaluate(() => (window as any).somatic.play.session.state.lesson.title);
   await page.click('#screens .sm-primary');
