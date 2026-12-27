@@ -705,8 +705,8 @@ const limbLong = (f: PoseFrame) => Math.max(...(['left', 'right'] as const).map(
   const j = sideJoints(s), p = [j.shoulder, j.hip, j.knee, j.ankle];
   return p.slice(1).reduce((sum, i, n) => sum + Math.hypot(pic(f, i) - pic(f, p[n]), pic(f, i, 1) - pic(f, p[n], 1)), 0);
 }));
-/** Both feet this far up and the hips this far out of the dip, in body heights. Feet slower than this, in body heights a second and for this long, stand. */
-const LEAP = { feet: 0.035, hips: 0.09, rises: 0.5, stands: 0.45, standsMs: 200, least: 180, most: 1000, wait: 800 };
+/** Both feet this far up and the hips this far out of the dip, in body heights. Feet slower than this, in body heights a second and for this long, stand. Nobody jumps again sooner than `again` after a landing. */
+const LEAP = { feet: 0.035, hips: 0.09, rises: 0.5, stands: 0.45, standsMs: 200, least: 180, most: 1000, wait: 800, again: 1000 };
 /**
  * A jump in any direction, from the picture alone: both feet and the hips go up together, and then the feet stand. Who walks lifts one
  * foot at a time, and who gets up lifts none. The floor finder knows the moments better, but it needs a jump across the picture.
@@ -731,6 +731,8 @@ export function leap(frames: PoseFrame[], after = -Infinity): Contact | null {
     if (ts[i] <= after) continue;
     const then = ts.map((_, k) => k).filter((k) => ts[k] >= ts[i] - 520 && ts[k] <= ts[i] - 110), dip = Math.max(...hips.filter((_, k) => ts[k] >= ts[i] - 500 && k <= i));
     if (then.length < 2 || dip - hips[i] < LEAP.hips || -rate(hips, i) < LEAP.rises || feet.some(([, y]) => middle(then.map((k) => y[k])) - y[i] < LEAP.feet)) continue;
+    // Both feet stood just before. Who walks away from the camera also gets smaller and higher in the picture, with one foot always on its way.
+    if (then.filter(stands).length * 4 < then.length * 3) continue;
     for (let j = i + 1; j < n; j++) {
       if (ts[j] < ts[i] + LEAP.least) continue;
       if (ts[j] > ts[i] + LEAP.most) break;
@@ -772,13 +774,13 @@ export class JumpWatcher {
         this.lookedAt = f.t;
         const near = this.finder.recent(3200), c = leap(near, this.after);
         // The floor finder goes first. This one speaks only when that one had nothing to say.
-        if (c && f.t > c.land + LEAP.wait) { this.after = c.land + 300; this.found = { ...c, frames: near.slice(), leap: true }; return this.clip(this.found, () => { this.found = null; }); }
+        if (c && f.t > c.land + LEAP.wait) { this.after = c.land + LEAP.again; this.found = { ...c, frames: near.slice(), leap: true }; return this.clip(this.found, () => { this.found = null; }); }
       }
       const c = this.found;
       if (!c) return null;
       if (hit !== c) c.frames.push(f);
       if (f.t < c.land + SETTLED_MS) return null;
-      this.after = c.land + 300;
+      this.after = c.land + LEAP.again;
       return this.clip(c, () => { this.found = null; });
     } catch { return null; }
   }
