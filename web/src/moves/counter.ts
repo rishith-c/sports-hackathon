@@ -11,6 +11,10 @@ const LOST = 600;
 const MEMORY = 20_000;
 /** Share of the ideal way from rest to the far end: where a repetition may begin, and how much of it has to be done to count. */
 const START = 0.25, COUNTS = 0.4;
+/** The same where every real repetition counts, also a sloppy one: from under a quarter of the way, and from arms that never got straight. */
+const ANY_START = 0.15, ANY_COUNTS = 0.22, ANY_BASE = 0.8;
+/** Not this far down, or still this much bent at the top, and a repetition was not clean. */
+const SHALLOW = 0.6, BENT = 0.4;
 /** Nobody lowers or lifts in less time than this. Shorter is the tracker jumping. */
 const QUICKEST = 90;
 /** One Rep for each piece of a hold. */
@@ -39,6 +43,8 @@ interface Stroke {
   awayMs: number;
   backMs: number;
   line: number | null;
+  /** Where it ended: 0 is the move's rest angle. */
+  rest: number;
 }
 
 /**
@@ -57,7 +63,7 @@ class Follower {
   private low = { t: 0, u: 0 };
   private readonly range: number;
 
-  constructor(private readonly move: Move) { this.range = move.turn - move.rest || 1; }
+  constructor(private readonly move: Move, private readonly all = false) { this.range = move.turn - move.rest || 1; }
 
   reset() { this.raw = []; this.points.length = 0; this.waiting = 0; this.out = false; this.restFrom = -Infinity; }
 
@@ -103,8 +109,8 @@ class Follower {
       // Everyone rests a little differently, so measure from where this person really was in the last seconds.
       let base = p.u;
       for (let i = this.points.length - 1; i >= 0 && this.points[i].t >= Math.max(this.restFrom, p.t - 3000); i--) base = Math.min(base, this.points[i].u);
-      const allowed = Math.max(0.45, 30 / Math.abs(this.range));
-      if (p.u - base > START && Math.abs(base) <= allowed) {
+      const allowed = this.all ? ANY_BASE : Math.max(0.45, 30 / Math.abs(this.range));
+      if (p.u - base > (this.all ? ANY_START : START) && Math.abs(base) <= allowed) {
         this.out = true; this.outAt = p.t; this.base = base; this.peak = { t: p.t, u: p.u }; this.low = { t: p.t, u: p.u };
       }
       return null;
@@ -114,13 +120,15 @@ class Follower {
     const size = this.peak.u - this.base, back = this.peak.u - this.low.u;
     if (p.t - this.outAt > 15_000) { this.out = false; this.restFrom = p.t; return null; }
     const before = this.before(p.t - 130), halfBack = back >= size / 2;
-    const settled = p.u - this.base < 0.2 && before !== null && before.u - p.u < 0.03;
+    const settled = (this.all ? halfBack && p.u - this.base < Math.min(0.2, 0.4 * size) : p.u - this.base < 0.2) && before !== null && before.u - p.u < 0.03;
     const again = halfBack && p.u - this.low.u > Math.max(0.15, 6 / Math.abs(this.range));
     const stopped = halfBack && p.t - this.low.t > 1000;
     if (!settled && !again && !stopped) return null;
     this.out = false;
     this.restFrom = this.low.t;
     // Real tracking reads less bend than there is, so a repetition needs under half of the ideal way, but always a clear number of degrees.
+    // Arms that hang straight and settle on the floor change by a few degrees too. A bend is only real where it can be seen as one.
+    if (this.all) return size >= ANY_COUNTS && this.peak.u >= ANY_COUNTS && size * Math.abs(this.range) >= 15 ? this.measure(size) : null;
     if (size >= COUNTS && size * Math.abs(this.range) >= 15) return this.measure(size);
     // A partial push-up still deserves feedback. Require a down-and-back
     // elbow bend with support from several frames, not one noisy peak.
@@ -171,7 +179,7 @@ class Follower {
     return {
       // The middle of the time it was at the far end, which is steadier than the single furthest reading.
       start, peak: (away.to + back.from) / 2, end, size, awayMs: away.ms, backMs: back.ms,
-      angle: this.turning(this.peak.t, clamp(0.12 * (end - start), 100, 250)), line: lines.length ? Math.max(...lines) : null,
+      angle: this.turning(this.peak.t, clamp(0.12 * (end - start), 100, 250)), line: lines.length ? Math.max(...lines) : null, rest: last.u,
     };
   }
 
@@ -272,9 +280,10 @@ export class MoveCounter {
   /** The arm or leg that did the last repetition, when only one side counts. */
   side: Side | null = null;
 
-  constructor(readonly move: Move) {
-    this.sides = { left: new Follower(move), right: new Follower(move) };
-    this.both = new Follower(move);
+  /** `all` counts every real repetition, also a sloppy one, and says in `flaw` what was wrong with it. */
+  constructor(readonly move: Move, private readonly all = false) {
+    this.sides = { left: new Follower(move, all), right: new Follower(move, all) };
+    this.both = new Follower(move, all);
   }
 
   /** How long the hold has lasted, in milliseconds. 0 when it is broken, and for other kinds of move. */
@@ -341,7 +350,10 @@ export class MoveCounter {
     if (this.counted && Math.abs(s.peak - this.counted.peak) < 0.35 * Math.min(this.counted.length, s.end - s.start)) return null;
     this.counted = { peak: s.peak, length: s.end - s.start };
     const down = this.move.first === 'down';
-    return this.rep(s.start, s.peak, s.end, angle, s.line, down ? s.awayMs : s.backMs, down ? s.backMs : s.awayMs);
+    const rep = this.rep(s.start, s.peak, s.end, angle, s.line, down ? s.awayMs : s.backMs, down ? s.backMs : s.awayMs);
+    if (!this.all) return rep;
+    const far = (angle - this.move.rest) / (this.move.turn - this.move.rest || 1);
+    return { ...rep, flaw: far < SHALLOW ? (far < 0.45 ? 'Only a little way down' : 'Half way down') : s.rest > BENT ? 'Arms not straight at the top' : null };
   }
 
   private rep(start: number, bottom: number, end: number, lowAngle: number, line: number | null, downMs: number | null, upMs: number | null): Rep {

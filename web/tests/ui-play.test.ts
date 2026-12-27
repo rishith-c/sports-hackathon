@@ -6,7 +6,7 @@ import { BROAD_GAME, FAKE_JUMPS, FAKE_REPS, HIGH_GAME, PUSHUP_GAME } from '../sr
 import { finishLesson, LESSONS, newProgress } from '../src/learn';
 import { savedPath } from '../src/goal';
 import { cueWords, doNow, drillWords, gameView, partsSeen, replayTimes } from '../src/ui/game';
-import { heightText, readFeet, reply } from '../src/ui/lesson';
+import { amount, heightText, readFeet, reply } from '../src/ui/lesson';
 import { astraWords, loopWords, nextStep, oneFix, resultView } from '../src/ui/result';
 import { Loop } from '../src/loop';
 
@@ -228,6 +228,22 @@ describe('a player who is stuck', () => {
     const v = resultView(spec, after(reps, spec), reps, undefined, undefined, { jumps, cue: footCue([{ ...jumps[2], clean: false, toesUp: null, wobble: null, tucked: null }]) });
     expect(v).toMatchObject({ big: { name: 'Best of 3, give or take 15 cm', value: '183', unit: 'cm' }, stars: 0, felt: true, fix: { cue: 'Stick to the spot where you land', seen: 'A step after the landing. Aim: one landing, no step. That is our own rule of thumb.' } });
     expect(JSON.stringify(v.facts)).not.toContain('clean');
+    // The same free game in front of the camera: a real distance, no stars, and on to the next one.
+    const seen = [171, 183, 160].map((cm, i) => jump(i + 1, { distanceCm: cm })), free = resultView(spec, after(seen, spec), seen);
+    expect(free).toMatchObject({ big: { value: '183' }, stars: 0, measured: true, free: true, fix: null });
+    expect(nextStep('Just jump', free, null)).toMatchObject({ title: 'Well done', go: 'next' });
     expect(nextStep('Jump with your AirPod', v, null)).toMatchObject({ go: 'again', line: 'This time: stick to the spot where you land.' });
+  });
+
+  it('says one line under Start, and "Got it" only as long as it is true', () => {
+    expect(amount({ sets: 1, repsPerSet: 3, exercise: 'broadjump' }, '2 of 3 jumps with both hands well behind you')).toBe('3 jumps. 2 with both hands well behind you pass.');
+    expect(amount({ sets: 1, repsPerSet: 3, exercise: 'broadjump' }, 'Further than 203 cm')).toBe('3 jumps. To pass: further than 203 cm.');
+    expect(amount({ sets: 3, repsPerSet: 5, exercise: 'pushup' })).toBe('3 × 5 reps');
+    const v = { text: 'Nice jump!', detail: '' }, waits = { waits: true, fix: 'Got it. Walk back, I’m looking at it.' };
+    expect(cueWords(v, waits)).toEqual([waits.fix]);
+    expect(cueWords(v, waits, true)).toEqual(['Got it. I’m looking at it.']);
+    expect(cueWords(v, { fix: 'Got it. Walk back.' }, true)).toEqual(['Got it.']);
+    expect(cueWords(v, waits, false, true)).toEqual(['']);
+    expect(cueWords(v, { fix: 'Push the ground away longer' }, true, true)).toEqual(['Push the ground away longer']);
   });
 });

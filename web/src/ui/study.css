@@ -1,13 +1,14 @@
 /* The film first, then the 3D world takes the whole window. One caption at the bottom centre, as at home. */
 .study { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
 .study button, .study input, .study label { pointer-events: auto; }
-.study-foot { position: absolute; left: 50%; bottom: 26px; width: min(760px, calc(100vw - 48px)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; text-align: center; }
+.study-foot { position: absolute; left: 50%; bottom: 26px; width: min(860px, calc(100vw - 48px)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; text-align: center; }
 .study h1 { font-size: clamp(32px, 4.8vh, 44px); font-weight: 550; line-height: 1.08; letter-spacing: -.022em; text-wrap: balance; }
-.study-say { margin-top: 8px; max-width: 620px; font-size: 18px; line-height: 1.4; color: var(--soft); text-wrap: balance; }
-.study-change { margin-top: 10px; max-width: 620px; font-size: 18px; line-height: 1.4; color: var(--text); text-wrap: balance; }
-.study-cue { margin-top: 6px; font-size: 18px; font-weight: 550; }
-.study-row { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 16px; }
-.study-note { margin-top: 12px; font-size: 14px; color: var(--soft); }
+.study-say { margin-top: 8px; font-size: 17px; line-height: 1.4; color: var(--soft); text-wrap: balance; }
+.study-change { margin-top: 5px; font-size: 17px; line-height: 1.4; color: var(--text); text-wrap: balance; }
+.study-cue { margin-top: 5px; font-size: 17px; font-weight: 550; }
+.study-row { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 14px; }
+.study-note { margin-top: 8px; font-size: 14px; color: var(--soft); }
+.so .study-off { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .study-say[data-busy]::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 10px; border-radius: 50%; background: currentColor; vertical-align: 2px; animation: study-beat .9s ease-in-out infinite alternate; }
 @keyframes study-beat { to { opacity: .15; transform: scale(.6); } }
 
@@ -21,7 +22,7 @@
 .study-film { position: absolute; left: 50%; top: 84px; height: min(calc(100vh - 84px - 300px), calc(72vw / var(--film, 1.78))); aspect-ratio: var(--film, 1.78); transform: translateX(-50%); border-radius: 18px; overflow: hidden; background: #ececea; opacity: 0; visibility: hidden; transition: opacity .35s, visibility 0s .35s; }
 .study-film :is(video, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 [data-at=read] .study-film, [data-at=record] .study-film, [data-at=one] .study-film { opacity: 1; visibility: visible; transition-delay: 0s; }
-[data-at=one] .study-film { left: 25%; top: 50%; height: auto; width: calc(50vw - 56px); translate: 0 -72%; }
+[data-at=one] .study-film { left: 25%; top: calc((100vh - 330px + 84px) / 2); height: auto; width: calc(50vw - 56px); translate: 0 -50%; }
 
 /* The line that found jumps fall on. The film is wide, so it stands under it. */
 .study-strip { position: absolute; left: 50%; bottom: 178px; width: min(620px, 72vw); height: 2px; transform: translateX(-50%); border-radius: 1px; background: rgb(var(--fore) / .16); opacity: 0; transition: opacity .3s; }
@@ -33,7 +34,7 @@
 .study-bar i { display: block; height: 100%; background: var(--text); transform: scaleX(0); transform-origin: 0 50%; }
 
 /* One number for each jump. */
-.study-chips { display: flex; justify-content: center; gap: 4px; margin-top: 12px; } .study-chips:empty { display: none; }
+.study-chips { display: flex; justify-content: center; gap: 4px; margin-top: 8px; } .study-chips:empty { display: none; }
 .so .study-chip { display: flex; align-items: baseline; gap: 7px; height: 38px; padding: 8px 13px; border-radius: 19px; font-size: 15px; line-height: 22px; color: var(--soft); transition: background .15s, color .15s, transform .35s var(--spring); }
 .study-chip b { font-size: 17px; font-weight: 550; color: var(--text); } .study-chip small { font-size: 13px; }
 .so .study-chip:hover { background: var(--lift); } .so .study-chip[aria-pressed=true] { background: var(--lift-more); color: var(--text); } .study-chip[data-best] { color: var(--text); }

@@ -1,7 +1,7 @@
 import { sureCue } from './advice';
 import { isJump, type Exercise, type JumpClip, type Rep, type RepMetrics, type Rule } from './contract';
 import { SIDE_ON, viewOf } from './jump';
-import { MOVES, notReady, type Move } from './moves';
+import { frontOn, isPushup, MOVES, notReady, onHands, pushupSeen, type Move } from './moves';
 import { inPosition, jointAngle, lineOff } from './moves/body';
 import { jumpCm } from './screens/stats';
 import { J, sideJoints, type PoseFrame, type Side } from './types';
@@ -87,6 +87,7 @@ const WAYS = {
   side: ['Turn side on', 'Turn a bit more, side on to me'],
   stand: ['Stand up tall', 'Stand up straight'],
   position: ['Get into position', 'Into position'],
+  noArms: ["I can't see your arms"],
   all: ['I see all of you. Hold still', 'Good, all of you. Hold still'],
   got: ['Got you. Hold still', 'Good. Hold still'],
   arms: ['Arms back', 'Swing them back', 'Arms behind you'],
@@ -109,11 +110,16 @@ const WAYS = {
   slowUp: ['Slow on the way up', 'Easy coming up'],
   hipsUp: ['Hips up', 'Lift your hips'],
   hipsDown: ['Hips down', 'Hips in line'],
+  hipsLine: ['Hips in line'],
+  straight: ['Arms straight at the top', 'All the way up'],
+  even: ['Push with both arms', 'Both arms the same'],
   better: ['Better', 'Much better'],
   last: ['Last one', 'One more'],
   set: ['Nice set. Rest', 'Good set. Rest'],
   done: ["That's the lesson. Good work", 'Done. Good work'],
 };
+/** What to say about a broken rule in the middle of a set of push-ups. */
+const RULES: Record<string, keyof typeof WAYS> = { 'lowAngle atMost': 'lower', 'lineOff atMost': 'hipsLine', 'downMs atLeast': 'slower', 'upMs atMost': 'up', 'upMs atLeast': 'slowUp' };
 /** The ways that carry a number of centimetres. */
 const BY = {
   best: ['Your best, by #', 'A new best, # more'],
@@ -247,6 +253,8 @@ export class LiveCoach {
     this.frames.push(f);
     while (this.frames[0].t < f.t - 1000) this.frames.shift();
     if (f.t >= this.lookAt && this.frames.length > 4) { this.view = viewOf(this.frames); this.lookAt = f.t + 200; }
+    // Push-ups right in front of the laptop: the hips and feet are hidden, so nothing below the arms is read. The game counts, and rep() says it.
+    if (isPushup(this.move) && frontOn(f)) { if (this.stage === 'framing') this.place(f, null); return; }
     if (!this.view || !this.read(f)) return;
     const box = boxOf(f);
     if (this.stage === 'framing') return this.place(f, box);
@@ -305,12 +313,29 @@ export class LiveCoach {
   /** A repetition the game counted. It is the truth: the coach's own count follows it. */
   rep(r: Rep) {
     this.confirmed++;
+    const early = this.total === this.confirmed;
     // The coach counts a moment earlier than the game does. When they disagree, the game is right.
     if (this.total !== this.confirmed) { this.inSet = Math.max(0, this.inSet + this.confirmed - this.total); this.total = this.confirmed; }
     const wrong = this.lesson.rules.find((x) => broken(x, r)) ?? null;
     if (!wrong || wrong.metric !== this.focus?.metric) this.nags = 0;
     this.focus = wrong;
     this.last = r;
+    if (isPushup(this.move)) this.counted(r, wrong, early);
+  }
+
+  /**
+   * A push-up, the moment the game has counted it: the number, and after one that was not clean the one thing to change. From the side the
+   * coach often said the number already, a moment before the top.
+   */
+  private counted(r: Rep, wrong: Rule | null, early: boolean) {
+    // The same repetition must not get a second number.
+    if (!early) this.out = false;
+    const { repsPerSet } = this.lesson, about = wrong ? `${wrong.metric} ${wrong.is}` : '';
+    const way = wrong ? RULES[about] : !r.flaw ? null : r.flaw.startsWith('Arms') ? 'straight' : r.flaw.includes('arm did') ? 'even' : 'lower';
+    const more = way ? this.way(way) : wrong ? wrong.cue.replace(/\.$/, '') : repsPerSet && this.inSet === repsPerSet - 1 ? this.way('last') : null;
+    const why = `the game counted repetition ${this.inSet}${wrong ? `, ${about} ${wrong.value}` : r.flaw ? `, ${r.flaw}` : ''}`;
+    if (!early) this.talk(more ? `${this.inSet}. ${more}` : `${this.inSet}`, why, r.end, true);
+    else if (more && (wrong || r.flaw)) this.talk(more, why, r.end);
   }
 
   // Reading the body
@@ -370,6 +395,8 @@ export class LiveCoach {
 
   /** What is wrong with where the player stands, the most important first. */
   private misplaced(f: PoseFrame, box: Box | null): keyof typeof WAYS | null {
+    // Push-ups work from the side and right in front of the laptop: nobody has to turn or step back, only the arms have to be seen.
+    if (isPushup(this.move) && f.picture) return !pushupSeen(f) ? 'noArms' : (frontOn(f) ? !onHands(f) : !!notReady(f, this.move)) ? 'position' : null;
     if (box) {
       // The nose is not the top of the head, so there has to be a little room above it.
       if (box.bottom > 0.99 || box.top < 0.05) return 'close';
@@ -487,7 +514,8 @@ export class LiveCoach {
       if (Math.abs(this.base) > Math.max(0.45, 30 / Math.abs(range)) || inPosition(f, move.position) === false) { this.base = u; return; }
       Object.assign(this, { out: true, outAt: t, peak: u, quickest: pace, fastest: fall, slowing: 0, turned: false, reached: false, corrected: false, askedLower: false });
       const { focus } = this;
-      if (focus?.metric === 'downMs' && focus.is === 'atLeast' && this.may()) this.correct('slower', `last time ${Math.round(this.last!.downMs!)} ms down, wants ${focus.value}`, t);
+      // After a push-up the reason was just said, so it is not said again on the way down.
+      if (focus?.metric === 'downMs' && focus.is === 'atLeast' && !isPushup(move) && this.may()) this.correct('slower', `last time ${Math.round(this.last!.downMs!)} ms down, wants ${focus.value}`, t);
       return;
     }
     this.peak = Math.max(this.peak, u);
@@ -504,7 +532,7 @@ export class LiveCoach {
           // People slow down over the last tenth of the way. Half the speed gone means the end is near, and there is still time to go on.
           // The joint alone jitters, so the height of the body has to say the same. Before COUNTS it is not a repetition yet.
           this.slowing = u > COUNTS && pace < BRAKING * this.quickest && fall < BRAKING * this.fastest ? this.slowing + 1 : 0;
-          const stop = this.base + (u - this.base) / 0.93, again = this.focus === goalRule && u - this.base > 0.5 * (goal - this.base);
+          const stop = this.base + (u - this.base) / 0.93, again = this.focus === goalRule && !isPushup(move) && u - this.base > 0.5 * (goal - this.base);
           if ((again || (this.slowing > 2 && du > 0.2 * this.quickest && stop < goal - 0.16)) && this.may('lowAngle'))
             this.correct('lower', again ? `last time only ${Math.round(this.last!.lowAngle!)}, now half way down` : `slowing down near ${Math.round(bend.v)}, wants ${goalRule!.value}`, t);
         }
@@ -514,7 +542,7 @@ export class LiveCoach {
     if (!this.turned) {
       this.turned = true;
       const { focus } = this;
-      if (focus?.metric === 'upMs' && this.may()) this.correct(focus.is === 'atMost' ? 'up' : 'slowUp', `last time ${Math.round(this.last!.upMs!)} ms up, wants ${focus.value}`, t);
+      if (focus?.metric === 'upMs' && !isPushup(move) && this.may()) this.correct(focus.is === 'atMost' ? 'up' : 'slowUp', `last time ${Math.round(this.last!.upMs!)} ms up, wants ${focus.value}`, t);
     }
     const size = this.peak - this.base, left = u - this.base;
     // The number belongs on the top of the movement, so it is said a moment before the body gets there.

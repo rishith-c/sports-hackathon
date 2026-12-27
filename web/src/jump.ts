@@ -436,6 +436,8 @@ const CAMERA_UP = 0.55;
 const EARS_OVER_TOES = 0.924;
 /** Shoulder to ankle in the picture during a jump, as the same kind of share. Over the bend, the stretch and the flight. */
 const LIMBS = 0.8;
+/** How long before the take-off the player already stands where he jumps. */
+const RULER_MS = 1200;
 /** The model puts its toe and heel points inside the shoe. Together that is this share of the height, by hand on two filmed jumps. */
 const IN_SHOE = 0.048;
 /**
@@ -485,8 +487,9 @@ export function pictureJump(all: PoseFrame[], takeoff: number, land: number): { 
   const at = (some: PoseFrame[], i: number, c = 0) => middle(some.map((f) => pic(f, i, c))), toes = (some: PoseFrame[]) => (at(some, J.leftFoot, 1) + at(some, J.rightFoot, 1)) / 2;
   const y0 = toes(push), y1 = toes(stand);
 
-  // Standing straight at the place of the take-off is the best ruler.
-  const tall = frames.filter((f) => f.t < takeoff - 150 && (['left', 'right'] as const).every((s) => {
+  // Standing straight at the place of the take-off is the best ruler. Before that the player may have walked there from the camera, and
+  // looked much larger: one real jump of 141 cm read 92 that way.
+  const tall = frames.filter((f) => f.t > takeoff - RULER_MS && f.t < takeoff - 150 && (['left', 'right'] as const).every((s) => {
     const j = sideJoints(s), [h, k, a] = [j.hip, j.knee, j.ankle].map((i) => [pic(f, i), pic(f, i, 1), 0] as V);
     return between(minus(h, k), minus(a, k)) > 160;
   }) && Math.abs((pic(f, J.leftFoot, 1) + pic(f, J.rightFoot, 1)) / 2 - y0) < 0.03).map((f) => (pic(f, J.leftFoot, 1) + pic(f, J.rightFoot, 1) - pic(f, J.leftEar, 1) - pic(f, J.rightEar, 1)) / 2);

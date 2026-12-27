@@ -86,6 +86,8 @@ export class StudyView implements View {
   /** Milliseconds from take-off, while all jump together. */
   t = START;
   paused = false;
+  /** While the film covers the middle, nothing of the runway looks out from under it. */
+  empty = false;
   private runs: Run[] = [];
   private root = new THREE.Group();
   private floor = new THREE.Group();
@@ -180,13 +182,13 @@ export class StudyView implements View {
     const ready = !this.waits && this.runs.length > 0;
     // The first two pictures draw everybody once under the floor, in both looks, so that no shader is built in the middle of the jump.
     const cold = ready && this.cold < 2; if (cold) this.cold++;
-    this.root.position.y = cold ? -5 : 0;
+    this.root.position.y = cold || this.empty ? -5 : 0;
     this.shade.clear();
     const one = this.alone === null ? null : this.runs[this.alone], way = !one ? 0 : this.front(one) ? 1 : 2;
     this.ways.forEach((w, i) => { w.visible = i === way || cold; w.position.z = one ? one.z : 0; });
     if (!ready) {
       // Before the first film he stands at the line himself.
-      c.hero.group.visible = !this.runs.length; if (!this.runs.length) { this.still ??= { t: 0, footHeight: 0, joints: standing() }; c.pose(this.still); }
+      c.hero.group.visible = !this.runs.length && !this.empty; if (c.hero.group.visible) { this.still ??= { t: 0, footHeight: 0, joints: standing() }; c.pose(this.still); }
       return this.wide(START);
     }
     if (!cold && !this.paused) this.step(dt);

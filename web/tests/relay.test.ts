@@ -1,13 +1,18 @@
 // @vitest-environment node
+import { existsSync, mkdtempSync, readdirSync, rmdirSync } from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GET } from '../deploy/api/health';
 import { POST as look } from '../deploy/api/look';
 import { POST as path } from '../deploy/api/path';
+import { GET as hasVoice, POST as sentence } from '../deploy/api/say';
 import { POST as talk } from '../deploy/api/talk';
 import { savedPath } from '../server/goal/saved';
 import { gate, type Parts, relay } from '../server/relay';
+import { finish } from '../server/voice';
 import { type AskState, askSheets } from '../src/coach';
 import { METRICS } from '../src/contract';
 
@@ -259,4 +264,121 @@ it('lets 3 a minute through for one visitor and 20 an hour in all, and a goal ne
   expect((await ask('/path')).status).toBe(200);
   go();
   expect((await slow).status).toBe(200);
+});
+
+// ---- The coach's voice
+
+/** Half a second of a tone, as the voice makes it. */
+const WAV = finish(Buffer.from(Int16Array.from({ length: 12_000 }, (_, i) => 9000 * Math.sin(i / 9)).buffer)), RAW = Buffer.from('RIFF');
+const voice = (say: (text: string, signal?: AbortSignal) => Promise<Buffer>, here = true) => ({ here: () => here, warm: vi.fn(), say });
+const line = (text: unknown, headers: Record<string, string> = {}) => ask('/say', { text }, headers);
+
+it('says a sentence through both sides, small, and makes it only once', async () => {
+  const say = vi.fn(async () => WAV), parts = voice(say), was = process.env.TMPDIR, dir = process.env.TMPDIR = mkdtempSync(join(tmpdir(), 'relay-test-'));
+  await start({ voice: parts });
+  on();
+  const there = await hasVoice();
+  expect([await there.json(), there.headers.get('cache-control')]).toEqual([{ ready: true }, 'public, max-age=0, s-maxage=20']);
+  expect(parts.warm).toHaveBeenCalledTimes(1);
+  const both = await Promise.all([1, 2].map(() => sentence(page('say', { text: 'Bend your knees.' })))), again = await line('Bend your knees.', { 'x-somatic-visitor': visitor(7) });
+  const sounds = await Promise.all([...both, again].map(async (r) => [r.status, r.headers.get('content-type'), Buffer.from(await r.arrayBuffer())] as const));
+  for (const [status, type, bytes] of sounds) {
+    expect(status).toBe(200);
+    expect(bytes.equals(sounds[0][2])).toBe(true);
+    // On a Mac it is AAC, elsewhere it stays the WAV.
+    if (!existsSync('/usr/bin/afconvert')) expect([type, bytes.equals(WAV)]).toEqual(['audio/wav', true]);
+    else { expect([type, bytes.toString('latin1', 4, 8)]).toEqual(['audio/mp4', 'ftyp']); expect(bytes.length).toBeLessThan(WAV.length / 2); }
+  }
+  expect(say).toHaveBeenCalledTimes(1);
+  expect(logs.map((l) => l.replace(/\d+\.\d s/, '')).sort()).toEqual(['say  kept', 'say  kept', 'say  made']);
+  expect(readdirSync(dir)).toEqual([]);
+  rmdirSync(dir);
+  process.env.TMPDIR = was;
+});
+
+it('reads only one short line of plain words', async () => {
+  const say = vi.fn(async (_: string) => RAW);
+  await start({ voice: voice(say) });
+  for (const bad of ['x'.repeat(201), 'Go.\nNow.', 'Go.\u0000', 'Go\u0085', '...', '', 5, null, ['Go.'], { a: 1 }, 'a '.repeat(60)]) expect((await line(bad)).status, JSON.stringify(bad)).toBe(400);
+  expect((await line('x'.repeat(5000))).status).toBe(413);
+  expect((await line('Go.', { 'x-somatic-relay': 'x' })).status).toBe(404);
+  expect((await line('Go.', { 'x-somatic-visitor': '' })).status).toBe(400);
+  on();
+  expect((await sentence(page('say', { text: 'Go.' }, { origin: 'https://evil.example' }))).status).toBe(403);
+  expect(say).not.toHaveBeenCalled();
+  expect((await line('Say <|x|> “twice”, 2 × 30°.')).status).toBe(200);
+  expect(say.mock.calls[0][0]).toBe('Say x “twice”, 2 × 30°.');
+  expect(logs.join()).not.toMatch(/Go|twice/);
+});
+
+it('makes 12 new sentences a minute and 60 an hour for one visitor, 300 an hour in all, and a kept one always', async () => {
+  await start({ voice: voice(async () => RAW), small: async (bytes) => ({ type: 'audio/wav', bytes }) });
+  let n = 0;
+  const some = async (count: number, who = ADA) => { let ok = 0; for (let i = 0; i < count; i++) if ((await line(`Line ${n++}.`, { 'x-somatic-visitor': who })).status === 200) ok++; return ok; };
+  expect(await some(14)).toBe(12);
+  expect((await line('Line 0.')).status).toBe(200);
+  for (let i = 1; i < 5; i++) { time += 60_000; expect(await some(12)).toBe(12); }
+  time += 60_000;
+  expect(await some(3)).toBe(0);
+  const others = [];
+  for (let i = 0; i < 21; i++) others.push(await some(12, visitor(i)));
+  expect(others.reduce((a, b) => a + b)).toBe(240);
+  const r = await line('One more.', { 'x-somatic-visitor': visitor(99) });
+  expect([r.status, (await r.json()).why]).toEqual([503, 'busy']);
+  expect((await line('Line 0.')).status).toBe(200);
+  time += 3_600_001;
+  expect(await some(1)).toBe(1);
+});
+
+it('makes one sentence at a time for each visitor, in order, and tells the seventh visitor that it is busy', async () => {
+  const making: string[] = [], go = new Map<string, () => void>();
+  await start({ voice: voice((text) => new Promise((done) => { making.push(text); go.set(text, () => done(RAW)); })) });
+  const mine = ['a1', 'a2', 'a3'].map((t) => line(t));
+  await vi.waitFor(() => expect(making).toEqual(['a1']));
+  const others = [1, 2, 3, 4, 5].map((i) => line(`b${i}`, { 'x-somatic-visitor': visitor(i) }));
+  await vi.waitFor(() => expect(making.length).toBe(6));
+  expect((await line('c', { 'x-somatic-visitor': visitor(6) })).status).toBe(503);
+  for (const t of ['a1', 'a2', 'a3']) { await vi.waitFor(() => expect(making).toContain(t)); go.get(t)!(); }
+  for (let i = 1; i < 6; i++) go.get(`b${i}`)!();
+  expect((await Promise.all([...mine, ...others])).map((r) => r.status)).toEqual(Array(8).fill(200));
+  expect(making.filter((t) => t[0] === 'a')).toEqual(['a1', 'a2', 'a3']);
+});
+
+it('leaves out what nobody waits for, and makes it when somebody else asks', async () => {
+  const making: string[] = [];
+  let go = () => {};
+  await start({ voice: voice((text) => new Promise((done) => { making.push(text); go = () => done(RAW); })) });
+  const first = line('one'), left = new AbortController();
+  await vi.waitFor(() => expect(making).toEqual(['one']));
+  const second = fetch(`${base}/say`, { method: 'POST', signal: left.signal, headers: { 'x-somatic-relay': SECRET, 'x-somatic-visitor': ADA }, body: '{"text":"two"}' }).catch(() => 'left');
+  await new Promise((r) => setTimeout(r, 50));
+  left.abort();
+  expect(await second).toBe('left');
+  await vi.waitFor(async () => { go(); expect((await first).status).toBe(200); });
+  await vi.waitFor(() => expect(logs.length).toBe(2));
+  expect(making).toEqual(['one']);
+  const again = line('two', { 'x-somatic-visitor': visitor(1) });
+  await vi.waitFor(() => expect(making).toEqual(['one', 'two']));
+  go();
+  expect((await again).status).toBe(200);
+});
+
+it('says plainly when the voice breaks or is not there, and tries again the next time', async () => {
+  let broken = true;
+  await start({ voice: voice(async () => { if (broken) throw new Error('the voice stopped at "Go."'); return RAW; }) });
+  on();
+  const r = await sentence(page('say', { text: 'Go.' }));
+  expect([r.status, await r.json()]).toEqual([502, { why: 'failed', text: 'That did not work this time. Try again.' }]);
+  broken = false;
+  const ok = await sentence(page('say', { text: 'Go.' }));
+  // What cannot be converted goes out as it is.
+  expect([ok.status, ok.headers.get('content-type'), await ok.text()]).toEqual([200, 'audio/wav', 'RIFF']);
+  await start({ voice: voice(async () => RAW, false) });
+  on();
+  expect(await (await hasVoice()).json()).toEqual({ ready: false });
+  on('http://127.0.0.1:9');
+  expect(await (await hasVoice()).json()).toEqual({ ready: false });
+  expect((await sentence(page('say', { text: 'Go.' }))).status).toBe(503);
+  on(await listen(createServer((_, res) => { res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>Tunnel</h1>'); })));
+  expect((await sentence(page('say', { text: 'Go.' }))).status).toBe(503);
 });

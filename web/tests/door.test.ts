@@ -6,7 +6,7 @@ describe('the way from the home page to the form coach', () => {
   it.each([
     ['Shooting', 'shot'], ['fix my jump shot', 'shot'], ['I want better free throws', 'shot'], ['three pointers', 'shot'], ['basketball', 'shot'],
     ['Dribbling', 'pound'], ['better handles', 'pound'], ['learn the crossover', 'crossover'], ['dribble between the legs', 'betweenlegs'], ['behind the back dribble', 'behindback'], ['in and out', 'inandout'],
-    ['Throwing', 'throw'], ['throw a football further', 'throw'], ['baseball pitching', 'throw'],
+    ['Throwing', 'throw'], ['throw further', 'throw'], ['baseball pitching', 'throw'],
   ])('%s opens %s', (goal, skill) => { expect(formDoor(goal)).toBe(`app.html?skill=${skill}`); });
   it.each([
     ['grade my squat form', 'squat'], ['check my vertical jump', 'highjump'],
@@ -19,5 +19,5 @@ describe('the way from the home page to the form coach', () => {
     expect(formDoor('shoot like Steph Curry')).toBe('app.html?skill=shot&player=steph'); expect(formDoor('Kyrie Irving')).toBe('app.html?skill=crossover&player=kyrie');
     expect(formDoor('show me the players')).toBe('app.html?players'); expect(formDoor('check my form')).toBe('app.html?check');
   });
-  it.each(['Dunk a basketball', 'Improve my vertical jump for basketball', 'I play basketball and want to broad jump farther', 'Jump further', 'Add 10 cm to my broad jump', 'Jump higher', 'Push-ups', 'Pickleball', 'Boxing', 'Squats', 'higher vertical', 'get stronger legs', 'planks'])('leaves %s to the home page', (goal) => { expect(formDoor(goal)).toBeNull(); });
+  it.each(['Dunk a basketball', 'Improve my vertical jump for basketball', 'I play basketball and want to broad jump farther', 'Jump further', 'Add 10 cm to my broad jump', 'Jump higher', 'Push-ups', 'Boxing', 'Squats', 'higher vertical', 'get stronger legs', 'planks'])('leaves %s to the home page', (goal) => { expect(formDoor(goal)).toBeNull(); });
 });

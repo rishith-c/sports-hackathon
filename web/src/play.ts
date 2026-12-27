@@ -9,7 +9,7 @@ import { JumpWatcher, legSeen, SIDE_ON, wholeSeen } from './jump';
 import type { Lesson, Progress } from './learn';
 import { Loop, type LoopKind, type LoopState, type Try } from './loop';
 import { MadeUp } from './madeup';
-import { findMove, type Move, MOVES } from './moves';
+import { findMove, frontOn, isPushup, type Move, MOVES, NO_ARMS, pushupSeen } from './moves';
 import { assess, bestJump, jumpCm } from './screens/stats';
 import { SPORTS } from './sports';
 import { J, type PoseFrame } from './types';
@@ -35,8 +35,12 @@ const STEPPED = 'Stand still after you land. That one did not count.';
 /** A sample that does not come to its end by itself is ended. */
 const SAMPLE_MS = 25_000, SAMPLE_HEIGHT = 178;
 
-/** The part of the body a game needs: shoulders for hits of the hand, which work at a desk, and for everything else the legs. */
-function usable(f: PoseFrame, spec: GameSpec): boolean {
+/**
+ * The part of the body a game needs: shoulders for hits of the hand, which work at a desk, head, shoulders and arms for push-ups, which
+ * work right in front of the laptop, and for everything else the legs.
+ */
+function usable(f: PoseFrame, spec: GameSpec, move: Move | null, playing: boolean): boolean {
+  if (isPushup(move)) return pushupSeen(f) || legSeen(f) || (playing && frontOn(f));
   const seen = (i: number) => !f.picture || (f.picture[i * 3 + 2] >= 0.5 && f.picture[i * 3 + 1] <= 1.02);
   return isHit(spec.exercise) ? seen(J.leftShoulder) || seen(J.rightShoulder) : isJump(spec.exercise) ? wholeSeen(f) : legSeen(f);
 }
@@ -139,10 +143,13 @@ export class Play {
     const s = this.session.state;
     if ((s.phase !== 'getReady' && s.phase !== 'playing') || s.paused || this.replay || this.player || this.byHand(s.lesson.spec)) return null;
     const ms = this.now - Math.max(this.seenAt, this.waitsFrom);
-    return ms < WAIT_MS ? null : { why: this.unseen, ms, picture: this.unseen === 'feet' ? this.picture_ : null };
+    const { unseen } = this;
+    // Something else than the arms is missing: the session says what, in the same place.
+    if (ms < WAIT_MS || (unseen === 'arms' && s.message !== NO_ARMS)) return null;
+    return { why: unseen, ms, picture: unseen === 'feet' || unseen === 'arms' ? this.picture_ : null };
   }
 
-  private get unseen(): Unseen { return this.now - this.bodyAt < FRESH_MS ? 'feet' : this.now - this.pictureAt < FRESH_MS ? 'nobody' : 'camera'; }
+  private get unseen(): Unseen { const s = this.session.state; return this.now - this.bodyAt < FRESH_MS ? ('move' in s && isPushup(s.move) ? 'arms' : 'feet') : this.now - this.pictureAt < FRESH_MS ? 'nobody' : 'camera'; }
 
   /**
    * The player has to step back: a body is there, but not all of it, for longer than a short slip of the tracker. From then on the last
@@ -250,7 +257,9 @@ export class Play {
     if (this.player) return;
     const s = this.session.state;
     // Someone who leans or sits at a desk must not start a set or use up a try.
-    if ('game' in s && isActive(s) && !usable(f, s.lesson.spec)) {
+    if ('game' in s && isActive(s) && !usable(f, s.lesson.spec, s.move, s.phase === 'playing')) {
+      // It says which part of the player is missing.
+      if (isPushup(s.move)) this.session.frame(f);
       this.o.stage({ k: 'pose', f: figure });
       // The tracker can be unsure of a leg in the middle of a jump. The watcher gets that picture too, and decides at the end.
       if (s.phase === 'playing' && legSeen(f)) this.jumped(f, seen);
@@ -311,7 +320,7 @@ export class Play {
     const s = this.session.state;
     if (s.phase !== 'getReady' || s.paused || this.replay || this.player || this.byHand(s.lesson.spec)) return;
     const { unseen } = this, gone = now - Math.max(this.seenAt, this.waitsFrom);
-    if (gone > FRESH_MS && unseen !== 'camera') this.session.frame(null, { tooClose: unseen === 'feet' });
+    if (gone > FRESH_MS && unseen !== 'camera' && unseen !== 'arms') this.session.frame(null, { tooClose: unseen === 'feet' });
     if (gone > GONE_MS) { if (unseen === 'feet') this.o.sound.cantSeeYou(true); else this.o.sound.cantSeeYou(); }
   }
 
