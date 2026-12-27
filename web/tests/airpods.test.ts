@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { airpods, airValues, AIR_STATS } from '../src/form/airpods';
 import { gradeSet } from '../src/form/grade';
+import { HANDLES } from '../src/form/handles';
 import { FormSession, type Camera } from '../src/form/session';
 import { END, SHOOTERS, START, shotFrame } from '../src/game/shot';
 import type { Attempt, Stat } from '../src/form/types';
@@ -87,7 +88,7 @@ describe('AirPod measurements on the film clock', () => {
   });
 
   it('keeps sensor rows ungraded and hides rows that have no measurements', () => {
-    expect(AIR_STATS.map(s => [s.id,s.unit])).toEqual([['snap','°/s'],['head','°'],['impact','g']]);
+    expect(AIR_STATS.map(s => [s.id,s.unit])).toEqual([['snap','°/s'],['head','°'],['impact','g'],['pushTurn','°/s']]);
     expect(AIR_STATS.every(s => s.from === 'airpods' && s.points === 0 && !s.low && !s.high)).toBe(true);
     const camera: Stat = { id:'angle',label:'Angle',unit:'°',points:100,good:[80,110] };
     const a = attempt();
@@ -103,6 +104,62 @@ describe('AirPod measurements on the film clock', () => {
     expect(after.fix).toBeNull();
     a.values.angle = null;
     expect(gradeSet([a],[camera],all).score).toBeNull();
+  });
+});
+
+describe('one AirPod during hand pushes', () => {
+  const push = (skill = 'pound'): Attempt => ({
+    ...attempt(skill),
+    frames: [1300, 1400, 1510].map(t => ({ t, joints: [], footHeight: 0 })),
+    moments: [{ label: 'Top', t: 1300 }, { label: 'Push', t: 1400 }, { label: 'Return', t: 1510 }],
+  });
+  it.each(HANDLES.map(s => s.id))('reads %s gyro speed only during the current push', skill => {
+    // The left earbud can be held by the right hand. The earbud id is not a hand label.
+    const readings = series(t => ({ bud:'left', turn:t < 1300 || t > 1510 ? 1000 : t === 1360 ? 240 : 8 }));
+    expect(airValues(push(skill), readings, 'hand')).toEqual({ pushTurn:240, snap:null, head:null, impact:null });
+    expect(airValues(push(skill), readings, 'ears').pushTurn).toBeNull();
+    expect(airValues(push(skill), [], 'hand').pushTurn).toBeNull();
+    expect(airValues(attempt(skill), readings, 'hand').pushTurn).toBeNull();
+  });
+
+  it('requires a visible push and readings on both sides of it', () => {
+    const a = push();
+    for (const times of [[1300,1350,1400], [1400,1470,1510], [1390,1400,1410], [1300,1330,1490,1510]]) {
+      expect(airValues(a, times.map(t => sample(t, { turn: 480 })), 'hand').pushTurn).toBeNull();
+    }
+    expect(airValues(a,series(() => ({turn:NaN})),'hand').pushTurn).toBeNull();
+    expect(airValues({ ...a, frames: [] },series(),'hand').pushTurn).toBeNull();
+    expect(airValues({ ...a, moments: [{label:'Push', t:1600}] },series(),'hand').pushTurn).toBeNull();
+    expect(airValues(a,series(),'hand').pushTurn).toBe(0);
+  });
+
+  it('discards a switch of earbuds within a measurement but preserves other complete windows', () => {
+    const changed = series(t => t === 1400 ? {bud:'right',turn:990,pitch:60} : {bud:'left',turn:7});
+    expect(airValues(push(),changed,'hand').pushTurn).toBeNull();
+    expect(airValues(attempt('throw'),changed,'hand').snap).toBeNull();
+    expect(airValues(attempt('highjump'),changed,'ears')).toMatchObject({head:null,impact:1});
+    const landing = series(t => ({bud:t < 1700 ? 'left' : 'right',total:t === 1700 ? 12 : 1}));
+    expect(airValues(attempt('broadjump'),landing,'ears').impact).toBeNull();
+    expect(airValues(push(),landing,'hand').pushTurn).toBe(0);
+    const dropout = series(t => ({bud:t === 1400 ? null : 'left'}));
+    expect(airValues(attempt(),dropout,'hand').snap).toBeNull();
+  });
+
+  it('never extrapolates a landing peak from packets received only after contact', () => {
+    const readings = series(t => ({total:t === 1680 ? 3 : 1})).filter(s => s.t > 1650);
+    expect(airValues(attempt('highjump'),readings,'ears').impact).toBeNull();
+  });
+
+  it('adds a descriptive push row without changing any part of the grade', () => {
+    const a = push(), { stats } = HANDLES[0];
+    a.values = { handTop:0, kneeBend:110, lean:10, faceDown:12, rhythm:105, variation:0.04 };
+    const before = gradeSet([a],stats,[...stats,...AIR_STATS]);
+    Object.assign(a.values, airValues(a,series(() => ({turn:215})),'hand'));
+    const result = gradeSet([a],stats,[...stats,...AIR_STATS]);
+    expect(result.rows.filter(r => r.stat.from === 'airpods')).toMatchObject([{stat:{id:'pushTurn',points:0},you:215}]);
+    expect(result.points).toEqual(before.points);
+    expect(result.score).toBe(before.score);
+    expect(result.fix).toBeNull();
   });
 });
 

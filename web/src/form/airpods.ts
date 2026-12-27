@@ -1,4 +1,5 @@
 import { HeadReader, listenToBridge, tiltBetween, type AirSample, type HeadStatus } from '../head';
+import { HANDLES } from './handles';
 import type { AirTools } from './session';
 import type { AirPlace, Attempt, Stat } from './types';
 
@@ -93,17 +94,32 @@ export const AIR_STATS: Stat[] = [
   { id: 'snap', label: 'Wrist speed at release', unit: '°/s', from: 'airpods', points: 0, good: [0, Number.MAX_VALUE] },
   { id: 'head', label: 'Head tilt', unit: '°', from: 'airpods', points: 0, good: [0, 180] },
   { id: 'impact', label: 'Landing impact', unit: 'g', from: 'airpods', points: 0, good: [0, Number.MAX_VALUE] },
+  { id: 'pushTurn', label: 'Wrist turn at push', unit: '°/s', from: 'airpods', points: 0, good: [0, Number.MAX_VALUE] },
 ];
 
-/** Only use a peak when the whole window, including its edges, has coverage. */
+/** The bridge can switch earbuds. A jump in sensor orientation is not a turn of the player. */
 function covered(air: AirSample[], from: number, to: number, valid: (s: AirSample) => boolean) {
-  const samples = air.filter(s => s.t >= from && s.t <= to && valid(s));
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return [];
+  const window = air.filter(s => s.t >= from && s.t <= to);
+  // Older bridges give no bud id at all. Never mix a known source with an unknown one.
+  if (window.some(s => s.bud !== window[0].bud)) return [];
+  const samples = window.filter(valid);
   if (samples.length < 2 || samples[0].t - from > GAP_MS || to - samples.at(-1)!.t > GAP_MS) return [];
   for (let i = 1; i < samples.length; i++) {
     const gap = samples[i].t - samples[i - 1].t;
     if (gap <= 0 || gap > GAP_MS) return [];
   }
   return samples;
+}
+
+/** Peak of actual samples bracketing a camera event. Keep the peak inside the
+ * window and require a trace, even if two adjacent packets fall near its centre. */
+function peak(air: AirSample[], from: number, event: number, to: number, key: 'turn' | 'total') {
+  const readings = covered(air, from, to, s => Number.isFinite(s[key]) && s[key] >= 0);
+  if (readings.length < 3) return null;
+  const first = readings[0].t, last = readings.at(-1)!.t;
+  if (!(first < event && last > event) || last - first < (to - from) / 2) return null;
+  return Math.max(...readings.map(s => s[key]));
 }
 
 function headTilt(air: AirSample[], from: number, to: number) {
@@ -128,20 +144,23 @@ function headTilt(air: AirSample[], from: number, to: number) {
 /** All times here are milliseconds from the start of the same film. */
 export function airValues(attempt: Attempt, air: AirSample[], place: AirPlace): Record<string, number | null> {
   const values: Record<string, number | null> = { snap: null, head: null, impact: null };
-  const at = (label: string) => attempt.moments.find(m => m.label === label)?.t;
+  const handles = HANDLES.some(s => s.id === attempt.skill);
+  if (handles) values.pushTurn = null;
+  const { frames } = attempt;
+  if (frames.length < 2) return values;
+  const from = frames[0].t, to = frames[frames.length - 1].t;
+  const at = (label: string) => attempt.moments.find(m => m.label === label && from <= m.t && m.t <= to)?.t;
   if (place === 'hand') {
-    const t = at('Release');
-    if (t !== undefined) {
-      const wrist = covered(air, t - 150, t + 150, s => Number.isFinite(s.turn) && s.turn >= 0);
-      if (wrist.length) values.snap = Math.max(...wrist.map(s => s.turn));
-    }
+    // A bud's left/right id says nothing about which wrist wears it. This
+    // describes only that sensor during a camera-detected push, even on a crossover.
+    const t = at(handles ? 'Push' : 'Release');
+    if (t !== undefined && handles) values.pushTurn = peak(air, Math.max(from, t - 150), t, Math.min(to, t + 150), 'turn');
+    else if (t !== undefined) values.snap = peak(air, t - 150, t, t + 150, 'turn');
   } else if (place === 'ears') {
-    const { frames } = attempt;
-    if (frames.length) values.head = headTilt(air, frames[0].t, frames.at(-1)!.t);
+    values.head = headTilt(air, from, to);
     const t = at('Landing');
     if (t !== undefined && (attempt.skill === 'broadjump' || attempt.skill === 'highjump')) {
-      const landing = covered(air, t - 40, t + 300, s => Number.isFinite(s.total) && s.total >= 0);
-      if (landing.length) values.impact = Math.max(...landing.map(s => s.total));
+      values.impact = peak(air, t - 40, t, t + 300, 'total');
     }
   }
   return values;
