@@ -187,10 +187,10 @@ export async function hall(renderer: THREE.WebGLRenderer, scene: THREE.Scene): P
   const hall: Hall = {
     ball, feet, blur, cheer, flashes: 0,
     swish(since, y) {
-      const b = y - RIM[1], gone = since === null ? -1 : since - 0.12, flick = gone < 0 ? 0 : Math.exp(-gone * 4.2) * Math.sin(gone * 16.5);
+      const b = y - RIM[1], ox = ball.position.x - RIM[0], oz = ball.position.z - RIM[2], gone = since === null ? -1 : since - 0.12, flick = gone < 0 ? 0 : Math.exp(-gone * 4.2) * Math.sin(gone * 16.5);
       for (let i = 0; i < at.count; i++) {
         const X = still[i * 3], Y = still[i * 3 + 1], Z = still[i * 3 + 2], r = Math.hypot(X, Z) || 1, down = Math.max(0, (top - Y) / deep);
-        const near = since === null || b < -0.8 ? 0 : Math.sqrt(Math.max(0, (BALL + 0.012) ** 2 - (Y - b) ** 2));
+        const side = (ox * Z - oz * X) / r, near = since === null || b < -0.8 ? 0 : (ox * X + oz * Z) / r + Math.sqrt(Math.max(0, (BALL + 0.012) ** 2 - (Y - b) ** 2 - side * side));
         const want = Math.max(r, near) + flick * 0.1 * down * down * (1 + 0.25 * Math.sin(Math.atan2(Z, X) * 3 + gone * 9)), k = want / r;
         at.setXYZ(i, X * k, Y + Math.max(-0.03, flick) * 0.36 * down * down - (near > 0 ? 0.03 * down : 0), Z * k);
       }
