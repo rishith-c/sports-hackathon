@@ -41,7 +41,7 @@ it('answers a goal and a talk line by line, checked again on the way out', async
   const good = savedPath('jump higher', '');
   await start({ path: async (_, part) => { part({ ...good, mac: 'secret' }); return { ...good, source: 'codex', mac: 'secret' }; }, talk: async (_, say) => { say('Sit'); return { ...DONE, mac: 'secret' } as typeof DONE; } });
   const p = await said(await ask('/path'));
-  expect(Object.keys(p[0]) + Object.keys(p[1])).toBe('partpath');
+  expect(p.map((l) => Object.keys(l)[0])).toEqual(['part', 'path']);
   expect(p[1].path.source).toBe('codex');
   expect(await said(await ask('/talk', { messages: [{ who: 'player', text: 'hi' }] }))).toEqual([{ say: 'Sit' }, { talk: DONE }]);
   expect(JSON.stringify(p)).not.toContain('secret');
@@ -92,13 +92,15 @@ it('answers one at a time, lets four wait, and tells the next that it is busy', 
 });
 
 it('stops the work when the visitor goes away', async () => {
-  const stopped = new Promise<boolean>((done) => { void start({ talk: (_a, _s, signal) => new Promise((_, no) => signal.addEventListener('abort', () => { done(true); no(signal.reason); })) }).then(() => {
-    const req = request(`${base}/talk`, { method: 'POST', headers: { 'x-somatic-relay': SECRET, 'x-somatic-visitor': ADA } });
-    req.on('error', () => {});
-    req.end('{"messages":[]}');
-    setTimeout(() => req.destroy(), 60);
-  }); });
-  expect(await stopped).toBe(true);
+  let began = () => {}, ended = () => {};
+  const working = new Promise<void>((r) => { began = r; }), stopped = new Promise<void>((r) => { ended = r; });
+  await start({ talk: (_a, _s, signal) => new Promise((_, no) => { signal.addEventListener('abort', () => { ended(); no(signal.reason); }); began(); }) });
+  const req = request(`${base}/talk`, { method: 'POST', headers: { 'x-somatic-relay': SECRET, 'x-somatic-visitor': ADA } });
+  req.on('error', () => {});
+  req.end('{"messages":[]}');
+  await working;
+  req.destroy();
+  await stopped;
 });
 
 it('writes down the time and the result, never the words, the visitor or the secret', async () => {
