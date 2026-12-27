@@ -79,3 +79,37 @@ it('says when it cannot see anyone, and leaving clears the game', () => {
   expect(t.play.replay).toBeNull();
   expect(t.shown.at(-1)).toEqual({ k: 'scene', name: 'plan' });
 });
+
+describe('when the Mac stalls', () => {
+  const start = () => {
+    const t = table(), lesson = lessonOf('broadjump');
+    t.play.open(newProgress(), [lesson]);
+    t.play.session.choose(lesson.id);
+    t.play.session.start();
+    t.run(8000, () => t.play.session.state.phase === 'playing');
+    return t;
+  };
+  it('waits 1.2 seconds without pictures and goes on with the game', () => {
+    const t = start();
+    t.run(1200, undefined, false);
+    expect(t.play.session.state.phase).toBe('playing');
+    t.run(200);
+    expect(t.play.session.state.phase).toBe('playing');
+  });
+  it('asks the player to come back after 1.5 seconds', () => {
+    const t = start();
+    t.run(1700, undefined, false);
+    expect(t.play.session.state.phase).toBe('getReady');
+  });
+  it('shows the last jump again when asked', () => {
+    const t = start();
+    t.run(60_000, () => t.play.session.state.phase === 'result' && !t.play.replay);
+    const clip = t.play.lastClip(), replays = () => t.shown.filter((m) => m.k === 'replay').length, before = replays();
+    t.play.again();
+    expect([t.play.replay === clip, replays()]).toEqual([true, before + 1]);
+    t.play.moment('end');
+    t.run(1500);
+    expect(t.play.replay).toBe(null);
+    expect(t.play.session.state.phase).toBe('result');
+  });
+});
