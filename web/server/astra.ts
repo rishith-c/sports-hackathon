@@ -135,7 +135,9 @@ function env(): NodeJS.ProcessEnv {
 export async function askAstra(dir: string, job: Job, film: CutFilm, signal: AbortSignal): Promise<unknown> {
   await writeFile(join(dir, 'schema.json'), JSON.stringify(SCHEMA));
   await run('codex', ['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '-s', 'read-only', '-C', dir, '--color', 'never',
-    '-m', MODEL, '-c', `model_reasoning_effort="${EFFORT}"`, '-c', 'service_tier="fast"', '-c', 'web_search="disabled"', ...OFF.flatMap((f) => ['--disable', f]),
+    '-m', MODEL, '-c', `model_reasoning_effort="${EFFORT}"`, '-c', 'service_tier="fast"', '-c', 'web_search="disabled"',
+    // Without these two, Codex sends the names of all skills installed on this Mac along with the film.
+    '-c', 'skills.include_instructions=false', '-c', 'skills.bundled.enabled=false', ...OFF.flatMap((f) => ['--disable', f]),
     '--output-schema', join(dir, 'schema.json'), '-o', join(dir, 'answer.json'), ...film.sheets.flatMap((s) => ['-i', s.file])],
   { cwd: dir, input: prompt(job, film), signal, env: env() });
   return JSON.parse(await readFile(join(dir, 'answer.json'), 'utf8'));
