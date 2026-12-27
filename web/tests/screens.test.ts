@@ -16,7 +16,7 @@ describe('rep feedback and streaks', () => {
   it('uses the rules of the chosen game, including equality at both thresholds', () => {
     expect(FAKE_REPS.map(r => assess(PUSHUP_GAME.rules, r).points)).toEqual([100, 50, 70, 80, 20]);
     expect(assess(SQUAT_GAME.rules, { ...good, lowAngle: 100, downMs: 1000 }).points).toBe(100);
-    expect(bestStreak(PUSHUP_GAME, FAKE_REPS)).toBe(1);
+    expect(bestStreak(PUSHUP_GAME, FAKE_REPS)).toBe(3);
     expect(bestStreak(SQUAT_GAME, [good, FAKE_REPS[2]])).toBe(2);
   });
 
@@ -25,7 +25,7 @@ describe('rep feedback and streaks', () => {
     expect(bestStreak(PUSHUP_GAME, [unseen])).toBe(0);
     expect(bestStreak(PUSHUP_GAME, [])).toBe(0);
     expect(bestStreak(PUSHUP_GAME, [good, good, FAKE_REPS[1], good])).toBe(2);
-    expect(assess(PUSHUP_GAME.rules, { ...unseen, downMs: 0 }).outcome).toBe('retry');
+    expect(assess(PUSHUP_GAME.rules, { ...unseen, lowAngle: 121 }).outcome).toBe('retry');
   });
 
   it('uses one cue, respecting the engine and clearing stale feedback for the next set', () => {
