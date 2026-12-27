@@ -102,7 +102,7 @@ class PodsView implements View {
     // As it was drawn last: the camera hardly moves here.
     if (this.body) {
       const w = c.host.clientWidth, h = c.host.clientHeight, j = this.body.joints, p = (i: number, x = 0, y = 0, z = 0) => { const v = new V(j[i * 3] + x, j[i * 3 + 1] + y, j[i * 3 + 2] + z).project(c.camera); return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h }; };
-      this.points = { ears: p(J.leftEar), wrist: p(J.leftWrist), waist: p(J.leftHip, 0.09, 0.13, 0.05), pocket: p(J.leftHip, 0.06, -0.09, -0.06), ankle: p(J.leftAnkle, 0.02, 0.05) };
+      this.points = { ears: p(J.leftEar), wrist: p(J.leftWrist), waist: p(J.leftHip, 0.09, 0.13, 0.05), pocket: p(J.leftHip, 0.06, -0.09, -0.06), foot: p(J.leftAnkle, 0.02, 0.05) };
     }
     const k = 1 - Math.exp(-dt * (this.live ? 30 : 5));
     this.now.slerp(this.live ? this.to : WAITING, k);
@@ -126,8 +126,8 @@ class PodsView implements View {
 
 // ---- The words.
 
-const NAME: Record<Spot, string> = { ears: 'Ears', wrist: 'Wrist', waist: 'Waist', ankle: 'Ankle', pocket: 'Pocket' };
-const WORN: Record<Spot, string> = { ears: 'In your ears', wrist: 'Under a wristband', waist: 'In your waistband', ankle: 'In your sock, at the ankle', pocket: 'In a tight pocket' };
+const NAME: Record<Spot, string> = { ears: 'Ears', wrist: 'Wrist', waist: 'Waist', foot: 'Foot', pocket: 'Pocket' };
+const WORN: Record<Spot, string> = { ears: 'In your ears', wrist: 'Under a wristband', waist: 'In your waistband', foot: 'In your sock', pocket: 'In a tight pocket' };
 const STEPS = [
   ['Open the Mac app', 'It is called AirPods Lab Bridge and shows headphones in the menu bar. This page finds it by itself.'],
   ['Allow motion', 'Click Allow when the Mac asks. If you said no: System Settings, Privacy & Security, Motion & Fitness.'],

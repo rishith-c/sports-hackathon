@@ -35,7 +35,7 @@ export const PUNCHES = ['jab', 'cross', 'hook'] as const;
 export type Punch = (typeof PUNCHES)[number];
 
 /** Where the player is asked to put one AirPod or both. The app asks for the place that measures this movement best. */
-export const PLACES = ['ears', 'waist', 'ankle', 'wrist', 'pocket'] as const;
+export const PLACES = ['ears', 'waist', 'foot', 'wrist', 'pocket'] as const;
 export type Place = (typeof PLACES)[number];
 
 /** Everything measured about one repetition. A value is null when its sensor did not see it: never fill in a guess. */

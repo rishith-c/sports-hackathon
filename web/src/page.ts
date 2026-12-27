@@ -272,9 +272,9 @@ const TAB: Partial<Record<Place, Page>> = { home: 'learn', talk: 'learn', lesson
 const bar = topBar(document.body, { go: (to) => visit(to === 'learn' ? null : to === 'athlete' ? 'locker' : to) });
 
 /** Where the player wears the AirPod. */
-const SPOT = 'somatic-air-spot', WORN: Record<Spot, string> = { ears: 'in your ears', wrist: 'on your wrist', waist: 'at your waist', ankle: 'on your ankle', pocket: 'in your pocket' };
+const SPOT = 'somatic-air-spot', WORN: Record<Spot, string> = { ears: 'in your ears', wrist: 'on your wrist', waist: 'at your waist', foot: 'on your foot', pocket: 'in your pocket' };
 let podsPage: ReturnType<typeof podsScreen> | null = null, spot: Spot = safe('AirPods place', () => localStorage.getItem(SPOT)) as Spot;
-if (!(spot in WORN)) spot = 'ears';
+if (!(spot in WORN)) spot = 'foot';
 
 /** Opens the lesson of a sport that comes next. */
 function train(way: Way | null, has: Exercise[] = []) {

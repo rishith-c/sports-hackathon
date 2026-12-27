@@ -15,7 +15,8 @@ type Kind = Mark['exercise'];
 const KEY = 'somatic.course', KEEP = 300;
 export const newCourse = (): Course => ({ version: 1, path: null, marks: [] });
 export function loadCourse(store?: Pick<Storage, 'getItem'>): Course {
-  try { return Course.catch(newCourse()).parse(JSON.parse((store ?? localStorage).getItem(KEY) ?? 'null')); } catch { return newCourse(); }
+  // The place for an AirPod on the foot was called ankle until 27 December. A path saved before that keeps working.
+  try { return Course.catch(newCourse()).parse(JSON.parse(((store ?? localStorage).getItem(KEY) ?? 'null').replace(/"(place|airpods)":"ankle"/g, '"$1":"foot"'))); } catch { return newCourse(); }
 }
 export function saveCourse(c: Course, store?: Pick<Storage, 'setItem'>): boolean {
   try { (store ?? localStorage).setItem(KEY, JSON.stringify(c)); return true; } catch { return false; }

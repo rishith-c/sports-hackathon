@@ -49,7 +49,7 @@ export const SKILL_BOX = { x: -24, y: -80, w: 286, h: 286 } as const;
 export const SPOTS = {
   ears: { pose: 'on-ears', box: { x: -8, y: -24, w: 236, h: 236 } },
   waist: { pose: 'on-waist', box: { x: 20, y: 12, w: 184, h: 184 } },
-  ankle: { pose: 'on-ankle', box: { x: 54, y: 72, w: 130, h: 130 } },
+  foot: { pose: 'on-ankle', box: { x: 54, y: 72, w: 130, h: 130 } },
   wrist: { pose: 'on-wrist', box: { x: 106, y: 10, w: 156, h: 156 } },
   pocket: { pose: 'on-pocket', box: { x: 20, y: 12, w: 184, h: 184 } },
 } as const satisfies Record<string, { pose: PoseName; box: { x: number; y: number; w: number; h: number } }>;
