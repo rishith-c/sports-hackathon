@@ -94,8 +94,14 @@ const MEASURED = /jump|leap|\bhop|dunk|vertical|\bland(ing|ings)?\b|bounc|squat|
 export const playerIn = (goal: string): Player | null =>
   /\b(first|beginner|never|new to|start(ing)?|can'?t (even )?do)\b/i.test(goal) ? 'beginner' : /\b(athlete|pro|elite|varsity|advanced|compet\w+)\b/i.test(goal) ? 'athlete' : null;
 
+/** Sports the camera cannot follow, but that the movement on the path really trains for. */
+const TRAINS: { goal: RegExp; exercise: Exercise; why: string }[] = [
+  { goal: /marathon|\brun|\bjog|\b\d+ ?k\b|\bmiles?\b|cycl|\bbik(e|ing)|\bhik(e|ing)|\bski/i, exercise: 'squat', why: 'The camera cannot follow you outside, so this trains your legs for it.' },
+  { goal: /swim|box|punch|throw|climb|row(ing)?\b|tennis/i, exercise: 'pushup', why: 'This trains your arms, chest and core for it.' },
+];
+const trains = (goal: string, exercise: Exercise) => TRAINS.find((t) => t.exercise === exercise && t.goal.test(goal))?.why;
 /** True when the goal is about something else, and the path is only the closest thing. */
-const noPathFor = (goal: string) => !!goal && !MEASURED.test(goal);
+const noPathFor = (goal: string, exercise: Exercise) => !!goal && !MEASURED.test(goal) && !trains(goal, exercise);
 
 /** How the path helps, in words written here, because it is also where the honest part is said. */
 function whyFor(goal: string, exercise: Exercise, taught: SkillId[], care: Care): string {
@@ -103,7 +109,8 @@ function whyFor(goal: string, exercise: Exercise, taught: SkillId[], care: Care)
   const first = taught.slice(0, 2).map((id) => skillOf(id).teaches.toLowerCase());
   const plan = `First you learn to ${first.join(', then to ')}. ${isJump(exercise) ? 'It ends with your best jump.' : 'It ends with one full set.'}`;
   if (/long jump|triple jump/i.test(goal)) return `This trains a standing jump, without the run-up. ${plan}`;
-  if (noPathFor(goal)) return `There is no path for that one, so this is the closest we have. ${plan}`;
+  if (!MEASURED.test(goal) && trains(goal, exercise)) return `${trains(goal, exercise)} ${plan}`;
+  if (noPathFor(goal, exercise)) return `There is no path for that one, so this is the closest we have. ${plan}`;
   return plan;
 }
 
@@ -235,7 +242,7 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
     path: {
       id, goal, exercise, lessons, source, ...(note ? { note } : {}), ...(named.length ? { evidence: named } : {}),
       // The AI called a path of squats "Hold a plank steady", so its title only counts when the goal is one we can train.
-      title: care.hurts ? 'Small and easy' : (noPathFor(goal) ? null : title) ?? TEST[exercise].name,
+      title: care.hurts ? 'Small and easy' : (noPathFor(goal, exercise) ? null : title) ?? TEST[exercise].name,
       why: [whyFor(goal, exercise, taught, care), habit(named)].filter(Boolean).join(' '),
     },
   };

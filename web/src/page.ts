@@ -197,14 +197,18 @@ function usePath(p: Way | null) { path = p; play.open(play.session.state.progres
 /** Pickleball and boxing are ready-made: nobody has to write a path for them. */
 const sportOf = (goal: string) => SPORTS.find((u) => u.id === (/pickle|\bdink/i.test(goal) ? 'pickleball' : /\b(box|punch|jab)/i.test(goal) ? 'boxing' : ''));
 
+/** Goals about a whole sport, where one word also names a move: "dunk a basketball" is about jumping, not shooting. */
+const SPORT = /\b(dunk|punch|box(er|ing)?\b)/i;
+
 async function onGoal(goal: string) {
   const door = formDoor(goal);
   if (door) return openForm(door);
   const sport = sportOf(goal);
   if (sport) { planning?.abort(); planning = null; return usePath(sport); }
   const found = findMove(goal);
-  // A path is written for the four movements the game teaches. The session handles every other goal itself.
-  const taught = !found || found.as === 'jump' || (found.as === 'move' && (found.id === 'pushup' || found.id === 'squat'));
+  // A path is written for the four movements the game teaches, and for goals no camera can measure, such as a marathon: then it trains
+  // the legs or arms for it. The session handles every other move itself.
+  const taught = !found || SPORT.test(goal) || found.as === 'jump' || found.as === 'no' || (found.as === 'move' && (found.id === 'pushup' || found.id === 'squat'));
   if (!taught) return play.session.goal(goal);
   planning?.abort();
   const mine = (planning = new AbortController());

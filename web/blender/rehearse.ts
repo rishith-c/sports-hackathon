@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { Person } from '../src/person';
 import type { Pose, Solids } from '../src/solids';
 import { build } from '../tests/bodies';
+import { calm, calmTurns, Joints } from './joints';
 
 /**
  * Works out one recorded motion for one body, ahead of time, so the page only has to play it.
@@ -28,6 +29,7 @@ class Stage {
   readonly pose: Pose = { places: new Map(), turned: new Map() };
   readonly solids: Solids;
   readonly legs: number;
+  readonly joints: Joints;
   private bones: { name: string; index: number; parent: string | null; offset: THREE.Vector3 }[];
   private fit: THREE.Quaternion[];
 
@@ -40,6 +42,7 @@ class Stage {
       return { name, index, parent: own, offset: own ? at(name).clone().sub(at(own)) : V() };
     });
     this.legs = at('LeftUpLeg').distanceTo(at('LeftLeg')) + at('LeftLeg').distanceTo(at('LeftFoot'));
+    this.joints = new Joints(about.bones, this.bones.map((b) => (b.parent ? about.bones.indexOf(b.parent) : -1)), at, about.fps);
     // Bodies stand differently at rest, so line up where each limb points. Feet only need the same heading. Hands and toes follow the bone above.
     const fit = new Map<string, THREE.Quaternion>();
     for (const [bone, want] of Object.entries(about.points)) {
@@ -88,26 +91,6 @@ function runs(list: boolean[], gap: number, least: number): [number, number][] {
   return out.filter(([a, b]) => b - a + 1 >= least);
 }
 
-function bell(wide: number) {
-  const n = Math.ceil(wide * 2.5), k = Array.from({ length: 2 * n + 1 }, (_, i) => Math.exp(-(((i - n) / wide) ** 2) / 2)), sum = k.reduce((a, b) => a + b);
-  return { n, k: k.map((v) => v / sum) };
-}
-
-/** A weighted average over the frames around each one. */
-function calm(list: number[], wide: number) {
-  const { n, k } = bell(wide), last = list.length - 1;
-  return list.map((_, i) => k.reduce((s, w, j) => s + w * list[Math.min(last, Math.max(0, i + j - n))], 0));
-}
-
-function calmTurns(list: THREE.Quaternion[], wide: number) {
-  const { n, k } = bell(wide), last = list.length - 1;
-  return list.map((mid, i) => {
-    const s = [0, 0, 0, 0];
-    k.forEach((w, j) => { const q = list[Math.min(last, Math.max(0, i + j - n))], v = q.dot(mid) < 0 ? -w : w; s[0] += q.x * v; s[1] += q.y * v; s[2] += q.z * v; s[3] += q.w * v; });
-    return Q().set(s[0], s[1], s[2], s[3]).normalize();
-  });
-}
-
 /** Moves the ankle to `to` by turning the thigh and the shin. The knee keeps pointing the way it did. */
 function reach(pose: Pose, side: string, to: THREE.Vector3, turns: THREE.Quaternion[], bones: string[]) {
   const [a, b, c] = ['UpLeg', 'Leg', 'Foot'].map((n) => pose.places.get(side + n)!.clone()), l1 = a.distanceTo(b), l2 = b.distanceTo(c);
@@ -138,7 +121,8 @@ export function rehearse(stage: Stage, about: Recording, data: Float32Array, m: 
     turns = thrice(turns, (f) => f.map((q) => q.clone())); hips = thrice(hips, (h, r) => h.clone().addScaledVector(travel, r));
     air = thrice(air, (v) => v); left = thrice(left, (v) => v); right = thrice(right, (v) => v);
   }
-  const N = turns.length;
+  const N = turns.length, { joints } = stage;
+  for (let r = 0; r < 2; r++) { joints.slow(turns); joints.bound(turns); }
 
   // Inside a shoe the toes only bend up and down. When the ball of the foot carries weight they lie flat on the floor, whatever the heel does.
   for (const side of ['Left', 'Right']) {
@@ -205,7 +189,14 @@ export function rehearse(stage: Stage, about: Recording, data: Float32Array, m: 
       for (let i = 0; i < N; i++) rest = Math.max(rest, solve(i, soft.map((s) => s[i])));
     }
     turns.forEach((f, i) => limb.forEach((n, k) => f[n].premultiply(fix[i][k])));
+    joints.bound(turns);
   }
+
+  // The head gives way when the chin would go into the chest or a shoulder.
+  const neck = bones.indexOf('Neck'), head = bones.indexOf('Head');
+  let nod = turns.map(() => Q());
+  for (const wide of [4, 2.5, 1.5, 1, 0.7]) nod = calmTurns(turns.map((f, i) => solids.raise(stage.set(f), nod[i])), wide);
+  turns.forEach((f, i) => { f[neck].premultiply(Q().slerp(nod[i], 0.35)); f[head].premultiply(nod[i]); });
 
   // Height: the lowest part is on the floor, or the body is thrown through the air.
   const low = turns.map((f) => solids.lowest(stage.set(f))), balance = turns.map((f) => solids.balance(stage.set(f)));
@@ -244,7 +235,24 @@ export function rehearse(stage: Stage, about: Recording, data: Float32Array, m: 
       hips[i].x = start.x + (end.x - start.x) * u - balance[i].x; hips[i].z = start.z + (end.z - start.z) * u - balance[i].z;
     }
   }
-  turns.forEach((f, i) => { hips[i].y = y[i]; stage.set(f); solids.lay(pose, -y[i]); for (const s of ['LeftHand', 'RightHand']) f[bones.indexOf(s)].copy(pose.turned.get(s)!); });
+  // A hand opens on its way to the floor and is flat when it gets there.
+  const hands = ['LeftHand', 'RightHand'].map((s) => ({ s, n: bones.indexOf(s) }));
+  let open = turns.map(() => hands.map(() => Q()));
+  const lay = (i: number) => {
+    const f = turns[i].map((q) => q.clone());
+    hands.forEach(({ n }, k) => f[n].premultiply(open[i][k]));
+    stage.set(f);
+    solids.lay(pose, -y[i]);
+    return hands.map(({ s, n }) => pose.turned.get(s)!.clone().multiply(turns[i][n].clone().invert()));
+  };
+  open = turns.map((_, i) => lay(i));
+  for (const wide of [6, 4, 2.5, 1.5]) {
+    const soft = hands.map((_, k) => calmTurns(open.map((o) => o[k]), wide));
+    open = turns.map((_, i) => soft.map((s) => s[i]));
+    open = turns.map((_, i) => lay(i));
+  }
+  turns.forEach((f, i) => { hips[i].y = y[i]; hands.forEach(({ n }, k) => f[n].premultiply(open[i][k])); });
+  for (const { s } of hands) joints.slowOne(turns, s);
 
   let slide = 0;
   for (const { side, stands } of feet) for (const [a, b] of stands) {
