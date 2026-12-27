@@ -5,6 +5,13 @@ import './tokens.css';
 import './play.css';
 
 /** Small helpers the lesson and the result use too. */
+type Study = { why: string; year: number; link: string };
+/** One quiet line that opens the study. */
+export function because({ why, year, link }: Study) {
+  const a = el('a', 'sp-why', `Why: ${why}, study from ${year}`);
+  Object.assign(a, { href: link, target: '_blank', rel: 'noreferrer' });
+  return a;
+}
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', ...inside: (string | Node)[]) {
   const node = document.createElement(tag);
   node.className = cls;
@@ -45,7 +52,7 @@ export const drop = (node: Element, delay = 0) => still() ? null : node.animate(
 
 /**
  * How long the 3D court needs to show a jump again, in real milliseconds: from 300 before the dip, the flight at a quarter
- * of its speed (cloud/scene.ts). It is an estimate: the line under the number grows by it, and the number waits for numberLands().
+ * of its speed (cloud/scene.ts). It is an estimate: the number waits for numberLands().
  */
 export function replayTimes(exercise: Exercise, rep: Rep) {
   const takeoff = rep.bottom + (rep.upMs ?? 250), land = takeoff + (rep.flightMs ?? 450);
@@ -84,13 +91,13 @@ export interface GameOptions { saved?: boolean; stuck?: Stuck | null; onSample?(
 export const DO_NOW: Record<Why, string> = { nobody: 'Stand in front of the camera', feet: 'Step back until I see your feet', camera: 'Allow the camera in the address bar' };
 
 /** What to do now, what the camera sees, and three ways on. It goes by itself when the body is good. */
-function helpCard(jump: boolean, press: (way: 'onSample' | 'onSitting' | 'onSkip') => void, has: GameOptions) {
+function helpLine(jump: boolean, press: (way: 'onSample' | 'onSitting' | 'onSkip') => void, has: GameOptions) {
   const line = el('h2'), body = outline(), keys = new AbortController();
   const ways = ([['onSample', 'Space', jump ? 'Show me a made-up jump' : 'Show me a made-up try'], ['onSitting', 'B', 'Box instead, sitting is fine'], ['onSkip', 'S', 'Skip this lesson']] as const).filter(([way]) => has[way]);
   const go = (way: (typeof ways)[number][0]) => { if (!keys.signal.aborted) press(way); };
-  const buttons = ways.map(([way, key, text]) => { const b = button(text, 'sp-answer', () => go(way)); b.prepend(el('kbd', '', key)); return b; });
+  const buttons = ways.map(([way, key, text]) => { const b = button(text, way === ways[0][0] ? 'so-go' : 'sp-plain', () => go(way)); b.append(el('kbd', '', key)); return b; });
   line.setAttribute('role', 'status');
-  const view = el('div', 'so-glass sp-help', el('div', '', body.svg, line), ...buttons);
+  const view = el('div', 'sp-help', el('div', '', body.svg, line), el('div', 'sp-ways', ...buttons));
   addEventListener('keydown', (e) => {
     const on = e.target as Element, way = ways.find(([, key]) => (key === 'Space' ? e.key === ' ' : e.key.toUpperCase() === key));
     if (!view.isConnected) return keys.abort();
@@ -109,7 +116,7 @@ function helpCard(jump: boolean, press: (way: 'onSample' | 'onSitting' | 'onSkip
       if (was) arrive([line]);
       was = why;
     },
-    /** The last part fills in, and the card is gone. */
+    /** The last part fills in, and the line is gone. */
     leave(good: boolean) {
       keys.abort();
       view.inert = true;
@@ -120,7 +127,7 @@ function helpCard(jump: boolean, press: (way: 'onSample' | 'onSitting' | 'onSkip
   };
 }
 
-export type Slot = { is: 'good' | 'retry' | 'unseen' | 'done' | 'now' | 'next'; cm: string };
+export type Slot = 'good' | 'retry' | 'unseen' | 'done' | 'now' | 'next';
 
 /** Everything the game screen says, with no page around it. `reps` are the ones this screen saw, `landed` is false until the replay is over. */
 export function gameView(spec: GameSpec, state: GameState, reps: Rep[], landed: boolean, showing: boolean) {
@@ -131,9 +138,9 @@ export function gameView(spec: GameSpec, state: GameState, reps: Rep[], landed: 
   const cm = jumpCm(spec.exercise, last), best = bestJump(spec.exercise, reps);
   const shown = !landed ? rep - 1 : rep, set1 = reps.slice(-rep || reps.length);
   const slots = Array.from({ length: spec.repsPerSet }, (_, i): Slot => {
-    if (i >= shown) return { is: i === shown && state.phase !== 'rest' && state.phase !== 'done' ? 'now' : 'next', cm: '' };
-    const r = set1[i - (rep - set1.length)], far = r ? jumpCm(spec.exercise, r) : null;
-    return { is: r ? assess(spec.rules, r).outcome : 'done', cm: far === null ? '' : String(Math.round(far)) };
+    if (i >= shown) return i === shown && state.phase !== 'rest' && state.phase !== 'done' ? 'now' : 'next';
+    const r = set1[i - (rep - set1.length)];
+    return r ? assess(spec.rules, r).outcome : 'done';
   });
   // From four metres the player needs the instruction big, not "Get ready". The page sends it as `why`.
   const wait = !about && (state.phase === 'ready' || state.phase === 'rest'), told = state.phase === 'ready' && !!words.detail && words.detail.length <= 60;
@@ -158,17 +165,20 @@ const MARKS = {
 };
 
 function createGame() {
-  const title = el('h1'), set = el('span'), saved = el('span', '', 'Saved game'), slots = el('div', 'sp-slots');
+  const title = el('h1', 'sp-hide'), set = el('span'), saved = el('span', '', 'Saved game'), slots = el('div', 'sp-slots');
   slots.setAttribute('role', 'progressbar');
   slots.setAttribute('aria-label', 'Game progress');
-  const number = el('strong'), unit = el('span'), value = el('div', '', number, unit), line = el('i'), count = el('div', 'sp-number', value, line);
+  const number = el('strong'), unit = el('span'), value = el('div', '', number, unit), count = el('div', 'sp-number', value);
   const mark = el('div', 'sp-mark'), text = el('strong'), detail = el('p'), cue = el('div', 'sp-cue', mark, el('div', '', text, detail));
   cue.setAttribute('role', 'status');
   cue.setAttribute('aria-atomic', 'true');
-  const view = el('section', 'so sp-game', el('header', 'so-glass', el('div', '', title, el('p', '', set, saved)), slots), el('div', 'sp-dock', count, cue));
+  const foot = el('div', 'sp-foot', el('div', 'sp-row', slots, set, saved), el('div', 'sp-say', count, cue));
+  // Also for a player who is seen, but does not get into the position.
+  const skip = button('Skip this lesson', 'sp-corner', () => opts.onSkip?.());
+  const view = el('section', 'so sp-game', title, foot, skip);
 
   let spec: GameSpec, state: GameState, reps: Rep[] = [], key: string | null = null, tone = '', place = '';
-  let first = true, landed = true, showing = false, timer: ReturnType<typeof setTimeout>, opts: GameOptions = {}, help: ReturnType<typeof helpCard> | null = null;
+  let first = true, landed = true, showing = false, timer: ReturnType<typeof setTimeout>, opts: GameOptions = {}, help: ReturnType<typeof helpLine> | null = null;
   const write = (node: HTMLElement, value: string) => { if (node.textContent !== value) node.textContent = value; };
 
   function draw() {
@@ -176,7 +186,7 @@ function createGame() {
     write(title, spec.title); write(set, v.set);
     write(number, v.number); write(unit, v.unit); write(text, v.text); write(detail, v.detail);
     view.dataset.tone = v.tone;
-    const counts = !!v.number || !landed;
+    const counts = !!v.number;
     view.toggleAttribute('data-number', counts);
     view.toggleAttribute('data-missing', v.missing);
     // While the camera picture is big, the lens says what to do right under it, and this screen steps back.
@@ -184,9 +194,10 @@ function createGame() {
     view.toggleAttribute('data-lens', lens);
     const { stuck } = opts;
     view.toggleAttribute('data-stuck', !!stuck);
+    skip.hidden = !!stuck || !opts.onSkip;
     if (stuck && !help) {
-      help = helpCard(isJump(spec.exercise), (way) => { help?.leave(false); help = null; opts[way]?.(); }, opts);
-      view.append(help.view);
+      help = helpLine(isJump(spec.exercise), (way) => { help?.leave(false); help = null; opts[way]?.(); }, opts);
+      foot.append(help.view);
       arrive([help.view]);
     } else if (!stuck && help) { help.leave(true); help = null; }
     if (stuck) help!.draw(stuck);
@@ -198,14 +209,7 @@ function createGame() {
     place = now;
     if (tone !== mood) { tone = mood; mark.replaceChildren(...(MARKS[v.tone] ? [drawing('0 0 64 64', MARKS[v.tone])] : [])); }
     if (slots.children.length !== v.slots.length) slots.replaceChildren(...v.slots.map(() => el('i')));
-    v.slots.forEach(({ is, cm }, i) => {
-      const plate = slots.children[i] as HTMLElement, was = plate.dataset.is;
-      write(plate, cm);
-      if (was === is) return;
-      plate.dataset.is = is;
-      if (was === 'now' && is !== 'next') arrive([plate]);
-    });
-    slots.toggleAttribute('data-jump', isJump(spec.exercise));
+    v.slots.forEach((is, i) => { (slots.children[i] as HTMLElement).dataset.is = is; });
     slots.setAttribute('aria-valuenow', String(Math.round(v.fraction * 100)));
   }
   function land() {
@@ -214,7 +218,6 @@ function createGame() {
     landed = true;
     draw();
     drop(value);
-    if (!still()) line.animate([{ transform: 'scaleY(1)' }, { transform: 'scaleY(1)', offset: 0.28 }, { transform: 'scaleY(3.2)', offset: 0.36 }, { transform: 'none' }], 620);
     timer = setTimeout(() => { showing = false; draw(); }, 2500);
   }
   function update(s: GameSpec, g: GameState, o: GameOptions) {
@@ -228,8 +231,6 @@ function createGame() {
         clearTimeout(timer);
         landed = false; showing = true;
         const at = isJump(s.exercise) ? replayTimes(s.exercise, g.last!) : null;
-        // The line under the number grows while the athlete is in the air.
-        if (at && !still()) line.animate([{ transform: 'scaleX(0)' }, { transform: 'none' }], { duration: at.land - at.takeoff, delay: at.takeoff, fill: 'backwards' });
         // The page calls numberLands() at the end of the replay. This is only for when that never comes: a busy Mac plays it slower.
         if (at) timer = setTimeout(land, at.end + 5000); else land();
       }
