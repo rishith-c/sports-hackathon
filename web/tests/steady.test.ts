@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest';
+import { squatFrame } from '../src/practice';
+import { Steady } from '../src/steady';
+import { J, type PoseFrame } from '../src/types';
+
+/** Picture heights for one metre, and where the player stands in the picture. */
+const SIZE = 0.3, AT = 0.9, STEP = 1000 / 30;
+let seed = 1;
+const noise = () => { seed = (seed * 16807) % 2147483647; const a = seed / 2147483647; seed = (seed * 16807) % 2147483647; return Math.sqrt(-2 * Math.log(a)) * Math.cos((2 * Math.PI * seed) / 2147483647); };
+/** A made-up player as the tracker reports one, with the picture that goes with it. */
+function seen(joints: number[], t: number, size = SIZE, at = AT): PoseFrame {
+  const picture: number[] = [];
+  for (let i = 0; i < 33; i++) picture.push(at + joints[i * 3] * size, 0.8 - joints[i * 3 + 1] * size, 0.95);
+  return { t, joints, footHeight: 0, picture };
+}
+const squat = (t: number, shake = 0) => seen(squatFrame(t).joints.map((v, i) => v + noise() * shake * (i % 3 === 2 ? 2 : 1)), t);
+const point = (f: PoseFrame, i: number) => f.joints.slice(i * 3, i * 3 + 3);
+const apart = (f: PoseFrame, a: number, b: number, g = f) => Math.hypot(...point(f, a).map((v, c) => v - point(g, b)[c]));
+const swap = (f: PoseFrame, pairs: number[][]): PoseFrame => {
+  const g = { ...f, joints: [...f.joints], picture: [...f.picture!] };
+  for (const [l, r] of pairs) for (let c = 0; c < 3; c++) { g.joints[l * 3 + c] = f.joints[r * 3 + c]; g.joints[r * 3 + c] = f.joints[l * 3 + c]; g.picture[l * 3 + c] = f.picture![r * 3 + c]; g.picture[r * 3 + c] = f.picture![l * 3 + c]; }
+  return g;
+};
+const LEGS = [[25, 26], [27, 28], [29, 30], [31, 32]];
+/** Runs a film through a new Steady. `change` spoils single pictures. */
+function run(n: number, make: (i: number) => PoseFrame | null) { const s = new Steady(); return Array.from({ length: n }, (_, i) => s.push(make(i), 1000 + i * STEP)); }
+
+describe('steady', () => {
+  it('follows bent knees: every joint within 4 cm of the made-up player through two squats', () => {
+    const out = run(200, (i) => squat(1000 + i * STEP, 0.006));
+    let worst = 0;
+    out.forEach((f, i) => { if (i > 25) for (const j of [J.leftHip, J.leftKnee, J.rightKnee, J.leftAnkle, J.rightAnkle]) worst = Math.max(worst, apart(f!, j, j, squat(1000 + i * STEP))); });
+    expect(worst).toBeLessThan(0.04);
+  });
+
+  it('keeps the bones as long as they are while the tracker stretches them', () => {
+    const lengths = (fs: (PoseFrame | null)[]) => { const l = fs.slice(30).map((f) => apart(f!, J.leftKnee, J.leftAnkle)); return Math.max(...l) - Math.min(...l); };
+    const raw = Array.from({ length: 150 }, (_, i) => squat(1000 + i * STEP, 0.02)), out = run(150, (i) => raw[i]);
+    expect(lengths(raw)).toBeGreaterThan(0.08);
+    expect(lengths(out)).toBeLessThan(0.02);
+  });
+
+  it('puts swapped legs back', () => {
+    const out = run(80, (i) => { const f = squat(1000 + i * STEP, 0.003); return i > 40 && i < 45 ? swap(f, LEGS) : f; });
+    for (let i = 41; i < 45; i++) expect(apart(out[i]!, J.leftAnkle, J.leftAnkle, squat(1000 + i * STEP))).toBeLessThan(0.05);
+  });
+
+  it('gives in when the tracker keeps the other side for longer', () => {
+    const out = run(120, (i) => { const f = squat(1000 + i * STEP); return i > 40 ? swap(f, LEGS) : f; });
+    expect(apart(out[70]!, J.rightAnkle, J.leftAnkle, squat(1000 + 70 * STEP))).toBeLessThan(0.05);
+  });
+
+  it('leaves out a joint that jumps away for one picture, and says so', () => {
+    const out = run(60, (i) => { const f = squat(1000 + i * STEP); if (i === 40) { f.joints[J.leftWrist * 3] += 0.8; } return f; });
+    expect(out[40]!.guessed).toEqual([J.leftWrist]);
+    expect(out[40]!.picture![J.leftWrist * 3 + 2]).toBe(0);
+    expect(apart(out[40]!, J.leftWrist, J.leftWrist, squat(1000 + 40 * STEP))).toBeLessThan(0.08);
+    expect(out[41]!.guessed).toEqual([]);
+  });
+
+  it('bridges 200 ms without a body, marks it as not measured, and then says nobody is there', () => {
+    const out = run(80, (i) => (i >= 40 && i < 60 ? null : squat(1000 + i * STEP)));
+    expect(out[45]!.guessed).toHaveLength(33);
+    expect(out[45]!.picture!.filter((_, i) => i % 3 === 2).every((v) => v === 0)).toBe(true);
+    expect(out[47]).toBeNull();
+    expect(out[60]!.guessed).toEqual([]);
+  });
+
+  it('stays with the player when the tracker takes the person behind', () => {
+    const out = run(90, (i) => (i >= 40 && i < 60 ? seen(squatFrame(0).joints, 1000 + i * STEP, 0.16, 0.25) : squat(1000 + i * STEP)));
+    for (let i = 40; i < 60; i++) expect(out[i] === null || out[i]!.guessed.length === 33).toBe(true);
+    expect(apart(out[62]!, J.leftHip, J.leftHip, squat(1000 + 62 * STEP))).toBeLessThan(0.05);
+  });
+
+  it('takes a new place after a while, or it would wait for ever', () => {
+    const out = run(120, (i) => (i < 40 ? squat(1000 + i * STEP) : seen(squatFrame(1000 + i * STEP).joints, 1000 + i * STEP, SIZE, 0.2)));
+    expect(out[45]?.guessed.length ?? 33).toBe(33);
+    expect(out[70]!.guessed).toEqual([]);
+  });
+
+  it('does not smooth a kick away: a foot at 8 m/s is at most 5 cm behind', () => {
+    const kick = (i: number) => { const j = [...squatFrame(0).joints], up = Math.max(0, Math.min(1, (i - 60) / 8)), e = up * up * (3 - 2 * up); for (const k of [J.leftAnkle, J.leftHeel, J.leftFoot]) { j[k * 3] += 0.7 * e; j[k * 3 + 1] += 0.9 * e; } j[J.leftKnee * 3] += 0.3 * e; j[J.leftKnee * 3 + 1] += 0.35 * e; return j; };
+    const s = new Steady(); let worst = 0;
+    for (let i = 0; i < 80; i++) { const t = 1000 + (i * 1000) / 60, f = s.push(seen(kick(i), t), t)!; const p = kick(i); worst = Math.max(worst, Math.hypot(f.picture![J.leftFoot * 3] - (AT + p[J.leftFoot * 3] * SIZE), f.picture![J.leftFoot * 3 + 1] - (0.8 - p[J.leftFoot * 3 + 1] * SIZE)) / SIZE); }
+    expect(worst).toBeLessThan(0.05);
+  });
+
+  it('keeps standing feet on their place while the tracker lets them wander', () => {
+    const raw = Array.from({ length: 120 }, (_, i) => { const f = seen([...squatFrame(0).joints], 1000 + i * STEP); for (const k of [J.leftHeel, J.leftFoot]) f.joints[k * 3] += 0.03 * Math.sin(i / 6); return f; });
+    const out = run(120, (i) => raw[i]).slice(30).map((f) => point(f!, J.leftFoot)[0]);
+    expect(Math.max(...out) - Math.min(...out)).toBeLessThan(0.02);
+  });
+});
