@@ -42,7 +42,7 @@ export function lockerScreen(host: HTMLElement, opts: LockerOptions): void {
   // Pictures of the real pieces, on the player's own look. Only those on screen, one at a time, and only when they are out of date.
   let shots: { step: number; kind: Pictured; key: string; canvas: HTMLCanvasElement; seen: string }[] = [];
   let album: Album | null = null, busy = 0;
-  const wants = (k: Pictured) => (k === 'shell' || k === 'base' || k === 'accent' ? 'always' : [now.shell, now.base, now.accent, now.light, k === 'head' ? now.visor : ''].join());
+  const wants = (k: Pictured) => (k === 'shell' || k === 'base' || k === 'accent' ? 'always' : [now.shell, now.base, now.accent, now.light, k === 'head' ? now.visor : k === 'build' ? now.number : ''].join());
   const shoot = () => { clearTimeout(busy); busy = window.setTimeout(one, 160); };
   const one = () => {
     const s = album && shots.find((x) => x.step === step && x.seen !== wants(x.kind)); if (!s || !root.isConnected) return;
