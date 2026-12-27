@@ -139,6 +139,29 @@ describe('feel', () => {
     expect(spoken().length).toBe(3);
   });
 
+  it('lands every punch at once, also over a word, and never the same take twice in a quick one-two', async () => {
+    const feel = await load(), asked: number[] = [];
+    feel.cue('Dip a little deeper');
+    await vi.advanceTimersByTimeAsync(300);
+    heard.all.length = 0;
+    for (const kind of ['light', 'light', 'solid', 'solid', 'big', 'block', 'special'] as const) {
+      asked.push(performance.now());
+      feel.punch(kind);
+      await vi.advanceTimersByTimeAsync(333);
+    }
+    const punches = heard.all.filter((x) => x.what.startsWith('punch-'));
+    expect(punches.map((x) => x.at)).toEqual(asked);
+    expect(new Set(punches.map((x) => x.what)).size).toBe(7);
+    expect(punches.map((x) => x.what)).toEqual(expect.arrayContaining(['punch-big', 'punch-block', 'punch-special']));
+    const later = performance.now() + 400;
+    feel.punch('big', later);
+    expect(heard.all.at(-1)).toEqual({ what: 'punch-big', at: later });
+    feel.setOn(false);
+    const before = heard.all.length;
+    feel.punch('big');
+    expect(heard.all.length).toBe(before);
+  });
+
   it('remembers the switch, and is silent when it is off', async () => {
     let feel = await load();
     expect(feel.on).toBe(true);
@@ -180,7 +203,7 @@ describe('feel', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const feel = await load();
     expect(() => {
-      feel.prepare(); feel.tap(); feel.right(); feel.wrong(); feel.star(1); feel.star(3, 5); feel.xp(); feel.streak(); feel.unlock(); feel.lessonDone();
+      feel.prepare(); feel.tap(); feel.right(); feel.wrong(); feel.star(1); feel.star(3, 5); feel.xp(); feel.streak(); feel.unlock(); feel.lessonDone(); feel.punch('light'); feel.punch('special', NaN);
       for (const m of ['dip', 'takeoff', 'top', 'land', 'end'] as const) feel.moment(m, NaN);
       feel.ready(); feel.rep(1, true); feel.rep(1000, true); feel.rep(1, false); feel.rep(1, false, 'nope'); feel.lastOne(); feel.setDone(true); feel.restOver();
       feel.cantSeeYou(true); feel.measured(NaN); feel.measured(9999, true); feel.cue(''); feel.stop(); feel.setOn(false); feel.setOn(true);

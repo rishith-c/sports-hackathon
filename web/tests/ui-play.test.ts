@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Game } from '../src/app/game';
 import type { GameState, Rep } from '../src/contract';
+import { footCue, type FootJump } from '../src/air/foot';
 import { BROAD_GAME, FAKE_JUMPS, FAKE_REPS, HIGH_GAME, PUSHUP_GAME } from '../src/fixtures';
 import { finishLesson, LESSONS, newProgress } from '../src/learn';
 import { savedPath } from '../src/goal';
@@ -93,7 +94,7 @@ describe('the result', () => {
     const v = finish([jump(1), jump(2, { distanceCm: 203 }), jump(3)]);
     expect(v).toMatchObject({ big: { name: `${spec.title}, best of 3`, value: '203', unit: 'cm' }, stars: 3, fix: null });
     expect(finish([jump(1), jump(2, { distanceCm: null }), jump(3)]).big.name).toBe(`${spec.title}, best of 2`);
-    expect(v.facts).toEqual([['+20', 'XP'], ['100%', 'good form'], ['1', 'day streak']]);
+    expect(v.facts).toEqual([['+20', 'XP'], ['3 of 3', 'clean'], ['1', 'day streak']]);
   });
 
   it('gives one thing to fix: the one missed most, with what was measured', () => {
@@ -134,7 +135,7 @@ describe('the result', () => {
 
   it('shows the score when no lesson paid XP, and form for a movement that is not a jump', () => {
     const state = after([FAKE_REPS[0]], PUSHUP_GAME), v = resultView(PUSHUP_GAME, state, [FAKE_REPS[0]]);
-    expect(v).toMatchObject({ big: { name: `${PUSHUP_GAME.title}, good form`, value: '100', unit: '%' }, facts: [['100', 'points']] });
+    expect(v).toMatchObject({ big: { name: PUSHUP_GAME.title, value: '1', unit: 'done, 1 clean' }, facts: [['100', 'points']] });
   });
 });
 
@@ -180,8 +181,8 @@ describe('a player who is stuck', () => {
     const hit = (n: number, over: Partial<Rep>) => jump(n, { distanceCm: null, heightCm: null, seenBy: 'airpods', elbowAngle: null, handSpeed: 600 + n * 40, ...over });
     const view = (over: Partial<Rep>) => { const reps = [1, 2, 3].map((n) => hit(n, over)); return resultView(spec, after(reps, spec), reps); };
     expect(view({}).big).toEqual({ name: 'Straight jab, hand speed', value: '720', unit: '°/s' });
-    expect(JSON.stringify(view({}).facts)).not.toContain('good form');
-    expect(view({ seenBy: 'both', elbowAngle: 170 }).big).toMatchObject({ name: 'Straight jab, good form', unit: '%' });
+    expect(JSON.stringify(view({}))).not.toContain('clean');
+    expect(view({ seenBy: 'both', elbowAngle: 170 }).big).toMatchObject({ name: 'Straight jab', value: '3', unit: 'done, 3 clean' });
   });
   it('says better in the learning loop only for a change that is big enough', () => {
     const round = (knees: [number, number], cm: [number, number]) => {
@@ -218,5 +219,15 @@ describe('a player who is stuck', () => {
     expect(nextStep('Swing big', { stars: 0, measured: true, finished: '', fix }, next)).toEqual({ title: 'Once more: Swing big', line: 'This time: swing your arms further back.', go: 'again' });
     expect(nextStep('Swing big', { stars: 0, measured: false, finished: '', fix: null }, next)).toMatchObject({ go: 'again', line: 'Stand side on, with your whole body in view.' });
     expect(nextStep('Swing big', { stars: 1, measured: true, finished: '', fix }, null)).toMatchObject({ title: 'Well done', go: 'next' });
+  });
+
+  it('gives a distance that only the foot felt with its error, and praises no form', () => {
+    const spec = { ...BROAD_GAME, sets: 1, repsPerSet: 3, rules: [{ metric: 'distanceCm' as const, is: 'atLeast' as const, value: 1, cue: 'Jump', points: 100 }] };
+    const reps = [171, 183, 160].map((cm, i) => jump(i + 1, { seenBy: 'airpods', distanceCm: cm, lowAngle: null, armSwing: null }));
+    const jumps = reps.map((r) => ({ n: r.n, distanceCm: { value: r.distanceCm!, off: 15 } })) as unknown as FootJump[];
+    const v = resultView(spec, after(reps, spec), reps, undefined, undefined, { jumps, cue: footCue([{ ...jumps[2], clean: false, toesUp: null, wobble: null, tucked: null }]) });
+    expect(v).toMatchObject({ big: { name: 'Best of 3, give or take 15 cm', value: '183', unit: 'cm' }, stars: 0, felt: true, fix: { cue: 'Stick to the spot where you land', seen: 'A step after the landing. Aim: one landing, no step. That is our own rule of thumb.' } });
+    expect(JSON.stringify(v.facts)).not.toContain('clean');
+    expect(nextStep('Jump with your AirPod', v, null)).toMatchObject({ go: 'again', line: 'This time: stick to the spot where you land.' });
   });
 });

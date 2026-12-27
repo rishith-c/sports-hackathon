@@ -14,6 +14,7 @@ let prepared = false;
 let counting: ((finished: boolean) => void) | null = null;
 let lastCantSee = -Infinity;
 let lastXp = -Infinity;
+let secondTake = false;
 /** Lines waiting for a moment in the replay. */
 const planned = new Set<ReturnType<typeof setTimeout>>();
 
@@ -139,6 +140,14 @@ export const feel = {
     const clip = `n${Math.round(cm)}`, praise = best ? moment('best') : undefined;
     if (has(clip)) say(moment(clip, praise), when);
     else if (praise) say(praise, when);
+  },
+
+  // The fight
+  /** A fist lands: heard at once, also three times a second and while the coach speaks. */
+  punch(kind: 'light' | 'solid' | 'big' | 'block' | 'special', when?: number) {
+    // Two takes of the common ones take turns, so a quick one-two does not sound like a machine.
+    secondTake = !secondTake;
+    hit(secondTake && (kind === 'light' || kind === 'solid') ? `punch-${kind}-2` : `punch-${kind}`, when);
   },
 
   // The screens

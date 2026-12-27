@@ -1,9 +1,12 @@
 import type { TrailStep } from '../cloud/trail';
 import { type Progress, type Unit, statusOf } from '../learn';
+import type { DayPlan, Step } from '../learn/days';
 import type { Climb } from '../course';
 import { GOES } from '../goal';
 import { pathData } from '../screens/learning';
 import { arrive } from './motion';
+import { daysOnTrack } from './plan';
+import type { PlanWorld } from './plan-world';
 import './tokens.css';
 import './home.css';
 
@@ -20,6 +23,12 @@ export interface HomeOptions {
   trail?: PathView | null;
   /** How far the player has come with the jump of this path, once one was measured. */
   climb?: Climb | null;
+  /** The plan day by day. With it the caption is the next step of today, and the world shows the days instead of the lessons. */
+  plan?: DayPlan | null; world?: PlanWorld | null;
+  /** The black button: this step of today. A warm-up is done with it, a lesson starts. */
+  onStep?(step: Step): void;
+  /** The whole plan on one page. */
+  onPlan?(): void;
   /** Now in the top bar. */
   onAvatar?(): void;
   /** Say it out loud instead of typing. */
@@ -68,11 +77,11 @@ function build(host: HTMLElement, first: HomeOptions) {
   const status = el('p', 'home-status'); status.setAttribute('role', 'status');
 
   // Above it, like a caption in a film: the next lesson.
-  const lesson = el('h1'), teaches = el('p', 'home-teaches'), far = el('p', 'home-far'), start = press('home-start', () => { if (start.value && !opts.busy) opts.onLesson(start.value); }, 'Start');
+  const lesson = el('h1'), teaches = el('p', 'home-teaches'), far = el('p', 'home-far'), plan = press('home-plan', () => opts.onPlan?.(), 'Your plan'), start = press('home-start', () => { if (opts.busy) return; const t = opts.plan?.today; if (t) { if (t.step) opts.onStep?.(t.step); else opts.onPlan?.(); } else if (start.value) opts.onLesson(start.value); }, 'Start');
   const title = el('span'), count = el('span', 'home-count');
   const back = press('home-turn', () => turn(-1), icon('left')), next = press('home-turn', () => turn(1), icon('right'));
   back.setAttribute('aria-label', 'Unit before'); next.setAttribute('aria-label', 'Next unit');
-  const caption = el('div', 'home-caption', lesson, teaches, far), row = el('div', 'home-row', start, el('div', 'home-unit', back, el('div', '', title, count), next));
+  const caption = el('div', 'home-caption', lesson, teaches, far), unit = el('div', 'home-unit', back, el('div', '', title, count), next), row = el('div', 'home-row', start, plan, unit);
 
   const names = el('ol', 'home-names');
   const column = el('div', 'home-foot', caption, row, el('div', 'home-dock', ideas, form, status));
@@ -85,7 +94,8 @@ function build(host: HTMLElement, first: HomeOptions) {
     opts = o;
     view.classList.toggle('busy', o.busy); form.setAttribute('aria-busy', String(o.busy)); input.readOnly = go.disabled = o.busy;
     write(status, o.busy ? 'Astra is writing your lessons' : o.error ?? '');
-    talk.hidden = !o.onTalk;
+    talk.hidden = !o.onTalk; plan.hidden = !o.onPlan || !o.plan; unit.hidden = names.hidden = !!o.plan;
+    if (o.plan) return today(o.plan);
     const data = pathData(o.units, o.progress, o.now), ids = o.units.map((u) => u.id).join();
     // Where the player is: the unit with the next lesson. It turns there by itself when a unit is finished.
     const here = data.path.findIndex((u) => u.steps.some((s) => s.current));
@@ -122,12 +132,25 @@ function build(host: HTMLElement, first: HomeOptions) {
     o.trail?.set(steps.map((s) => ({ id: s.lesson.id, status: s.status, stars: s.stars, current: s.current, test: s.trophy })));
   }
 
+  /** The next step of today. It is always clear what comes next. */
+  function today(p: DayPlan) {
+    const { day, step, line, finished } = p.today, warm = step && !step.lesson;
+    if (opts.world) { opts.world.wide = false; daysOnTrack(p, opts.world); opts.world.show(warm ? step.exercise : null); }
+    write(lesson, !day ? `${p.days.length} days done` : finished ? `Day ${day.n} is done` : `Day ${day.n}. ${step ? step.name : day.name}`);
+    write(teaches, warm && step.how.length ? step.how.map((h) => (/[.!?]$/.test(h) ? h : `${h}.`)).join(' ') : line);
+    far.hidden = true; start.hidden = !step && !opts.onPlan; plan.hidden ||= !step; key = '';
+    write(start, !step ? 'Your plan' : warm ? 'Done' : 'Start');
+  }
+
+  // The world has the whole window. Only the caption at the bottom stays free. It is measured when its size changes, not in every picture.
+  const room = { left: 40, right: 40, top: 84, bottom: 0 }, measure = () => { if (column.offsetHeight) room.bottom = innerHeight - column.getBoundingClientRect().top + 24; };
+  new ResizeObserver(measure).observe(column); addEventListener('resize', measure);
+
   /** The names stay beside their boards while the camera moves. */
   function follow() {
-    if (!view.isConnected) return;
-    if (opts.trail && !host.hidden) {
-      // The world has the whole window. Only the caption at the bottom stays free.
-      Object.assign(opts.trail.free, { left: 40, right: 40, top: 84, bottom: view.clientHeight - column.offsetTop + 12 });
+    if (!view.isConnected) return removeEventListener('resize', measure);
+    if (!host.hidden && room.bottom) Object.assign((opts.plan && opts.world ? opts.world : opts.trail)?.free ?? {}, room);
+    if (opts.trail && !opts.plan && !host.hidden) {
       for (const l of opts.trail.labels()) {
         const s = spots.get(l.id);
         if (s) { s.style.transform = `translate(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px) translate(-50%, 0) scale(${Math.min(1.15, Math.max(0.72, l.size)).toFixed(3)})`; s.style.opacity = l.front ? '1' : '0'; }

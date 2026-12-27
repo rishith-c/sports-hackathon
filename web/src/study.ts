@@ -2,9 +2,11 @@
 import { z } from 'zod';
 import type { JumpClip } from './contract';
 import { JumpWatcher } from './jump';
-import { createPoseWatcher } from './pose';
+import { createPoseWatcher, FloorTracker } from './pose';
+import type { ToWorker } from './pose-worker';
 import { ACROSS, closer, DOWN, GAP, plan, SIZE, type MoveTimes } from './shots';
 import type { PoseFrame } from './types';
+import { openWebm, type Webm } from './webm';
 
 /** The parts of a jump that Astra gives a mark, 0 to 4, and the skill of ours that trains each. */
 export const PARTS = { arms: { name: 'Arms', skill: 'arms' }, dip: { name: 'Dip', skill: 'dip' }, takeoff: { name: 'Take-off', skill: 'legs' }, air: { name: 'In the air', skill: 'angle' }, landing: { name: 'Landing', skill: 'landing' } } as const;
@@ -60,65 +62,136 @@ const once = (el: HTMLVideoElement, name: string, signal: AbortSignal) => new Pr
 });
 
 export interface Reading {
-  /** One picture was looked at. `f` is null when nobody was seen. */
-  frame(f: PoseFrame | null): void;
+  /** One picture was looked at. `f` is null when nobody was seen. `picture` is that picture itself, only during this call, when the film is not playing. */
+  frame(f: PoseFrame | null, picture?: CanvasImageSource): void;
   /** How much of the film has been looked at, 0 to 1, and the time in it in seconds. */
   at(part: number, seconds: number, whole: number): void;
   jump(j: Found): void;
 }
 
-/**
- * Plays the film as fast as the tracker can follow and gives back every jump. Playing and not jumping from picture to picture:
- * a film from a browser has few whole pictures in it, and then every step has to start far back.
- */
-export async function readFilm(video: HTMLVideoElement, blob: Blob, heightCm: number | null, on: Reading, signal: AbortSignal): Promise<{ pictures: number; seen: number; ms: number }> {
-  const began = performance.now(), used = heightCm ?? SOME_HEIGHT;
+/** Finds the jumps in tracked pictures, and keeps the last few pictures small, for Astra. */
+function finder(aspect: number, heightCm: number | null, on: Pick<Reading, 'frame' | 'jump'>) {
+  const used = heightCm ?? SOME_HEIGHT, jumps = new JumpWatcher({ exercise: 'broadjump', bodyHeightCm: used }), kept: Kept[] = [], spare: OffscreenCanvas[] = [];
+  jumps.begin(0);
+  let count = 0;
+  return {
+    keep(from: CanvasImageSource, t: number) {
+      while (kept.length && kept[0].t < t - KEPT_MS) spare.push(kept.shift()!.c);
+      const c = spare.pop() ?? new OffscreenCanvas(WIDE, Math.round(WIDE / aspect));
+      c.getContext('2d')!.drawImage(from, 0, 0, c.width, c.height); kept.push({ t, c });
+    },
+    tracked(f: PoseFrame | null, picture?: CanvasImageSource) {
+      on.frame(f, picture);
+      const clip = f && count < MOST ? jumps.push(f) : null;
+      if (!clip) return;
+      count++;
+      const zero = clip.frames[0].t, r = clip.rep, times: MoveTimes = { start: r.start - zero, bottom: r.bottom - zero, takeoff: clip.takeoff - zero, top: clip.top - zero, land: clip.land - zero, end: r.end - zero };
+      on.jump({ clip, length: r.distanceCm == null ? null : r.distanceCm / used, off: (clip.distanceErrorCm ?? 0) / used, times, sheets: sheetsOf([...kept], clip, times, aspect).catch(() => []) });
+    },
+  };
+}
+
+/** On the live camera, while it is being recorded. Times count from the first picture after `begin`, as in the film. */
+export async function readLive(video: HTMLVideoElement, heightCm: number | null, on: Reading, signal: AbortSignal): Promise<{ begin(): void }> {
+  const find = finder(video.videoWidth / video.videoHeight, heightCm, on), watch = await createPoseWatcher('full', (f) => { if (!signal.aborted) find.tracked(f); });
+  signal.throwIfAborted();
+  let zero = -1, open = false;
+  const each = (_: number, m: VideoFrameCallbackMetadata) => {
+    if (signal.aborted) return;
+    if (open) { if (zero < 0) zero = m.mediaTime; const now = m.mediaTime - zero, t = now * 1000 + 1; find.keep(video, t); watch(video, t); on.at(1, now, now); }
+    video.requestVideoFrameCallback(each);
+  };
+  video.requestVideoFrameCallback(each);
+  return { begin() { open = true; } };
+}
+
+export interface Read { pictures: number; missed: number; ms: number; way: 'every picture' | 'played' }
+
+/** Finds every jump in a film. The film is ready to play in `video` afterwards, on the same clock: a picture at `t` is at (t - 1) / 1000 seconds. */
+export async function readFilm(video: HTMLVideoElement, blob: Blob, heightCm: number | null, on: Reading, signal: AbortSignal): Promise<Read> {
+  const began = performance.now();
   video.src = URL.createObjectURL(blob); video.muted = true; video.playsInline = true; video.preload = 'auto';
   await once(video, 'loadeddata', signal);
   if (!video.videoWidth) throw new Error('no-film');
+  const find = finder(video.videoWidth / video.videoHeight, heightCm, on), film = typeof VideoDecoder === 'undefined' ? null : openWebm(new Uint8Array(await blob.arrayBuffer()));
+  signal.throwIfAborted();
+  if (film) {
+    let seen = 0;
+    try { seen = await everyPicture(film, video.videoWidth / video.videoHeight, find, on, signal); return { pictures: seen, missed: 0, ms: performance.now() - began, way: 'every picture' }; }
+    catch (e) { if (signal.aborted || !(e instanceof NotThisWay)) throw e; console.warn('study: the film is played instead.', e.message); }
+  }
+  return { ...(await played(video, find, on, signal)), ms: performance.now() - began, way: 'played' };
+}
+
+/** Nothing was looked at yet, so the other way can still start from the beginning. */
+class NotThisWay extends Error {}
+
+/** Takes the film apart and gives the tracker one picture after the other, as fast as it can look. None is left out. */
+async function everyPicture(film: Webm, aspect: number, find: ReturnType<typeof finder>, on: Reading, signal: AbortSignal): Promise<number> {
+  const setup = { codec: film.codec, optimizeForLatency: true }, whole = film.pictures[film.pictures.length - 1].ms / 1000, floor = new FloorTracker(), waiting: VideoFrame[] = [];
+  if (!(await VideoDecoder.isConfigSupported(setup).catch(() => null))?.supported) throw new NotThisWay('no decoder');
+  const worker = new Worker(new URL('./pose-worker.ts', import.meta.url), { type: 'module' });
+  let wake = () => {}, broken: Error | null = null, seen = 0, all = false;
+  const news = () => new Promise<void>((done) => { wake = done; }), fail = (e: unknown) => { broken ??= e instanceof Error ? e : new Error(String(e)); wake(); };
+  const decoder = new VideoDecoder({ output(f) { waiting.push(f); wake(); }, error: fail }), stop = () => fail(signal.reason);
+  signal.addEventListener('abort', stop);
+  try {
+    let answer: (d: any) => void = () => {};
+    const ask = (m: ToWorker, move: Transferable[] = [], ms = 15_000) => new Promise<any>((done, no) => { const late = setTimeout(() => no(new Error('The tracker does not answer.')), ms); answer = (d) => { clearTimeout(late); if (d?.error) no(new Error(d.error)); else done(d); }; worker.postMessage(m, move); });
+    worker.onmessage = ({ data }) => answer(data); worker.onerror = (e) => answer({ error: e.message || 'The tracker did not load.' });
+    try { await ask({ base: new URL('./', document.baseURI).href, model: 'full' }); decoder.configure(setup); } catch (e) { throw new NotThisWay((e as Error).message); }
+    void (async () => {
+      for (const p of film.pictures) {
+        // Only a few open pictures at a time: they are large.
+        while (!broken && (decoder.decodeQueueSize > 6 || waiting.length > 6)) await new Promise((r) => setTimeout(r, 2));
+        if (broken) return;
+        decoder.decode(new EncodedVideoChunk({ type: p.key ? 'key' : 'delta', timestamp: Math.round(p.ms * 1000), data: p.data }));
+      }
+      await decoder.flush(); all = true; wake();
+    })().catch(fail);
+    for (;;) {
+      if (broken) throw broken;
+      const f = waiting.shift();
+      if (!f) { if (all) return seen; await news(); continue; }
+      const now = f.timestamp / 1e6, t = now * 1000 + 1, show = f.clone();
+      try {
+        find.keep(f, t);
+        const { world, image } = await ask({ picture: f, t }, [f]);
+        seen++;
+        find.tracked(world && image ? floor.place(t, world, image, aspect) : null, show);
+        on.at(Math.min(1, now / whole), now, whole);
+      } finally { show.close(); }
+    }
+  } finally { signal.removeEventListener('abort', stop); broken ??= new Error('over'); worker.terminate(); if (decoder.state !== 'closed') decoder.close(); for (const f of waiting) f.close(); }
+}
+
+/** Plays the film as fast as the tracker can follow. Not from picture to picture: many films have few whole pictures in them, and then every step starts far back. */
+async function played(video: HTMLVideoElement, find: ReturnType<typeof finder>, on: Reading, signal: AbortSignal): Promise<{ pictures: number; missed: number }> {
   // A film straight from a recorder does not know how long it is, until somebody goes to its end.
   if (!Number.isFinite(video.duration)) { video.currentTime = 1e7; await once(video, 'seeked', signal); }
   const whole = Number.isFinite(video.duration) ? video.duration : video.currentTime;
   if (video.currentTime > 0) { video.currentTime = 0; await once(video, 'seeked', signal); }
-
-  const jumps = new JumpWatcher({ exercise: 'broadjump', bodyHeightCm: used }), aspect = video.videoWidth / video.videoHeight, kept: Kept[] = [], spare: OffscreenCanvas[] = [];
-  jumps.begin(0);
-  let sent = 0, back = 0, missed = 0, shown = 0, count = 0, calm = 0, ends = () => {};
-  const watch = await createPoseWatcher('full', (f) => {
-    back++;
-    if (signal.aborted) return;
-    on.frame(f);
-    const clip = f && count < MOST ? jumps.push(f) : null;
-    if (clip) {
-      count++;
-      const zero = clip.frames[0].t, r = clip.rep, times: MoveTimes = { start: r.start - zero, bottom: r.bottom - zero, takeoff: clip.takeoff - zero, top: clip.top - zero, land: clip.land - zero, end: r.end - zero };
-      on.jump({ clip, length: r.distanceCm == null ? null : r.distanceCm / used, off: (clip.distanceErrorCm ?? 0) / used, times, sheets: sheetsOf([...kept], clip, times, aspect).catch(() => []) });
-    }
-  });
+  let sent = 0, back = 0, missed = 0, shown = 0, calm = 0;
+  const watch = await createPoseWatcher('full', (f) => { back++; if (!signal.aborted) find.tracked(f); });
   signal.throwIfAborted();
   const each = (_: number, m: VideoFrameCallbackMetadata) => {
     if (signal.aborted) return;
-    const t = m.mediaTime * 1000 + 1;
-    if (shown) missed += Math.max(0, m.presentedFrames - shown - 1);
-    shown = m.presentedFrames;
-    while (kept.length && kept[0].t < t - KEPT_MS) spare.push(kept.shift()!.c);
-    const c = spare.pop() ?? new OffscreenCanvas(WIDE, Math.round(WIDE / aspect));
-    c.getContext('2d')!.drawImage(video, 0, 0, c.width, c.height); kept.push({ t, c });
-    sent++; watch(video, t);
+    const gone = shown ? Math.max(0, m.presentedFrames - shown - 1) : 0, t = m.mediaTime * 1000 + 1, late = sent - back > 2;
+    missed += gone; shown = m.presentedFrames;
+    find.keep(video, t); sent++; watch(video, t);
     on.at(Math.min(1, m.mediaTime / whole), m.mediaTime, whole);
     // As fast as every picture is still looked at.
-    const late = sent - back > 2;
-    if (late) { video.playbackRate = Math.max(0.5, video.playbackRate * 0.8); calm = 0; back = sent - 1; } else if (++calm > 20) { video.playbackRate = Math.min(4, video.playbackRate * 1.12); calm = 0; }
+    if (late || gone) { video.playbackRate = Math.max(0.5, video.playbackRate * 0.85); calm = 0; if (late) { missed++; back = sent - 1; } } else if (++calm > 24) { video.playbackRate = Math.min(4, video.playbackRate * 1.1); calm = 0; }
     video.requestVideoFrameCallback(each);
   };
   video.requestVideoFrameCallback(each);
   const over = once(video, 'ended', signal);
   await video.play();
   await over;
-  await new Promise<void>((done) => { ends = done; setTimeout(ends, 250); });
+  // The tracker is still busy with the last ones.
+  await new Promise((done) => setTimeout(done, 250));
   on.at(1, whole, whole);
-  Object.assign(window, { __read: { sent, missed, rate: video.playbackRate } });
-  return { pictures: sent, seen: back, ms: performance.now() - began };
+  return { pictures: sent, missed };
 }
 
 /** Shows Astra the small pictures of all jumps at once. They leave this Mac here, so the page says so before. Null when there is no answer, and then the measured part stands alone. */

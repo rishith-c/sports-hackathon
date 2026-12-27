@@ -165,7 +165,7 @@ export function anyScreen(host: HTMLElement, o: AnyOptions) {
       if (f) { pose = f; c.pose(f); }
       const hip = (k: number) => (pose ? (pose.joints[69 + k] + pose.joints[72 + k]) / 2 : 0);
       middle.lerp(new Vector3(hip(0), Math.max(0.95, hip(1) * 0.6 + 0.4), 0), 1 - Math.exp(-dt * 7));
-      return { at: middle, yaw: 0.6, rise: 0.06, tall: 2.6, wide: 1.8 };
+      return { at: middle, yaw: 0.6, rise: 0.06, tall: 2.3, wide: 1.8 };
     },
   };
 
