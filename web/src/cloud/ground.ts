@@ -1,6 +1,6 @@
 import * as THREE from 'three';
+import type { BodyView } from '../contract';
 import type { Heat } from '../stage';
-import type { Athlete } from '../game/athlete';
 import rig from '../game/assets/athlete.json';
 import { J, type PoseFrame } from '../types';
 
@@ -25,7 +25,7 @@ export class Ground {
   private points = new Map<string, { bone: THREE.Bone; all: Float32Array; palm: Float32Array }>();
   private press = { value: new THREE.Vector2() };
 
-  constructor(private body: Athlete) {
+  constructor(private body: BodyView) {
     for (const { bone } of [...HANDS, ...FEET]) {
       const i = names.indexOf(bone), all: number[] = [], palm: number[] = [], r = rig.bones[i];
       const from = new THREE.Vector3(...r.from as [number, number, number]), along = new THREE.Vector3(...r.to as [number, number, number]).sub(from), long = along.lengthSq();
@@ -48,7 +48,10 @@ export class Ground {
     for (const m of body.group.children) {
       if (!(m instanceof THREE.SkinnedMesh)) continue;
       const mat = m.material as THREE.Material, first = mat.onBeforeCompile.bind(mat), key = mat.customProgramCacheKey.bind(mat);
-      if (!key().startsWith('athlete-skin')) continue;
+      const si = m.geometry.getAttribute('skinIndex');
+      let hands = false;
+      for (let v = 0; v < si.count && !hands; v++) hands = si.getX(v) === L || si.getX(v) === R;
+      if (!hands) continue;
       mat.onBeforeCompile = (s, r) => {
         first(s, r);
         s.uniforms.press = this.press;

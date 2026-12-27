@@ -6,24 +6,28 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import type { FromStage, ToStage } from '../../../mobile/src/link';
 import type { Exercise, JumpClip } from '../contract';
 import { FAKE_JUMPS } from '../fixtures';
-import { Athlete, type Look } from '../game/athlete';
 import { COLD, type Heat } from '../stage';
 import { J, type PoseFrame } from '../types';
+import type { Avatar } from './avatar';
 import { Contact, Ground } from './ground';
+import { Figure } from './figure';
+import { reflections } from './finish';
 import { gym, Strip } from './gym';
 import { madeUpJump, move } from './moves';
 
 /** How far the camera can go in Mario's gym, in metres. His walls are at about 8.5 and 7.5. */
 const WALL = { x: 7.8, z: 7 };
 const FOV = 30;
-/** What the player wears on screen. A generic body, not a likeness of anyone. */
-const KIT: Look = { shirt: '#b4b1ab', shorts: '#23262b', trim: '#ff7a1f', shoe: '#c4c1ba', sole: '#ff7a1f', lace: '#2a2c30', skin: '#a87552', hair: '#17100c' };
-const dim = (k: number) => Object.fromEntries(Object.entries(KIT).map(([n, c]) => [n, '#' + new THREE.Color(c).multiplyScalar(k).getHexString()])) as unknown as Look;
 type SceneName = Extract<ToStage, { k: 'scene' }>['name'];
 type Moment = Extract<FromStage, { k: 'moment' }>['at'];
 
 /** Where the camera wants to be. yaw 0 is side on to a jump, a quarter turn looks back at it from the landing. */
-interface Shot { at: THREE.Vector3; yaw: number; rise: number; tall: number; wide: number }
+export interface Shot { at: THREE.Vector3; yaw: number; rise: number; tall: number; wide: number }
+
+/** What a view may use: the gym, the player's athlete and, when the camera sees one, the player's own body. */
+export interface Cast { scene: THREE.Scene; camera: THREE.PerspectiveCamera; hero: Figure; host: HTMLElement; live: PoseFrame | null; pose(f: PoseFrame): void }
+/** A part of the app that takes over the athlete and the camera, like the lesson path or the locker. */
+export interface View { enter?(c: Cast): void; frame(dt: number, c: Cast): Shot; leave?(c: Cast): void }
 
 const smooth = (u: number) => { const x = Math.min(1, Math.max(0, u)); return x * x * x * (x * (x * 6 - 15) + 10); };
 
@@ -65,12 +69,12 @@ export class CourtStage {
   /** Sits by the camera, so the face is never in the dark. */
   private fill = new THREE.DirectionalLight('#dfe6ff', 0.7);
   private strip!: Strip;
-  private hero!: Athlete;
-  private stills: Athlete[] = [];
-  private feet = new Map<Athlete, Ground>();
+  private hero!: Figure;
+  private stills: Figure[] = [];
+  private feet = new Map<Figure, Ground>();
   private contact = new Contact();
   /** What is on the floor in this picture, for the soft shadows under it. */
-  private standing: [PoseFrame, Athlete][] = [];
+  private standing: [PoseFrame, Figure][] = [];
   private name: SceneName = 'home';
   private sample: Exercise | null = null;
   private live: { f: PoseFrame; at: number } | null = null;
@@ -88,6 +92,7 @@ export class CourtStage {
   private frozen: number | null = null;
   private fixed: Partial<Shot> = {};
   private pole: THREE.Group;
+  private view: View | null = null;
 
   constructor(private host: HTMLElement, private say: (m: FromStage) => void) {
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -112,14 +117,33 @@ export class CourtStage {
   }
 
   async load() {
-    const STILLS = 5, [hero, ...stills] = await Promise.all([Athlete.load(KIT), ...Array.from({ length: STILLS }, (_, i) => Athlete.load(dim(0.34 + 0.09 * i))), gym(this.renderer, this.scene)]);
-    this.hero = hero as Athlete; this.stills = stills.slice(0, STILLS) as Athlete[];
+    const STILLS = 5, [hero, ...stills] = await Promise.all([Figure.load(), ...Array.from({ length: STILLS }, (_, i) => Figure.load(1 - i / STILLS)), gym(this.renderer, this.scene)]);
+    this.hero = hero as Figure; this.stills = stills.slice(0, STILLS) as Figure[];
+    this.scene.environment = reflections(this.renderer); this.scene.environmentRotation.set(0, 0, 0); this.scene.environmentIntensity = 1;
     for (const a of [this.hero, ...this.stills]) this.feet.set(a, new Ground(a));
     for (const s of this.stills) s.group.visible = false;
     this.strip = new Strip(this.renderer.capabilities.getMaxAnisotropy());
     this.scene.add(this.contact.mesh, this.strip.group, this.hero.group, ...this.stills.map((s) => s.group));
     this.renderer.setAnimationLoop((t) => this.frame(t));
   }
+
+  private cast(dt: number): Cast {
+    const live = this.live && performance.now() - this.live.at < 700 ? this.ease(this.live.f, dt) : null;
+    if (!live) this.eased = null;
+    return { scene: this.scene, camera: this.camera, hero: this.hero, host: this.host, live, pose: (f) => this.pose(this.hero, f, COLD) };
+  }
+
+  /** Hands the athlete and the camera to a view, or takes them back with null. Call it after load(). */
+  show(v: View | null) {
+    if (v === this.view) return;
+    this.view?.leave?.(this.cast(0));
+    this.clear(); this.view = v; this.strip.group.visible = !v;
+    this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity(); this.hero.group.visible = true;
+    v?.enter?.(this.cast(0));
+  }
+
+  /** The look the player chose, on the athlete and on the still copies. */
+  wear(a: Avatar) { for (const f of [this.hero, ...this.stills]) f.wear(a); }
 
   take(m: ToStage) {
     if (m.k === 'scene') { if (m.name !== this.name) { this.name = m.name; if (m.name === 'plan' || m.name === 'ready') this.clear(); } }
@@ -158,7 +182,7 @@ export class CourtStage {
   private frame(now: number) {
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now; this.clock += dt * 1000;
-    const want = this.play ? this.replay(dt) : this.loop(dt);
+    const want = this.view ? this.view.frame(dt, this.cast(dt)) : this.play ? this.replay(dt) : this.loop(dt);
     this.aim({ ...want, ...this.fixed }, dt);
     this.contact.clear();
     for (const [f, a] of [...this.standing].reverse()) if (a.group.visible) this.contact.add(f, a.group);
@@ -196,7 +220,7 @@ export class CourtStage {
     const say = (at: Moment, when: number) => { if (p.t >= when && !p.said.has(at)) { p.said.add(at); this.say({ k: 'moment', at }); } };
     say('dip', r.stills[0] ?? takeoff - 320); say('takeoff', takeoff); say('top', top); say('land', land);
 
-    const g = this.hero.group, set = (a: Athlete) => { a.group.position.copy(r.start); a.group.rotation.y = r.back ? Math.PI : 0; };
+    const g = this.hero.group, set = (a: Figure) => { a.group.position.copy(r.start); a.group.rotation.y = r.back ? Math.PI : 0; };
     g.visible = true; set(this.hero); 
     this.strip.group.visible = true;
     // Each instant stays behind as a still figure once the player has moved out of it.
@@ -244,7 +268,7 @@ export class CourtStage {
     this.edge.target.position.set(s.at.x, 0.9, 0); this.edge.position.set(s.at.x - 3.5, 3.2, -3);
   }
 
-  private pose(a: Athlete, f: PoseFrame, heat: Heat) {
+  private pose(a: Figure, f: PoseFrame, heat: Heat) {
     this.feet.get(a)!.pose(f, heat);
     this.standing = [...this.standing.filter(([, b]) => b !== a), [f, a]];
   }
