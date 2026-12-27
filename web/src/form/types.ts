@@ -7,6 +7,14 @@ import type { PoseFrame, Side } from '../types';
  * Every number comes from the player's own film. A value is null when the film did not show it: never fill in a guess.
  */
 
+/** How to fix one thing, in words a ten-year-old understands. */
+export interface Tip {
+  /** Eight words at most, to say out loud. */
+  cue: string;
+  title: string;
+  how: string[];
+}
+
 /** One number that shows good form. */
 export interface Stat {
   id: string;
@@ -17,18 +25,18 @@ export interface Stat {
   good: [from: number, to: number];
   /** Share of the score. All stats of a lesson add up to 100. 0 is shown but not graded. */
   points: number;
-  /** Said when it is missed, eight words at most. */
-  cue: string;
-  /** The fix, in words a ten-year-old understands. */
-  title: string;
-  how: string[];
+  /** What to say when the number is under or over the good range. */
+  low?: Tip;
+  high?: Tip;
   /** The same number measured on Klay Thompson's and Ray Allen's rebuilt shots. Jump shot only. */
   pros?: { klay: number; ray: number };
 }
 
 /** One shot, throw, jump or repetition, cut out of a film. The 3D athlete replays `frames`. */
 export interface Attempt {
+  skill: string;
   side: Side;
+  /** On the film's own clock, in milliseconds. 0 is the start of the film, so film.currentTime = t / 1000. */
   frames: PoseFrame[];
   /** Named moments in order, on the clock of the frames in milliseconds. They are the marks on the time bar. */
   moments: { label: string; t: number }[];
@@ -83,7 +91,7 @@ export interface StatRow {
 }
 
 /** The one thing to change next. */
-export interface Fix { stat: Stat; /** What was measured against what was asked, one true sentence. */ fact: string }
+export interface Fix extends Tip { stat: Stat; /** What was measured against what was asked, one true sentence. */ fact: string }
 
 interface Common { progress: Progress; /** Something to tell the player, such as a camera problem. */ message: string | null }
 export type FormState =
@@ -126,4 +134,29 @@ export interface FormActions {
   again(): void;
   next(): void;
   back(): void;
+}
+
+/** What the 3D court shows. A pro stands beside the player with both releases at the same moment. */
+export type Showing = { pro: 'klay' | 'ray' } | { demo: string } | { attempt: Attempt; beside: 'klay' | 'ray' | null } | { live: true };
+export type View = 'follow' | 'side' | 'front' | 'back';
+export interface Inset { top: number; bottom: number; left: number; right: number }
+
+/** The gym and the athletes behind the panels. Made by web/src/arena. The screens own the buttons and the time bar. */
+export interface CourtView {
+  show(what: Showing): void;
+  /** The player right now, while the court shows { live: true }. */
+  live(frame: PoseFrame | null): void;
+  play(): void;
+  pause(): void;
+  readonly playing: boolean;
+  /** 1 is real speed. Slower than that slows down the part that matters. */
+  speed(rate: number): void;
+  seek(t: number): void;
+  view(v: View): void;
+  /** Pixels the panels cover. The athlete stays in the space that is left. */
+  inset(px: Inset): void;
+  /** Named moments of what is shown, on the same clock as onTime. */
+  readonly moments: { label: string; t: number }[];
+  /** Every picture: where we are, and where it starts and ends. Returns a function that ends it. */
+  onTime(tell: (t: number, from: number, to: number) => void): () => void;
 }
