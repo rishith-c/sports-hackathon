@@ -30,7 +30,7 @@ type Moment = Extract<FromStage, { k: 'moment' }>['at'];
 export interface Shot { at: THREE.Vector3; yaw: number; rise: number; tall: number; wide: number }
 
 /** What a view may use: the gym, the player's athlete and, when the camera sees one, the player's own body. */
-export interface Cast { scene: THREE.Scene; camera: THREE.PerspectiveCamera; hero: Figure; host: HTMLElement; live: PoseFrame | null; pose(f: PoseFrame): void; renderer: THREE.WebGLRenderer; composer: EffectComposer }
+export interface Cast { scene: THREE.Scene; camera: THREE.PerspectiveCamera; hero: Figure; host: HTMLElement; live: PoseFrame | null; pose(f: PoseFrame): void; renderer: THREE.WebGLRenderer; composer: EffectComposer; /** A small lamp for the view to place and dim. Dark when the view leaves. */ lamp: THREE.PointLight }
 /** A part of the app that takes over the athlete and the camera, like the lesson path or the locker. */
 export interface View { /** The light of the gym while this view is on. */ mood?: Mood; enter?(c: Cast): void; frame(dt: number, c: Cast): Shot; leave?(c: Cast): void }
 
@@ -79,6 +79,8 @@ export class CourtStage {
   private edge = new THREE.DirectionalLight('#ffd2a1', 1.5);
   /** Sits by the camera, so the face is never in the dark. */
   private fill = new THREE.DirectionalLight('#dfe6ff', 0.7);
+  /** Always in the scene, also when it is dark: one lamp more or less would make every surface build its shader again. */
+  private lamp = new THREE.PointLight('#fff', 0, 1.6, 1.6);
   private strip!: Strip;
   private hero!: Figure;
   private stills: Figure[] = [];
@@ -122,7 +124,7 @@ export class CourtStage {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 1, 16).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: '#ff7a1f', roughness: 0.4 }));
     const cap = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.012, 0.34), post.material);
     this.pole.add(post, cap); this.pole.visible = false;
-    this.scene.add(s, s.target, this.edge, this.edge.target, this.fill, this.fill.target, this.pole);
+    this.scene.add(s, s.target, this.edge, this.edge.target, this.fill, this.fill.target, this.lamp, this.pole);
     const c = this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
     c.addPass(new RenderPass(this.scene, this.camera));
     c.addPass(this.glow = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.55, 3.2));
@@ -153,7 +155,7 @@ export class CourtStage {
   private cast(dt: number): Cast {
     const live = this.live && performance.now() - this.live.at < 700 ? this.ease(this.live.f, dt) : null;
     if (!live) this.eased = null;
-    return { scene: this.scene, camera: this.camera, hero: this.hero, host: this.host, live, pose: (f) => this.pose(this.hero, f, COLD), renderer: this.renderer, composer: this.composer };
+    return { scene: this.scene, camera: this.camera, hero: this.hero, host: this.host, live, pose: (f) => this.pose(this.hero, f, COLD), renderer: this.renderer, composer: this.composer, lamp: this.lamp };
   }
 
   /** Hands the athlete and the camera to a view, or takes them back with null. Call it after load(). */
