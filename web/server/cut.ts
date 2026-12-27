@@ -13,7 +13,7 @@ export interface CutFilm {
   measured: boolean;
 }
 
-/** Which moments to show, in ms from the first frame. Without good times from the phone, evenly spread. */
+/** Which moments to show, in ms from the first frame. Without good times, evenly spread. */
 export function plan({ bottom: dip = -1, takeoff = -1, top = -1, land = -1 }: JumpTimes, lengthMs: number): { measured: boolean; shots: { t: number; what: string }[] } {
   const last = lengthMs - 1;
   if (!(0 < takeoff && takeoff < top && top < land && land <= last)) {
