@@ -11,6 +11,7 @@ import { J, type PoseFrame } from '../types';
 import type { Avatar } from './avatar';
 import { Contact, Ground } from './ground';
 import { Figure } from './figure';
+import { ready } from './gym-ready';
 import { gym, mood, type Mood, Strip } from './gym';
 import { madeUpJump, move } from './moves';
 
@@ -101,7 +102,7 @@ export class CourtStage {
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
     r.shadowMap.enabled = true;
-    host.appendChild(r.domElement);
+    host.appendChild(r.domElement); r.domElement.style.background = '#0d0e10';
     this.scene.background = new THREE.Color('#0d0e10');
     const s = this.sun;
     s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.radius = 5; s.shadow.bias = -0.0004; s.shadow.normalBias = 0.012;
@@ -125,7 +126,7 @@ export class CourtStage {
     this.feet.set(this.hero, new Ground(this.hero));
     this.strip = new Strip(this.renderer.capabilities.getMaxAnisotropy());
     this.scene.add(this.contact.mesh, this.strip.group, this.hero.group);
-    await this.renderer.compileAsync(this.scene, this.camera);
+    await ready(this.renderer, this.scene, this.camera, this.composer);
     this.renderer.setAnimationLoop((t) => this.frame(t));
     setTimeout(() => void this.copies(), 2500);
   }
