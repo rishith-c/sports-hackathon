@@ -84,13 +84,16 @@ const MEASURED = /jump|leap|\bhop|dunk|vertical|\bland(ing|ings)?\b|bounc|squat|
 export const playerIn = (goal: string): Player | null =>
   /\b(first|beginner|never|new to|start(ing)?|can'?t (even )?do)\b/i.test(goal) ? 'beginner' : /\b(athlete|pro|elite|varsity|advanced|compet\w+)\b/i.test(goal) ? 'athlete' : null;
 
+/** True when the goal is about something else, and the path is only the closest thing. */
+const noPathFor = (goal: string) => !!goal && !MEASURED.test(goal);
+
 /** How the path helps, in words written here, because it is also where the honest part is said. */
 function whyFor(goal: string, exercise: Exercise, taught: SkillId[], care: Care): string {
   if (care.hurts) return 'Ask a doctor or physio before you start, and stop if it hurts. This path is small and slow on purpose, so there are no jumps in it.';
   const first = taught.slice(0, 2).map((id) => skillOf(id).teaches.toLowerCase());
   const plan = `First you learn to ${first.join(', then to ')}. ${isJump(exercise) ? 'It ends with your best jump.' : 'It ends with one full set.'}`;
   if (/long jump|triple jump/i.test(goal)) return `This trains a standing jump, without the run-up. ${plan}`;
-  if (goal && !MEASURED.test(goal)) return `There is no path for that one, so this is the closest we have. ${plan}`;
+  if (noPathFor(goal)) return `There is no path for that one, so this is the closest we have. ${plan}`;
   return plan;
 }
 
@@ -207,7 +210,8 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
     fixes,
     path: {
       id, goal, exercise, lessons, source, ...(note ? { note } : {}),
-      title: care.hurts ? 'Small and easy' : title ?? TEST[exercise].name,
+      // The AI called a path of squats "Hold a plank steady", so its title only counts when the goal is one we can train.
+      title: care.hurts ? 'Small and easy' : (noPathFor(goal) ? null : title) ?? TEST[exercise].name,
       why: whyFor(goal, exercise, taught, care),
     },
   };

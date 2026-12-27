@@ -92,7 +92,7 @@ export async function planPath(goal: string, onPart: (soFar: GoalPath) => void, 
   // Cast because TypeScript does not see that the callbacks above set them.
   const c = child as ChildProcess | null, draft = last as RawPath | null;
   if (c && alive(c)) c.kill();
-  if (open === take && !signal?.aborted) warmPath();
+  if (open === take) warmPath();
 
   try {
     // Too late, but the skills were already chosen: finish the path the player has been watching.
