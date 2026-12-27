@@ -591,14 +591,15 @@ function corner(s: typeof play.session.state) {
 // The camera, and the body in it.
 const steady = new Steady();
 let read: Awaited<ReturnType<typeof createPoseWatcher>> | null = null, seenAt = 0, lookedAt = -Infinity, bodies = 0;
-function body(f: PoseFrame) {
+/** `f` is what the tracker saw: it is measured, kept for Astra and heard by the coach. `figure` is the steadied body, for the screen. */
+function body(f: PoseFrame, figure = f) {
   seenAt = lookedAt = performance.now();
   auto.body(f);
   bodies++;
-  upright.see(f);
+  upright.see(figure);
   if (playing() && !sample()) coach.frame(f, seenAt);
-  if (at === 'any') anyPage?.frame(f);
-  play.body(f);
+  if (at === 'any') anyPage?.frame(figure);
+  play.body(f, undefined, figure);
 }
 const camera = new Camera(video, (t) => {
   film.saw(t);
@@ -649,10 +650,13 @@ host.addEventListener('click', (e) => { if ((e.target as Element).closest('butto
 
 if (practice) {
   $('camera').hidden = true;
-  const player = new MadeUp(body);
+  const player = new MadeUp((f) => body(f));
   setInterval(() => player.step(performance.now(), play.session.state, !!play.replay), 33);
 } else {
-  void createPoseWatcher(params.get('model') === 'lite' ? 'lite' : 'full', (f) => { lookedAt = performance.now(); play.picture(lookedAt); const now = play.session.state; steady.boxing = 'lesson' in now && now.lesson?.spec.exercise === 'punch'; const g = steady.push(f, lookedAt); lens?.draw(g, lookedAt); if (g) body(g); }).then((r) => { read = r; }, (e) => { $('prompt').textContent = `Body tracking did not load: ${e}`; });
+  void createPoseWatcher(params.get('model') === 'lite' ? 'lite' : 'full', (f) => { lookedAt = performance.now(); play.picture(lookedAt); const now = play.session.state; steady.boxing = 'lesson' in now && now.lesson?.spec.exercise === 'punch'; const g = steady.push(f, lookedAt); lens?.draw(g, lookedAt);
+    // With all joints guessed the tracker saw nobody, or somebody else walked by.
+    if (g) { if (f && g.guessed.length < 33) body(f, g); else play.figure(g); }
+  }).then((r) => { read = r; }, (e) => { $('prompt').textContent = `Body tracking did not load: ${e}`; });
   const from = params.get('video');
   // The first visit asks for the camera only when the player starts.
   if (from) void camera.film(from); else if (over !== 'start') void camera.start();

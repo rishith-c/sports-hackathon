@@ -238,8 +238,12 @@ export class Play {
     if (this.learning.lesson()) { if (drill) this.onAt = this.now + READ_MS; else this.step(); } else this.o.sound.lessonDone();
   }
 
-  /** Every tracked frame with a body in it. Leave out the frames without one: tick() notices when they stop. */
-  body(f: PoseFrame, seen?: number[]) {
+  /**
+   * Every tracked frame with a body in it, as the tracker gave it: everything is measured on that one. `figure` is the steadied body of
+   * the same picture, for the screen only: it can hold the legs still through a real jump. Leave out the frames without a body: tick()
+   * notices when they stop.
+   */
+  body(f: PoseFrame, seen?: number[], figure = f) {
     this.pictureAt = this.bodyAt = f.t;
     this.picture_ = f.picture ?? null;
     // The made-up player has the court for a moment.
@@ -247,19 +251,22 @@ export class Play {
     const s = this.session.state;
     // Someone who leans or sits at a desk must not start a set or use up a try.
     if ('game' in s && isActive(s) && !usable(f, s.lesson.spec)) {
-      this.o.stage({ k: 'pose', f });
+      this.o.stage({ k: 'pose', f: figure });
       // The tracker can be unsure of a leg in the middle of a jump. The watcher gets that picture too, and decides at the end.
       if (s.phase === 'playing' && legSeen(f)) this.jumped(f, seen);
       return;
     }
-    this.take(f, seen);
+    this.take(f, seen, figure);
   }
 
-  private take(f: PoseFrame, seen?: number[]) {
+  /** A picture where the tracker missed the player for a moment: the figure goes on, and nothing is measured. */
+  figure(f: PoseFrame) { if (!this.player) this.o.stage({ k: 'pose', f }); }
+
+  private take(f: PoseFrame, seen?: number[], figure = f) {
     // Back in time: the session is told he was there. Only it hears that. A jump is measured from real frames alone.
     if (this.waiting) for (let t = this.seenAt + PATIENCE_MS; f.t - this.seenAt < HOLD_ON_MS && t < f.t; t += PATIENCE_MS) this.session.frame({ ...f, t });
     this.seenAt = f.t;
-    this.o.stage({ k: 'pose', f });
+    this.o.stage({ k: 'pose', f: figure });
     const { phase } = this.session.state;
     this.session.frame(f);
     if (phase === 'getReady' && this.session.state.phase === 'playing') this.watcher?.begin(f.t);
