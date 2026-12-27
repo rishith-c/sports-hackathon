@@ -39,6 +39,9 @@ let line: Line | null = null;
 /** What is said next. `kept` is the rest of an answer: it waits as long as it takes. */
 let next: { text: string; kept: boolean; timer?: ReturnType<typeof setTimeout> } | null = null;
 
+// Chrome fills its list of voices only after the first time it is asked.
+quietly(() => speechSynthesis.getVoices());
+
 const sentences = (text: string) => text.split(/(?<=[.?!])\s+/).map((s) => s.trim()).filter(Boolean);
 const guess = (text: string) => 220 + text.length * 58;
 
@@ -150,7 +153,17 @@ function run(l: Line) {
       void made.then((m) => { l.pending = false; if (l.todo.length) l.todo[0].made = m; quietly(() => run(l)); });
       break;
     }
-    if (!made) return void mac(l, l.todo.splice(0).map((s) => s.text).join(' '));
+    if (!made) {
+      // Kokoro broke. The Mac says the rest, but only after what is still being said.
+      const left = l.out.length ? l.ends + BREATH - performance.now() : 0;
+      if (left > 0) {
+        l.pending = true;
+        setTimeout(() => { l.pending = false; quietly(() => run(l)); }, left);
+        break;
+      }
+      if (mac(l, l.todo.splice(0).map((s) => s.text).join(' '))) return;
+      break;
+    }
     l.todo.shift();
     const o = player.utter(made.buffer, made.place, l.out.length ? l.ends + BREATH : l.at);
     // The browser has not allowed sound yet.
@@ -159,7 +172,8 @@ function run(l: Line) {
     l.ends = o.to;
     write(l.caption, text, o.from, o.to);
   }
-  if (l.out.length) voiceOn(l.todo.length ? null : l.ends - performance.now());
+  const left = l.ends - performance.now();
+  if (l.todo.length) { if (l.out.length) voiceOn(null); } else if (left > 0) voiceOn(left); else voiceOff();
 }
 
 /** Adds words to a caption. A longer word gets more of the time. */
