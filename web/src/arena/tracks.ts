@@ -1,4 +1,3 @@
-import { poseAt } from '../analysis';
 import type { Attempt, Skill } from '../form/types';
 import type { Grip } from '../game/body';
 import { J, type PoseFrame } from '../types';
@@ -23,8 +22,47 @@ export function shotTrack(id: string): Track {
   return { from: s.from * 1000, to: s.to * 1000, moments: s.moments.map((m) => ({ ...m, t: m.t * 1000 })), at: (t) => s.at(t / 1000), loops: false, hoop: true };
 }
 
+// A recording normally has 10–60 pictures per second. Hold the last known
+// pose through a tracking dropout, and never use the other side for velocity.
+const MAX_STEP = 150;
+
+/** Shape-preserving Hermite tangent, with the actual time between pictures.
+ * Stop at a change of direction so the foot cannot sink past its landing. */
+function tangent(left: number, right: number, before: number, after: number) {
+  if (left * right <= 0) return 0;
+  return 3 * (before + after) / ((before + 2 * after) / left + (2 * before + after) / right);
+}
+
+/** Smooth only the rendered movement. The grader and marks keep the original film. */
+function replayAt(frames: PoseFrame[], t: number): PoseFrame {
+  let lo = 0, hi = frames.length - 1;
+  if (t <= frames[lo].t) return frames[lo];
+  if (t >= frames[hi].t) return frames[hi];
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (frames[mid].t <= t) lo = mid; else hi = mid;
+  }
+  const a = frames[lo], b = frames[hi], dt = b.t - a.t;
+  if (a.t === t) return a;
+  if (dt > MAX_STEP || dt <= 0) return { ...a, t };
+  const prev = frames[lo - 1], next = frames[hi + 1];
+  const before = prev ? a.t - prev.t : 0, after = next ? next.t - b.t : 0;
+  const u = (t - a.t) / dt, w = u * u * (3 - 2 * u), l = dt * u * (1 - u) ** 2, r = dt * u * u * (u - 1);
+  const between = (x: number, y: number, p?: number, q?: number) => {
+    if (x === y) return x;
+    const speed = (y - x) / dt;
+    const entry = p !== undefined && before > 0 && before <= MAX_STEP ? tangent((x - p) / before, speed, before, dt) : speed;
+    const exit = q !== undefined && after > 0 && after <= MAX_STEP ? tangent(speed, (q - y) / after, dt, after) : speed;
+    return x + (y - x) * w + l * entry + r * exit;
+  };
+  return {
+    t, joints: a.joints.map((v, k) => between(v, b.joints[k], prev?.joints[k], next?.joints[k])),
+    footHeight: between(a.footHeight, b.footHeight, prev?.footHeight, next?.footHeight),
+  };
+}
+
 export function attemptTrack(a: Attempt): Track {
-  return { from: a.frames[0].t, to: a.frames[a.frames.length - 1].t, moments: a.moments, at: (t) => ({ pose: poseAt(a.frames, t) }), loops: false, hoop: a.skill === 'shot' };
+  return { from: a.frames[0].t, to: a.frames[a.frames.length - 1].t, moments: a.moments, at: (t) => ({ pose: replayAt(a.frames, t) }), loops: false, hoop: a.skill === 'shot' };
 }
 
 const FAR = ['throw', 'pushup', 'plank', 'climber'];
