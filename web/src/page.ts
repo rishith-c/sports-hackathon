@@ -17,13 +17,14 @@ import { standing } from './cloud/trail-body';
 import { astraReady } from './coach';
 import { LiveCoach } from './coach-live';
 import { controls } from './controls';
-import { climb, type Course, loadCourse, newCourse, saveCourse, withJump } from './course';
+import { climb, type Course, loadCourse, loadUnit, newCourse, saveCourse, saveUnit, withJump } from './course';
 import { feel } from './feel';
 import { level, say, speak } from './feel/speak';
 import { fightScreen } from './fight/page';
 import { FilmKeeper, type JumpFilm } from './film';
 import { FAKE_JUMPS } from './fixtures';
 import { plan, savedPath } from './goal';
+import { sportOf, wayOf } from './goal-way';
 import { advice, sureCue } from './advice';
 import { Auto, type AutoState } from './auto';
 import { AirLink, type Spot } from './head';
@@ -34,7 +35,7 @@ import { step } from './levels';
 import { type Exercise, type GameSpec, isHit, isJump, type JumpClip, type Rule } from './contract';
 import { MadeUp } from './madeup';
 import { Hitter } from './madeup-hits';
-import { findMove, isPushup, MOVES } from './moves';
+import { isPushup, MOVES } from './moves';
 import { isActive, Play } from './play';
 import { createPoseWatcher } from './pose';
 import { settle, Steady } from './steady';
@@ -49,7 +50,7 @@ import { Upright } from './upright';
 import { type Page, topBar } from './ui/bar';
 import { cameraPick } from './ui/camera-pick';
 import { gameScreen, numberLands } from './ui/game';
-import { formDoor, openForm } from './form/door';
+import { openForm } from './form/door';
 import { homeScreen } from './ui/home';
 import { dayDone } from './ui/daydone';
 import { planScreen } from './ui/plan';
@@ -242,7 +243,7 @@ const [far, high] = [savedPath('jump further', '', 'start-far'), savedPath('jump
 const HOME: Unit[] = [{ id: 'start-jumps', title: 'Jump further and higher', lessons: far.flatMap((l, i) => [l, high[i]]) }, ...SPORTS, ...UNITS], ALL = HOME.flatMap((u) => u.lessons);
 /** What the home page shows: the player's own path, or one of the sports. Null is every lesson there is. */
 type Way = DaysPath;
-let path: Way | null = first?.begun ?? course.path, planning: AbortController | null = null;
+let path: Way | null = first?.begun ?? (practice ? null : loadUnit(SPORTS)) ?? course.path, planning: AbortController | null = null;
 /** The 14 days begin with a path that was written for this player, or go on. */
 function usePath(p: Way | null, progress = play.session.state.progress) {
   path = p;
@@ -268,22 +269,11 @@ function arrive(way: Way | null) { if (!way?.goal) return train(way); usePath(wa
 /** The learn page is the player's own plan, whatever sport was last. */
 function learn() { visit(null); if (course.path && path !== course.path && play.session.state.phase === 'home') usePath(course.path); }
 
-/** Pickleball and boxing are ready-made: nobody has to write a path for them. */
-const sportOf = (goal: string) => SPORTS.find((u) => u.id === (/pickle|\bdink/i.test(goal) ? 'pickleball' : /\b(box|punch|jab)/i.test(goal) ? 'boxing' : ''));
-
-/** Goals about a whole sport, where one word also names a move: "dunk a basketball" is about jumping, not shooting. */
-const SPORT = /\b(dunk|punch|box(er|ing)?\b)/i;
-
 async function onGoal(goal: string) {
-  const door = formDoor(goal);
-  if (door) return openForm(door);
-  const sport = sportOf(goal);
-  if (sport) { planning?.abort(); planning = null; return usePath(sport); }
-  const found = findMove(goal);
-  // A path is written for the four movements the game teaches, and for goals no camera can measure, such as a marathon: then it trains
-  // the legs or arms for it. The session handles every other move itself.
-  const taught = !found || SPORT.test(goal) || found.as === 'jump' || found.as === 'no' || (found.as === 'move' && ['pushup', 'squat', 'running', 'shot', 'throw'].includes(found.id));
-  if (!taught) return play.session.goal(goal);
+  const way = wayOf(goal);
+  if (way.to === 'form') return openForm(way.door);
+  if (way.to === 'game') return play.session.goal(goal);
+  if (way.to === 'unit') { planning?.abort(); planning = null; if (!practice) saveUnit(way.unit); return usePath(way.unit); }
   planning?.abort();
   const mine = (planning = new AbortController());
   asking = { goal, lessons: [] };
@@ -298,6 +288,7 @@ async function onGoal(goal: string) {
   if (planning !== mine) return;
   planning = null;
   keep({ ...course, path: answer });
+  if (!practice) saveUnit(null);
   arrive(answer);
 }
 
@@ -596,7 +587,7 @@ const places: Record<Place, Shown> = {
       const seen = auto.counted(s.reps, s.lesson.spec.exercise);
       resultScreen(host, s.lesson.spec, s.game, seen.reps, {
         out: seen.line, clean: (r) => auto.verdict(r.n)?.clean, calm: at === 'result',
-        saved: s.saved, earned: s.earned, path: lesson && !plan ? { lessons: path?.lessons ?? ALL, progress: s.progress, id: s.lesson.id } : undefined, onAgain: begin, onNew: () => session.back(),
+        saved: s.saved, earned: auto.won(s.lesson.spec, s.reps, s.earned), path: lesson && !plan ? { lessons: path?.lessons ?? ALL, progress: s.progress, id: s.lesson.id } : undefined, onAgain: begin, onNew: () => session.back(),
         nothing: s.nothing, madeUp: s.madeUp, astra: auto.state, next: up, onNext: plan && !up ? undefined : ahead,
         // Home, where the athlete jumps to the next plate.
         onContinue: plan || (next && next.id !== s.lesson.id) ? () => session.back() : undefined,
