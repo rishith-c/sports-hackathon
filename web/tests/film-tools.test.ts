@@ -37,16 +37,19 @@ class Video extends EventTarget {
   removeAttribute() {} load() {} remove() { this.gone = true; }
 }
 const film = { long: 1, real: 1, broken: false };
+/** What the browser answers when the page asks for the camera, or '' for yes. */
+let refused = '';
 let videos: Video[] = [], links: string[] = [], revoked: string[] = [];
 const { film: tools } = await import('../src/form/film');
 const seen = (s: Partial<Seen>): Seen => ({ framing: { confidence: 0.9 }, hidden: [], ...s });
 const settle = () => new Promise((done) => setTimeout(done, 5));
 
 beforeEach(() => {
+  refused = '';
   Object.assign(film, { long: 1, real: 1, broken: false }); videos = []; links = []; revoked = []; dev.all.length = 0;
   Object.assign(track, { next: (t: number) => seen({ frame: body(t) }), closed: 0, resets: 0, reads: [] });
   vi.stubGlobal('document', { createElement: () => { const v = new Video(); videos.push(v); return v; }, body: { append() {} } });
-  vi.stubGlobal('navigator', { userAgent: 'Chrome/1' });
+  vi.stubGlobal('navigator', { userAgent: 'Chrome/1', mediaDevices: { getUserMedia: async () => { if (refused) throw new DOMException('', refused); return { getTracks: () => [{ stop() {} }] }; } } });
   vi.spyOn(URL, 'createObjectURL').mockImplementation(() => { links.push(`blob:${links.length}`); return links.at(-1)!; });
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation((u) => { revoked.push(u); });
 });
@@ -54,7 +57,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('the camera', () => {
   async function start() {
-    const opening = tools.open(), device = dev.all[0];
+    const opening = tools.open(); await settle(); const device = dev.all[0];
     device.change(state({ phase: 'starting', current: null })); device.change(state({}));
     const camera = await opening; await settle();
     return { camera, device };
@@ -68,11 +71,16 @@ describe('the camera', () => {
   });
   it('says no when the camera is blocked, missing or the tracker fails, and switches everything off', async () => {
     for (const phase of ['blocked', 'none'] as const) {
-      const opening = tools.open(); dev.all.at(-1)!.change(state({ phase, current: null }));
+      const opening = tools.open(); opening.catch(() => {}); await settle(); dev.all.at(-1)!.change(state({ phase, current: null }));
       await expect(opening).rejects.toThrow(); expect(dev.all.at(-1)!.stopped).toBe(1);
     }
-    const quiet = tools.open(); dev.all.at(-1)!.settled();
+    const quiet = tools.open(); quiet.catch(() => {}); await settle(); dev.all.at(-1)!.settled();
     await expect(quiet).rejects.toThrow('No picture');
+  });
+  it('tells the player what to do when the browser refuses the camera, before anything else opens', async () => {
+    refused = 'NotAllowedError'; await expect(tools.open()).rejects.toThrow('not allowed yet');
+    refused = 'NotFoundError'; await expect(tools.open()).rejects.toThrow('No camera found');
+    expect(dev.all).toHaveLength(0);
   });
   it('starts the film clock at 0 and keeps only bodies that were filmed after that', async () => {
     const { camera, device } = await start(), told: (PoseFrame | null)[] = [];

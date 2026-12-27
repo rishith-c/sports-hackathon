@@ -29,8 +29,8 @@ export interface Stat {
   /** What to say when the number is under or over the good range. */
   low?: Tip;
   high?: Tip;
-  /** The same number measured on Klay Thompson's and Ray Allen's rebuilt shots. Jump shot only. */
-  pros?: { klay: number; ray: number };
+  /** The same number measured by this app on the 3D movement of players, by player id (see players.ts). */
+  pros?: Record<string, number>;
   /** Felt by an AirPod and not seen by the camera. Left out of the table when no AirPod was worn. */
   from?: 'airpods';
 }
@@ -66,7 +66,7 @@ export interface Skill {
   id: string;
   /** "Jump shot" */
   name: string;
-  group: 'Shooting' | 'Throwing' | 'Jumps' | 'Strength';
+  group: 'Shooting' | 'Handles' | 'Throwing' | 'Jumps' | 'Strength';
   /** One and many: ['shot', 'shots']. */
   noun: [one: string, many: string];
   /** How to stand for the camera, in one short line. */
@@ -83,8 +83,8 @@ export interface FormLesson extends Lesson {
   /** How many attempts it asks for. */
   attempts: number;
   stats: Stat[];
-  /** Whose movement the 3D athlete shows first. Null shows the skill's own demonstration. */
-  pro: 'klay' | 'ray' | null;
+  /** Whose movement the 3D athlete shows first: an id from players.ts. Null shows the skill's own demonstration. */
+  pro: string | null;
 }
 export interface PathStep { lesson: FormLesson; status: LessonStatus; stars: Stars }
 
@@ -116,6 +116,8 @@ interface Common {
   message: string | null;
   /** The player's height in centimetres, when it was typed in. */
   height?: number | null;
+  /** The player from players.ts that is being copied, by id. lesson.pro is already this player when they show the movement. */
+  player?: string | null;
   /** AirPods through the Mac bridge. status is 'streaming' when readings arrive. */
   airpods?: { status: HeadStatus; place: AirPlace | null };
 }
@@ -161,6 +163,8 @@ export interface FormActions {
   useCamera(id: string): void;
   /** The player's height in centimetres, kept for next time. */
   setHeight(cm: number | null): void;
+  /** Copy this player from the library, kept for next time. Null goes back to the lesson's own. */
+  copy(player: string | null): void;
   /** Where the AirPod is worn. Null turns AirPods off. */
   wear(place: AirPlace | null): void;
   /** Starts the countdown, then records. */
@@ -174,10 +178,10 @@ export interface FormActions {
   back(): void;
 }
 
-/** Who stands beside an attempt: a pro (jump shot only), the app's own demonstration of that movement, or another attempt, such as the player's best one. */
-export type Beside = 'klay' | 'ray' | 'demo' | Attempt | null;
+/** Who stands beside an attempt: a player from the library by id (playersFor(skill) lists them), the app's own demonstration of that movement, or another attempt, such as the player's best one. */
+export type Beside = string | 'demo' | Attempt | null;
 /** What the 3D court shows. Two athletes move in step: both are at the same named moment at the same time. The court writes their names over their heads. */
-export type Showing = { pro: 'klay' | 'ray' } | { demo: string } | { attempt: Attempt; beside: Beside } | { live: true };
+export type Showing = { /** An id from players.ts. */ pro: string; /** One of that player's skills. The first one when left out. */ skill?: string } | { demo: string } | { attempt: Attempt; beside: Beside } | { live: true };
 export type View = 'follow' | 'side' | 'front' | 'back';
 export interface Inset { top: number; bottom: number; left: number; right: number }
 

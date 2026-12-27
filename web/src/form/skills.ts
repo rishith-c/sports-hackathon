@@ -1,5 +1,6 @@
 import { findMove, MOVES, rulesFor, type Move, type MoveId } from '../moves';
 import { findJumps, findReps, findShots, findThrows } from './find';
+import { HANDLES } from './handles';
 import type { Skill, Stat, Tip } from './types';
 
 /**
@@ -87,6 +88,7 @@ const strength = [...FIRST, ...rest].map((id): Skill => {
 
 export const SKILLS: Skill[] = [
   { id: 'shot', name: 'Jump shot', group: 'Shooting', noun: ['shot', 'shots'], setup: side, stats: SHOT, find: findShots },
+  ...HANDLES,
   { id: 'throw', name: 'Throw', group: 'Throwing', noun: ['throw', 'throws'], setup: side, stats: THROW, find: findThrows },
   { id: 'broadjump', name: 'Broad jump', group: 'Jumps', noun: ['jump', 'jumps'], setup: side, stats: jumpStats(true), find: (f, more) => findJumps(f, 'broadjump', more) },
   { id: 'highjump', name: 'Vertical jump', group: 'Jumps', noun: ['jump', 'jumps'], setup: side, stats: jumpStats(false), find: (f, more) => findJumps(f, 'highjump', more) },

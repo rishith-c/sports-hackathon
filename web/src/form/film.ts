@@ -1,7 +1,7 @@
 import { delegateFor, openBody, type Body } from '../app/track';
 import { Camera as Device, type CameraState } from '../camera';
 import type { PoseFrame } from '../types';
-import type { Camera, FilmTools } from './session';
+import { CameraProblem, type Camera, type FilmTools } from './session';
 import type { Picture } from './types';
 
 /**
@@ -22,6 +22,22 @@ const TYPES = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01F', '
 let spare: Promise<Body> | null = null;
 function warm() { spare ??= openBody().catch((e: unknown) => { spare = null; throw e; }); spare.catch(() => {}); }
 function body() { const ready = spare ?? openBody(); spare = null; return ready; }
+
+/** What to do when the camera was refused. Every browser keeps its switch in another place. */
+const ALLOW = navigator.userAgent.includes('Chrome/')
+  ? 'The camera is not allowed yet. Click the camera sign in the address bar, choose Allow, then press Try again.'
+  : 'The camera is not allowed yet. Press Try again, then Allow. If nothing asks you, open System Settings, Privacy & Security, Camera, and turn on this app.';
+const NO_CAMERA = 'No camera found. Bring the iPhone close, with Wi-Fi and Bluetooth on, or upload a clip.';
+/** Asks for the camera while the player's own click still counts. A browser may refuse a question that comes later. */
+async function ask() {
+  if (!navigator.mediaDevices?.getUserMedia) throw new CameraProblem('This page can only use a camera on localhost or https. You can upload a clip.');
+  try { (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks().forEach((t) => t.stop()); } catch (e) {
+    const name = e instanceof DOMException ? e.name : '';
+    if (name === 'NotAllowedError' || name === 'SecurityError') throw new CameraProblem(ALLOW);
+    if (name === 'NotFoundError' || name === 'OverconstrainedError') throw new CameraProblem(NO_CAMERA);
+    // Anything else, such as a camera that another app holds, may still work with one of the other cameras.
+  }
+}
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
@@ -59,6 +75,7 @@ class Take {
 }
 
 async function open(): Promise<Camera> {
+  await ask();
   const video = document.createElement('video');
   video.muted = true; video.playsInline = true; video.autoplay = true;
   let tracker: Body | null = null, state: CameraState | null = null, closed = false, settling = true, take: Take | null = null;
@@ -87,7 +104,8 @@ async function open(): Promise<Camera> {
   }, (s) => {
     state = s;
     if (s.phase === 'live') ready();
-    if (s.phase === 'blocked' || s.phase === 'none') refuse(new Error(s.text));
+    if (s.phase === 'blocked') refuse(new CameraProblem(ALLOW));
+    if (s.phase === 'none') refuse(new CameraProblem(NO_CAMERA));
     if (s.phase === 'lost') tell(null);
     say();
   });
