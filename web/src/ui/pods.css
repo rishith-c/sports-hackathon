@@ -18,7 +18,7 @@
 .pods-live { width: 100%; margin-top: clamp(16px, 3.2vh, 32px); }
 .pods-speed { display: flex; align-items: baseline; justify-content: space-between; color: var(--soft); }
 .pods-speed b { color: var(--text); font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
-.pods-live canvas { display: block; width: 100%; height: clamp(64px, 12vh, 116px); margin-top: 6px; }
+.pods-live canvas { display: block; color: var(--titanium); width: 100%; height: clamp(64px, 12vh, 116px); margin-top: 6px; }
 .pods-under { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 12px; color: var(--soft); }
 
 .pods-wear { width: 100%; margin: clamp(16px, 3.2vh, 32px) 0 clamp(16px, 3vh, 28px); padding-top: clamp(14px, 2.6vh, 24px); border-top: 1px solid var(--hair); }
