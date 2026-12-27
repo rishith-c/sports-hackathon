@@ -8,12 +8,12 @@ const WAITS = 'Got it. Walk back, I’m looking at it.', BACK = 'Got it. Walk ba
  * How far off a measurement was at most on four real broad jumps, read by two trackers and against take-offs and landings seen
  * in the film. A line of our own needs a miss bigger than that. The arm swing and the legs at take-off were not steady enough.
  */
-const OFF: Partial<Record<Rule['metric'], number>> = { lowAngle: 10, landAngle: 10, takeoffAngle: 9 };
+export const OFF = { lowAngle: 10, landAngle: 10, takeoffAngle: 9 };
 
 /** Our own line about this jump, or null when nothing was missed by more than the measurement can be off. */
 export function sureCue({ rules }: Pick<GameSpec, 'rules'>, { rep }: Pick<JumpClip, 'rep'>): string | null {
   return rules.find(({ metric, is, value }) => {
-    const v = rep[metric], off = OFF[metric];
+    const v = rep[metric], off = (OFF as Partial<Record<Rule['metric'], number>>)[metric];
     return v != null && off !== undefined && (is === 'atMost' ? v - value : value - v) > off;
   })?.cue ?? null;
 }
