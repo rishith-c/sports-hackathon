@@ -6,7 +6,7 @@ import { finishLesson, LESSONS, newProgress } from '../src/learn';
 import { savedPath } from '../src/goal';
 import { cueWords, doNow, drillWords, gameView, partsSeen, replayTimes } from '../src/ui/game';
 import { heightText, readFeet, reply } from '../src/ui/lesson';
-import { astraWords, loopWords, oneFix, resultView } from '../src/ui/result';
+import { astraWords, loopWords, nextStep, oneFix, resultView } from '../src/ui/result';
 import { Loop } from '../src/loop';
 
 const jump = (n: number, over: Partial<Rep> = {}): Rep => ({ ...FAKE_JUMPS[0], n, start: n * 9000, bottom: n * 9000 + 620, end: n * 9000 + 1900, distanceCm: 180, ...over });
@@ -52,7 +52,7 @@ describe('the game screen', () => {
     expect(gameView(BROAD_GAME, after(reps), reps, true, true).slots).toEqual(['good', 'retry', 'unseen']);
     // The page was opened in the middle of a set: the first jump happened, but this screen did not see it.
     expect(gameView(BROAD_GAME, after(reps.slice(0, 2)), [reps[1]], true, false).slots).toEqual(['done', 'retry', 'now']);
-    expect(gameView(BROAD_GAME, after(reps), reps, true, true)).toMatchObject({ tone: 'unseen', text: 'Form not seen' });
+    expect(gameView(BROAD_GAME, after(reps), reps, true, true)).toMatchObject({ tone: 'unseen', text: 'Form not seen.' });
   });
 
   it('puts the instruction first while it waits for the player, and the last jump away', () => {
@@ -184,18 +184,18 @@ describe('a player who is stuck', () => {
     expect(view({ seenBy: 'both', elbowAngle: 170 }).big).toMatchObject({ name: 'Straight jab, good form', unit: '%' });
   });
   it('says better in the learning loop only for a change that is big enough', () => {
-    const round = (arms: [number, number], cm: [number, number]) => {
-      const loop = new Loop('broadjump'), two = (k: 0 | 1) => { for (const n of [1, 2]) loop.add(jump(n, { armSwing: arms[k], distanceCm: cm[k] }), 4); loop.finish('nobody'); };
+    const round = (knees: [number, number], cm: [number, number]) => {
+      const loop = new Loop('broadjump'), two = (k: 0 | 1) => { for (const n of [1, 2]) loop.add(jump(n, { lowAngle: knees[k], distanceCm: cm[k] }), 4); loop.finish('nobody'); };
       two(0); const card = loopWords(loop.state)!; loop.go();
-      for (const n of [1, 2, 3]) loop.add(jump(n, { armSwing: arms[1] }), 4);
+      for (const n of [1, 2, 3]) loop.add(jump(n, { lowAngle: knees[1] }), 4);
       loop.finish('nobody'); two(1);
       return [card, loopWords(loop.state)!];
     };
-    const [card, up] = round([5, 48], [180, 200]);
-    expect(card).toMatchObject({ value: '5', unit: '°', title: 'This is what holds you back', line: 'You jumped 180 cm. Aim for 45° or more.' });
-    expect(up).toMatchObject({ value: '200', unit: 'cm', title: 'You jump further now' });
-    expect(up.line).toMatch(/5° before, 48° now\. Better\.$/);
-    const [, same] = round([5, 8], [180, 182]);
+    const [card, up] = round([170, 95], [180, 200]);
+    expect(card).toMatchObject({ value: '170', unit: '°', title: 'This is what holds you back', line: expect.stringMatching(/^You jumped 180 cm\. Aim for \d+° or less\.$/) });
+    expect(up).toMatchObject({ value: '200', unit: 'cm', title: '20 cm further than your first two' });
+    expect(up.line).toMatch(/170° before, 95° now\. Better\.$/);
+    const [, same] = round([170, 168], [180, 182]);
     expect(same.title).toBe('Too close to call');
     expect(same.line).toMatch(/Too close to call\.$/);
     expect([drillWords({ verdict: 'better', value: 41.4 }), drillWords({ verdict: null, value: null })]).toEqual([['Better', '41°'], ['Not seen', '']]);
@@ -211,5 +211,12 @@ describe('a player who is stuck', () => {
     expect(doNow({ why: 'camera', trouble: 'refused' })).toMatch(/^Allow/);
     for (const trouble of ['none', 'busy', 'black', 'frozen', null] as const) expect(doNow({ why: 'camera', trouble })).not.toMatch(/allow/i);
     expect(doNow({ why: 'feet' })).toBe('Step back until I see your feet');
+  });
+  it('names one next step after a lesson', () => {
+    const [lesson] = LESSONS, next = { lesson, because: 'Your arms are the biggest gain.' }, fix = { cue: 'Swing your arms further back', metric: 'armSwing' as const, seen: '' };
+    expect(nextStep('Swing big', { stars: 2, measured: true, finished: '', fix }, next)).toEqual({ title: `Next: ${lesson.title}`, line: next.because, go: 'next' });
+    expect(nextStep('Swing big', { stars: 0, measured: true, finished: '', fix }, next)).toEqual({ title: 'Once more: Swing big', line: 'This time: swing your arms further back.', go: 'again' });
+    expect(nextStep('Swing big', { stars: 0, measured: false, finished: '', fix: null }, next)).toMatchObject({ go: 'again', line: 'Stand side on, with your whole body in view.' });
+    expect(nextStep('Swing big', { stars: 1, measured: true, finished: '', fix }, null)).toMatchObject({ title: 'Well done', go: 'next' });
   });
 });

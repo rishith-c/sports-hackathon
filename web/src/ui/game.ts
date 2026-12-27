@@ -91,6 +91,8 @@ export function outline() {
 export interface Stuck { why: Why; picture?: ArrayLike<number> | null; /** For 'camera': camera.state.why. */ trouble?: CameraTrouble | null }
 export interface GameOptions {
   saved?: boolean;
+  /** The feet are not in the picture: only that is said. The last number does not come back after it. */
+  back?: boolean;
   /** What stands on the court just now, over the number: "Your film", "Your athlete". While it is there the words are white, on the dark film. */
   says?: string | null;
   stuck?: Stuck | null; onSample?(): void; onSkip?(): void;
@@ -165,8 +167,8 @@ export function gameView(spec: GameSpec, state: GameState, reps: Rep[], landed: 
   const shut = wait || (jump && (!rep || !landed));
   return {
     ...words, slots, fraction, set: spec.sets > 1 ? `Set ${set} of ${spec.sets}` : '',
-    text: wait && told ? words.detail : words.text,
-    detail: wait && told ? '' : words.tone === 'unseen' ? 'Stand side on'
+    text: wait && told ? words.detail : words.tone === 'unseen' ? `${words.text}.` : words.text,
+    detail: wait && told ? '' : words.tone === 'unseen' ? 'Stand side on.'
       : about && landed && reps.length > 1 && cm !== null && cm === best ? 'Your best jump so far' : words.detail,
     number: shut ? '' : !jump ? String(rep) : cm === null ? (words.tone === 'unseen' ? 'Not seen' : spec.exercise === 'broadjump' ? 'No distance' : 'No height') : String(Math.round(cm)),
     unit: shut ? '' : !jump ? `of ${spec.repsPerSet}` : cm === null ? '' : 'cm',
@@ -210,7 +212,7 @@ function createGame() {
   const view = el('section', 'so sp-game', title, foot, skip);
 
   let spec: GameSpec, state: GameState, reps: Rep[] = [], key: string | null = null;
-  let first = true, begun = false, landed = true, showing = false, timer: ReturnType<typeof setTimeout>, opts: GameOptions = {}, help: ReturnType<typeof helpLine> | null = null, melting = false;
+  let first = true, begun = false, gone = false, landed = true, showing = false, timer: ReturnType<typeof setTimeout>, opts: GameOptions = {}, help: ReturnType<typeof helpLine> | null = null, melting = false;
   const write = (node: HTMLElement, value: string) => { if (node.textContent !== value) node.textContent = value; };
 
   function melt(good: boolean) {
@@ -221,7 +223,8 @@ function createGame() {
   function draw() {
     const v = gameView(spec, state, reps, landed, showing);
     write(title, spec.title); write(set, v.set);
-    over([opts.says ?? ''], !begun); counted(opts.drill && v.number ? drillWords(opts.drill) : [v.number, v.unit], !begun); told(cueWords(v, opts.astra), !begun);
+    over([opts.says ?? ''], !begun); gone ||= !!opts.back;
+    counted(gone ? ['', ''] : opts.drill && v.number ? drillWords(opts.drill) : [v.number, v.unit], !begun); told(opts.back ? [doNow({ why: 'feet' })] : gone ? ['Let’s go!'] : cueWords(v, opts.astra), !begun);
     begun = true;
     view.dataset.tone = v.tone;
     view.toggleAttribute('data-film', !!opts.says);
@@ -257,7 +260,7 @@ function createGame() {
     const now = g.last && g.rep ? `${g.set}-${g.rep}-${g.last.end}` : null;
     if (!now && g.set === 1) reps = [];
     if (now && now !== key) {
-      reps = [...reps, g.last!];
+      reps = [...reps, g.last!]; gone = false;
       if (!first) {
         clearTimeout(timer);
         landed = false; showing = true;
