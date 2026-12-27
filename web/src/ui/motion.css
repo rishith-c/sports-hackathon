@@ -6,13 +6,15 @@
 .mo-count { display: inline-block; font-variant-numeric: tabular-nums; }
 
 /* Progress. The fill slides in from the left behind the end of the track. */
-.mo-bar { position: relative; display: block; height: 8px; border-radius: 4px; overflow: hidden; background: rgb(244 241 236 / .14); }
-.mo-bar > i { display: block; height: 100%; border-radius: 4px; background: var(--titanium, #cebfad); transform: translateX(-100%); }
+.mo-bar { position: relative; display: block; height: 8px; border-radius: 4px; overflow: hidden; background: rgb(var(--fore) / .14); }
+.mo-bar > i { display: block; height: 100%; border-radius: 4px; background: var(--titanium); transform: translateX(-100%); }
 
 .mo-burst { position: fixed; z-index: 5; width: 0; height: 0; pointer-events: none; }
 .mo-burst > * { position: absolute; opacity: 0; }
-.mo-burst > b { left: -90px; top: -90px; width: 180px; height: 180px; border-radius: 50%; background: radial-gradient(circle, rgb(255 250 241 / .8), rgb(206 191 173 / .3) 34%, transparent 68%); }
-.mo-burst > i { left: -1.5px; top: -9px; width: 3px; height: 18px; border-radius: 1.5px; background: linear-gradient(#fffaf1, #cebfad 55%, #8f7f6a); }
+.mo-burst > b { left: -90px; top: -90px; width: 180px; height: 180px; border-radius: 50%; background: radial-gradient(circle, var(--spark, rgb(var(--ti) / .6)), rgb(var(--ti) / .3) 34%, transparent 68%); }
+.mo-burst > i { left: -1.5px; top: -9px; width: 3px; height: 18px; border-radius: 1.5px; background: linear-gradient(var(--spark, rgb(var(--ti) / .5)), var(--titanium) 55%); }
+/* Light is cream on the dark look. On white it would not be seen, so there it is titanium. */
+html[data-look=dark] .mo-burst { --spark: #fffaf1; }
 
 /* One press for every button: down in .09 s, back with the spring. Its edge stays pressable while it is smaller. */
 @media (prefers-reduced-motion: no-preference) {

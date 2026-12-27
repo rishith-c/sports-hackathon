@@ -1,8 +1,9 @@
 import type { FromStage, ToStage } from '../../mobile/src/link';
 import { Session, type SessionState } from './app';
-import { type GameSpec, isJump, type JumpClip, type Rep } from './contract';
+import { type GameSpec, isHit, isJump, type JumpClip, type Rep } from './contract';
 import type { Feel } from './feel';
 import type { AirSample } from './head';
+import type { HitOptions } from './hits';
 import { JumpWatcher, SIDE_ON } from './jump';
 import type { Lesson, Progress } from './learn';
 import { findMove, type Move, MOVES } from './moves';
@@ -29,6 +30,10 @@ interface Parts {
   /** A jump that counted, the moment it is measured. */
   onRep?(rep: Rep): void;
   onJump?(clip: JumpClip): void;
+  /** A hand hits, before it is counted: for the flash on screen. */
+  onHit?: HitOptions['onHit'];
+  /** A combination to say out loud, such as "jab, cross". The session's message shows it at the same moment, and the time runs from here. */
+  onCall?: HitOptions['onCall'];
 }
 
 /**
@@ -56,7 +61,9 @@ export class Play {
   open(progress: Progress, lessons?: Lesson[]) {
     this.off?.();
     this.was = null;
-    this.session = new Session({ progress, lessons, save: this.o.save, planGame: async () => this.wanted });
+    this.session = new Session({ progress, lessons, save: this.o.save, planGame: async () => this.wanted,
+      // A hit is answered the moment it lands. Whether it was a good one follows with the count.
+      onHit: (h) => { this.o.sound.tap(); this.o.onHit?.(h); }, onCall: (c) => this.o.onCall?.(c) });
     this.off = this.session.subscribe((s) => this.changed(s));
   }
 
@@ -147,9 +154,9 @@ export class Play {
       if (this.replay || played) sound.stop();
       this.replay = null;
       if (s.phase === 'lesson') {
-        // The court can only show these four.
+        // The court can only show these.
         const { exercise } = s.lesson.spec, name = s.move?.name;
-        stage({ k: 'move', name: isJump(exercise) ? exercise : name === MOVES.pushup.name ? 'pushup' : name === MOVES.squat.name ? 'squat' : null });
+        stage({ k: 'move', name: isJump(exercise) || isHit(exercise) ? exercise : name === MOVES.pushup.name ? 'pushup' : name === MOVES.squat.name ? 'squat' : null });
       }
     } else {
       const { spec } = s.lesson;

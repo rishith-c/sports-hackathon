@@ -39,10 +39,13 @@ const CSS = `
 #controls[hidden], #controls [hidden] { display: none; }
 #controls p { margin: 0; color: var(--soft); white-space: pre-line; }
 #controls p.strong { color: var(--text); font-weight: 600; }
-#controls .made-up { font-size: 14px; text-shadow: 0 0 6px rgb(8 9 10 / .9), 0 1px 2px rgb(8 9 10 / .9); }
+#controls .made-up { padding: 6px 12px; border-radius: 14px; background: var(--glass); color: #d5d0c7; }
+/* Under the top bar. */
+.barred .sp-side { padding-top: 92px; }
+.barred .locker-panel { top: 92px; }
 #controls :is(select, input) { background: var(--lift-more); border-radius: 10px; padding: 8px 12px; }
 #controls .so-quiet { white-space: nowrap; height: 40px; padding: 0 16px; font-size: 15px; }
-#controls > div .so-quiet { background: var(--glass); -webkit-backdrop-filter: blur(26px); backdrop-filter: blur(26px); color: #d5d0c7; }
+#controls > div .so-quiet { background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--edge-light); color: var(--strong); }
 #controls > div .so-quiet:hover { background: var(--glass-deep); }
 #controls svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #controls select { max-width: 100%; }

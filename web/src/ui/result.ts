@@ -2,8 +2,9 @@ import { isJump, type GameSpec, type GameState, type Rep } from '../contract';
 import { feel } from '../feel';
 import { currentLesson, starsFor, type Earned, type Lesson, type Progress } from '../learn';
 import { rewards } from '../screens/learning';
-import { assess, bestJump, detailMetrics, formatMetric, measurements, metricName } from '../screens/stats';
-import { button, drawing, drop, el, mount, still } from './game';
+import { assess, bestJump, detailMetrics, formatMetric, jumpCm, measurements, metricName } from '../screens/stats';
+import { button, drawing, drop, el, mount } from './game';
+import { arrive, burst, count, still } from './motion';
 
 /** The path this lesson is on, and the progress after this game. */
 export type OnPath = { lessons: Lesson[]; progress: Progress; id: string };
@@ -27,7 +28,7 @@ export function star(won: boolean) {
   const edge = `M${p.join('L')}Z`;
   return drawing('0 0 100 100', won
     ? `<path d="${edge}" fill="#cebfad" stroke="#e8dccb" stroke-width="5" stroke-linejoin="round"/>${faces}`
-    : `<path d="${edge}" fill="#070808" stroke="#8f8473" stroke-width="4" stroke-linejoin="round"/><g opacity=".2" transform="translate(9.5 10) scale(.81)">${faces}</g>`, won ? 'won' : '');
+    : `<path d="${edge}" fill="rgb(var(--fore) / .07)" stroke="rgb(var(--ti) / .7)" stroke-width="4" stroke-linejoin="round"/><g opacity=".2" transform="translate(9.5 10) scale(.81)">${faces}</g>`, won ? 'won' : '');
 }
 
 /** The cue that was needed most, and what was measured the last time it was. Null when nothing was missed. */
@@ -52,15 +53,17 @@ function onPath({ lessons, progress, id }: OnPath, stars: number) {
 /** The words of the result, with no page around them. */
 export function resultView(spec: GameSpec, state: GameState, reps: Rep[], earned?: Earned, path?: OnPath) {
   const won = rewards(spec, reps, earned), jump = isJump(spec.exercise), best = bestJump(spec.exercise, reps);
-  const big = !won.measured && best === null ? { name: '', value: 'Nothing measured', unit: '' }
-    : !jump ? { name: 'Good form', value: String(won.quality), unit: '%' }
-    : best === null ? { name: 'Best jump', value: 'Not seen', unit: '' } : { name: 'Best jump', value: String(Math.round(best)), unit: 'cm' };
+  // Only the jumps that were measured can be compared.
+  const { title } = spec, seen = reps.filter((r) => jumpCm(spec.exercise, r) !== null).length;
+  const big = !won.measured && best === null ? { name: title, value: 'Nothing measured', unit: '' }
+    : !jump ? { name: `${title}, good form`, value: String(won.quality), unit: '%' }
+    : best === null ? { name: title, value: 'Not seen', unit: '' } : { name: seen > 1 ? `${title}, best of ${seen}` : title, value: String(Math.round(best)), unit: 'cm' };
   const facts = !won.measured ? [] : [won.xp === null ? [String(state.score), 'points'] : [`+${won.xp}`, 'XP']];
   if (won.measured && jump) facts.push([`${won.quality}%`, 'good form']);
   if (won.measured && earned) facts.push([String(earned.streak), 'day streak']);
   const news = [
     earned?.unlocked && (won.unlocked ? `${won.unlocked.title} is open` : 'The next lesson is open'),
-    earned?.leveledUp && `Level ${earned.level}`, earned?.dailyGoalReached && 'Daily goal reached',
+    earned?.leveledUp && `You reached level ${earned.level}`, earned?.dailyGoalReached && 'Daily goal reached',
   ].filter((x): x is string => !!x);
   const { finished, need } = path && won.measured ? onPath(path, won.stars) : { finished: '', need: '' };
   return { big, stars: won.stars, measured: won.measured, facts, news, finished, need, fix: oneFix(spec, reps) };
@@ -89,7 +92,11 @@ function details(spec: GameSpec, reps: Rep[]) {
   scroll.setAttribute('aria-label', 'Rep details');
   box.append(el('summary', '', 'Measurements'), table('Measurements', ['Measurement', 'Average', 'Target'],
     measurements(spec, reps).map((m) => [m.missed && m.missed < reps.length ? `${m.name}, ${m.missed} not seen` : m.name, m.average, m.target])), scroll);
-  box.ontoggle = () => { if (box.open) box.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' }); };
+  box.ontoggle = () => {
+    if (!box.open) return;
+    arrive([...box.children].slice(1));
+    box.scrollIntoView({ block: 'nearest', behavior: still() ? 'auto' : 'smooth' });
+  };
   return box;
 }
 
@@ -99,7 +106,7 @@ export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState
   const won = Array.from({ length: v.stars }, () => star(true)), row = el('div', 'sp-stars', ...[0, 1, 2].map((i) => el('span', '', star(false), ...won.slice(i, i + 1))));
   row.setAttribute('role', 'img');
   row.setAttribute('aria-label', `${v.stars} of 3 stars`);
-  const name = `${v.big.name ? `${v.big.name} in ` : ''}${spec.title}${opts.saved ? ' · Saved game' : ''}`;
+  const name = `${v.big.name}${opts.saved ? ' · Saved game' : ''}`;
   const panel = el('div', 'so-glass sp-panel', el('h1', /[a-z]/i.test(v.big.value) ? 'sp-best sp-words' : 'sp-best', ...(v.finished ? [el('b', '', v.finished)] : []), el('span', '', name), value));
   if (v.measured) {
     panel.append(row, el('p', 'sp-facts', ...v.facts.map(([n, name]) => el('span', '', el('b', '', n), ` ${name}`))));
@@ -116,11 +123,19 @@ export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState
   panel.append(actions);
   if (reps.length) panel.append(details(spec, reps));
   mount(host, el('section', 'so sp-side sp-result', panel));
+  // XP and form count up to what was won.
+  panel.querySelectorAll<HTMLElement>('.sp-facts b').forEach((b) => {
+    const [, plus, n, unit] = /^(\+?)(\d+)(%?)$/.exec(b.textContent) ?? [];
+    if (plus || unit) count(b, 0, Number(n), (k) => `${plus}${k}${unit}`);
+  });
   if (still()) return;
 
   // The best jump lands first, then each star drops into its seat with its own recorded hit.
   drop(value, 120);
   const FIRST = 900, NEXT = 380;
+  // Not over the next page, when the player goes on before the last star.
+  const spark = (at: Element, kind: 'star' | 'path', ms: number) => setTimeout(() => { if (panel.isConnected) burst(at, kind); }, ms);
+  if (v.finished) spark(row, 'path', FIRST + won.length * NEXT + 200);
   won.forEach((s, i) => {
     const at = FIRST + i * NEXT;
     s.animate([
@@ -128,8 +143,7 @@ export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState
       { transform: 'none', opacity: 1, offset: 0.36, easing: 'ease-out' }, { transform: 'scale(1.1, .92)', offset: 0.5, easing: 'ease-in-out' },
       { transform: 'scale(.98, 1.03)', offset: 0.75, easing: 'ease-in-out' }, { transform: 'none' },
     ], { duration: 560, delay: at, fill: 'backwards' });
-    // Light runs over the metal as it hits.
-    s.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(1.9)', offset: 0.15 }, { filter: 'brightness(1)' }], { duration: 700, delay: at + 200 });
+    spark(row.children[i], 'star', at + 200);
     feel.star((i + 1) as 1 | 2 | 3, performance.now() + at + 200);
   });
 }

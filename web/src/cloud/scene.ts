@@ -14,6 +14,7 @@ import { Figure } from './figure';
 import { ready } from './gym-ready';
 import { gym, mood, type Mood, Strip } from './gym';
 import { madeUpJump, move } from './moves';
+import { Pace } from './pace';
 
 /** How far the camera can go in Mario's gym, in metres. His walls are at about 8.5 and 7.5. */
 const WALL = { x: 7.8, z: 7 };
@@ -60,7 +61,10 @@ function prepare(clip: JumpClip): Ready {
 }
 
 /** Dots of the picture for one dot of the page. Smoothed four times as well, so more is not seen, only slower. */
-const SHARPEST = 1.5;
+const PACE = 'somatic.pace';
+
+/** The look that was smooth here last time, but one step richer, so that it can also find its way up. */
+function kept(): number { try { return Math.max(0, Number(localStorage.getItem(PACE) ?? 0) - 1); } catch { return 0; } }
 
 export class CourtStage {
   private renderer: THREE.WebGLRenderer;
@@ -92,7 +96,8 @@ export class CourtStage {
   private cut = true;
   private heat: Heat = { ...COLD };
   private last = 0;
-  private drawn = 0; private since = 0; private ratio = Math.min(devicePixelRatio, SHARPEST); private good = 0; private drops = 0;
+  private drawn = 0; private since = 0; private pace = new Pace(kept()); private ratio = Math.min(devicePixelRatio, this.pace.look.ratio);
+  private glow: UnrealBloomPass; private floor: THREE.Object3D | null = null;
   private clock = 0;
   /** For looking at one instant: ?t= in the address stops time there. */
   private frozen: number | null = null;
@@ -116,7 +121,7 @@ export class CourtStage {
     this.scene.add(s, s.target, this.edge, this.edge.target, this.fill, this.fill.target, this.pole);
     const c = this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
     c.addPass(new RenderPass(this.scene, this.camera));
-    c.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.55, 3.2));
+    c.addPass(this.glow = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.55, 3.2));
     c.addPass(new OutputPass());
     if (location.search.includes('practice')) Object.assign(window, { stage: this });
     new ResizeObserver(() => this.resize()).observe(host);
@@ -125,6 +130,7 @@ export class CourtStage {
 
   async load() {
     [this.hero] = await Promise.all([Figure.load(), gym(this.renderer, this.scene)]);
+    this.dress();
     this.feet.set(this.hero, new Ground(this.hero));
     this.strip = new Strip(this.renderer.capabilities.getMaxAnisotropy());
     this.scene.add(this.contact.mesh, this.strip.group, this.hero.group);
@@ -149,15 +155,28 @@ export class CourtStage {
   /** Hands the athlete and the camera to a view, or takes them back with null. Call it after load(). */
   show(v: View | null) {
     if (v === this.view) return;
-    // From page to page the camera glides, in step with the words. Into and out of a replay it cuts, like a film.
-    const old = this.view, cut = !old || !v || old.mood === 'replay' || v.mood === 'replay';
+    // The athlete stands somewhere else on the next page, so the camera cuts, and the last picture melts into the new one.
+    const old = this.view;
+    if (old && v && old.mood !== 'replay' && v.mood !== 'replay') this.melt();
     old?.leave?.(this.cast(0));
-    this.clear(); this.view = v; this.cut = cut; this.strip.group.visible = !v;
+    this.clear(); this.view = v; this.cut = true; this.strip.group.visible = !v;
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity(); this.hero.group.visible = true;
     mood(v ? v.mood ?? 'home' : LIGHT[this.name]);
     v?.enter?.(this.cast(0));
     if (v?.mood === 'locker') void this.fine();
   }
+
+  /** Keeps what is on the screen for a moment and fades it out over the next picture. */
+  private melt() {
+    const from = this.renderer.domElement, to = this.melted ??= Object.assign(document.createElement('canvas'), { ariaHidden: 'true' });
+    if (!from.width || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.composer.render(); // The browser throws a finished picture away, so it is drawn once more to be copied.
+    to.width = from.width >> 1; to.height = from.height >> 1; to.getContext('2d')!.drawImage(from, 0, 0, to.width, to.height);
+    to.style.cssText = 'position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;';
+    from.after(to); to.getAnimations().forEach((a) => a.cancel());
+    to.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: 'cubic-bezier(.3, 0, .3, 1)', fill: 'forwards' }).finished.then(() => to.remove(), () => {});
+  }
+  private melted: HTMLCanvasElement | null = null;
 
   /** The athlete with every seam and screw, from the first time somebody looks at him closely. */
   private async fine() {
@@ -167,7 +186,7 @@ export class CourtStage {
     if (this.worn) hero.wear(this.worn);
     hero.group.visible = false; this.scene.add(hero.group); await this.renderer.compileAsync(hero.group, this.camera, this.scene);
     // The view holds on to parts of the athlete, so it lets go of the old one and starts on the new one.
-    const v = this.view; v?.leave?.(this.cast(0));
+    const v = this.view; v?.leave?.(this.cast(0)); this.grip(false);
     hero.group.position.copy(old.group.position); hero.group.quaternion.copy(old.group.quaternion); hero.group.visible = old.group.visible;
     this.feet.set(hero, new Ground(hero)); this.feet.delete(old); this.scene.remove(old.group); this.hero = hero;
     v?.enter?.(this.cast(0));
@@ -215,6 +234,7 @@ export class CourtStage {
   private frame(now: number) {
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now; this.clock += dt * 1000;
+    this.grip(!this.view && this.sample === 'dink');
     const want = this.view ? this.view.frame(dt, this.cast(dt)) : this.play ? this.replay(dt) : this.loop(dt);
     this.aim({ ...want, ...this.fixed }, dt);
     this.contact.clear();
@@ -224,29 +244,42 @@ export class CourtStage {
     this.drawn++;
     if (now - this.since > 1000) {
       const v = Math.round((this.drawn * 1000) / (now - this.since));
-      if (this.since) { this.say({ k: 'fps', v }); this.sharp(v); }
+      // A window that was covered draws nothing for a while. That says nothing about the computer.
+      if (this.since && now - this.since < 2500) { this.say({ k: 'fps', v }); if (this.pace.second(v)) { this.dress(); try { localStorage.setItem(PACE, String(this.pace.level)); } catch { /* It finds it again next time. */ } } }
       this.drawn = 0; this.since = now;
     }
   }
 
-  /** Softer when the Mac cannot keep up, sharp again after some good seconds: a covered window also looks slow. Every drop doubles the wait. */
-  private sharp(fps: number) {
-    const best = Math.min(devicePixelRatio, SHARPEST);
-    this.good = fps > 56 ? this.good + 1 : 0;
-    if (fps < 48 && this.ratio > 1.3) { this.drops++; this.ratio = Math.max(1.3, this.ratio * 0.85); this.resize(); }
-    else if (this.good > 2 ** this.drops && this.ratio < best) { this.good = 0; this.ratio = Math.min(best, this.ratio / 0.85); this.resize(); }
+  /** What this computer can draw smoothly, see pace.ts. */
+  private dress() {
+    const l = this.pace.look; this.floor ??= this.scene.children.find((o) => (o as { isReflector?: boolean }).isReflector) ?? null;
+    if (this.floor) this.floor.visible = l.mirror;
+    this.glow.enabled = l.glow; document.documentElement.classList.toggle('so-light', !l.glass);
+    const ratio = Math.min(devicePixelRatio, l.ratio);
+    if (ratio !== this.ratio) { this.ratio = ratio; this.resize(); }
   }
+
+  /** The paddle is in the athlete's hand only while pickleball is on, and only then its files are loaded. */
+  private grip(on: boolean) {
+    if (on && !this.held) {
+      if (this.pickle) this.held = this.pickle.holdPaddle(this.hero);
+      else if (!this.fetching) { this.fetching = true; void import('./pickle').then((p) => { this.pickle = p; }, (e) => console.warn('paddle', e)); }
+    } else if (!on && this.held) { this.held.dispose(); this.held = null; }
+  }
+  private pickle: typeof import('./pickle') | null = null; private held: ReturnType<typeof import('./pickle').holdPaddle> | null = null; private fetching = false;
 
   /** The made-up movement, or the player as they are tracked. */
   private loop(dt: number): Shot {
     const real = this.live && performance.now() - this.live.at < 700 ? this.live.f : null;
-    const name = this.sample, f = real ? this.ease(real, dt) : name && move(name, this.frozen !== null ? this.frozen * 1000 : this.clock);
+    const name = this.sample, at = this.frozen !== null ? this.frozen * 1000 : this.clock, dink = name === 'dink' && this.pickle?.PICKLEBALL.dink;
+    const f = real ? this.ease(real, dt) : dink ? dink.pose(at) : name && move(name, at);
     if (!real) this.eased = null;
     this.hero.group.visible = !!f;
     this.strip.group.visible = name !== 'squat' && name !== 'pushup';
     if (!f) return { at: new THREE.Vector3(1.1, 0.7, 0), yaw: 0.5, rise: 0.2, tall: 2.6, wide: 1.8 };
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity();
     this.pose(this.hero, f, real ? this.heat : COLD);
+    if (dink) this.held?.set(real ? null : dink.ball(at));
     const hip = this.hips(f);
     if (name === 'pushup') return { at: new THREE.Vector3(-0.15, 0.3, 0), yaw: 0.72, rise: 0.2, tall: 1.2, wide: 1.95 };
     if (name === 'broadjump') return { at: new THREE.Vector3(hip.x + 0.16, 0.92, 0), yaw: 0.78, rise: 0.12, tall: 2.5, wide: 1.5 };

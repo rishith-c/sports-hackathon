@@ -1,13 +1,27 @@
-/* One look for the whole app: the live gym is the ground, dark glass on top, titanium for detail, one orange for the thing to do now. */
-.so {
-  --text: #f4f1ec; --soft: #a9a59d; --titanium: #cebfad; --orange: #ff7a1f; --on-orange: #1c0e04;
+/* One look for the whole app. White is the look: white glass in a bright studio, dark words, one orange for the thing to do now.
+   ?dark shows the first look, dark glass in the gym. Colours are only written here: every screen uses these names. */
+html:root {
+  --fore: 23 24 26; --ground: 255 255 255; --ti: 107 90 70;
+  --text: #17181a; --soft: #4f4c47; --strong: #37352f; --faint: #5f5b54; --titanium: #6b5a46; --on-titanium: #fff; --on-text: #fff;
+  --orange: #ff7a1f; --orange-ink: #a03f00; --on-orange: #1c0e04; --page: #f6f4f0; --solid: #fff; --shade: 70 56 40;
+  --glass: rgb(255 255 255 / .68); --glass-deep: rgb(255 255 255 / .82); --lift: rgb(23 24 26 / .06); --lift-more: rgb(23 24 26 / .11); --hair: rgb(23 24 26 / .12);
+  --blur: blur(30px) saturate(1.7) brightness(1.06);
+  --edge-light: inset 0 1px 0 rgb(255 255 255 / .95), inset 0 0 0 1px rgb(255 255 255 / .6), 0 1px 2px rgb(var(--shade) / .06), 0 28px 70px -24px rgb(var(--shade) / .28);
+}
+html:root[data-look=dark] {
+  --fore: 244 241 236; --ground: 10 11 12; --ti: 206 191 173;
+  --text: #f4f1ec; --soft: #a9a59d; --strong: #d5d0c7; --faint: #98948c; --titanium: #cebfad; --on-titanium: #16130f; --on-text: #131416;
+  --orange-ink: #ff7a1f; --page: #0d0e10; --solid: #2a2c30; --shade: 0 0 0;
   --glass: rgb(14 15 17 / .72); --glass-deep: rgb(10 11 12 / .88); --lift: rgb(244 241 236 / .08); --lift-more: rgb(244 241 236 / .15); --hair: rgb(206 191 173 / .22);
+  --blur: blur(26px) saturate(1.25); --edge-light: none;
+}
+.so {
   --r-s: 12px; --r-m: 18px; --r-l: 28px; --edge: clamp(28px, 3.6vw, 60px);
   --spring: linear(0, .009, .035 2.1%, .141, .281 6.7%, .723 12.9%, .938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, .991, .977 51%, .974 53.8%, .975 57.1%, .997 69.8%, 1.003 76.9%, 1.004 83.8%, 1);
   --out: cubic-bezier(.2, .8, .2, 1);
   color: var(--text); font: 400 18px/1.4 -apple-system, "SF Pro Display", system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
 }
-body:has(.so) { background: #0d0e10; }
+body:has(.so) { background: var(--page); }
 .so button:disabled { cursor: default; opacity: 1; }
 /* With no weight of their own, because the built page may load this file after a screen's own styles. */
 :where(.so *), :where(.so *)::before { box-sizing: border-box; margin: 0; padding: 0; }
@@ -15,7 +29,10 @@ body:has(.so) { background: #0d0e10; }
 :where(.so) button, :where(.so) input { font: inherit; color: inherit; background: none; border: 0; }
 :where(.so) button { cursor: pointer; }
 .so :focus-visible { outline: 2.5px solid var(--titanium); outline-offset: 3px; }
-:where(.so-glass) { background: var(--glass); -webkit-backdrop-filter: blur(26px) saturate(1.25); backdrop-filter: blur(26px) saturate(1.25); border-radius: var(--r-l); }
+:where(.so-glass) { background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--edge-light); border-radius: var(--r-l); }
+/* On a computer that cannot draw it smoothly, the panels are plain dark glass without the blur. See cloud/pace.ts. */
+html:root.so-light { --glass: rgb(var(--ground) / .9); --glass-deep: rgb(var(--ground) / .96); }
+.so-light .so, .so-light .so * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 /* The one main action on a screen. */
 .so .so-go { display: inline-flex; align-items: center; justify-content: center; gap: 12px; height: 64px; padding: 0 32px; border-radius: 32px; background: var(--orange); color: var(--on-orange); font-size: 21px; font-weight: 650; transition: transform .35s var(--spring), background .2s; }
 .so .so-go:hover { background: #ff8c3d; transform: scale(1.025); }

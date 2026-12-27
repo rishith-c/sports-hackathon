@@ -1,5 +1,6 @@
 import { isJump, type Exercise, type GameSpec, type GameState, type Rep } from '../contract';
 import { assess, bestJump, feedback, jumpCm, progress } from '../screens/stats';
+import { arrive, still } from './motion';
 import './tokens.css';
 import './play.css';
 
@@ -33,7 +34,6 @@ export function mount(host: HTMLElement, view: HTMLElement) {
   // The keyboard starts on the main action.
   view.querySelector<HTMLElement>('.so-go')?.focus({ preventScroll: true });
 }
-export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** A number that drops, hits its line and settles. */
 export const drop = (node: Element, delay = 0) => still() ? null : node.animate([
   { transform: 'translateY(-34%) scale(1.75)', opacity: 0, easing: 'cubic-bezier(.6, 0, .9, .5)' },
@@ -91,8 +91,8 @@ export function gameView(spec: GameSpec, state: GameState, reps: Rep[], landed: 
 }
 
 const MARKS = {
-  good: '<circle cx="32" cy="32" r="30" fill="var(--titanium)"/><path d="m18 33 10 10 19-21" stroke="#141210" stroke-width="7"/>',
-  retry: '<path d="M52 22A23 23 0 1 0 55 34" stroke="var(--orange)" stroke-width="8"/><path d="M56 6v18H38" stroke="var(--orange)" stroke-width="8"/>',
+  good: '<circle cx="32" cy="32" r="30" fill="var(--titanium)"/><path d="m18 33 10 10 19-21" stroke="var(--on-titanium)" stroke-width="7"/>',
+  retry: '<path d="M52 22A23 23 0 1 0 55 34" stroke="var(--text)" stroke-width="8"/><path d="M56 6v18H38" stroke="var(--text)" stroke-width="8"/>',
   unseen: '<circle cx="32" cy="32" r="28" stroke="var(--soft)" stroke-width="5" stroke-dasharray="9.6 8"/><path d="m22 22 20 20m0-20L22 42" stroke="var(--soft)" stroke-width="6"/>',
   rest: '<path d="M22 14v36m20-36v36" stroke="var(--titanium)" stroke-width="11"/>',
   ready: '',
@@ -108,25 +108,36 @@ function createGame() {
   cue.setAttribute('aria-atomic', 'true');
   const view = el('section', 'so sp-game', el('header', 'so-glass', el('div', '', title, el('p', '', set, saved)), slots), el('div', 'sp-dock', count, cue));
 
-  let spec: GameSpec, state: GameState, reps: Rep[] = [], key: string | null = null, slotKey = '', tone = '';
+  let spec: GameSpec, state: GameState, reps: Rep[] = [], key: string | null = null, tone = '', place = '';
   let first = true, landed = true, showing = false, timer: ReturnType<typeof setTimeout>;
   const write = (node: HTMLElement, value: string) => { if (node.textContent !== value) node.textContent = value; };
 
   function draw() {
-    const v = gameView(spec, state, reps, landed, showing);
+    const v = gameView(spec, state, reps, landed, showing), said = text.textContent, more = detail.textContent;
     write(title, spec.title); write(set, v.set);
     write(number, v.number); write(unit, v.unit); write(text, v.text); write(detail, v.detail);
     view.dataset.tone = v.tone;
-    view.toggleAttribute('data-number', !!v.number || !landed);
+    const counts = !!v.number || !landed;
+    view.toggleAttribute('data-number', counts);
     view.toggleAttribute('data-missing', v.missing);
     // While the camera picture is big, the lens says what to do right under it, and this screen steps back.
-    view.toggleAttribute('data-lens', Number(document.querySelector<HTMLElement>('.lens')?.style.getPropertyValue('--big')) > 0.05);
-    const mood = `${v.tone} ${key}`;
+    const lens = Number(document.querySelector<HTMLElement>('.lens')?.style.getPropertyValue('--big')) > 0.05;
+    view.toggleAttribute('data-lens', lens);
+    const mood = `${v.tone} ${key}`, now = `${counts} ${lens}`, begun = !!place;
+    // When the number comes or goes, the words get another place, so all of it arrives there. Else only what is new.
+    if (begun && place !== now) arrive(counts ? [count, cue] : [cue]);
+    else if (begun && (tone !== mood || said !== v.text)) arrive([text, detail]);
+    else if (begun && more !== v.detail) arrive([detail]);
+    place = now;
     if (tone !== mood) { tone = mood; mark.replaceChildren(...(MARKS[v.tone] ? [drawing('0 0 64 64', MARKS[v.tone])] : [])); }
-    const now = JSON.stringify(v.slots);
-    if (now === slotKey) return;
-    slotKey = now;
-    slots.replaceChildren(...v.slots.map((s) => { const n = el('i', '', s.cm); n.dataset.is = s.is; return n; }));
+    if (slots.children.length !== v.slots.length) slots.replaceChildren(...v.slots.map(() => el('i')));
+    v.slots.forEach(({ is, cm }, i) => {
+      const plate = slots.children[i] as HTMLElement, was = plate.dataset.is;
+      write(plate, cm);
+      if (was === is) return;
+      plate.dataset.is = is;
+      if (was === 'now' && is !== 'next') arrive([plate]);
+    });
     slots.toggleAttribute('data-jump', isJump(spec.exercise));
     slots.setAttribute('aria-valuenow', String(Math.round(v.fraction * 100)));
   }

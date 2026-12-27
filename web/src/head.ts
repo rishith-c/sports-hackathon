@@ -6,8 +6,6 @@ export type HeadStatus = 'off' | 'no-airpods' | 'streaming';
 /** The one state of the AirPods for the whole app. paused: they are connected, but nothing arrives, as when they were taken out of the ears. */
 export type AirStatus = 'no-bridge' | 'not-allowed' | 'no-airpods' | 'paused' | 'moving';
 export interface AirState { status: AirStatus; /** Readings that really arrived, per second. */ rate: number; bud: 'left' | 'right' | null; /** Degrees per second. */ turn: number }
-/** For the top bar. */
-export const AIR_WORD: Record<AirStatus, string> = { 'no-bridge': 'AirPods', 'not-allowed': 'AirPods need a yes', 'no-airpods': 'AirPods not in', paused: 'AirPods paused', moving: 'AirPods live' };
 /** Where the AirPod is worn. */
 export type Spot = Place;
 

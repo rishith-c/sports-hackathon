@@ -17,11 +17,13 @@ const CSS = `
 .talk-list > :first-child { margin-top: auto; }
 .talk-list > div { max-width: 88%; font-size: 21px; line-height: 1.35; overflow-wrap: anywhere; }
 .talk-list > [data-who=player] { align-self: end; padding: 12px 18px; border-radius: 20px; background: var(--lift-more); }
-.talk-list small { display: block; margin-top: 4px; color: var(--soft); font-size: 15px; }
+.talk-list small { display: block; margin-top: 4px; color: var(--soft); font-size: 17px; }
 .talk-list .so-go { height: 52px; margin-top: 12px; font-size: 18px; }
-.talk-form { display: flex; gap: 10px; width: 100%; }
+.sp-talk .sp-back { margin-bottom: 28px; }
+.talk-form { display: flex; gap: 14px; width: 100%; }
+.so .talk-form input:focus-visible { outline-offset: -2.5px; }
 .so .talk-form input { flex: 1; min-width: 0; height: 64px; padding: 0 24px; border-radius: 32px; background: var(--lift); font-size: 20px; }
-.talk-note { margin-top: 14px; color: var(--soft); font-size: 15px; }
+.talk-note { margin-top: 14px; color: var(--soft); font-size: 17px; text-wrap: balance; }
 `;
 const FROM = { astra: 'Astra', 'on-device': 'The model on this Mac', saved: 'Saved answer, no AI' };
 

@@ -100,7 +100,7 @@ export function startScreen(host: HTMLElement, on: StartOn): { draw(s: StartStat
   form.onsubmit = (e) => { e.preventDefault(); if (go.disabled) return; if (flow.at === PATH) on.done(answers(flow)); else move(next(flow)); };
 
   /** Keeps one answer, or takes it away. */
-  function give<K extends keyof Answers>(key: K, value: Answers[K] | undefined) { flow = { ...flow, given: { ...flow.given, [key]: value } }; ready(); }
+  function give<K extends keyof Answers>(key: K, value: Answers[K] | undefined) { const given = { ...flow.given, [key]: value }; if (value === undefined) delete given[key]; flow = { ...flow, given }; ready(); }
   function ready() {
     const path = flow.at === PATH;
     go.disabled = path ? state.building : flow.given[STEPS[flow.at]] == null;
@@ -152,7 +152,7 @@ export function startScreen(host: HTMLElement, on: StartOn): { draw(s: StartStat
   const outside = () => { if (flow.given.heightCm == null && (metric.input.checked ? cm.value : feet.value)) write(said, `Somatic measures people from ${spell(LEAST)} to ${spell(MOST)}.`); };
   cm.oninput = () => tall(readCm(cm.value), true);
   feet.oninput = inches.oninput = () => tall(feet.value.trim() ? fromFeet(Number(feet.value), Number(inches.value || 0)) : null, true);
-  cm.onchange = inches.onchange = outside;
+  cm.onchange = feet.onchange = inches.onchange = outside;
   slide.oninput = () => tall(Number(slide.value));
   metric.input.onchange = foot.input.onchange = units;
 
@@ -222,9 +222,9 @@ export function startScreen(host: HTMLElement, on: StartOn): { draw(s: StartStat
     lessons(); ready();
     now.dataset.from = at < from ? 'left' : 'right';
     body.replaceChildren(now);
-    backwards.style.visibility = at ? '' : 'hidden'; over.style.visibility = at < PATH ? '' : 'hidden';
+    backwards.hidden = !at; over.hidden = at === PATH;
     line.style.transform = `scaleX(${at / PATH})`; bar.setAttribute('aria-valuenow', String(at));
-    const first = at === 0 && !ideas.some((i) => i.input.checked) ? words : at === 1 ? (metric.input.checked ? cm : feet) : now.querySelector<HTMLElement>('input:checked, input') ?? now.firstElementChild as HTMLElement;
+    const first = at === PATH ? (state.building ? title : go) : at === 0 && !ideas.some((i) => i.input.checked) ? words : at === 1 ? (metric.input.checked ? cm : feet) : now.querySelector<HTMLElement>('input:checked') ?? now.querySelector('input')!;
     first.focus({ preventScroll: true });
     if (at === 1) (first as HTMLInputElement).select();
   }
@@ -232,6 +232,8 @@ export function startScreen(host: HTMLElement, on: StartOn): { draw(s: StartStat
   addEventListener('keydown', (e) => {
     if (!view.isConnected) return live.abort();
     if (e.isComposing) return;
+    // A key held down answers one question, not all of them.
+    if (e.key === 'Enter' && e.repeat) return e.preventDefault();
     const typing = (e.target as Element).matches?.('input[type=text]');
     if (e.key === 'Escape') { e.preventDefault(); move(back(flow)); }
     else if (!typing && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && flow.at > 1) [levels, times, cameras][flow.at - 2]?.[Number(e.key) - 1]?.input.click();

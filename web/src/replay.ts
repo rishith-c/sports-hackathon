@@ -1,6 +1,5 @@
 import { type JumpClip, type Rule } from './contract';
 import { Marks, type Fix } from './cloud/marks';
-import { score } from './cloud/marks-time';
 import type { FromStage } from '../../mobile/src/link';
 import './replay.css';
 
@@ -21,26 +20,23 @@ export interface Told {
 /** One measured jump as one shot: real speed, slow with its marks, the number, and the one thing to change. */
 export class Replay {
   readonly view: Marks;
-  private from = 0;
+  readonly full: boolean;
   private labels = new Map<string, HTMLElement>();
   private box = document.createElement('div');
 
-  constructor(clip: JumpClip, { bad, best, full, moment }: Told) {
+  constructor(readonly clip: JumpClip, { bad, best, full, moment }: Told) {
+    this.full = full;
     const says = { takeoff: 'takeoff', top: 'top', landing: 'land', number: 'number', done: 'end' } as const;
     this.view = new Marks(clip, { moment: (m) => { if (m in says) moment(says[m as keyof typeof says]); } });
     this.view.best = best;
     const is = bad && clip.rep[bad.metric];
-    if (full) { if (bad && is != null && canShow(bad.metric)) this.view.fix = { metric: bad.metric, is, want: bad.value }; }
-    else {
-      const { frames, takeoff, top, land } = clip;
-      this.from = score({ first: frames[0].t, last: frames[frames.length - 1].t, takeoff, top, land, high: clip.exercise === 'highjump', fix: null }).beat.slow ?? 0;
-    }
+    if (full && bad && is != null && canShow(bad.metric)) this.view.fix = { metric: bad.metric, is, want: bad.value };
     this.box.className = 'marks so';
   }
 
-  /** Call it once the court shows the view. */
-  start(host: HTMLElement) {
-    this.view.clock = this.from;
+  /** Call it once the court shows the view. Short: from the slow part on. */
+  start(host: HTMLElement, short = !this.full) {
+    this.view.clock = short ? this.view.slow : 0;
     host.append(this.box);
     const step = () => { if (!this.box.isConnected) return; this.write(); requestAnimationFrame(step); };
     step();

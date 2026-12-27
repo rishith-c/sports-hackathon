@@ -1,0 +1,37 @@
+/* The AirPods page: words and the live trace on the left, the big AirPod and the athlete who shows where to wear it on the right. */
+.pods { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.pods-panel { position: absolute; left: 24px; top: 92px; bottom: 24px; width: min(46vw, 640px); overflow: auto; display: flex; flex-direction: column; align-items: start; padding: clamp(22px, 4vh, 44px) clamp(26px, 2.8vw, 44px); border-radius: var(--r-l); background: rgb(var(--ground) / .84); -webkit-backdrop-filter: blur(26px) brightness(.6); backdrop-filter: blur(26px) brightness(.6); pointer-events: auto; animation: pods-in .45s var(--out); }
+@keyframes pods-in { from { opacity: 0; transform: translateX(-16px); } }
+.pods h1 { font-size: clamp(42px, 7vh, 62px); font-weight: 720; line-height: 1.02; letter-spacing: -.042em; text-wrap: balance; }
+.pods-lead { margin-top: 12px; font-size: 21px; line-height: 1.32; color: var(--strong); text-wrap: pretty; }
+
+.pods-steps { list-style: none; counter-reset: step; width: 100%; margin-top: clamp(18px, 3.6vh, 36px); display: grid; gap: clamp(12px, 2vh, 18px); }
+.pods-steps li { counter-increment: step; display: grid; grid-template-columns: 36px 1fr; gap: 16px; }
+.pods-steps li::before { content: counter(step); display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--lift); color: var(--soft); font-weight: 650; }
+.pods-steps strong { display: block; font-size: 21px; font-weight: 650; line-height: 36px; color: var(--soft); }
+.pods-steps p { display: none; margin-top: 2px; color: var(--strong); font-size: 17px; text-wrap: pretty; }
+.pods-steps [data-is=done]::before { content: "✓"; background: var(--titanium); color: var(--on-titanium); }
+.pods-steps [data-is=now]::before { background: var(--orange); color: var(--on-orange); }
+.pods-steps [data-is=now] strong { color: var(--text); }
+.pods-steps [data-is=now] p { display: block; }
+
+.pods-live { width: 100%; margin-top: clamp(16px, 3.2vh, 32px); }
+.pods-speed { display: flex; align-items: baseline; justify-content: space-between; color: var(--soft); }
+.pods-speed b { color: var(--text); font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+.pods-live canvas { display: block; color: var(--titanium); width: 100%; height: clamp(64px, 12vh, 116px); margin-top: 6px; }
+.pods-under { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 12px; color: var(--soft); }
+
+.pods-wear { width: 100%; margin: clamp(16px, 3.2vh, 32px) 0 clamp(16px, 3vh, 28px); padding-top: clamp(14px, 2.6vh, 24px); border-top: 1px solid var(--hair); }
+.pods h2 { font-size: 21px; font-weight: 650; letter-spacing: -.01em; }
+.pods-wear ul { list-style: none; margin-top: 6px; color: var(--strong); font-size: 17px; }
+.pods-wear p { margin-top: 10px; color: var(--soft); font-size: 17px; text-wrap: pretty; }
+.pods-panel > button { flex: none; margin-top: auto; }
+
+.pods-lines { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity .45s var(--out); }
+.pods-lines path { fill: none; stroke: rgb(var(--fore) / .55); stroke-width: 1.5; }
+.pods-lines circle { fill: rgb(var(--ground) / .7); stroke: rgb(var(--fore) / .6); stroke-width: 2; }
+.pods-lines path.on { stroke: var(--titanium); stroke-width: 2.5; }
+.pods-lines circle.on { fill: var(--titanium); stroke: var(--text); }
+.so .pods-spot { position: absolute; left: 0; top: 0; height: 48px; min-width: 104px; padding: 0 20px; border-radius: 24px; background: rgb(var(--ground) / .8); color: var(--strong); font-size: 18px; font-weight: 550; pointer-events: auto; transition: background .2s, color .2s; }
+.so .pods-spot:hover { background: var(--solid); color: var(--text); }
+.so .pods-spot[aria-pressed=true] { background: var(--titanium); color: var(--on-titanium); font-weight: 650; }

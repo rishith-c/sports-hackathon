@@ -1,12 +1,9 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
-import gymUrl from '../game/assets/arena.glb?url';
 import { air } from './air';
-import { BACK, bake, FLOOR, HEIGHT, KEY } from './gym-light';
-import { floorMaterial, grain, LANE, roomMaterial, WORN } from './gym-look';
-import { mirrorOf } from './gym-mirror';
-import { KIND, sortParts } from './gym-parts';
+import { BACK, KEY } from './gym-light';
+import { LANE, WORN } from './gym-look';
+import { roomOf, shine } from './gym-room';
 
 /** How bright each light is. key, rim, lamp, air and top light the room; sun, edge and fill light the athlete; mirror is what his metal reflects. */
 export interface Light { key: number; rim: number; lamp: number; air: number; top: number; haze: number; beam: number; sun: number; edge: number; fill: number; mirror: number }
@@ -30,7 +27,8 @@ let now: Light = { ...MOODS.home }, from = now, to = now, began = 0, long = 0;
 export function mood(name: Mood, seconds = 1.2) { from = { ...now }; to = MOODS[name]; began = performance.now(); long = seconds * 1000; if (!long) now = { ...to }; }
 
 const tint = Object.fromEntries(Object.entries(TINT).map(([k, c]) => [k, new THREE.Color(c)])) as Record<keyof typeof TINT, THREE.Color>;
-function put(l: Light) {
+/** Sets the lights of the room. */
+export function put(l: Light) {
   air.gKey.value.copy(tint.key).multiplyScalar(l.key); air.gRim.value.copy(tint.rim).multiplyScalar(l.rim); air.gLamp.value.copy(tint.lamp).multiplyScalar(l.lamp);
   air.gAir.value.copy(tint.air).multiplyScalar(l.air); air.gTop.value.copy(tint.top).multiplyScalar(l.top); air.gHaze.value = l.haze; air.gBeam.value = l.beam;
 }
@@ -38,24 +36,9 @@ function put(l: Light) {
 /** A thing of the room in world directions. */
 const world = (v: THREE.Vector3) => new THREE.Vector3(v.z, v.y, -v.x);
 
-/** Mario's gym, read from his file in game/assets and lit by us: his shapes, our materials, light and air. */
+/** Mario's gym, lit by us: his shapes, our materials, light and air. scripts/gym.mjs makes its files from his arena.glb. */
 export async function gym(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
-  const start = performance.now(), glb = await new GLTFLoader().loadAsync(gymUrl), most = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  let shape: THREE.BufferGeometry | null = null;
-  glb.scene.traverse((o) => { if (o instanceof THREE.Mesh && (o.material as THREE.Material).name === 'room') shape = o.geometry; });
-  const room = sortParts(shape!); room.translate(0, HEIGHT, 0); room.setAttribute('spot', room.getAttribute('uv')); // his things stand 3 cm lower than his platform
-  const ground = new THREE.PlaneGeometry(FLOOR, FLOOR).rotateX(-Math.PI / 2), p = ground.getAttribute('position');
-  ground.setAttribute('spot', new THREE.Float32BufferAttribute(Array.from({ length: p.count }, (_, i) => [p.getX(i) / FLOOR + 0.5, p.getZ(i) / FLOOR + 0.5]).flat(), 2));
-  // Walls, windows and lamps throw no shadow.
-  const kind = room.getAttribute('feel'), index = room.index!, solid: number[] = [], clear: number[] = [KIND.concrete, KIND.tube, KIND.window, KIND.panel];
-  for (let i = 0; i < index.count; i += 3) if (!clear.includes(Math.round(kind.getX(index.getX(i))))) solid.push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
-  const things = new THREE.BufferGeometry(); things.setAttribute('position', room.getAttribute('position')); things.setIndex(solid);
-  const light = bake(renderer, room, ground, things), dirt = grain(most);
-  things.dispose();
-
-  // His players face +z. A jump runs along +x, so his room makes a quarter turn.
-  const all = new THREE.Group(), floor = new THREE.Mesh(ground, floorMaterial(light, dirt, most));
-  all.rotation.y = Math.PI / 2; floor.receiveShadow = true; all.add(new THREE.Mesh(room, roomMaterial(light, dirt)), floor);
+  const start = performance.now(), most = Math.min(8, renderer.capabilities.getMaxAnisotropy()), [{ group: all, dirt }, shown] = await Promise.all([roomOf(most), shine()]);
 
   const mirror = new Reflector(new THREE.PlaneGeometry(14.6, 13.4), {
     textureWidth: 1024, textureHeight: 1024, multisample: 0, clipBias: 0.002,
@@ -76,9 +59,7 @@ export async function gym(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   const gloss = mirror.material as THREE.ShaderMaterial;
   gloss.uniforms.grain.value = dirt; gloss.transparent = true; gloss.blending = THREE.AdditiveBlending; gloss.depthWrite = false;
   mirror.rotation.x = -Math.PI / 2; mirror.position.set(1.4, 0.006, 0);
-  scene.add(all); put(MOODS.home);
-  const shown = mirrorOf(renderer, all);
-  scene.add(mirror); scene.environment = shown; // here already, or the athlete's shaders are built without it
+  scene.add(all, mirror); scene.environment = shown; // here already, or the athlete's shaders are built without it
 
   // Before each picture: the light of this moment, for the room and for the athlete. Only numbers change, so nothing is built again.
   const key = world(KEY), back = world(BACK);

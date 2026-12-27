@@ -44,7 +44,8 @@ export class Player {
     const get = async (name: keyof Player['files'], url: string) => {
       const file = await fetch(url);
       if (!file.ok) throw new Error(`${name}: ${file.status}`);
-      this.files[name] = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await file.arrayBuffer());
+      // The voice was made at 24 kHz. Keeping it so takes half the memory: 85 MB.
+      this.files[name] = await new OfflineAudioContext(1, 1, name === 'hits' ? 48000 : 24000).decodeAudioData(await file.arrayBuffer());
     };
     await Promise.all([get('hits', hitsUrl), get('words', wordsUrl)]);
     await get('numbers', numbersUrl);
