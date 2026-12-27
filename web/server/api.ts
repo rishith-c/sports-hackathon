@@ -19,9 +19,11 @@ import { astraOnStudy, MAX_STUDY, readStudy } from './study';
 import { warmPath, writePath } from './path';
 import { StoppedError, stopAll } from './run';
 import { warmTalk, writeTalk } from './talk';
+import { hasVoice, readLine, sayLine, stopVoice, warmVoice } from './voice';
 
 const MAX_FILM = 20 * 1024 * 1024;
 const MAX_GOAL = 64 * 1024;
+const MAX_LINE = 4 * 1024;
 /** From the moment a film or a goal is here, waiting in line included. */
 const NOTE_MS = 50_000;
 const PATH_MS = 60_000;
@@ -139,12 +141,14 @@ export interface Parts {
   path?: typeof writePath;
   log?: (text: string) => void;
   talk?: typeof writeTalk;
+  /** The coach's voice: is it on this Mac, and one line as a WAV. */
+  voice?: { here: () => boolean; warm: () => unknown; say: typeof sayLine };
   /** Opens the Mac app for the AirPods. */
   bridge?: () => Promise<void>;
 }
 
 /** Answers /api/ and leaves everything else to Vite. */
-export function api({ work = coach, any = nameIt, look = astraOnSheets, study = astraOnStudy, state = astraState, path: write = writePath, talk = writeTalk, bridge = openBridge, log = console.log }: Parts = {}) {
+export function api({ work = coach, any = nameIt, look = astraOnSheets, study = astraOnStudy, state = astraState, path: write = writePath, talk = writeTalk, voice = { here: hasVoice, warm: warmVoice, say: sayLine }, bridge = openBridge, log = console.log }: Parts = {}) {
   const notes = line(WAITING, NOTE_MS), names = line(WAITING, NOTE_MS), paths = line(WAITING, PATH_MS), talks = line(WAITING, TALK_MS), bodies = line(0, BODY_MS);
   let known: { at: number; is: Promise<AstraState> } | null = null;
   const astra = () => { if (!known || Date.now() - known.at > 15_000) known = { at: Date.now(), is: state() }; return known.is; };
@@ -163,6 +167,22 @@ export function api({ work = coach, any = nameIt, look = astraOnSheets, study = 
         case 'GET /api/health': {
           const is = await astra();
           return send(200, { ready: is === 'ready', astra: is });
+        }
+        case 'GET /api/say': {
+          // Loaded only when a page wants to speak: it takes 1.6 GB, and several of these servers can run on one Mac.
+          void voice.warm();
+          return send(200, { ready: voice.here() });
+        }
+        case 'POST /api/say': {
+          let ask: unknown;
+          try { ask = JSON.parse(String(await readBody(req, MAX_LINE))); } catch (e) { throw e instanceof SyntaxError ? new No('bad-request') : e; }
+          const text = readLine(ask);
+          if (!text) throw new No('bad-request');
+          const wav = await voice.say(text, gone.signal);
+          if (res.destroyed) return;
+          head(200, 'audio/wav');
+          res.end(wav);
+          return log(`Voice: ${text.split(' ').length} words, ${took()}`);
         }
         case 'POST /api/airpods': {
           await bridge();
@@ -267,7 +287,7 @@ function sweep() {
 export function somatic(): Plugin {
   const start = (server: ViteDevServer | PreviewServer) => {
     sweep();
-    const clean = () => { stopAll(); for (const dir of folders) rmSync(dir, { recursive: true, force: true }); };
+    const clean = () => { stopAll(); stopVoice(); for (const dir of folders) rmSync(dir, { recursive: true, force: true }); };
     const quit = () => process.exit(0);
     process.on('exit', clean).on('SIGINT', quit).on('SIGHUP', quit);
     // Vite starts a new server whenever a file of this one is saved.
