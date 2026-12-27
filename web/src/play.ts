@@ -1,21 +1,44 @@
 import type { FromStage, ToStage } from '../../mobile/src/link';
-import { Session, type SessionState } from './app';
+import { Session, type SessionState, type Unseen } from './app';
 import { type GameSpec, isHit, isJump, type JumpClip, type Rep } from './contract';
 import type { Feel } from './feel';
 import type { AirSample } from './head';
 import type { HitOptions } from './hits';
-import { JumpWatcher, SIDE_ON } from './jump';
+import { JumpWatcher, legSeen, SIDE_ON } from './jump';
 import type { Lesson, Progress } from './learn';
+import { MadeUp } from './madeup';
 import { findMove, type Move, MOVES } from './moves';
 import { assess, bestJump, jumpCm } from './screens/stats';
-import type { PoseFrame } from './types';
+import { SPORTS } from './sports';
+import { J, type PoseFrame } from './types';
 
 /** How long the measured jump stays up after its replay, and when a replay that never ends is given up. */
-const HOLD_MS = 700, STUCK_MS = 15_000;
+const HOLD_MS = 700, STUCK_MS = 24_000;
 /** Nobody in the picture for this long, and the coach says so. */
 const GONE_MS = 2500;
 /** The session gives up on a player after 600 ms without a body. A busy Mac can stall for longer than that, so a jump game waits this long. */
 const HOLD_ON_MS = 1500, PATIENCE_MS = 500;
+
+/** A set that waits this long for a body it can use is stuck, and the player gets a way on. */
+const WAIT_MS = 3000;
+/** Without a new picture or a new body for this long, it is not there. */
+const FRESH_MS = 1000;
+/** A sample that does not come to its end by itself is ended. */
+const SAMPLE_MS = 25_000, SAMPLE_HEIGHT = 178;
+
+/** The part of the body a game needs: shoulders for hits of the hand, which work at a desk, and for everything else the legs. */
+function usable(f: PoseFrame, spec: GameSpec): boolean {
+  const seen = (i: number) => !f.picture || (f.picture[i * 3 + 2] >= 0.5 && f.picture[i * 3 + 1] <= 1.02);
+  return isHit(spec.exercise) ? seen(J.leftShoulder) || seen(J.rightShoulder) : legSeen(f);
+}
+
+export interface Stuck {
+  why: Unseen;
+  /** How long the set has been waiting. */
+  ms: number;
+  /** Where the last body was in the picture, as in PoseFrame. */
+  picture: number[] | null;
+}
 
 export const isActive = (s: SessionState) => s.phase === 'getReady' || s.phase === 'playing' || s.phase === 'rest';
 
@@ -50,7 +73,16 @@ export class Play {
   private was: SessionState | null = null;
   private off?: () => void;
   private now = 0;
+  /** The last body this game could use, the last body at all, the last picture, the last AirPod reading, and since when the set waits. */
   private seenAt = 0;
+  private bodyAt = -Infinity;
+  private pictureAt = -Infinity;
+  private airAt = -Infinity;
+  private waitsFrom = 0;
+  private picture_: number[] | null = null;
+  /** The made-up player, while a sample runs. */
+  private player: MadeUp | null = null;
+  private playerUntil = 0;
   private until = Infinity;
   /** What ask() wants played, for the session to check and take. */
   private wanted: unknown = null;
@@ -63,7 +95,7 @@ export class Play {
     this.was = null;
     this.session = new Session({ progress, lessons, save: this.o.save, planGame: async () => this.wanted,
       // A hit is answered the moment it lands. Whether it was a good one follows with the count.
-      onHit: (h) => { this.o.sound.tap(); this.o.onHit?.(h); }, onCall: (c) => this.o.onCall?.(c) });
+      onHit: (h) => { this.o.sound.tap(); this.o.onHit?.(h); }, onCall: (c) => this.o.onCall?.(c), unseen: () => this.unseen });
     this.off = this.session.subscribe((s) => this.changed(s));
   }
 
@@ -77,8 +109,58 @@ export class Play {
     this.wanted = null;
   }
 
+  /** Every picture that was looked at, also with nobody in it. So the game knows a dark camera from an empty room. */
+  picture(t: number) { this.pictureAt = t; }
+
+  /**
+   * Set once a set has waited three seconds for a body it can use. It clears by itself as soon as the body is good.
+   * Until then the game stays at "ready": it does not start, and nothing counts.
+   */
+  get stuck(): Stuck | null {
+    const s = this.session.state;
+    if ((s.phase !== 'getReady' && s.phase !== 'playing') || s.paused || this.replay || this.player || this.byHand(s.lesson.spec)) return null;
+    const ms = this.now - Math.max(this.seenAt, this.waitsFrom);
+    return ms < WAIT_MS ? null : { why: this.unseen, ms, picture: this.unseen === 'feet' ? this.picture_ : null };
+  }
+
+  private get unseen(): Unseen { return this.now - this.bodyAt < FRESH_MS ? 'feet' : this.now - this.pictureAt < FRESH_MS ? 'nobody' : 'camera'; }
+
+  /** The AirPod counts hits alone, with nobody in the picture. */
+  private byHand(spec: GameSpec) { return isHit(spec.exercise) && this.now - this.airAt < FRESH_MS; }
+
+  /**
+   * One try by the made-up player, through the same count, replay and result. The state and the jump say `madeUp`. It earns
+   * nothing, no part that saves or speaks hears about it, and the next lesson opens.
+   */
+  sample() {
+    if (!this.session.sample()) return;
+    this.player = new MadeUp((f) => { if (this.player) this.take(f); });
+    this.playerUntil = this.now + SAMPLE_MS;
+    this.o.draw();
+  }
+
+  /** Leaves this lesson without a star. The next one opens. */
+  skip() { this.next(); }
+
+  /** Opens the next lesson, always. */
+  next() { this.session.next(); }
+
+  /** The first boxing lesson, right away. Head, shoulders and arms are enough for it, so it works sitting at a desk. */
+  sitting() { this.session.begins(SPORTS.flatMap((u) => u.lessons).find((l) => l.spec.exercise === 'punch')!); }
+
   /** Every tracked frame with a body in it. Leave out the frames without one: tick() notices when they stop. */
   body(f: PoseFrame, seen?: number[]) {
+    this.pictureAt = this.bodyAt = f.t;
+    this.picture_ = f.picture ?? null;
+    // The made-up player has the court for a moment.
+    if (this.player) return;
+    const s = this.session.state;
+    // Someone who leans or sits at a desk must not start a set or use up a try.
+    if ('game' in s && isActive(s) && !usable(f, s.lesson.spec)) return this.o.stage({ k: 'pose', f });
+    this.take(f, seen);
+  }
+
+  private take(f: PoseFrame, seen?: number[]) {
     // Back in time: the session is told he was there. Only it hears that. A jump is measured from real frames alone.
     if (this.waiting) for (let t = this.seenAt + PATIENCE_MS; f.t - this.seenAt < HOLD_ON_MS && t < f.t; t += PATIENCE_MS) this.session.frame({ ...f, t });
     this.seenAt = f.t;
@@ -88,6 +170,7 @@ export class Play {
     if (phase === 'getReady' && this.session.state.phase === 'playing') this.watcher?.begin(f.t);
     const clip = this.watcher?.push(f, seen);
     if (!clip) return;
+    if (this.player) clip.madeUp = true;
     const before = this.lastClip();
     this.session.jump(clip);
     if (this.lastClip() !== before || (phase !== 'getReady' && phase !== 'playing')) return;
@@ -102,6 +185,8 @@ export class Play {
   }
 
   air(s: AirSample) {
+    this.airAt = s.t;
+    if (this.player) return;
     this.session.head(s);
     this.watcher?.air(s);
   }
@@ -112,9 +197,15 @@ export class Play {
   /** About ten times a second. */
   tick(now: number) {
     this.now = now;
+    this.player?.step(now, this.session.state, !!this.replay);
+    if (this.player && !this.replay && now > this.playerUntil) this.next();
     this.session.tick(this.waiting && now - this.seenAt < HOLD_ON_MS ? Math.min(now, this.seenAt + PATIENCE_MS) : now);
     if (this.replay && now >= this.until) this.endReplay();
-    if (this.session.state.phase === 'getReady' && !this.replay && now - this.seenAt > GONE_MS) this.o.sound.cantSeeYou();
+    const s = this.session.state;
+    if (s.phase !== 'getReady' || s.paused || this.replay || this.player || this.byHand(s.lesson.spec)) return;
+    const { unseen } = this, gone = now - Math.max(this.seenAt, this.waitsFrom);
+    if (gone > FRESH_MS && unseen !== 'camera') this.session.frame(null, { tooClose: unseen === 'feet' });
+    if (gone > GONE_MS) { if (unseen === 'feet') this.o.sound.cantSeeYou(true); else this.o.sound.cantSeeYou(); }
   }
 
   /** What the 3D court says back while it plays a jump. */
@@ -148,6 +239,8 @@ export class Play {
     const { was } = this, { sound, stage } = this.o;
     this.was = s;
     const played = was && isActive(was);
+    if (s.phase === 'getReady' && was?.phase !== 'playing' && was?.phase !== 'getReady') this.waitsFrom = this.now;
+    if (!('game' in s) || s.phase === 'result') this.player = null;
     if (!('game' in s)) {
       this.watcher = null;
       this.missed = null;
@@ -163,7 +256,7 @@ export class Play {
       if (s.phase === 'getReady' && !played) {
         this.replay = null;
         this.missed = null;
-        this.watcher = isJump(spec.exercise) ? new JumpWatcher({ exercise: spec.exercise as JumpClip['exercise'], bodyHeightCm: this.o.height(), place: spec.airpods }) : null;
+        this.watcher = isJump(spec.exercise) ? new JumpWatcher({ exercise: spec.exercise as JumpClip['exercise'], bodyHeightCm: s.madeUp ? SAMPLE_HEIGHT : this.o.height(), place: spec.airpods }) : null;
       }
       const before = was && 'reps' in was ? was.reps.length : 0, rep = s.reps.at(-1);
       if (rep && s.reps.length > before) {
@@ -174,8 +267,8 @@ export class Play {
         stage({ k: 'rep', good });
         if (s.lastJump) {
           this.show(s.lastJump);
-          this.o.onJump?.(s.lastJump);
-        } else this.o.onRep?.(rep);
+          if (!s.madeUp) this.o.onJump?.(s.lastJump);
+        } else if (!s.madeUp) this.o.onRep?.(rep);
       }
       if (s.phase !== was?.phase) {
         if (s.phase === 'playing') sound.ready();
@@ -196,6 +289,7 @@ export class Play {
 
   private endReplay() {
     this.replay = null;
+    this.waitsFrom = this.now;
     // Only this scene clears the replay from the court.
     this.o.stage({ k: 'scene', name: 'ready' });
     this.scene();

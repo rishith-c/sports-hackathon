@@ -42,8 +42,9 @@
 .home-names li { position: absolute; left: 0; top: 0; will-change: transform; }
 .so .home-spot { display: inline-flex; align-items: center; gap: 7px; height: 36px; padding: 0 8px; font-size: 16px; white-space: nowrap; color: var(--strong); transition: color .15s; }
 .so .home-spot:not(:disabled):hover { color: var(--text); }
-.so .home-spot:disabled { color: var(--faint); } .home-spot .i-lock { display: none; }
-.so .home-spot[data-is=now] { color: var(--text); font-weight: 550; }
+.so .home-spot:disabled { color: var(--soft); } .home-spot .i-lock { display: none; }
+/* The caption already says it. */
+.home-names:not(.flat) .home-spot[data-is=now] { visibility: hidden; }
 .home-stars { display: inline-flex; gap: 1px; font-size: 11px; } .home-stars .off { opacity: .2; }
 /* Without the 3D path the names stand in a plain column. */
 .home-names.flat { inset: 120px var(--edge) auto auto; display: grid; justify-items: end; gap: 12px; animation: home-names .3s 4s both; } @keyframes home-names { from { opacity: 0; } } .home-names.flat li { position: static; }

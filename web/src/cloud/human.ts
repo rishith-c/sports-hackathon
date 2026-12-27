@@ -129,6 +129,16 @@ function same(from: Shod, of: (b: THREE.Bone) => THREE.Bone | undefined): THREE.
   return made;
 }
 
+// WebGLRenderer sorts even uncullable meshes by their bounding sphere. Computing
+// SkinnedMesh bounds there skins every vertex on the CPU and can dereference a
+// bone while the rig is being attached. These meshes only need a sorting centre.
+export function setSortBounds(mesh: THREE.SkinnedMesh) {
+  if (mesh.frustumCulled || mesh.boundingSphere) return;
+  const g = mesh.geometry;
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  mesh.boundingSphere = g.boundingSphere!.clone();
+}
+
 /** Where the picture is made, as seen from the player's own drawing. */
 type Host = { gl: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.Camera; to: THREE.WebGLRenderTarget };
 let host: Host | null = null;
@@ -207,9 +217,13 @@ export class Human {
     this.group.visible = this.on || this.both;
     // Layers, because the machine's own parts switch `visible` for visors and gear.
     for (const m of this.into.children) if (m !== this.group) m.layers.mask = this.on && !this.both ? 0 : 1;
-    if (this.on) void this.dress(a);
+    if (this.on && this.dressed !== a) {
+      this.dressed = a;
+      void this.dress(a);
+    }
   }
 
+  private dressed: Avatar | null = null;
   private async dress(a: Avatar) {
     const { shoes } = await first!;
     if (a !== this.wants) return;
@@ -245,7 +259,7 @@ export class Human {
       cloth = { key: clothKey(a), jersey: get('jersey').material, shorts: get('shorts').material };
       cover(get('skin').geometry, [get('jersey').geometry, get('shorts').geometry]); colour(a, shoes);
       return { player, shoes, clothes: player.group.children.filter((g) => g !== player.body.group) };
-    });
+    }).catch(error => { first = null; throw error; });
     const { player, clothes: from } = await first, near = this.still === undefined;
     const lead = near && free; if (lead) free = false;
     const body = lead ? player.body : await Athlete.load({ ...lookOf(a), hairStyle: near ? 'short' : 'shaved' });
@@ -262,7 +276,12 @@ export class Human {
     }));
     for (const o of body.group.children as THREE.SkinnedMesh[]) { const m = o.material as THREE.MeshPhysicalMaterial; fit(m, near ? 'skin' : 'far', this.dim, this.press); if (o.name === 'skin') { m.color = worn.skin; o.customDepthMaterial = shadow; } }
     this.group.add(body.group, ...clothes);
-    this.group.traverse((o) => { if (o instanceof THREE.SkinnedMesh) this.meshes[o.name] = o; });
+    this.group.traverse((o) => {
+      if (o instanceof THREE.SkinnedMesh) {
+        setSortBounds(o);
+        this.meshes[o.name] = o;
+      }
+    });
     for (const s of ['L', 'R'] as const) this.fingers[s] = rig.hands[s].pads.map((pad, f) => {
       const parts = [...'abc'].map((q) => rig.bones[names.indexOf(`finger.${f + 1}.${q}.${s}`)]);
       return { at: parts.map((b) => v3(b.from)), bend: parts.map((b) => v3(b.to).sub(v3(b.from)).cross(v3(pad)).normalize()), palm: v3(rig.hands[s].palm).normalize() };

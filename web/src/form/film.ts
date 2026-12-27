@@ -14,6 +14,8 @@ const STEP_BACK = 'Step back, your whole body has to fit in the picture.';
 /** At a third of the picture's height the tracker sees nobody. */
 const COME_CLOSER = 'Stand so that you fill at least half of the picture.';
 const ALONE_MS = 1500;
+const OPEN_MS = 30_000;
+const TRACKER_FAILED = 'Body tracking could not start. Check your connection and try again.';
 /** The longest film that is read, in seconds. */
 const MOST_FILM = 60;
 const TYPES = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
@@ -38,8 +40,6 @@ async function ask() {
     // Anything else, such as a camera that another app holds, may still work with one of the other cameras.
   }
 }
-
-const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 /** One recording: the film and the bodies in it, both from the same moment on. */
 class Take {
@@ -68,7 +68,10 @@ class Take {
   async end(): Promise<string | null> {
     if (!this.recorder) return null;
     try { if (this.recorder.state !== 'inactive') this.recorder.stop(); } catch { /* It ended by itself. */ }
-    await Promise.race([this.ended, wait(3000)]);
+    await new Promise<void>((done) => {
+      const timer = setTimeout(done, 3000);
+      void this.ended.then(() => { clearTimeout(timer); done(); });
+    });
     const film = new Blob(this.parts, { type: this.recorder.mimeType });
     return film.size ? URL.createObjectURL(film) : null;
   }
@@ -83,6 +86,9 @@ async function open(): Promise<Camera> {
   let tell: (f: PoseFrame | null) => void = () => {}, changed: ((c: { cameras: CameraState['cameras']; cameraId: string | null; hint: string | null }) => void) | null = null;
   let ready: () => void = () => {}, refuse: (e: Error) => void = () => {};
   const first = new Promise<void>((done, fail) => { ready = done; refuse = fail; });
+  // A cached camera size lets start() finish before its first video frame.
+  // Conversely, the first picture can arrive while the model is downloading.
+  const checkReady = () => { if (tracker && state?.phase === 'live') ready(); };
 
   const say = () => {
     if (!state || !changed || closed) return;
@@ -103,19 +109,28 @@ async function open(): Promise<Camera> {
     tell(frame); say();
   }, (s) => {
     state = s;
-    if (s.phase === 'live') ready();
+    if (s.phase === 'live') checkReady();
     if (s.phase === 'blocked') refuse(new CameraProblem(ALLOW));
     if (s.phase === 'none') refuse(new CameraProblem(NO_CAMERA));
-    if (s.phase === 'lost') tell(null);
+    if (s.phase === 'lost') { tell(null); refuse(new CameraProblem(LOST)); }
     say();
   });
   /** It shows a picture early, and may open the camera again to get more pictures a second. A recording has to wait for that. */
   const settle = async (run: Promise<void>) => { settling = true; try { await run; } finally { settling = false; } };
   const close = () => { if (closed) return; closed = true; device.stop(); tracker?.close(); void take?.end().then((film) => film && URL.revokeObjectURL(film)); take = null; };
 
-  void settle(device.start()).then(() => refuse(new Error('No picture came.')), refuse);
-  void body().then((b) => { if (closed) b.close(); else { tracker = b; seenAt = performance.now(); } }, (e: Error) => { refuse(e); });
-  try { await first; } catch (e) { close(); throw e; }
+  const timeout = setTimeout(() => refuse(new CameraProblem(
+    state?.phase === 'live' ? TRACKER_FAILED : 'No picture came. Try again, or upload a clip.',
+  )), OPEN_MS);
+  try {
+    void settle(device.start()).catch(refuse);
+    void body().then((b) => {
+      if (closed) return b.close();
+      tracker = b; seenAt = performance.now(); checkReady();
+    }, () => refuse(new CameraProblem(TRACKER_FAILED)));
+    await first;
+  } catch (e) { close(); throw e; }
+  finally { clearTimeout(timeout); }
   return {
     video, close, busy: () => settling || !tracker,
     onFrame: (t) => { tell = t; }, onChange: (t) => { changed = t; said = ''; say(); },

@@ -232,6 +232,17 @@ it('asks a new player five questions, shows the path and opens its first lesson'
   expect(await page.evaluate(() => [localStorage.getItem('somatic.height'), !!JSON.parse(localStorage.getItem('somatic.course')!).path])).toEqual(['181', true]);
   await page.reload();
   await page.waitForSelector('#screens .home-goal');
+  // The same with the made-up player: the page loads again and goes on with the first lesson.
+  await page.goto(`${PAGE}/?start`);
+  await page.waitForSelector('#screens .st');
+  await page.click('#screens .st-idea:has-text("Boxing")');
+  await page.keyboard.press('Enter');
+  for (const key of ['', '1', '1', '3']) { await page.waitForTimeout(500); if (key) await page.keyboard.press(key); else await page.click('#screens .st-skip'); if (key) await page.keyboard.press('Enter'); }
+  await page.waitForTimeout(700);
+  await page.click('#screens .st-go');
+  await page.waitForURL('**/?practice');
+  await page.waitForSelector('#screens .sp-lesson');
+  expect(await page.textContent('#screens h1')).toBe('Straight jab');
   console.log('first visit', errors);
 }, 90_000);
 
