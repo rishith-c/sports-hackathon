@@ -1,0 +1,7 @@
+{
+  "name": "goal-ai",
+  "version": "1.0.0",
+  "description": "Goal text to a training path with Apple's on-device model",
+  "main": "index.ts",
+  "private": true
+}

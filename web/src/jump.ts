@@ -1,0 +1,395 @@
+import type { JumpClip, Place, Rep } from './contract';
+import type { AirSample } from './head';
+import { J, sideJoints, type PoseFrame, type Side } from './types';
+
+/**
+ * From tracked frames and AirPod readings to one measured jump. Plain TypeScript: the phone and the web app both use it.
+ * Everything is measured on one side of the body, the one the camera sees, and a value nobody measured stays null.
+ */
+
+const G = 9.81, DEG = 180 / Math.PI;
+/** Shorter than this in the air is a hop or a step, not a jump. 240 ms is 7 cm. */
+const MIN_FLIGHT = 240, MAX_FLIGHT = 1100;
+/** The ankle is already this high when the toes leave the floor, and still this high when they touch it again. */
+const TOES_LIFT = 0.075;
+/** Parts of the body as a share of its height (Drillis and Contini, from Winter's tables): ear hole, foot in front of the ankle, foot behind it. */
+const EAR = 0.93, TOE_AHEAD = 0.111, HEEL_BEHIND = 0.041;
+
+type V = [number, number, number];
+type Part = 'ear' | 'shoulder' | 'elbow' | 'wrist' | 'hip' | 'knee' | 'ankle' | 'heel' | 'toe';
+
+/** When the feet left the floor and touched it again, and how far off each of the two can be. */
+export interface Contact { takeoff: number; land: number; offMs: number }
+
+export interface JumpInput {
+  exercise: JumpClip['exercise'];
+  n: number;
+  /** From before the dip until after the landing, on one clock in milliseconds. Uneven spacing is fine. */
+  frames: PoseFrame[];
+  /** Joints the tracker really saw, one list per frame. Leave it out when it saw all of them. */
+  seen?: number[][];
+  side?: Side | null;
+  facing?: 1 | -1 | 0;
+  /** From a fast film. When it is missing it is worked out from the frames, with a bigger error. */
+  contact?: Contact | null;
+  /** Readings on the same clock as the frames. */
+  air?: AirSample[];
+  place?: Place;
+  bodyHeightCm: number | null;
+  /** True when the frames are already scaled with the player's height. */
+  scaled?: boolean;
+  video?: string | null;
+}
+
+// Reading the body
+
+/** The path of each body part, one point per frame, on the measured side or as the middle of both. */
+class Track {
+  t: number[];
+  private paths = new Map<Part, V[]>();
+  constructor(readonly frames: PoseFrame[], private side: Side | null) { this.t = frames.map((f) => f.t); }
+
+  path(part: Part): V[] {
+    let p = this.paths.get(part);
+    if (!p) {
+      const at = (s: Side) => (part === 'ear' ? (s === 'left' ? J.leftEar : J.rightEar) : part === 'heel' ? (s === 'left' ? J.leftHeel : J.rightHeel) : part === 'toe' ? (s === 'left' ? J.leftFoot : J.rightFoot) : sideJoints(s)[part]);
+      const ids = this.side ? [at(this.side)] : [at('left'), at('right')];
+      p = this.frames.map(({ joints: j }) => [0, 1, 2].map((k) => ids.reduce((s, i) => s + j[i * 3 + k], 0) / ids.length) as V);
+      this.paths.set(part, p);
+    }
+    return p;
+  }
+
+  /** Where a part was at this moment, evened out over its neighbours in time. */
+  at(part: Part, t: number, sigma: number): V { return smooth(this.t, this.path(part), t, sigma); }
+
+  /** Angle at the middle joint, in degrees. The joints are evened out first: noise always bends a straight leg. */
+  angle(a: Part, mid: Part, b: Part, t: number, sigma: number): number {
+    const m = this.at(mid, t, sigma);
+    return between(minus(this.at(a, t, sigma), m), minus(this.at(b, t, sigma), m));
+  }
+}
+
+const minus = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+function between(a: V, b: V): number {
+  const m = Math.hypot(...a) * Math.hypot(...b);
+  return m < 1e-9 ? 0 : Math.acos(Math.max(-1, Math.min(1, dot(a, b) / m))) * DEG;
+}
+const middle = (v: number[]) => (v.length ? [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)] : NaN);
+
+/** Weighted straight-line fit around t, so a steady movement is not dragged behind. Widens by itself when frames are sparse. */
+function smooth(ts: number[], ps: V[], t: number, sigma: number): V {
+  let lo = 0, hi = ts.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (ts[m] < t - 3 * sigma) lo = m + 1; else hi = m; }
+  let w = 0, wx = 0, wxx = 0;
+  const y: V = [0, 0, 0], xy: V = [0, 0, 0];
+  let near = 0, gap = Infinity;
+  for (let i = lo; i < ts.length && ts[i] <= t + 3 * sigma; i++) {
+    const x = ts[i] - t, k = Math.exp(-0.5 * (x / sigma) ** 2);
+    w += k; wx += k * x; wxx += k * x * x;
+    for (let c = 0; c < 3; c++) { y[c] += k * ps[i][c]; xy[c] += k * x * ps[i][c]; }
+  }
+  if (w < 1e-6) {
+    ts.forEach((v, i) => { if (Math.abs(v - t) < gap) { gap = Math.abs(v - t); near = i; } });
+    return ps[near] ?? [0, 0, 0];
+  }
+  const d = w * wxx - wx * wx;
+  return [0, 1, 2].map((c) => (d > w * w * sigma * sigma * 0.05 ? (wxx * y[c] - wx * xy[c]) / d : y[c] / w)) as V;
+}
+
+/** The side the tracker really saw, or null when both are there. */
+export function sideSeen(seen: number[][] | undefined): Side | null {
+  if (!seen?.length) return null;
+  const share = (s: Side) => { const j = sideJoints(s); return seen.filter((f) => f.includes(j.hip) && f.includes(j.knee) && f.includes(j.ankle)).length / seen.length; };
+  const l = share('left'), r = share('right');
+  return Math.min(l, r) > 0.8 ? null : l > r ? 'left' : 'right';
+}
+
+const every = (from: number, to: number, step: number) => { const out: number[] = []; for (let t = from; t <= to; t += step) out.push(t); return out; };
+
+// When the feet left the floor
+
+/**
+ * Finds take-off and landing from the frames alone. The feet follow free fall while they are up, so all frames of the
+ * flight help to place both ends, and the answer is finer than the time between two frames.
+ */
+export function findContact(frames: PoseFrame[], seen?: number[][], side: Side | null = sideSeen(seen)): Contact | null {
+  if (frames.length < 10) return null;
+  const k = new Track(frames, side), ts = k.t, first = ts[0], last = ts[ts.length - 1];
+  const hip = k.path('hip'), grid = every(first, last, 10);
+  let peak = first, high = -Infinity;
+  for (const t of grid) { const y = smooth(ts, hip, t, 40)[1]; if (y > high) { high = y; peak = t; } }
+
+  const toesSeen = !seen || seen.some((s) => s.includes(J.leftFoot) || s.includes(J.rightFoot));
+  const foot = toesSeen ? k.path('toe').map((p, i) => [p[1], k.path('heel')[i][1]]) : k.path('ankle').map((p) => [p[1]]);
+  const calm = ts.map((t, i) => (Math.abs(t - peak) > 550 ? i : -1)).filter((i) => i >= 0);
+  if (calm.length < 4) return null;
+  const floor = foot[0].map((_, c) => middle(calm.map((i) => foot[i][c])));
+  const up = foot.map((f) => Math.min(...f.map((v, c) => v - floor[c])));
+  const lift = toesSeen ? 0 : TOES_LIFT;
+  // A long jump lands on the heels, with the ankle already low. A jump straight up lands on the toes.
+  const ankles = k.path('ankle'), early = ankles.filter((_, i) => ts[i] < peak - 550), late = ankles.filter((_, i) => ts[i] > peak + 550);
+  const gone = early.length && late.length ? Math.hypot(...[0, 2].map((c) => middle(late.map((p) => p[c])) - middle(early.map((p) => p[c])))) : 0;
+  const catchLift = lift * Math.max(0, 1 - gone / 0.6);
+
+  const near = ts.map((_, i) => i).filter((i) => Math.abs(ts[i] - peak) < 620);
+  if (near.length < 6) return null;
+  /** How badly this pair of moments explains the feet. Legs that bend or swing in the air are allowed, up to a point. */
+  const cost = (a: number, b: number, some: number[]) => {
+    let mm = 0, mr = 0, rr = 0;
+    const T = b - a;
+    for (const i of some) {
+      const t = ts[i];
+      let base = 0, bend = 0;
+      if (t > a && t < b) { base = lift + (catchLift - lift) * ((t - a) / T) + (G / 2) * ((t - a) / 1000) * ((b - t) / 1000); bend = Math.sin((Math.PI * (t - a)) / T) ** 2; }
+      else if (lift && t <= a && t > a - 90) base = lift * (1 - (a - t) / 90) ** 2.5;
+      else if (catchLift && t >= b && t < b + 60) base = catchLift * (1 - (t - b) / 60);
+      const r = up[i] - base;
+      rr += r * r; mr += bend * r; mm += bend * bend;
+    }
+    const tuck = mm > 0 ? Math.max(-0.14, Math.min(0.45, mr / mm)) : 0;
+    return rr - 2 * tuck * mr + tuck * tuck * mm;
+  };
+  let best = Infinity, a = 0, b = 0;
+  const look = (as: number[], bs: number[], some: number[]) => {
+    best = Infinity;
+    for (const x of as) for (const y of bs) if (y - x > 90) { const c = cost(x, y, some); if (c < best) { best = c; a = x; b = y; } }
+  };
+  // A rough look with a few frames first, then all of them close to the answer.
+  const some = near.filter((_, n) => n % Math.ceil(near.length / 40) === 0);
+  look(every(peak - 480, peak - 20, 20), every(peak + 20, peak + 480, 20), some);
+  look(every(a - 24, a + 24, 6), every(b - 24, b + 24, 6), near);
+  look(every(a - 6, a + 6, 2), every(b - 6, b + 6, 2), near);
+
+  const inAir = near.filter((i) => ts[i] > a && ts[i] < b);
+  if (inAir.length < 3 || b - a > MAX_FLIGHT) return null;
+  // The body must really be in free fall between the two, otherwise this is a step or a stretch.
+  const fall = parabola(inAir.map((i) => ts[i] - a), inAir.map((i) => hip[i][1]));
+  const spread = Math.sqrt(best / near.length), step = (b - a) / inAir.length;
+  const loose = 4 + (spread * 1000) / 2.5 / Math.sqrt(Math.max(1, inAir.length / 4));
+  if (b - a > 260 && fall && (fall.g < 4 || fall.g > 17)) return null;
+  if (spread > 0.09) return null;
+  return { takeoff: a, land: b, offMs: Math.round((loose + step * 0.12 + (toesSeen ? 0 : 7)) * 10) / 10 };
+}
+
+/** Least squares y = c + v t - g/2 t² with t in ms in, metres and seconds out. */
+function parabola(ts: number[], ys: number[]): { c: number; v: number; g: number } | null {
+  if (ts.length < 4) return null;
+  const m = ts.reduce((a, b) => a + b, 0) / ts.length, s = [0, 0, 0, 0, 0], r = [0, 0, 0];
+  ts.forEach((t, i) => { const x = (t - m) / 1000; for (let p = 0; p < 5; p++) s[p] += x ** p; for (let p = 0; p < 3; p++) r[p] += ys[i] * x ** p; });
+  const [A, B, C, D, E] = s;
+  const det = A * (C * E - D * D) - B * (B * E - C * D) + C * (B * D - C * C);
+  if (Math.abs(det) < 1e-12) return null;
+  const q = (A * (C * r[2] - D * r[1]) - B * (B * r[2] - C * r[1]) + r[0] * (B * D - C * C)) / det;
+  const l = (A * (r[1] * E - D * r[2]) - r[0] * (B * E - C * D) + C * (B * r[2] - C * r[1])) / det;
+  const c = (r[0] - B * l - C * q) / A, x0 = -m / 1000;
+  return { c: c + l * x0 + q * x0 * x0, v: l + 2 * q * x0, g: -2 * q };
+}
+
+// The AirPod's own clock on the jump
+
+/** Which places can time a flight. A swinging hand or foot is pulled outwards, so an AirPod there never feels weightless. */
+export const TIMES_FLIGHT: Record<Place, { high: boolean; far: boolean }> = {
+  waist: { high: true, far: true },
+  ears: { high: true, far: true },
+  pocket: { high: true, far: false },
+  ankle: { high: false, far: false },
+  wrist: { high: false, far: false },
+};
+
+/**
+ * The time in the air as the AirPod felt it: nothing pulls on it between take-off and landing. Uses only the size of what
+ * it feels, so it does not matter which way it points. Null when it never felt weightless for long enough.
+ */
+export function airFlight(samples: AirSample[], from = -Infinity, to = Infinity): (Contact & { impact: number }) | null {
+  const EDGE = 0.5, s = samples.filter((x) => x.t >= from && x.t <= to);
+  let best: (Contact & { impact: number }) | null = null;
+  for (let i = 1; i < s.length; i++) {
+    if (!(s[i - 1].total >= EDGE && s[i].total < EDGE)) continue;
+    let k = i;
+    while (k < s.length && s[k].total < EDGE) k++;
+    if (k >= s.length) break;
+    const cross = (p: AirSample, q: AirSample) => p.t + ((EDGE - p.total) / (q.total - p.total)) * (q.t - p.t);
+    const takeoff = cross(s[i - 1], s[i]), land = cross(s[k - 1], s[k]), inside = s.slice(i, k);
+    const gaps = s.slice(i - 1, k + 1).map((x, n, all) => (n ? x.t - all[n - 1].t : 0)), gap = Math.max(...gaps);
+    const impact = Math.max(...s.filter((x) => x.t > land - 10 && x.t < land + 250).map((x) => x.total));
+    const length = land - takeoff;
+    if (length >= MIN_FLIGHT && length <= MAX_FLIGHT && gap < 90 && inside.length >= 5 && middle(inside.map((x) => x.total)) < 0.35 && impact > 1.4 && (!best || length > best.land - best.takeoff)) {
+      best = { takeoff, land, impact, offMs: Math.round((4 + gap * 0.35) * 10) / 10 };
+    }
+    i = k;
+  }
+  return best;
+}
+
+/** Two flight times side by side. Null when the AirPod could not time this jump. */
+export function checkFlight(clip: JumpClip, air: AirSample[], place: Place): { place: Place; cameraMs: number; airpodMs: number; agree: boolean } | null {
+  const where = TIMES_FLIGHT[place];
+  if (!(clip.exercise === 'broadjump' ? where.far : where.high) || clip.rep.flightMs == null || clip.rep.seenBy === 'airpods') return null;
+  const a = airFlight(air, clip.takeoff - 500, clip.land + 700);
+  if (!a) return null;
+  const camera = clip.rep.flightMs, off = clip.heightError === null ? 30 : (clip.heightError / 100 / ((G * camera) / 4000)) * 1000;
+  return { place, cameraMs: Math.round(camera), airpodMs: Math.round(a.land - a.takeoff), agree: Math.abs(a.land - a.takeoff - camera) <= Math.max(25, off + 2 * a.offMs) };
+}
+
+const heightFor = (ms: number) => ((G * (ms / 1000) ** 2) / 8) * 100;
+const heightOff = (ms: number, offMs: number) => ((G * (ms / 1000)) / 4) * ((offMs * 1.5) / 1000) * 100;
+const to1 = (v: number) => Math.round(v * 10) / 10;
+
+// The whole jump
+
+export function measureJump(input: JumpInput): JumpClip | null {
+  const { exercise, bodyHeightCm, air = [] } = input;
+  let frames = input.frames;
+  const side = input.side ?? sideSeen(input.seen);
+  if (frames.length < 10) return null;
+  const stature = bodyHeightCm && bodyHeightCm > 90 && bodyHeightCm < 240 ? bodyHeightCm / 100 : null;
+  let sized = !!stature && !!input.scaled;
+  if (stature && !input.scaled) {
+    const s = bodyScale(frames, side, stature);
+    if (s) { sized = true; frames = frames.map((f) => ({ ...f, joints: f.joints.map((v) => v * s), footHeight: f.footHeight * s })); }
+  }
+  const contact = input.contact ?? findContact(frames, input.seen, side);
+  if (!contact) return null;
+  const { takeoff, land } = contact, flightMs = land - takeoff;
+  if (flightMs < MIN_FLIGHT || flightMs > MAX_FLIGHT) return null;
+
+  const k = new Track(frames, side), far = exercise === 'broadjump', first = k.t[0], last = k.t[k.t.length - 1];
+  const hipY = (t: number, s = 45) => k.at('hip', t, s)[1];
+  const lowest = (from: number, to: number, f: (t: number) => number) => {
+    let at = from, v = Infinity;
+    for (const t of every(Math.max(first, from), Math.min(last, to), 10)) { const y = f(t); if (y < v) { v = y; at = t; } }
+    return { at, v };
+  };
+
+  const dip = lowest(takeoff - 900, takeoff - 60, hipY), before = first < dip.at - 150;
+  // The dip starts where the hips begin to sink: a tenth of their fastest speed on the way down.
+  const sink = (t: number) => (hipY(t - 25, 55) - hipY(t + 25, 55)) / 0.05;
+  let fastest = 0, start = dip.at;
+  if (before) {
+    let at = dip.at;
+    for (const t of every(Math.max(first, dip.at - 1100), dip.at, 10)) if (sink(t) > fastest) { fastest = sink(t); at = t; }
+    start = at;
+    while (start > first && sink(start) > Math.max(0.05, fastest * 0.12)) start -= 5;
+  }
+  const whole = before && start > first + 20 && fastest > 0.15;
+
+  const knee = (t: number, s = 28) => k.angle('hip', 'knee', 'ankle', t, s);
+  const low = lowest(dip.at - 160, Math.min(dip.at + 160, takeoff - 40), (t) => knee(t, 35)).v;
+  const straight = -lowest(takeoff - 60, takeoff + 30, (t) => -knee(t, 20)).v;
+  const caught = lowest(land, land + 650, (t) => knee(t, 35)), landed = last > caught.at + 60 && last > land + 200;
+
+  // Free fall gives the speed at take-off and the highest point.
+  const flying = k.t.map((_, i) => i).filter((i) => k.t[i] >= takeoff && k.t[i] <= land), hips = k.path('hip');
+  const path = parabola(flying.map((i) => k.t[i] - takeoff), flying.map((i) => hips[i][1]));
+  const rise = path && path.g > 5 && path.g < 15 ? (path.v / path.g) * 1000 : flightMs / 2;
+  const top = takeoff + Math.min(flightMs * 0.8, Math.max(flightMs * 0.2, rise));
+
+  const stood = (part: Part, from: number, to: number): V | null => {
+    const near = k.t.map((_, i) => i).filter((i) => k.t[i] >= from && k.t[i] <= to), p = k.path(part);
+    return near.length < 2 ? null : [0, 1, 2].map((c) => middle(near.map((i) => p[i][c]))) as V;
+  };
+  const from = stood('ankle', takeoff - 700, takeoff - 130), onto = stood('ankle', land + 70, land + 420);
+  const travel: V | null = from && onto ? [onto[0] - from[0], 0, onto[2] - from[2]] : null, gone = travel ? Math.hypot(...travel) : 0;
+
+  let takeoffAngle: number | null = null;
+  if (far && travel && gone > 0.3 && flying.length >= 4) {
+    const along = flying.map((i) => dot(hips[i], travel) / gone), ts = flying.map((i) => (k.t[i] - takeoff) / 1000);
+    const mt = ts.reduce((a, b) => a + b, 0) / ts.length, ma = along.reduce((a, b) => a + b, 0) / along.length;
+    const vx = ts.reduce((s, t, i) => s + (t - mt) * (along[i] - ma), 0) / ts.reduce((s, t) => s + (t - mt) ** 2, 0);
+    // Free fall is known, so only the start speed is left to find. That is far steadier than fitting both.
+    const ys = flying.map((i, n) => hips[i][1] + (G / 2) * ts[n] ** 2), my = ys.reduce((a, b) => a + b, 0) / ys.length;
+    const vy = ts.reduce((s, t, i) => s + (t - mt) * (ys[i] - my), 0) / ts.reduce((s, t) => s + (t - mt) ** 2, 0);
+    if (vx > 0.3) takeoffAngle = to1(Math.atan2(vy, vx) * DEG);
+  }
+  const distance = far && sized && travel && stature ? gone * 100 - (TOE_AHEAD + HEEL_BEHIND) * stature * 100 : null;
+
+  const swing = whole ? armSwing(k, start - 150, takeoff - 40, dip.at, travel && gone > 0.3 ? travel : input.facing ? [input.facing, 0, 0] : null) : null;
+  const felt = air.length ? airFlight(air, takeoff - 500, land + 700) : null;
+  const hit = air.filter((s) => s.t > land - 40 && s.t < land + 300), impact = felt?.impact ?? (hit.length >= 5 ? Math.max(...hit.map((s) => s.total)) : null);
+
+  const rep: Rep = {
+    n: input.n, start: whole ? start : Math.max(first, dip.at), bottom: dip.at, end: Math.min(last, Math.max(caught.at + 200, land + 250)),
+    seenBy: impact !== null ? 'both' : 'camera',
+    lowAngle: Math.round(low), lineOff: null, downMs: whole ? Math.round(dip.at - start) : null, upMs: Math.round(takeoff - dip.at), shake: null, headTilt: null,
+    heightCm: to1(heightFor(flightMs)), distanceCm: distance !== null && distance > 20 ? Math.round(distance) : null, flightMs: Math.round(flightMs),
+    extendAngle: Math.round(straight), armSwing: swing, takeoffAngle, landAngle: landed ? Math.round(caught.v) : null, impact: impact === null ? null : to1(impact),
+  };
+  return { exercise, rep, frames, takeoff, top, land, heightError: to1(Math.max(0.3, heightOff(flightMs, contact.offMs))), video: input.video ?? null };
+}
+
+/** Metres in the frames to real metres: ear height while standing still against the height the player typed in. */
+export function bodyScale(frames: PoseFrame[], side: Side | null, stature: number): number | null {
+  const k = new Track(frames, side), ear = k.path('ear'), ankle = k.path('ankle');
+  const tall = ear.map((p, i) => p[1] - ankle[i][1]), top = [...tall].sort((a, b) => a - b)[Math.floor(tall.length * 0.8)];
+  // Standing is the most common tall position, before the dip and after the landing.
+  const standing = middle(tall.filter((v) => v > top * 0.95));
+  return standing > 0.5 ? (stature * (EAR - 0.045)) / standing : null;
+}
+
+/** The furthest the arms got behind the line of the back, in degrees. */
+function armSwing(k: Track, from: number, to: number, dipAt: number, ahead: V | null): number | null {
+  let forward = ahead;
+  if (!forward) {
+    // Knees only bend forwards, so at the bottom of the dip they show which way the player faces.
+    const hip = k.at('hip', dipAt, 40), ankle = k.at('ankle', dipAt, 40), knee = k.at('knee', dipAt, 40);
+    forward = [knee[0] - (hip[0] + ankle[0]) / 2, 0, knee[2] - (hip[2] + ankle[2]) / 2];
+  }
+  const size = Math.hypot(forward[0], forward[2]);
+  if (size < 0.03) return null;
+  let most = 0;
+  for (const t of every(Math.max(k.t[0], from), to, 15)) {
+    const s = k.at('shoulder', t, 40), down = minus(k.at('hip', t, 40), s), e = k.at('elbow', t, 40), w = k.at('wrist', t, 40);
+    const arm: V = [(e[0] + w[0]) / 2 - s[0], (e[1] + w[1]) / 2 - s[1], (e[2] + w[2]) / 2 - s[2]];
+    const flat = (v: V): [number, number] => [(v[0] * forward![0] + v[2] * forward![2]) / size, v[1]];
+    const a = flat(arm), d = flat(down);
+    // Turning from the back's own line towards the back is a swing backwards.
+    let turn = (Math.atan2(a[1], a[0]) - Math.atan2(d[1], d[0])) * DEG;
+    if (turn > 180) turn -= 360;
+    if (turn < -180) turn += 360;
+    if (turn > -150) most = Math.max(most, -turn);
+  }
+  return Math.round(most);
+}
+
+// Finding a jump while the player is being watched
+
+/**
+ * Watches live frames and says once when a jump is over. Walking, bending down and small hops do not count. The phone finds
+ * jumps in its own film code: this one is for the web app, for practice, and for when no film arrives.
+ */
+export class JumpFinder {
+  private frames: PoseFrame[] = [];
+  private seen: number[][] | null = null;
+  private quietUntil = -Infinity;
+  private lookAt = -Infinity;
+
+  push(f: PoseFrame, seen?: number[]): (Contact & { frames: PoseFrame[]; seen?: number[][] }) | null {
+    if (this.frames.length && f.t <= this.frames[this.frames.length - 1].t) return null;
+    // A long gap means the old frames cannot be joined to the new ones.
+    if (this.frames.length && f.t - this.frames[this.frames.length - 1].t > 400) { this.frames = []; this.seen = null; }
+    this.frames.push(f);
+    if (seen) (this.seen ??= []).push(seen);
+    while (this.frames[0].t < f.t - 4000) { this.frames.shift(); this.seen?.shift(); }
+    if (f.t < this.quietUntil || f.t < this.lookAt || f.t - this.frames[0].t < 1200) return null;
+    this.lookAt = f.t + 60;
+
+    const side = sideSeen(this.seen ?? undefined), k = new Track(this.frames, side), hips = k.path('hip').map((p) => p[1]);
+    let peak = 0;
+    for (let i = 1; i < hips.length - 1; i++) { const y = middle([hips[i - 1], hips[i], hips[i + 1]]); if (k.t[i] < f.t - 550 && k.t[i] > f.t - 1100 && (!peak || y > hips[peak])) peak = i; }
+    if (!peak) return null;
+    const at = k.t[peak], standing = middle(hips.filter((_, i) => k.t[i] < at - 750 || k.t[i] > at + 900));
+    if (!(hips[peak] > standing + 0.09)) return null;
+    const c = findContact(this.frames, this.seen ?? undefined, side);
+    if (!c || c.land - c.takeoff < MIN_FLIGHT || Math.abs((c.takeoff + c.land) / 2 - at) > 260) return null;
+    if (f.t < c.land + 450) { this.lookAt = c.land + 450; return null; }
+    // A real jump starts with a dip.
+    const dip = Math.min(...this.frames.map((_, i) => (k.t[i] > c.takeoff - 800 && k.t[i] < c.takeoff - 60 ? hips[i] : Infinity)));
+    if (!(dip < standing - 0.06)) return null;
+    this.quietUntil = f.t + 700;
+    return { ...c, frames: [...this.frames], seen: this.seen ? [...this.seen] : undefined };
+  }
+
+  reset() { this.frames = []; this.seen = null; this.quietUntil = this.lookAt = -Infinity; }
+}

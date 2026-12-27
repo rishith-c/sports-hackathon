@@ -1,0 +1,29 @@
+# Sound credits
+
+## Hits (`hits/`)
+
+Every hit is cut from a real recording. The recordings were cut, moved in pitch, filtered, layered and levelled. Nothing was
+generated. Each licence was read on the sound's own page on 2026-12-27, except Kenney's (see below).
+
+| Recording | By | Licence | Used in |
+|---|---|---|---|
+| [Door, light, with latch (1)](https://freesound.org/people/HenKonen/sounds/757194/) | HenKonen | CC0 | every hit except xp |
+| [Door_HandleTurn_Take1](https://freesound.org/people/BaggoNotes/sounds/719430/) | BaggoNotes | CC0 | right, wrong, star-1 to star-3, lesson-done, streak, unlock, number, rep |
+| [Soda_Can_Drop_in_Plastic_Bin](https://freesound.org/people/WavJunction.com/sounds/553527/) | WavJunction.com | CC0 | tap, right, wrong, star-1 to star-3, lesson-done, streak, unlock, takeoff, land, xp, count |
+| [Karabiner_Click_and_screw.wav](https://freesound.org/people/Rudmer_Rotteveel/sounds/457460/) | Rudmer_Rotteveel | CC0 | xp, streak, number (see note) |
+| [Single_Ratchet-05.wav](https://freesound.org/people/CallFlan/sounds/495238/) | CallFlan | CC0 | xp, streak, number (see note) |
+| [Mini ratchet Wera Tool-check-Plus ACW](https://freesound.org/people/Sadiquecat/sounds/725319/) | Sadiquecat | CC0 | xp, streak, number (see note) |
+| Card slide, from [Casino Audio 1.1](https://kenney.nl/assets/casino-audio) | Kenney | CC0 | takeoff |
+
+Note: the small clicks came as cut files that do not say which of these three recordings each one is from, so all three are named.
+
+Kenney's page could not be opened that day. The licence is as noted when the file was first collected. Take-off uses the card slide
+in place of a shoe scuff: no free recording of one was at hand.
+
+## Voice (`voice/`)
+
+Made offline with VoiceStudio. The voice was designed by the model from a written description (male, middle-aged, moderate pitch,
+British accent). It is not a copy of a real person.
+
+**The voice model's licence is CC-BY-NC: non-commercial use only.** Replace these clips before the app is sold, carries ads, or is used
+to advertise something.

@@ -8,11 +8,12 @@
     "userInterfaceStyle": "light",
     "ios": {
       "bundleIdentifier": "com.somatic.app",
+      "appleTeamId": "6MP9LDJ552",
       "deploymentTarget": "26.0",
       "supportsTablet": false,
       "infoPlist": {
         "NSMotionUsageDescription": "Somatic reads the motion of your AirPods to measure your jumps.",
-        "NSCameraUsageDescription": "Somatic films your jumps to measure them. The film stays on your phone unless you tap to send a clip to your coach.",
+        "NSCameraUsageDescription": "Somatic watches your body with the camera to measure your jumps. A film leaves your phone only when you tap to send it to Astra.",
         "NSLocalNetworkUsageDescription": "Somatic sends a jump film to your own Mac only when you tap to ask Astra.",
         "NSAppTransportSecurity": { "NSAllowsArbitraryLoads": false, "NSAllowsLocalNetworking": true },
         "UIStatusBarStyle": "UIStatusBarStyleDarkContent",

@@ -1,6 +1,6 @@
 diff --git a/node_modules/react-native-svg/Package.swift b/node_modules/react-native-svg/Package.swift
 new file mode 100644
-index 0000000..26f4d3f
+index 0000000..e5650fc
 --- /dev/null
 +++ b/node_modules/react-native-svg/Package.swift
 @@ -0,0 +1,236 @@
@@ -233,8 +233,8 @@ index 0000000..26f4d3f
 +                "apple/ViewManagers/RNSVGUseManager.mm",
 +            ],
 +            publicHeadersPath: "apple",
-+            cSettings: [.headerSearchPath("common/cpp"), .headerSearchPath("apple/Brushes"), .headerSearchPath("apple/Elements"), .headerSearchPath("apple/Filters/MetalCI"), .headerSearchPath("apple/Filters"), .headerSearchPath("apple"), .headerSearchPath("apple/Shapes"), .headerSearchPath("apple/Text"), .headerSearchPath("apple/Utils"), .headerSearchPath("apple/ViewManagers"), .headerSearchPath("."), .define("RCT_NEW_ARCH_ENABLED", to: "1"), .define("REACT_NATIVE_MINOR_VERSION", to: "88"), .unsafeFlags(["-include", "react-native-spm-prefix.h"])],
-+            cxxSettings: [.headerSearchPath("common/cpp"), .headerSearchPath("apple/Brushes"), .headerSearchPath("apple/Elements"), .headerSearchPath("apple/Filters/MetalCI"), .headerSearchPath("apple/Filters"), .headerSearchPath("apple"), .headerSearchPath("apple/Shapes"), .headerSearchPath("apple/Text"), .headerSearchPath("apple/Utils"), .headerSearchPath("apple/ViewManagers"), .headerSearchPath("."), .define("RCT_NEW_ARCH_ENABLED", to: "1"), .define("REACT_NATIVE_MINOR_VERSION", to: "88"), .unsafeFlags(["-include", "react-native-spm-prefix.h"]), .define("DEBUG", .when(configuration: .debug)), .define("NDEBUG", .when(configuration: .release))],
++            cSettings: [.headerSearchPath("common/cpp"), .headerSearchPath("common/cpp/react/renderer/components"), .headerSearchPath("apple/Brushes"), .headerSearchPath("apple/Elements"), .headerSearchPath("apple/Filters/MetalCI"), .headerSearchPath("apple/Filters"), .headerSearchPath("apple"), .headerSearchPath("apple/Shapes"), .headerSearchPath("apple/Text"), .headerSearchPath("apple/Utils"), .headerSearchPath("apple/ViewManagers"), .headerSearchPath("."), .define("RCT_NEW_ARCH_ENABLED", to: "1"), .define("REACT_NATIVE_MINOR_VERSION", to: "88"), .unsafeFlags(["-include", "react-native-spm-prefix.h"])],
++            cxxSettings: [.headerSearchPath("common/cpp"), .headerSearchPath("common/cpp/react/renderer/components"), .headerSearchPath("apple/Brushes"), .headerSearchPath("apple/Elements"), .headerSearchPath("apple/Filters/MetalCI"), .headerSearchPath("apple/Filters"), .headerSearchPath("apple"), .headerSearchPath("apple/Shapes"), .headerSearchPath("apple/Text"), .headerSearchPath("apple/Utils"), .headerSearchPath("apple/ViewManagers"), .headerSearchPath("."), .define("RCT_NEW_ARCH_ENABLED", to: "1"), .define("REACT_NATIVE_MINOR_VERSION", to: "88"), .unsafeFlags(["-include", "react-native-spm-prefix.h"]), .define("DEBUG", .when(configuration: .debug)), .define("NDEBUG", .when(configuration: .release))],
 +            linkerSettings: [.linkedFramework("UIKit"), .linkedFramework("Foundation"), .linkedFramework("CoreGraphics")]
 +        ),
 +    ],
