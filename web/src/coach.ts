@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { CutSheets } from './sheets';
 import { isJump, METRICS, type CoachNote, type Exercise, type JumpClip, type Rep, type RepMetrics } from './contract';
 
 /** What Astra says about one try. Words only, checked on the server: no number in it is ever Astra's. */
@@ -79,13 +80,15 @@ const Refusal = z.object({ why: z.string() });
 
 const parse = (text: string): unknown => { try { return JSON.parse(text); } catch { return null; } };
 
-/** What goes with the film. Times count from its first picture. Plain ASCII, because it travels as a header. */
-export function tryHeader(film: JumpFilm, { exercise, kind, goal, teaches = '', times, numbers }: Try): string {
-  return JSON.stringify({
-    exercise, kind: kind ?? undefined, goal: goal.slice(0, 200), teaches: teaches.slice(0, 200),
-    times: Object.fromEntries(Object.entries(times).map(([k, t]) => [k, t - film.start])),
-    numbers: Object.fromEntries(METRICS.flatMap((k) => (typeof numbers[k] === 'number' ? [[k, numbers[k]]] : []))),
-  }).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+/** What goes with the pictures. Times count from the first one. */
+export const tryJob = (start: number, { exercise, kind, goal, teaches = '', times, numbers }: Try) => ({
+  exercise, kind: kind ?? undefined, goal: goal.slice(0, 200), teaches: teaches.slice(0, 200),
+  times: Object.fromEntries(Object.entries(times).map(([k, t]) => [k, t - start])),
+  numbers: Object.fromEntries(METRICS.flatMap((k) => (typeof numbers[k] === 'number' ? [[k, numbers[k]]] : []))),
+});
+/** The same as plain ASCII, because it travels as a header. */
+export function tryHeader(film: JumpFilm, one: Try): string {
+  return JSON.stringify(tryJob(film.start, one)).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
 let stop: (() => void) | null = null;
@@ -99,27 +102,40 @@ export const ask = (film: JumpFilm | null, clip: JumpClip, goal: string, on: (s:
  */
 export function askTry(film: JumpFilm | null, one: Try, on: (s: AskState) => void): () => void {
   stop?.();
+  if (!film?.blob.size || film.blob.size > MAX_FILM) {
+    const why: NoWhy = film?.blob.size ? 'too-big' : 'no-film';
+    on({ k: 'no', why, text: WHY[why][0], again: WHY[why][1] });
+    return () => {};
+  }
+  const cancel = post('/api/note', { 'content-type': 'video/mp4', 'x-try': tryHeader(film, one) }, film.blob, film.start, isJump(one.exercise), (s) => {
+    if (s.k !== 'sending' && s.k !== 'watching' && stop === cancel) stop = null;
+    on(s);
+  });
+  stop = cancel;
+  return cancel;
+}
+
+/** The same with sheets that the page has cut itself, for every browser. It cancels nothing: who asks says how many at a time. Never throws. */
+export const askSheets = (cut: CutSheets, one: Try, on: (s: AskState) => void): (() => void) =>
+  post('/api/look', { 'content-type': 'application/json' }, JSON.stringify({ job: tryJob(cut.start, one), sheets: cut.sheets }), cut.start, isJump(one.exercise), on);
+
+/** One question to our server. `start` is the time of the first picture, on the page clock. */
+function post(to: string, headers: Record<string, string>, body: Blob | string, start: number, jump: boolean, on: (s: AskState) => void): () => void {
   let over = false;
   const req = new XMLHttpRequest();
   const end = (s: AskState) => {
     if (over) return;
     over = true;
-    if (stop === cancel) stop = null;
     req.abort();
     on(s);
   };
   const no = (why: NoWhy) => end({ k: 'no', why, text: WHY[why][0], again: WHY[why][1] });
   const cancel = () => end({ k: 'cancelled' });
-  if (!film?.blob.size) { no('no-film'); return cancel; }
-  const jump = isJump(one.exercise);
-  if (film.blob.size > MAX_FILM) { no('too-big'); return cancel; }
-  stop = cancel;
 
   // XMLHttpRequest and not fetch, because only this one says when the film has been sent.
-  req.open('POST', '/api/note');
+  req.open('POST', to);
   req.timeout = WAIT_MS;
-  req.setRequestHeader('content-type', 'video/mp4');
-  req.setRequestHeader('x-try', tryHeader(film, one));
+  for (const [k, v] of Object.entries(headers)) req.setRequestHeader(k, v);
   req.upload.onprogress = (e) => { if (!over && e.loaded < e.total) on({ k: 'sending', part: e.loaded / e.total }); };
   req.upload.onload = () => { if (!over) on({ k: 'watching' }); };
   req.ontimeout = () => no('too-slow');
@@ -135,14 +151,14 @@ export function askTry(film: JumpFilm | null, one: Try, on: (s: AskState) => voi
     const body = req.status === 200 ? lines().at(-1) : parse(req.responseText), answer = Answer.safeParse(body);
     if (req.status === 200 && answer.success) {
       const { note } = answer.data;
-      return end({ k: 'answered', note: { ...note, moments: note.moments.map((m) => ({ ...m, t: m.t + film.start })) } });
+      return end({ k: 'answered', note: { ...note, moments: note.moments.map((m) => ({ ...m, t: m.t + start })) } });
     }
     const why = Refusal.safeParse(body).data?.why;
     if (why === 'bad-request') return end({ k: 'no', why: 'failed', text: `Astra could not read this film. Try the next ${jump ? 'jump' : 'one'}.`, again: false });
     no(why && why in WHY ? (why as NoWhy) : why ? 'failed' : 'no-server');
   };
   on({ k: 'sending', part: 0 });
-  req.send(film.blob);
+  req.send(body);
   return cancel;
 }
 

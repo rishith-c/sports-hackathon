@@ -1,0 +1,176 @@
+import { beforeEach, expect, it, vi } from 'vitest';
+import type { SessionState } from '../src/app';
+import { Auto, busiest, shotsOf } from '../src/auto';
+import type { AskState, AstraNote } from '../src/coach';
+import type { JumpClip } from '../src/contract';
+
+const NOTE: AstraNote = { good: 'g', fix: 'f', why: 'w', drill: 'd', cue: 'c', moments: [], clear: true };
+const clip = (over: Partial<JumpClip> = {}) => ({ exercise: 'broadjump', rep: { n: 1, start: 1000, bottom: 1500, end: 2900 }, takeoff: 1800, top: 2050, land: 2300, frames: [], ...over }) as unknown as JumpClip;
+const game = (phase: string, over = {}) => ({ phase, game: {}, reps: [], lesson: { spec: { exercise: 'broadjump', goal: 'jump further' }, teaches: 'arms' }, ...over }) as unknown as SessionState;
+const PLAYING = game('playing'), RESULT = game('result', { nothing: 'nobody' }), HOME = { phase: 'home' } as unknown as SessionState;
+
+let now = 0, sent: { on(s: AskState): void; one: any; stopped: boolean }[] = [], moved: { t: number; v: number }[] = [];
+const wait = () => new Promise((r) => setTimeout(r, 0));
+function make() {
+  sent = [];
+  moved = [];
+  const keeper = { saw: vi.fn(), body: vi.fn(), stop: vi.fn(), moved, cut: vi.fn(async (from: number) => ({ start: from, sheets: [] })) };
+  const auto = new Auto(() => {}, ((_cut: unknown, one: unknown, on: (s: AskState) => void) => { const x = { on, one, stopped: false }; sent.push(x); return () => { x.stopped = true; }; }) as any, keeper as any);
+  return { auto, keeper };
+}
+/** Calm, then a jump of 1.2 s in the middle of the picture, then calm. */
+const jumpAt = (t: number) => { for (let x = t - 3500; x <= t + 2500; x += 33) moved.push({ t: x, v: x > t - 600 && x < t + 600 ? 0.06 : 0.004 }); };
+const store = new Map<string, string>();
+vi.stubGlobal('sessionStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) });
+beforeEach(() => { store.clear(); now = 0; vi.spyOn(performance, 'now').mockImplementation(() => now); });
+
+it('sends nothing before the player said yes, and nothing after a no', async () => {
+  for (const answer of [null, false]) {
+    const { auto } = make();
+    if (answer !== null) auto.set(answer);
+    expect([auto.state.on, auto.state.asked]).toEqual([answer, answer !== null]);
+    auto.phase(PLAYING, false);
+    auto.jump(clip(), 'jump further');
+    jumpAt(6000); now = 8000;
+    auto.phase(PLAYING, false);
+    auto.phase(RESULT, false);
+    await wait();
+    expect(sent).toEqual([]);
+    expect(auto.state.k).toBe('idle');
+  }
+});
+
+it('remembers the answer in this tab, so that the next visitor is asked again', () => {
+  make().auto.set(true);
+  expect(make().auto.state).toMatchObject({ on: true, asked: true });
+  make().auto.set(false);
+  expect(make().auto.state).toMatchObject({ on: false, asked: true });
+});
+
+it('never sends a made-up try', async () => {
+  const { auto, keeper } = make();
+  auto.set(true);
+  auto.phase(PLAYING, true);
+  auto.saw({} as HTMLVideoElement, 1);
+  auto.jump(clip({ madeUp: true }), 'x');
+  auto.phase(game('playing', { madeUp: true }), false);
+  auto.phase(game('result', { madeUp: true, nothing: null }), true);
+  await wait();
+  expect([sent.length, keeper.saw.mock.calls.length, auto.once()]).toEqual([0, 0, false]);
+});
+
+it('drops what waits and stops what is on its way when it is turned off', async () => {
+  const { auto } = make();
+  auto.set(true);
+  auto.phase(PLAYING, false);
+  auto.jump(clip(), 'x'); await wait();
+  auto.jump(clip({ land: 9000 }), 'x'); await wait();
+  auto.set(false);
+  sent[0].on({ k: 'answered', note: NOTE }); await wait();
+  expect([sent.length, sent[0].stopped, auto.state.k]).toEqual([1, true, 'idle']);
+});
+
+it('drops one whose pictures are still being cut when it is turned off', async () => {
+  const { auto } = make();
+  auto.set(true);
+  auto.phase(PLAYING, false);
+  auto.jump(clip(), 'x');
+  auto.set(false);
+  await wait();
+  expect(sent).toEqual([]);
+});
+
+it('asks once for one try after a no, and stays off', async () => {
+  const { auto } = make();
+  auto.set(false);
+  auto.phase(PLAYING, false);
+  auto.jump(clip(), 'x');
+  expect(auto.once()).toBe(true); await wait();
+  sent[0].on({ k: 'answered', note: NOTE });
+  auto.jump(clip({ land: 9000 }), 'x'); await wait();
+  expect([sent.length, auto.state.on, auto.state.note]).toEqual([1, false, NOTE]);
+});
+
+it('looks at one jump at a time, the newest next, and has the fix early', async () => {
+  const { auto } = make();
+  auto.set(true);
+  auto.phase(PLAYING, false);
+  const jumps = [2300, 9000, 16000].map((land) => clip({ land }));
+  for (const j of jumps) { auto.jump(j, 'x'); await wait(); }
+  expect(sent.length).toBe(1);
+  sent[0].on({ k: 'watching', fix: 'early' });
+  expect(auto.state).toMatchObject({ k: 'fix', fix: 'early', uncounted: false });
+  sent[0].on({ k: 'answered', note: NOTE }); await wait();
+  expect(sent.length).toBe(2);
+  expect(auto.state.clip).toBe(jumps[2]);
+});
+
+it('shows Astra a jump that nobody counted, once it is over, and says so', async () => {
+  const { auto } = make();
+  auto.set(true);
+  now = 1; auto.phase(PLAYING, false);
+  jumpAt(5000);
+  now = 5100; moved.splice(0, moved.length, ...moved.filter((m) => m.t <= now));
+  auto.phase(PLAYING, false); await wait();
+  expect(sent.length).toBe(0); // still in the air
+  jumpAt(5000); moved.sort((a, b) => a.t - b.t);
+  now = 7400; auto.phase(PLAYING, false); await wait();
+  expect(sent.length).toBe(1);
+  expect(sent[0].one).toMatchObject({ exercise: 'broadjump', goal: 'jump further', times: {}, numbers: {} });
+  expect(auto.state.k).toBe('idle'); // nothing on screen while the player may only be walking
+  now = 7500; auto.phase(RESULT, false);
+  expect(auto.state).toMatchObject({ k: 'looking', uncounted: true });
+  sent[0].on({ k: 'answered', note: { ...NOTE, clear: false } });
+  expect(auto.state).toMatchObject({ k: 'note', uncounted: true, fix: null });
+});
+
+it('asks at the end about the last movement when nothing was measured', async () => {
+  const { auto } = make();
+  auto.set(true);
+  now = 1; auto.phase(PLAYING, false);
+  jumpAt(5000); now = 5700;
+  auto.phase(RESULT, false); await wait();
+  expect([sent.length, auto.state.k]).toEqual([1, 'looking']);
+  auto.phase(HOME, false);
+  auto.phase(PLAYING, false);
+  expect([sent[0].stopped, auto.state.k]).toEqual([true, 'idle']);
+});
+
+it('keeps the landing of the last jump, which ends the game', () => {
+  const { auto, keeper } = make();
+  auto.set(true);
+  now = 1; auto.phase(PLAYING, false);
+  auto.jump(clip(), 'x');
+  auto.phase(RESULT, false);
+  now = 700; auto.saw({} as HTMLVideoElement, 700);
+  now = 3000; auto.saw({} as HTMLVideoElement, 3000);
+  expect(keeper.saw).toHaveBeenCalledTimes(1);
+});
+
+it('does not take a counted jump for a missed one', async () => {
+  const { auto } = make();
+  auto.set(true);
+  now = 1; auto.phase(PLAYING, false);
+  jumpAt(5000);
+  auto.jump(clip({ land: 5400 }), 'x'); await wait();
+  now = 7600; auto.phase(PLAYING, false); await wait();
+  sent[0].on({ k: 'answered', note: NOTE }); await wait();
+  expect(sent.length).toBe(1);
+});
+
+it('finds where the most happens, and nothing in a calm picture', () => {
+  moved = [];
+  jumpAt(5000);
+  const { from, to } = busiest(moved, 0, 9000)!;
+  expect(from).toBeLessThan(4400);
+  expect(to).toBeGreaterThan(5600);
+  expect(busiest(moved.map((m) => ({ ...m, v: 0.004 })), 0, 9000)).toBeNull();
+});
+
+it('names the moments of a jump on the page clock', () => {
+  const shots = shotsOf(clip());
+  expect(shots.length).toBe(36);
+  expect(shots.find((s) => s.what === 'leaving the ground')!.t).toBeCloseTo(1800, -1);
+  expect(shots.find((s) => s.what === 'landing')!.t).toBeCloseTo(2300, -1);
+  expect(shots.at(-1)!.t).toBeLessThanOrEqual(2300 + 640);
+});
