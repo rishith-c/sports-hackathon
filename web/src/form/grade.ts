@@ -52,15 +52,21 @@ export function gradeSet(attempts: Attempt[], stats: Stat[], all: Stat[]) {
   let fix: Fix | null = null, good: string | null = null, most = 0, best = 0;
   for (const { stat, you } of rows) {
     if (you === null || !stat.points) continue;
-    const missed = attempts.filter((a) => { const v = a.values[stat.id]; return seen(v) && (v < stat.good[0] || v > stat.good[1]); }).length;
-    const measured = attempts.filter((a) => seen(a.values[stat.id])).length;
-    const lost = graded.reduce((sum, g) => { const c = g.checks.find((x) => x.stat.id === stat.id); return sum + (c && c.value !== null ? stat.points * (1 - worth(c.value, stat.good)) : 0); }, 0);
-    if (lost > most && missed) {
+    const measured = attempts.map(a => a.values[stat.id]).filter(seen);
+    const [low, high] = stat.good;
+    // A shallow attempt and a deep one can average to a perfect bend. Only cite
+    // attempts that lost points in the direction the cue actually addresses.
+    const scored = graded.filter(g => g.score !== null).map(g => g.attempt.values[stat.id]).filter(seen);
+    for (const off of [scored.filter(v => v < low), scored.filter(v => v > high)]) {
+      const lost = off.reduce((sum, v) => sum + stat.points * (1 - worth(v, stat.good)), 0);
+      if (lost <= most) continue;
       most = lost;
-      const off = attempts.map((a) => a.values[stat.id]).filter(seen).filter((v) => v < stat.good[0] || v > stat.good[1]);
-      fix = { stat, ...tipFor(stat, middle(off)), fact: `${stat.label}: ${say(middle(off), stat.unit)}${missed < measured ? ` in ${missed} of ${measured}` : ''}. Good is ${sayRange(stat)}.` };
+      const value = middle(off), below = value < low, edge = say(below ? low : high, stat.unit);
+      let shown = say(value, stat.unit);
+      if (shown === edge) shown = `${below ? 'under' : 'over'} ${edge}`;
+      fix = { stat, ...tipFor(stat, value), fact: `${stat.label}: ${shown}${off.length < measured.length ? ` in ${off.length} of ${measured.length}` : ''}. Good is ${sayRange(stat)}.` };
     }
-    if (!missed && stat.points > best) { best = stat.points; good = `${stat.label}: ${say(you, stat.unit)}, right where it should be${measured > 1 ? ' every time' : ''}.`; }
+    if (measured.every(v => v >= low && v <= high) && stat.points > best) { best = stat.points; good = `${stat.label}: ${say(you, stat.unit)}, right where it should be${measured.length > 1 ? ' every time' : ''}.`; }
   }
   const points = graded.map((g) => ({ won: g.won, seen: g.seen })), won = points.reduce((a, x) => a + x.won, 0), of = points.reduce((a, x) => a + x.seen, 0);
   return { graded: graded as Graded[], points, score: of ? Math.round((won / of) * 100) : null, rows, fix, good };

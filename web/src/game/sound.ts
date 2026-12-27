@@ -13,7 +13,7 @@ export class Sound {
   toggle() {
     this.on = !this.on;
     if (!this.ctx) this.start();
-    void this.ctx!.resume();
+    this.still(this.quiet);
     this.out.gain.setTargetAtTime(this.on ? 0.9 : 0, this.ctx!.currentTime, 0.08);
   }
 
@@ -32,6 +32,10 @@ export class Sound {
       s.connect(b).connect(a).connect(this.crowd); s.start(0, drift * 9);
     }
   }
+
+  /** Silent while the picture stands still or the tab is hidden. */
+  still(on: boolean) { this.quiet = on; if (this.ctx) void (on ? this.ctx.suspend() : this.ctx.resume()); }
+  private quiet = false;
 
   /** The crowd holds its breath as the ball leaves, then roars. */
   mood(level: number, seconds: number) { if (this.ctx) this.crowd.gain.setTargetAtTime(level, this.ctx.currentTime, seconds); }

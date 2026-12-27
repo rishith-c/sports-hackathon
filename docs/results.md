@@ -28,6 +28,43 @@ These are **not our own people**. They are openly licensed videos from Wikimedia
 - Planted feet seemed to lift by up to 8 cm, so jumps lower than 10 cm are ignored.
 - We have not checked any angle against a real protractor or a motion capture system.
 
+## The camera on the page, December 27, 2026
+
+The body tracker now runs in its own thread and always takes the newest picture (`web/src/tracker.ts`), joints are placed where the picture shows them (`fromPicture` in `web/src/pose.ts`), and the 3D body is drawn where the player is now instead of a little behind (`web/src/live.ts`).
+
+**How accurate.** 56 films of our own 3D people doing 28 motions, side on and from the front, 5,762 pictures. The true joints are known, because we made the films. They are cleaner than a real room.
+
+| | Before | Now |
+|---|---|---|
+| Elbow and knee angle, middle case | 12.8° off | 10.7° off |
+| Elbow and knee angle, worst 5 in 100 | 46° off | 41° off |
+| Joints in 3D, middle case | 12.4 cm off | 11.6 cm off |
+| Fast hands and feet on screen, picture 30 ms old | 16.2 cm off | 11.0 cm off |
+| Shaking of joints at rest on screen | 2.2 mm | 1.3 mm |
+
+**How smooth.** The real page with a film as the webcam, 1280 x 720, 30 pictures a second, on a desktop PC with an RTX 5080. The last two columns are with the page's processor time cut to a quarter, to be nearer to a laptop.
+
+| | Now | Before, slowed | Now, slowed |
+|---|---|---|---|
+| Pictures read a second | 30 | 29 | 30 |
+| Drawings a second | 144 | 99 | 142 |
+| Longest gap between two drawings (1 in 1,000) | 12 ms | 75 ms | 18 ms |
+| From filmed to tracked, middle case | 22 ms | 16 ms | 16 ms |
+
+**Real people on film.** Openly licensed videos from Wikimedia Commons, counted by the app's `MoveCounter`. The true counts were read from stills by the person who made this change.
+
+| Video | True | Counted | Body found |
+|---|---|---|---|
+| [Jumping jacks](https://commons.wikimedia.org/wiki/File:Jumping_Jacks-GcfADxQr0kI.webm), first 20 s, from the front | 20 | 20 | 600 of 600 pictures |
+| [Interval push-ups](https://commons.wikimedia.org/wiki/File:Interval_Push-ups.webm), first 26 s, side view | 3 | 3 | 780 of 780 pictures |
+
+**Misses and limits**
+
+- Upside down it still goes wrong: in cartwheels, flips, spin kicks and breakdance the body can be 50 to 100 cm off for up to half a second.
+- Depth is the weak side of one camera. A wrist is about 4 cm off in the picture and 12 to 14 cm off towards or away from the camera.
+- Google's larger model (`pose_landmarker_heavy`) was not better here: 13.1 cm and 13.7°, and slower.
+- Not measured yet: a real person in front of a webcam or an iPhone, and the speed on a Mac.
+
 ## Made-up motion, December 27, 2026
 
 Generated reps with a known answer (`web/src/practice.ts`), with about 4 mm of noise on every joint. The tests check these every time.

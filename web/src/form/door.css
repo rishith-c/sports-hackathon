@@ -1,12 +1,11 @@
-.form-doors { display: flex; gap: 10px; margin-top: 16px; }
-.so .form-door { display: flex; align-items: center; gap: 13px; flex: 1; min-width: 0; height: 66px; padding: 0 18px; border-radius: 20px; background: var(--lift); text-align: left; pointer-events: auto; transition: background .2s, transform .35s var(--spring); }
-.so .form-door:hover { background: var(--lift-more); } .so .form-door:active { transform: scale(.975); transition-duration: .09s; }
-.form-door svg { flex: none; width: 30px; height: 30px; color: var(--orange); }
-.form-door span { display: grid; min-width: 0; line-height: 1.22; }
-.form-door strong { font-size: 18px; font-weight: 640; letter-spacing: -.01em; white-space: nowrap; }
-.form-door small { overflow: hidden; color: var(--soft); font-size: 15px; white-space: nowrap; text-overflow: ellipsis; }
-@media (max-width: 1180px) { .form-door small { display: none; } }
-@media (max-height: 800px) { .so .form-door { height: 50px; border-radius: 17px; } .form-door small { display: none; } .form-doors { margin-top: 10px; } .home-ask:has(.form-doors) .home-ideas { gap: 7px; margin-top: 12px; } .so .home-ask:has(.form-doors) .home-ideas .so-quiet { height: 38px; font-size: 16px; } .home-ask:has(.form-doors) .home-goal { height: 64px; margin-top: 14px; } .so .home-ask:has(.form-doors) .home-build, .so .home-ask:has(.form-doors) .home-talk { height: 48px; } .home-ask:has(.form-doors) h1 { font-size: clamp(38px, 7.4vh, 58px); } }
+/* Bottom left, across from Sound and Camera. The world and the dock keep their places. */
+.form-doors { position: absolute; left: var(--edge); bottom: 26px; display: grid; justify-items: start; gap: 8px; }
+.so .form-door { display: flex; align-items: center; gap: 11px; height: 44px; padding: 0 18px 0 14px; border-radius: 22px; background: var(--glass-deep); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--edge-light); font-size: 16px; font-weight: 550; text-align: left; white-space: nowrap; pointer-events: auto; transition: transform .35s var(--spring), background .15s; }
+.so .form-door:hover { background: var(--solid); } .so .form-door:active { transform: scale(.965); transition-duration: .09s; }
+.form-door svg { flex: none; width: 23px; height: 23px; }
+.form-door strong { font: inherit; } .form-door small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 1180px) { .form-doors { top: 104px; bottom: auto; } }
+@media (max-width: 700px) { .form-doors { display: flex; } .so .form-door { font-size: 15px; } }
 /* Both pages are one app: the change between them is a short fade. */
 @view-transition { navigation: auto; }
 .to-form body { opacity: 0; transition: opacity .18s; }

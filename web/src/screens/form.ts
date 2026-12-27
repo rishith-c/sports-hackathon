@@ -1,3 +1,4 @@
+import { playlistButton } from '../playlist';
 import { EXERCISES } from '../contract';
 import type { CourtView, FormActions, FormState, Inset, SkillInfo } from '../form/types';
 import { streakOn, todayOn } from '../learn';
@@ -20,7 +21,7 @@ function masthead(s: FormState) {
   if (s.phase === 'home') {
     brand.href = new URL(location.pathname.endsWith('/screens/preview.html') ? '../../' : './',document.baseURI).href;
     brand.setAttribute('aria-label','Somatic home');
-    header.append(brand,...progressButton(s));
+    header.append(brand, playlistButton(), ...progressButton(s));
     return header;
   }
   const streak = el('span', 'counter', String(streakOn(s.progress, new Date()).days));
@@ -29,7 +30,7 @@ function masthead(s: FormState) {
   streak.prepend(icon('fire'));
   const xp = el('span','counter', s.progress.xp + ' XP');
   xp.prepend(icon('bolt'));
-  header.append(brand, streak, xp);
+  header.append(brand, playlistButton(), streak, xp);
   return header;
 }
 
@@ -48,9 +49,11 @@ function picker(s: Home, actions: FormActions) {
   input.setAttribute('aria-label','Search movements');
   field.append(icon('search'),input);
   const list = el('div','options');
+  let grading = false;
   function pick(skill: SkillInfo) {
     dialog.close();
     if (s.skill.id !== skill.id) actions.pick(skill.id);
+    if (grading) actions.check();
   }
   function filter() {
     const matches = matchingSkills(s.skills, input.value);
@@ -76,6 +79,19 @@ function picker(s: Home, actions: FormActions) {
   };
   function browse(query = '') {
     input.value = query; filter(); dialog.showModal(); input.focus(); input.select();
+  }
+  const query = new URLSearchParams(location.search);
+  if (query.has('check') && !query.has('skill') && !query.has('players')) {
+    query.delete('check');
+    history.replaceState(history.state, '', location.pathname + (query.size ? '?' + query : '') + location.hash);
+    queueMicrotask(() => {
+      if (!dialog.isConnected) return;
+      grading = true;
+      const title = top.querySelector('h2')!;
+      title.textContent = 'Choose a movement to grade';
+      dialog.addEventListener('close', () => { grading = false; title.textContent = 'Choose a movement'; }, { once: true });
+      browse();
+    });
   }
   const change = button(s.skill.name, () => browse(),'choose');
   change.setAttribute('aria-haspopup','dialog');

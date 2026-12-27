@@ -1,5 +1,5 @@
 // Works out the gym's light and saves it: node scripts/gym.mjs, or only what the studio's metal mirrors: node scripts/gym.mjs studio, with the dev server running. Needs Chrome and cjpeg (brew install jpeg-turbo).
-// Run it again after a change to arena.glb, gym-light.ts, gym-parts.ts, gym-mirror.ts or gym-bake.ts.
+// Run it again after a change to gym-source.glb, gym-light.ts, gym-parts.ts, gym-mirror.ts or gym-bake.ts.
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';

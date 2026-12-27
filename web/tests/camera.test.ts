@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { Failures, FrameClock, FrameRate, browser, cameraHelp, cameraName, judge, nextCamera, pickCamera } from '../src/camera';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Camera, Failures, FrameClock, FrameRate, browser, cameraHelp, cameraName, judge, nextCamera, pickCamera } from '../src/camera';
 
 const phone = { id: 'p', label: 'Rishith’s iPhone 17 Camera' }, desk = { id: 'd', label: 'Rishith’s iPhone 17 Desk View Camera' };
 const mac = { id: 'm', label: 'MacBook Pro Camera' }, usb = { id: 'u', label: 'OBS Virtual Camera' };
@@ -107,5 +107,94 @@ describe('frame rate', () => {
     expect(r.get()).toBeNull();
     for (let i = 1; i <= 45; i++) r.add((i * 1000) / 30, 1 + i * 2);
     expect(r.get()).toEqual({ arriving: 60, read: 30 });
+  });
+});
+
+describe('one camera per recording', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+  function setup(devices = [mac]) {
+    vi.useFakeTimers();
+    const request = vi.fn(), list = vi.fn(async () => devices.map(c => ({ deviceId: c.id, label: c.label, kind: 'videoinput' })));
+    const bus = Object.assign(new EventTarget(), { getUserMedia: request, enumerateDevices: list });
+    const permission = Object.assign(new EventTarget(), { state: 'granted' });
+    vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }));
+    vi.stubGlobal('navigator', { mediaDevices: bus, permissions: { query: async () => permission }, userAgent: 'Safari' });
+    vi.stubGlobal('window', globalThis);
+    vi.stubGlobal('requestAnimationFrame', vi.fn());
+    const video = { play: async () => {}, srcObject: null, requestVideoFrameCallback: vi.fn(() => 15), cancelVideoFrameCallback: vi.fn() };
+    const cam = new Camera(video as unknown as HTMLVideoElement, vi.fn(), vi.fn());
+    function stream(c: typeof mac) {
+      const track = Object.assign(new EventTarget(), { label: c.label, getSettings: () => ({ deviceId: c.id }), stop: vi.fn(), readyState: 'live' });
+      return { stream: { getVideoTracks: () => [track], getTracks: () => [track], active: true } as unknown as MediaStream, track };
+    }
+    return { cam, stream, bus, request, list, video };
+  }
+  it('asks on the gesture before enumeration and keeps the approved stream', async () => {
+    const { cam, stream, request, list } = setup(), first = stream(mac);
+    request.mockResolvedValue(first.stream);
+    const opened = cam.start(undefined, true);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(list).not.toHaveBeenCalled();
+    await opened;
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(cam.stream).toBe(first.stream);
+    cam.stop();
+  });
+
+  it('leaves permission denial to a deliberate retry, with no second prompt', async () => {
+    const { cam, stream, request } = setup(), next = stream(mac);
+    request.mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError')).mockResolvedValue(next.stream);
+    await cam.start(undefined, true);
+    expect(cam.state.phase).toBe('blocked');
+    expect(request).toHaveBeenCalledTimes(1);
+    await cam.start(undefined, true);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(cam.stream).toBe(next.stream);
+    cam.stop();
+  });
+
+  it('keeps the permission stream and drops listeners and pending callbacks on stop', async () => {
+    const { cam, stream, bus, request, list, video } = setup(), first = stream(mac);
+    await cam.start(first.stream);
+    expect(request).not.toHaveBeenCalled();
+    expect(cam.stream).toBe(first.stream);
+    expect(video.srcObject).toBe(first.stream);
+    cam.stop(); cam.stop();
+    expect(first.track.stop).toHaveBeenCalledTimes(1);
+    expect(video.cancelVideoFrameCallback).toHaveBeenCalledWith(15);
+    bus.dispatchEvent(new Event('devicechange'));
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('opens only the preferred phone and releases the original stream', async () => {
+    const { cam, stream, request } = setup([mac, phone]), first = stream(mac), next = stream(phone);
+    request.mockResolvedValue(next.stream);
+    await cam.start(first.stream);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ video: expect.objectContaining({ deviceId: { exact: phone.id } }) }));
+    expect(cam.stream).toBe(next.stream);
+    expect(first.track.stop).toHaveBeenCalledTimes(1);
+    cam.stop();
+    expect(next.track.stop).toHaveBeenCalledTimes(1);
+  });
+  it('keeps the permission stream available when the selected phone fails', async () => {
+    const { cam, stream, request } = setup([mac, phone]), first = stream(mac);
+    request.mockRejectedValue(new DOMException('Unavailable', 'NotReadableError'));
+    await cam.start(first.stream);
+    expect(cam.stream).toBe(first.stream);
+    expect(cam.state.current).toEqual(mac);
+    expect(first.track.stop).not.toHaveBeenCalled();
+    cam.stop();
+  });
+  it('rejects a device list arriving after stop without restarting the video', async () => {
+    const { cam, stream, video } = setup(), first = stream(mac);
+    const opened = cam.start(first.stream);
+    cam.stop();
+    await opened;
+    expect(first.track.stop).toHaveBeenCalledTimes(1);
+    expect(video.requestVideoFrameCallback).not.toHaveBeenCalled();
+    expect(cam.state.phase).toBe('off');
+    expect(cam.state.cameras).toEqual([]);
   });
 });

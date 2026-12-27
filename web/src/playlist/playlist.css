@@ -1,0 +1,105 @@
+/* The app can have several triggers. Playback stays with one player. */
+.playlist-trigger[data-playing]::after {
+  content: ''; display: inline-block; width: 3px; height: 14px; margin-inline: 5px;
+  border-radius: 3px; background: currentColor; box-shadow: -5px 0 0 -.7px, 5px 0 0 -.7px;
+}
+dialog.so.playlist {
+  color-scheme: light; box-sizing: border-box; position: fixed; inset: 0;
+  width: min(480px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 28px);
+  padding: 0; margin: auto; border: 1px solid var(--hair); border-radius: var(--r-l);
+  background: var(--solid); color: var(--text); overflow: auto; overscroll-behavior: contain;
+  box-shadow: 0 24px 90px -12px rgb(var(--shade) / .24); pointer-events: auto;
+}
+:root[data-look=dark] .playlist { color-scheme: dark; }
+.playlist::backdrop { background: rgb(var(--shade) / .32); }
+.playlist[open] { animation: pl-in .2s var(--out); }
+@keyframes pl-in { from { opacity: 0; transform: translateY(8px) scale(.99); } }
+.playlist .pl-inside { display: flex; flex-direction: column; padding: 20px 24px; gap: 16px; }
+.playlist .pl-top, .playlist .pl-head, .playlist .pl-controls, .playlist .pl-volume,
+.playlist .pl-time, .playlist .pl-deck, .playlist li { display: flex; align-items: center; gap: 12px; }
+.playlist .pl-top, .playlist .pl-head { justify-content: space-between; }
+.playlist h2, .playlist h3 { font-weight: 580; line-height: 1.2; text-align: left; }
+.playlist h2 { font-size: 23px; letter-spacing: -.03em; }
+.playlist h3 { font-size: 17px; }
+.playlist button {
+  display: inline-flex; flex: none; justify-content: center; align-items: center;
+  width: 40px; height: 40px; border: 0; padding: 0; border-radius: 50%;
+  background: transparent; color: inherit; cursor: pointer; transition: background .16s, transform .16s;
+}
+.playlist button:enabled:hover, .playlist button[aria-pressed=true], .playlist .pl-top button { background: var(--lift); }
+.playlist button:enabled:active { transform: scale(.94); }
+.playlist button:disabled { opacity: .3; }
+.playlist button:focus-visible, .playlist input:focus-visible { outline-offset: 1px; }
+.playlist svg { display: block; flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.playlist .pl-deck { min-width: 0; gap: 18px; margin: 4px 0; }
+.playlist .pl-disc {
+  width: 76px; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; flex: none;
+  color: #141414; background: radial-gradient(circle, #e6e4dd 0 33%, transparent 34%),
+    conic-gradient(from 10deg, #fff0, #fff3, #fff0 26% 49%, #fff3 63%, #fff0 76%),
+    repeating-radial-gradient(circle, #242424 0 1px, #141414 1px 3px);
+}
+.playlist .pl-disc svg { width: 23%; height: 23%; }
+.playlist .pl-info { display: grid; gap: 5px; min-width: 0; }
+.playlist .pl-info span { font-size: 14px; color: var(--soft); }
+.playlist .pl-info h3 { font-size: 21px; letter-spacing: -.022em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.playlist .pl-time { color: var(--soft); font-size: 14px; gap: 10px; }
+.playlist input[type=range] { margin: 0; flex: 1; width: 100%; min-width: 0; height: 26px; accent-color: var(--text); cursor: pointer; }
+.playlist .pl-controls { justify-content: center; gap: clamp(6px, 3vw, 18px); padding: 10px 0 4px; }
+.playlist .pl-controls button { color: var(--soft); }
+.playlist .pl-controls button[aria-pressed=true] { color: var(--text); }
+.playlist .pl-controls :is([data-icon=next], [data-icon=prev], [data-icon=play]) { fill: currentColor; stroke-width: 2; }
+.playlist :is([data-icon=next], [data-icon=prev]) { color: var(--text); width: 24px; height: 24px; }
+.playlist .pl-controls .pl-play { width: 56px; height: 56px; color: var(--on-text); background: var(--text); }
+.playlist .pl-controls .pl-play:enabled:hover { background: var(--strong); }
+.playlist .pl-play svg { width: 26px; height: 26px; }
+.playlist [data-icon=pause] { stroke-width: 4; }
+.playlist .pl-volume { color: var(--soft); gap: 4px; width: min(206px, 80%); margin: 2px auto -4px; padding-right: 14px; }
+.playlist .pl-volume svg { width: 18px; }
+.playlist .pl-head { padding-top: 12px; border-top: 1px solid var(--hair); }
+.playlist .pl-add { gap: 5px; background: var(--lift); border-radius: 24px; width: auto; font-weight: 550; font-size: 15px; padding: 0 15px 0 10px; }
+.playlist .pl-add:enabled:hover, .playlist .pl-top button:enabled:hover { background: var(--lift-more); }
+.playlist ol { list-style: none; max-height: clamp(126px, 30dvh, 320px); overflow: auto; overscroll-behavior: contain; margin: -10px -8px 0; padding: 4px; }
+.playlist li { gap: 0; padding: 3px; border-radius: 13px; color: var(--soft); }
+.playlist li[aria-current] { color: var(--text); background: var(--lift); }
+.playlist li button { width: 36px; height: 36px; }
+.playlist li svg { width: 17px; height: 17px; }
+.playlist .pl-name { flex: 1; justify-content: start; min-width: 0; height: 42px; padding-right: 10px; gap: 8px; font-size: 15px; border-radius: 10px; text-align: left; }
+.playlist .pl-name span:first-child { min-width: 28px; text-align: center; font-size: 13px; color: var(--faint); }
+.playlist .pl-name span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.playlist li[aria-current] .pl-name { font-weight: 600; }
+.playlist .pl-message, .playlist .pl-privacy { font-size: 14px; line-height: 1.4; text-align: center; }
+.playlist .pl-message:empty { display: none; }
+.playlist .pl-privacy { color: var(--soft); }
+.playlist[data-empty] .pl-head, .playlist[data-empty] .pl-deck { flex-direction: column; border: 0; padding: 0; }
+.playlist[data-empty] .pl-head { margin-top: -12px; gap: 22px; }
+.playlist[data-empty] .pl-info h3 { text-align: center; font-size: 24px; text-wrap: balance; }
+.playlist[data-empty] .pl-info span { display: none; }
+.playlist[data-empty] .pl-head h3 { font-size: 16px; color: var(--soft); font-weight: 400; text-align: center; }
+.playlist[data-empty] .pl-disc { margin-top: 12px; width: 118px; filter: drop-shadow(0 9px 10px rgb(0 0 0 / .13)); }
+.playlist[data-empty] .pl-add { background: var(--text); color: var(--on-text); font-size: 17px; padding: 0 24px 0 18px; height: 48px; }
+.playlist[data-empty] .pl-add:hover { opacity: .84; }
+@media (max-width: 420px), (max-height: 620px) {
+  .playlist .pl-inside { padding: 16px; gap: 12px; }
+  .playlist h2 { font-size: 21px; }
+  .playlist .pl-deck { gap: 12px; }
+  .playlist .pl-disc { width: 60px; }
+  .playlist .pl-info h3 { font-size: 18px; }
+  .playlist .pl-controls { padding: 3px 0; gap: 4px; }
+  .playlist .pl-controls .pl-play { width: 50px; height: 50px; }
+}
+
+.so .playlist-trigger {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  height: 44px; gap: 9px; padding: 0 14px; border: 0; border-radius: 24px;
+  font: 550 17px/1 var(--font, system-ui); color: var(--strong); background: transparent;
+  cursor: pointer; pointer-events: auto;
+}
+.so .playlist-trigger svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linejoin: round; }
+.so .playlist-trigger:hover { background: var(--lift); color: var(--text); }
+.so .playlist-trigger:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.sf-header .playlist-trigger { width: 40px; height: 40px; padding: 0; color: inherit; }
+.sf-header .playlist-trigger span, .playlist-trigger[data-playing] svg { display: none; }
+@media (max-width: 1280px) {
+  .bar .playlist-trigger span { display: none; }
+  .bar .playlist-trigger { padding: 0; width: 42px; }
+}

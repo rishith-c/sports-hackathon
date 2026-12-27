@@ -36,7 +36,8 @@
   .so button[aria-pressed=true] { background: var(--text) !important; color: #17150f !important; }
   .so #play { min-width: 96px; height: 52px; border-radius: 26px; background: var(--orange); color: var(--on-orange); font-size: 18px; font-weight: 650; transition: background .2s, transform .16s var(--out); }
   @media (hover: hover) and (pointer: fine) { .so .seg button:hover, .so #sound:hover { color: var(--text); background: var(--lift); } .so #play:hover { background: #ff8c3d; } }
-  .so .note { margin-left: auto; max-width: 34ch; text-align: right; font-size: 14px; line-height: 1.35; color: #b9b5ad; }
+  .nums small { display: block; font-size: 14px; }
+  .so .note { flex: 1 1 32ch; margin-left: auto; text-wrap: balance; text-align: right; font-size: 14px; line-height: 1.35; color: #b9b5ad; }
   @media (max-width: 1320px) { .so .note { margin: 0; text-align: left; flex-basis: 100%; max-width: none; } }
   @media (max-height: 800px) and (min-width: 721px) { .so .nums { grid-template-columns: auto auto; gap: 20px 30px; } .nums b { font-size: clamp(32px, 3.2vw, 44px); } }
   @media (max-width: 720px) {
@@ -51,18 +52,25 @@
   /* Small phones: the player needs the room more than the line about him. */
   @media (max-width: 720px) and (max-height: 740px) { .so h1 + p { display: none; } }
   @media (max-width: 380px) { .so #cam button { padding: 0 7px; } }
+  #wait { position: fixed; z-index: 3; inset: 0; display: grid; place-content: center; padding: 24px; text-align: center; font-size: 22px; }
+  #view.on ~ #wait { display: none; } body:not(:has(#view.on)) :is(header, .nums, footer) { visibility: hidden; }
   @media (prefers-reduced-motion: reduce) { #view { transition: none; } }
 </style>
 </head>
 <body class="so">
 <div id="view"></div>
+<p id="wait" role="status">Loading the court</p>
+<script>
+  const fail = () => { if (!document.querySelector('#view.on')) document.getElementById('wait').textContent = 'The 3D picture could not start. Reload the page, or open it in Chrome.'; };
+  addEventListener('error', fail, true); addEventListener('unhandledrejection', fail);
+</script>
 <header>
   <div><h1 id="name"></h1><p id="about"></p></div>
   <div class="seg" id="who" role="group" aria-label="Player"><button data-v="klay">Klay Thompson</button><button data-v="ray">Ray Allen</button></div>
 </header>
 <div class="nums">
   <div><b id="clock"></b><span>since the dip</span></div><div><b id="knee"></b><span>knee</span></div>
-  <div><b id="elbow"></b><span>elbow</span></div><div><b id="air"></b><span>off the floor</span></div>
+  <div><b id="elbow"></b><span>elbow<small>estimate</small></span></div><div><b id="air"></b><span>off the floor<small>estimate</small></span></div>
 </div>
 <footer class="so-glass">
   <div class="bar" id="bar"><input id="time" type="range" step="0.001" aria-label="Time in the shot"></div>
@@ -71,7 +79,7 @@
     <div class="seg" id="speed" role="group" aria-label="Speed"><button data-v="slow">Slow motion</button><button data-v="real">Real speed</button></div>
     <div class="seg" id="cam" role="group" aria-label="Camera"><button data-v="auto">Broadcast</button><button data-v="side">Side</button><button data-v="front">Front</button><button data-v="back">Behind</button><button data-v="rim">Rim</button></div>
     <button id="sound" aria-pressed="false">Sound</button>
-    <p class="note">Timing read from game video, angles from published studies. Some angles are estimates.</p>
+    <p class="note">Timing from video. Knee dip and arm angle fit a study of ten pros. Elbow and jump are estimates. Not made with the players.</p>
   </div>
 </footer>
 <script type="module" src="/src/game/arena.ts"></script>

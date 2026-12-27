@@ -1,3 +1,4 @@
+import { playlistButton } from '../playlist';
 import { type Progress, streakOn } from '../learn';
 import './tokens.css';
 import './bar.css';
@@ -45,7 +46,7 @@ export function topBar(host: HTMLElement, on: { go(to: Page): void }) {
   const nav = el('nav', 'bar-tabs', ...tabs.values()); nav.setAttribute('aria-label', 'Pages');
   const air = press('bar-air', () => on.go('pods')); air.innerHTML = BUD;
   const days = el('span'), xp = el('span'), stats = press('bar-stats', () => on.go('progress'), days, xp);
-  const view = el('header', 'so bar', name, nav, el('div', 'bar-right', air, stats));
+  const view = el('header', 'so bar', name, nav, el('div', 'bar-right', playlistButton(), air, stats));
   view.hidden = true;
   host.append(view);
 

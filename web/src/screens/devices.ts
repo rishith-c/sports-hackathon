@@ -71,9 +71,10 @@ export function devices(panel: HTMLElement, a: FormActions) {
     if (pod) {
       const release = s.skill.id === 'shot' || s.skill.id === 'throw';
       const which = s.skill.id === 'throw' ? 'throwing' : 'shooting';
-      const handLabel = release ? 'In ' + which + ' hand' : 'In hand';
+      const dribble = s.skill.group === 'Handles';
+      const handLabel = dribble ? 'On dribbling wrist' : release ? 'In ' + which + ' hand' : 'In hand';
       if (hand.text !== handLabel) hand.text = handLabel;
-      hand.disabled = !release;
+      hand.disabled = !(release || dribble);
       if (wear.value !== (pod.place ?? '')) wear.value = pod.place ?? '';
       const connected = pod.status === 'streaming' && !!pod.place;
       status.classList.toggle('sf-connected',connected);
@@ -81,7 +82,8 @@ export function devices(panel: HTMLElement, a: FormActions) {
         pod.status === 'no-airpods' ? 'No readings yet. Check your AirPods.' : 'Start the AirPods app on this Mac';
       if (status.textContent !== description) status.textContent = description;
       const tip = pod.place === 'hand'
-        ? release ? 'Hold one AirPod in your ' + which + ' hand, stem along your palm. Keep the other in its case.'
+        ? dribble ? 'Secure one AirPod at your dribbling wrist. Keep the other in its case. Only that wrist is measured.'
+          : release ? 'Hold one AirPod in your ' + which + ' hand, stem along your palm. Keep the other in its case.'
           : 'Switch to “In my ears” for this movement.'
         : 'Wear both AirPods to measure head tilt' + (s.skill.group === 'Jumps' ? ' and landing impact.' : '.');
       if (placement.textContent !== tip) placement.textContent = tip;

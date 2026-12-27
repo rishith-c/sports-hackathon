@@ -37,7 +37,8 @@ function stand(knee: number, back: number, wide: number, lean: number, more: Par
   const off = Math.hypot(wide * z.S - z.hip, back);
   return { hips: [0, z.ankle + legHeight(z, knee, off), -back], up: leaning(lean), legs: both((s) => foot(z, s * wide * z.S, 0, s * out)), ...more };
 }
-const breathe = (t: number) => Math.sin(t * 1.6) * 0.006;
+// Two breaths in each six-second hold. Position and velocity match at the loop.
+const breathe = (t: number) => Math.sin(t * Math.PI * 2 / 3) * 0.005;
 
 // On the floor. The body lies along z: face down the head points to +z, face up the feet do.
 const LONG = z.trunk + z.thigh + z.shin;
@@ -116,10 +117,13 @@ function leap(o: { deep: number; vy: number; vz: number; tilt: number; land: { k
   const lean = curve([0, 3], [0.3, 4], [DIP, 40], [OFF, 4 + o.tilt * 0.55], [OFF + T * 0.5, o.vz ? 14 : 0], [land, o.land.lean], [low, o.land.lean + 6], [up, 3]), back = curve([0, 0], [0.3, 0], [DIP, -0.23], [OFF, off[2]]), over = curve([land, -o.land.feet], [low, -0.2], [up, 0]);
   const raise = curve([0, 8], [0.3, 24], [0.82, -64], [0.98, -48], [OFF, 128], [OFF + T * 0.45, 168], [land, o.vz ? 66 : 96], [low + 0.05, 42], [up, 8]), elbow = curve([0, 164], [0.82, 168], [1.06, 138], [OFF, 158], [OFF + T * 0.45, 170], [land, 156], [low, 138], [up, 164]), heel = curve([0, 0], [DIP, 2], [1.08, 16], [OFF, lift]);
   const heel2 = curve([land, o.vz ? -9 : 26], [land + 0.09, 0], [up, 0]);
+  // The eyes lead the swing and settle before the feet touch. Easing the neck
+  // avoids a single-frame snap at take-off or landing during slow replays.
+  const gaze = curve([0, 0], [DIP, -0.06], [OFF, 0.13], [land - 0.12, 0.04], [low, -0.1], [up, 0]);
   return {
     long: up + 0.4,
     pose: (t) => {
-      const u = leaning(lean(t)), arms = both((s) => reach(z, s, u, [1, 0, 0], { raise: Math.abs(raise(t)), out: raise(t) > 0 ? 6 : 176, elbow: elbow(t), fold: raise(t) > 0 ? add(AHEAD, UP, raise(t) / 90) : unit([0, -0.9, 0.5]) })), shape = (hips: V, legs: [Leg, Leg]) => body(t, { hips, up: u, legs, arms, face: unit([0, t > 1 && t < land ? 0.15 : 0, 1]), shrug: Math.max(0, raise(t)) / 170 });
+      const u = leaning(lean(t)), arms = both((s) => reach(z, s, u, [1, 0, 0], { raise: Math.abs(raise(t)), out: raise(t) > 0 ? 6 : 176, elbow: elbow(t), fold: raise(t) > 0 ? add(AHEAD, UP, raise(t) / 90) : unit([0, -0.9, 0.5]) })), shape = (hips: V, legs: [Leg, Leg]) => body(t, { hips, up: u, legs, arms, face: unit([0, gaze(t), 1]), shrug: Math.max(0, raise(t)) / 170 });
       if (t <= OFF) {
         const legs = both((s) => foot(z, s * 0.12, 0, s * 5, heel(t))), a = legs[0].ankle, dz = back(t) - a[2];
         return shape(t < OFF ? [0, a[1] + legHeight(z, knee(t), Math.min(0.8, Math.hypot(dz, 0.12 - z.hip))), back(t)] : off, legs);
@@ -161,9 +165,14 @@ const throwing: Demo = {
   },
   ball: (t) => {
     if (t > 2.35) return null;
-    const f = throwing.pose(Math.min(t, 1.03)).joints, at = (i: number): V => [f[i * 3], f[i * 3 + 1], f[i * 3 + 2]], held = add(mix(at(16), mix(at(18), at(20), 0.5), 0.95), at(20), 0), hand = mix(at(16), held, 1);
-    if (t <= 1.03) return { at: add(hand, unit(add(AHEAD, UP, 0.6)), 0.03), size: 0.33 };
-    const d = t - 1.03; return { at: add(hand, [0, 2.2 * d - 4.9 * d * d, 13 * d]), size: 0.33 };
+    const f = throwing.pose(Math.min(t, 1.03)).joints;
+    const joint = (i: number): V => [f[i * 3], f[i * 3 + 1], f[i * 3 + 2]];
+    const fingers = mix(joint(16), mix(joint(18), joint(20), 0.5), 0.95);
+    const release = add(fingers, unit(add(AHEAD, UP, 0.6)), 0.03);
+    // Stay at the same point in the palm across the release, then free flight.
+    const d = Math.max(0, t - 1.03);
+    const at = add(release, [0, 2.2 * d - G * d * d / 2, 13 * d]);
+    return at[1] < BALL * 0.33 ? null : { at, size: 0.33 };
   },
 };
 function mul3(a: V, k: number): V { return [a[0] * k, a[1] * k, a[2] * k]; }
@@ -189,6 +198,7 @@ export const DRILL_IDS = Object.keys(DRILLS);
 
 function drill(d: Drill): Demo {
   const long = d.beat * d.beats.length, low = BALL + 0.003;
+  const switches = d.beats.some(x => x.from !== x.to);
   /** The dribble at this time, how far it is, and where the ball was taken before it. */
   const now = (t: number) => { const u = (((t % long) + long) % long) / d.beat, i = Math.floor(u) % d.beats.length; return { b: d.beats[i], before: d.beats[(i + d.beats.length - 1) % d.beats.length], u: u - Math.floor(u) }; };
   const ball = (t: number): V => {
@@ -200,8 +210,12 @@ function drill(d: Drill): Demo {
       return [0, 1, 2].map((k) => w * w * before.take[k] + 2 * w * e * ctrl[k] + e * e * b.go[k]) as V;
     }
     const v = (u - HELD) / (1 - HELD), half = v < 0.46, w = half ? v / 0.46 : (v - 0.46) / 0.54, hit: V = [b.floor[0], low, b.floor[1]];
-    // Pushed down it is quick from the start. Coming back it slows down until the hand takes it.
-    return half ? [lerp(b.go[0], hit[0], w), lerp(b.go[1], low, 0.82 * w + 0.18 * w * w), lerp(b.go[2], hit[2], w)] : [lerp(hit[0], b.take[0], w), lerp(low, b.take[1], 1.42 * w - 0.42 * w * w), lerp(hit[2], b.take[2], w)];
+    // Between the palm and floor the horizontal velocity is constant.
+    // Solve y'' = -g with both end points fixed, including on a quicker beat.
+    const at = half ? mix(b.go, hit, w) : mix(hit, b.take, w);
+    const duration = d.beat * (1 - HELD) * (half ? 0.46 : 0.54);
+    at[1] += 0.5 * G * duration ** 2 * w * (1 - w);
+    return at;
   };
   const hold = (t: number): [number, number] => {
     const { b, u } = now(t), press = u < HELD ? 1 - soft((u - HELD * 0.75) / (HELD * 0.25)) : 0, take = u > 0.9 ? soft((u - 0.9) / 0.1) : 0;
@@ -222,9 +236,15 @@ function drill(d: Drill): Demo {
   return {
     long, ball: (t) => ({ at: ball(t), size: 1 }), hold,
     pose: (t) => {
-      const { b, u } = now(t), beat = Math.sin(((u + 0.1) % 1) * 2 * Math.PI), sway = d.beats.some((x) => x.from !== x.to) ? 0.05 * ((b.from === 'left' ? 1 : -1) * (1 - soft(u)) + (b.to === 'left' ? 1 : -1) * soft(u)) : -0.02;
+      const { b, u } = now(t), beat = Math.sin(((u + 0.1) % 1) * 2 * Math.PI), sway = switches ? 0.05 * ((b.from === 'left' ? 1 : -1) * (1 - soft(u)) + (b.to === 'left' ? 1 : -1) * soft(u)) : -0.02;
       const mid: V2 = [(d.feet[0][0] + d.feet[1][0]) / 2, (d.feet[0][1] + d.feet[1][1]) / 2], hips: V = [mid[0] + sway, z.ankle + legHeight(z, d.knee + 2.5 * beat, Math.hypot((d.feet[0][0] - d.feet[1][0]) / 2 - z.hip, (d.feet[0][1] - d.feet[1][1]) / 2, 0.14)), mid[1] - 0.14];
-      const up = unit(add(leaning(d.lean), [1, 0, 0], sway * 0.6)), twist = d.beats.some((x) => x.from !== x.to) ? sway * 160 : 6;
+      // Transfer weight through the knees first. The chest follows the hips
+      // with a small delay, while the off hand stays up to protect the ball.
+      const follow = now(t - 0.055);
+      const trailing = (follow.b.from === 'left' ? 1 : -1) * (1 - soft(follow.u))
+        + (follow.b.to === 'left' ? 1 : -1) * soft(follow.u);
+      const up = unit(add(leaning(d.lean - 1.3 * beat), [1, 0, 0], sway * 0.6));
+      const twist = switches ? trailing * 8 : 6 + 2 * beat;
       return body(t, { hips, up, chestLeft: turned(-twist), legs: [foot(z, d.feet[0][0], d.feet[0][1], 16), foot(z, d.feet[1][0], d.feet[1][1], -16)], face: unit([0, -0.06, 1]), arms: [hand('left', t), hand('right', t)] });
     },
   };
@@ -270,8 +290,15 @@ export const DEMOS: Record<string, Demo> = {
   shoulderpress: rep(0.4, 1.0, 0.25, 1.1, (u) => ({ ...stand(170, 0.0, 0.16, 1), shrug: lerp(0.1, 1, u), arms: both((s) => reach(z, s, leaning(1), [1, 0, 0], { raise: lerp(52, 166, u), out: lerp(72, 82, u), elbow: lerp(58, 170, u), fold: UP, palm: AHEAD })) }), { props: ['dumbbells'] }),
   lateralraise: rep(0.4, 1.0, 0.25, 1.2, (u) => ({ ...stand(170, 0.0, 0.14, 2), shrug: 0.2 * u, arms: both((s) => reach(z, s, leaning(2), [1, 0, 0], { raise: lerp(8, 89, u), out: 84, elbow: 164, fold: AHEAD, palm: DOWN })) }), { props: ['dumbbells'] }),
   jumpingjack: { long: 1.1, pose: (t) => {
-    const u = (1 - Math.cos((t / 1.1) * 2 * Math.PI)) / 2, air = Math.max(0, Math.sin((t / 1.1) * 4 * Math.PI)) * 0.07, wide = lerp(0.1, 0.44, u), knee = 164 - 8 * Math.cos((t / 1.1) * 4 * Math.PI);
-    return body(t, { hips: [0, z.ankle + air + legHeight(z, knee, Math.abs(wide - z.hip)), -0.01], up: leaning(3), shrug: u, legs: both((s) => foot(z, s * wide, 0, s * lerp(4, 22, u), 10 + air * 320, air)), arms: both((s) => reach(z, s, leaning(3), [1, 0, 0], { raise: lerp(12, 164, u), out: 86, elbow: 162, fold: UP, palm: [0, 0, 1] })) });
+    // Feet only move apart or together while airborne. Load the knees
+    // during contact, then spring into the next jump.
+    const half = 0.55, flight = 0.255, local = t % half;
+    const inAir = Math.min(1, local / flight), bend = Math.max(0, (local - flight) / (half - flight));
+    const air = 0.5 * G * flight ** 2 * inAir * (1 - inAir);
+    const apart = t < half ? soft(inAir) : 1 - soft(inAir);
+    const u = (1 - Math.cos((t / 1.1) * 2 * Math.PI)) / 2;
+    const wide = lerp(0.1, 0.44, apart), knee = 169 - 18 * Math.sin(bend * Math.PI) ** 2;
+    return body(t, { hips: [0, z.ankle + air + legHeight(z, knee, Math.abs(wide - z.hip)), -0.01], up: leaning(3), shrug: u, legs: both((s) => foot(z, s * wide, 0, s * lerp(4, 22, apart), 4 + air * 250, air)), arms: both((s) => reach(z, s, leaning(3), [1, 0, 0], { raise: lerp(12, 164, u), out: 86, elbow: 162, fold: UP, palm: [0, 0, 1] })) });
   } },
   climber: { long: 1.0, pose: (t) => {
     const p = facedown(0.575 * z.S, 0.2, 0.38 * LONG - 0.04), { ankle, line } = plankLine(0.575 * z.S), u = t / 1.0, hips = p.hips;

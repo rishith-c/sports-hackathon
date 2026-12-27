@@ -9,9 +9,11 @@
 | `POST /api/path` | A goal | A path of lessons, line by line while it is written |
 | `GET /api/health` | | If Astra is ready, and if not, why |
 
-Astra chooses the lessons when it is signed in: then the goal goes to OpenAI. Without it a model on this computer does: Apple's on a Mac with
-Apple Intelligence, on any other computer, or with `SOMATIC_MODEL=<name>`, one in [Ollama](https://ollama.com) (`goal/local.mjs`).
-Without any of them the page shows a saved path and says so.
+Astra chooses the lessons when it is signed in: then the goal goes to OpenAI. A planner on this computer starts at the same moment, and its path counts when Astra has none.
+On a Mac with Apple Intelligence that is Apple's own model. On any other computer, or with `SOMATIC_MODEL=<name>`, it is one in [Ollama](https://ollama.com)
+(`goal/local.mjs`): install Ollama, then `ollama pull qwen3-vl:4b-instruct` (3.3 GB). Without any of them the page shows a saved path and says so.
+A path can also hold other movements, such as lunges and planks, from `src/moves/library.ts`. A goal that names a movement starts and ends with it, or starts with
+an easier one for a beginner. Every choice of a model is checked against that library and the limits in `goal/`.
 
 From the page, use `ask()` for a jump, `askTry()` with `ofRep()` for everything else, and `astraReady()`, all in `src/coach.ts`, and `src/goal.ts` for paths.
 

@@ -38,7 +38,7 @@ export function put(l: Light) {
 /** A thing of the room in world directions. */
 const world = (v: THREE.Vector3) => new THREE.Vector3(v.z, v.y, -v.x);
 
-/** Mario's gym, lit by us: his shapes, our materials, light and air. scripts/gym.mjs makes its files from his arena.glb. */
+/** Mario's gym, lit by us: his shapes, our materials, light and air. scripts/gym.mjs makes its files from his gym-source.glb. */
 export async function gym(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   const start = performance.now(), most = Math.min(8, renderer.capabilities.getMaxAnisotropy()), [{ group: all, dirt }, shown] = await Promise.all([roomOf(most), shine()]);
 

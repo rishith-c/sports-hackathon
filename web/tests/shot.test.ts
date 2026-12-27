@@ -14,7 +14,7 @@ describe.each(ids)('%s', (id) => {
     const low = measure(shotFrame(id, at.low).pose), out = measure(shotFrame(id, at.release).pose);
     expect(Math.abs(low.knee - 112.5)).toBeLessThan(7.4);
     expect(Math.abs(out.armUp - 56.9)).toBeLessThan(8.5);
-    expect(Math.abs(y(id, at.release, J.rightWrist) / H - 1.377)).toBeLessThan(0.13);
+    expect(Math.abs(y(id, at.release, J.rightIndex) / H - 1.377)).toBeLessThan(0.093);
   });
 
   it('leaves the floor and lets go at the times read off the video', () => {

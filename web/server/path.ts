@@ -5,12 +5,12 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { chooseWithCodex, warmCodex } from './goal/codex';
-import { buildPath, careFor, type GoalPath, hintFor, type RawPath } from './goal/path';
+import { buildPath, careFor, type GoalPath, hintFor, type RawPath, without } from './goal/path';
 import { movementHint, newId, NOTES, savedPath, tidyGoal, type Why } from './goal/saved';
 
 /**
- * A goal in, a path of lessons out. Astra chooses the lessons. When Astra cannot, a model on this computer does: Apple's, or one in
- * Ollama where there is no Apple model. api.ts serves it as POST /api/path.
+ * A goal in, a path of lessons out. Astra chooses the lessons. A model on this computer (Apple's, or one in Ollama where there is no
+ * Apple model) starts at the same moment, and its path counts when Astra has none. api.ts serves it as POST /api/path.
  */
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -89,7 +89,7 @@ export async function planPath(goal: string, onPart: (soFar: GoalPath) => void, 
           }
         } catch { end({ error: 'failed' }); }
       }).on('close', () => end({ error: 'failed' }));
-      c.stdin!.write(`${JSON.stringify({ goal: words, hint: hintFor(careFor(words)) || movementHint(words) })}\n`);
+      c.stdin!.write(`${JSON.stringify({ goal: words, hint: hintFor(careFor(words)) || movementHint(words), without: without(words) })}\n`);
     }).catch(() => end({ error: 'failed' }));
   });
   clearTimeout(timer);

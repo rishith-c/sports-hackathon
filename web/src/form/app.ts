@@ -26,6 +26,8 @@ const session = new FormSession({
   player: asked.get('player') ?? read(COPY), savePlayer: (id) => keep(COPY, id),
   best: trying ? undefined : best, air: airpods(),
 });
+// A named check opens Record / Upload without requesting permission on navigation.
+if (asked.has('check') && asked.get('skill') === session.state.skill.id) session.check(false);
 session.onLive((f) => court.live(f));
 
 /** Who the gym shows for a movement: the player being copied when they do it, Klay for a shot, otherwise the app's own demonstration. */
@@ -45,6 +47,18 @@ session.subscribe((s) => {
   const key = `${s.phase} ${s.skill.id} ${'lesson' in s ? `${s.lesson.id} ${s.lesson.pro}` : s.player}`;
   if (key !== shown && s.phase !== 'reading') { shown = key; scene(s); }
   court.inset(drawForm(host, s, session, court));
+});
+// Finish only the part actually recorded. Never keep a countdown running off-screen.
+function leaveCamera() {
+  const s = session.state;
+  if (s.phase !== 'record') return;
+  if (s.seconds !== null) void session.stop();
+  else if (s.camera === 'on' || s.countdown !== null) session.again();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) leaveCamera(); });
+addEventListener('pagehide', () => {
+  leaveCamera();
+  if (session.state.phase === 'record') session.back();
 });
 void court.load();
 if (import.meta.env.DEV) Object.assign(window, { session, court });

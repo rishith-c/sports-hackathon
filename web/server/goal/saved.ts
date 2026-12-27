@@ -1,4 +1,4 @@
-import { buildPath, careFor, type GoalPath, type RawPath } from './path';
+import { besides, buildPath, careFor, type GoalPath, leadFor, type RawPath } from './path';
 
 /** Paths for when Apple's AI is not there. They hold the same few choices the AI makes, and go through the same builder. */
 export const SAVED = {
@@ -14,12 +14,15 @@ export const SAVED = {
 const WORDS: [RegExp, keyof typeof SAVED][] = [
   [/\bland/i, 'landing'],
   [/broad|long jump|triple jump|(jump|leap|\bhop).*(further|farther|distance|\bfar\b)|sprint|blocks/i, 'broad'],
-  [/jump|dunk|vertical|leap|\bhop|basketball|volleyball|header|explosive/i, 'high'],
+  [/jump|dunk|vertical|leap|\bhop|basketball|volleyball|header|goal ?keep|goalie|explosive/i, 'high'],
   [/push.?up|press.?up|\bplank|chest|\bpecs?\b|\barms?\b|triceps|shoulder|\bcore\b|\babs\b|swim|box|punch|throw|climb|bench|upper body/i, 'pushup'],
-  [/squat|\blegs?\b|thigh|quads|glute|butt|\bbum\b|\brun|marathon|\bski|cycl|bike|hik|walk|stairs/i, 'squat'],
+  [/squat|\blegs?\b|thigh|quads|glute|butt|\bbum\b|\brun|marathon|\bski|cycl|bike|hik|walk|stairs|danc|ballet|fenc|horse|\brid(e|ing)\b|skat|surf|golf|soccer|football|hockey|karate|martial|yoga|weight|\bfit(ter|ness)?\b|in shape|balance/i, 'squat'],
 ];
 
-const inWords = (goal: string) => WORDS.find(([re]) => re.test(goal))?.[1];
+function inWords(goal: string) {
+  const lead = leadFor(goal);
+  return lead ? besides(lead) : WORDS.find(([re]) => re.test(goal))?.[1];
+}
 
 export function savedKey(goal: string): keyof typeof SAVED {
   const care = careFor(goal);
@@ -49,12 +52,12 @@ export const NOTES: Record<Why, string> = {
 };
 
 /** A path with no AI, at once. */
-export function savedPath(goal: string, note = 'This is a saved path. The AI did not write it.', id = newId()): GoalPath {
+export function savedPath(goal: string, note = 'This is a saved path. The AI did not write it.', id = newId(), named = true): GoalPath {
   const words = tidyGoal(goal);
   const raw: RawPath = { ...SAVED[savedKey(words)] };
   const asked = /(\d+)\s*(?:\w+\s+)?(?:push|press|squat|jump|rep)/i.exec(words);
   if (asked) raw.testReps = Number(asked[1]);
-  return buildPath(raw, words || raw.title!, id, true, 'saved', note)!.path;
+  return buildPath(raw, words || raw.title!, id, true, 'saved', note, named)!.path;
 }
 
 /** Path ids are part of the lesson ids that progress is saved under, so they may never repeat. */

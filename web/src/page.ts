@@ -22,7 +22,7 @@ import { feel } from './feel';
 import { level, speak } from './feel/speak';
 import { FilmKeeper, type JumpFilm } from './film';
 import { FAKE_JUMPS } from './fixtures';
-import { plan, savedPath, type GoalPath } from './goal';
+import { plan, savedPath, playable, unitsOf, type GoalPath } from './goal';
 import { advice, sureCue } from './advice';
 import { Auto, type AutoState } from './auto';
 import { AirLink, type Spot } from './head';
@@ -32,7 +32,7 @@ import { step } from './levels';
 import { type Exercise, type GameSpec, isJump, type JumpClip, type Rule } from './contract';
 import { MadeUp } from './madeup';
 import { Hitter } from './madeup-hits';
-import { findMove, MOVES } from './moves';
+import { MOVES } from './moves';
 import { isActive, Play } from './play';
 import { createPoseWatcher } from './pose';
 import { settle, Steady } from './steady';
@@ -56,7 +56,7 @@ import { change, press } from './ui/motion';
 import { podsScreen } from './ui/pods';
 import { progressScreen } from './ui/progress';
 import { resultAstra, resultScreen } from './ui/result';
-import { type SportId, sportsRoom, sportsScreen } from './ui/sports';
+import { type BallSkill, type SportId, sportsRoom, sportsScreen } from './ui/sports';
 import { studyScreen } from './ui/study';
 import { type Answers, forPlan, startScreen } from './ui/start';
 
@@ -158,10 +158,13 @@ void stage.load().then(async () => {
   await stage.warm([player, locker, ...made, trail]);
   court = true;
   waiting.forEach((m) => stage.take(m));
-  if (at) stage.show(places[at].view?.() ?? null);
+  if (at) { stage.show(places[at].view?.() ?? null); if (at === 'sports') look(looks); }
   draw();
   $('stage').style.opacity = '';
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('stage').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 900, easing: 'cubic-bezier(.25, .1, .25, 1)' });
+}).catch(() => {
+  $('stage').style.opacity = '';
+  $('prompt').textContent = 'The 3D athlete could not load. You can still choose a lesson.';
 });
 
 // The film of the last jump, for the long flight. It stays in this page.
@@ -199,6 +202,8 @@ const FIRST = 'somatic.first';
 interface First { course: Course; begun: Way | null; opened?: boolean }
 const first = practice ? safe('first path', () => JSON.parse(sessionStorage.getItem(FIRST) ?? 'null') as First | null) : null;
 let course: Course = first?.course ?? (practice ? newCourse() : loadCourse());
+// A saved path stores checked exercise IDs. Restore its movement definitions locally.
+if (course.path) course = { ...course, path: playable(course.path) };
 function keep(next: typeof course) { course = next; if (!practice) saveCourse(course); }
 const jumped = (kind: Exercise) => (kind === 'broadjump' || kind === 'highjump' ? climb(course, kind) : null);
 const best = (kind: Exercise) => jumped(kind)?.best;
@@ -235,19 +240,11 @@ function usePath(p: Way | null) { path = p; play.open(play.session.state.progres
 /** Pickleball and boxing are ready-made: nobody has to write a path for them. */
 const sportOf = (goal: string) => SPORTS.find((u) => u.id === (/pickle|\bdink/i.test(goal) ? 'pickleball' : /\b(box|punch|jab)/i.test(goal) ? 'boxing' : ''));
 
-/** Goals about a whole sport, where one word also names a move: "dunk a basketball" is about jumping, not shooting. */
-const SPORT = /\b(dunk|punch|box(er|ing)?\b)/i;
-
 async function onGoal(goal: string) {
   const door = formDoor(goal);
   if (door) return openForm(door);
   const sport = sportOf(goal);
   if (sport) { planning?.abort(); planning = null; return usePath(sport); }
-  const found = findMove(goal);
-  // A path is written for the four movements the game teaches, and for goals no camera can measure, such as a marathon: then it trains
-  // the legs or arms for it. The session handles every other move itself.
-  const taught = !found || SPORT.test(goal) || found.as === 'jump' || found.as === 'no' || (found.as === 'move' && (found.id === 'pushup' || found.id === 'squat'));
-  if (!taught) return play.session.goal(goal);
   planning?.abort();
   const mine = (planning = new AbortController());
   draw();
@@ -260,7 +257,11 @@ async function onGoal(goal: string) {
 
 const panel = controls({
   practice, height: tall,
-  onCamera: () => pick?.open(),
+  onCamera: () => {
+    if (camera.state.phase === 'off' || camera.state.phase === 'blocked' || camera.state.phase === 'none') {
+      void camera.start(undefined, true).then(() => { if (camera.state.current) pick?.open(); });
+    } else pick?.open();
+  },
   onHeight: setHeight,
   onSound() { feel.setOn(!feel.on); draw(); },
   onStop: () => play.session.stop(),
@@ -270,7 +271,14 @@ const panel = controls({
 });
 
 function choose(id: string) { planning?.abort(); planning = null; play.session.choose(id); }
-function begin() { follow(); play.session.start(); }
+/** Boxing needs no camera while an AirPod in the hand moves. */
+const byHand = () => { const s = play.session.state; return 'lesson' in s && s.lesson?.spec.exercise === 'punch' && air.state(performance.now()).status === 'moving'; };
+function begin() {
+  // Here, on the click itself: some browsers only ask for the camera then.
+  if (!practice && !byHand() && ['off', 'blocked', 'none'].includes(camera.state.phase)) void camera.start(undefined, true);
+  follow();
+  play.session.start();
+}
 /** The coach and the small film follow the movement that comes now. */
 function follow() {
   const s = play.session.state;
@@ -280,7 +288,14 @@ function follow() {
 }
 
 // AirPods, when the Mac bridge runs. Everything works without them. On a public address the browser would ask to look for devices near you, so only when asked.
-const air = new AirLink(params.has('airpod') || ['localhost', '127.0.0.1'].includes(location.hostname) ? params.get('airpod') || 'ws://127.0.0.1:8765' : null, (s) => { if (!practice) play.air(s); });
+const bridge = 'ws://127.0.0.1:8765';
+const linkAir = (url: string | null) => new AirLink(url, (sample) => {
+  const s = play.session.state;
+  if (document.hidden) return;
+  // A wrist pulse is not a head reading. Keep mismatched sensors out of the grade.
+  if (!practice && s.phase !== 'home' && (s.lesson.spec.airpods ?? 'ears') === spot) play.air(sample);
+});
+let air = linkAir(params.has('airpod') || ['localhost', '127.0.0.1'].includes(location.hostname) ? params.get('airpod') || bridge : null);
 
 /** The last game, for the coach: what it was, and what is known about it. */
 let last: { spec: GameSpec; facts: ReturnType<typeof nowOf> } | null = null, told: SessionState | null = null;
@@ -299,6 +314,7 @@ function where(): Place {
 function go(to: typeof over) { over = to; draw(); }
 /** To a page from anywhere, also out of a game. */
 function visit(to: typeof over) {
+  if (to === 'pods' && !air.url) air = linkAir(bridge);
   planning?.abort();
   planning = null;
   over = to;
@@ -323,13 +339,25 @@ function train(way: Way | null, has: Exercise[] = []) {
   if (l) choose(l.id); else draw();
 }
 const LOOKS: Record<SportId, Exercise> = { jump: 'broadjump', pushups: 'pushup', squats: 'squat', pickleball: 'dink', boxing: 'punch', coach: 'squat', form: 'highjump' };
-let looks: Exercise | null = 'broadjump', sports: ReturnType<typeof sportsScreen> | null = null, progressPage: ReturnType<typeof progressScreen> | null = null, starting: ReturnType<typeof startScreen> | null = null, study: ReturnType<typeof studyScreen> | null = null;
-/** The court knows most movements itself. Null: he stands. */
-const shown = () => (looks === 'punch' ? boxing : looks ? null : company);
-function look(kind: Exercise | null) {
+let looks: Exercise | BallSkill = 'broadjump', sports: ReturnType<typeof sportsScreen> | null = null, progressPage: ReturnType<typeof progressScreen> | null = null, starting: ReturnType<typeof startScreen> | null = null, study: ReturnType<typeof studyScreen> | null = null;
+const ballPreviews = new Map<BallSkill, View>();
+/** The court knows most movements itself. Boxing and the ball sports bring their own. */
+const shown = () => (looks === 'punch' ? boxing : ballPreviews.get(looks as BallSkill) ?? null);
+function look(kind: Exercise | BallSkill) {
   looks = kind;
   if (!court || at !== 'sports') return;
   show({ k: 'scene', name: 'plan' });
+  if (kind === 'shot' || kind === 'pound' || kind === 'throw') {
+    show({ k: 'move', name: null });
+    // Keep 3D sport previews off the critical path for the home and camera pages.
+    void import('./cloud/ball-view').then(({ ballView }) => {
+      if (at !== 'sports' || looks !== kind) return;
+      let preview = ballPreviews.get(kind);
+      if (!preview) { preview = ballView(kind); ballPreviews.set(kind, preview); }
+      stage.show(preview);
+    }).catch(() => { if (at === 'sports' && looks === kind) stage.show(null); });
+    return;
+  }
   show({ k: 'move', name: kind === 'punch' ? null : kind });
   stage.show(shown());
 }
@@ -353,6 +381,10 @@ let begun: Way | null = null, writing: AbortController | null = null;
 async function write(a: Answers) {
   writing?.abort();
   const mine = (writing = new AbortController());
+  if (formDoor(a.goal)) {
+    begun = null;
+    return starting?.draw({ lessons: [], building: false, note: 'Choose a lesson or check your form.' });
+  }
   begun = sportOf(a.goal) ?? null;
   if (begun) return starting?.draw({ title: begun.title, lessons: begun.lessons, building: false });
   starting?.draw({ lessons: [], building: true });
@@ -365,13 +397,15 @@ async function write(a: Answers) {
 function started(a: Answers) {
   writing = null;
   if (a.heightCm) try { localStorage.setItem(HEIGHT, String(a.heightCm)); } catch { /* Then it is only for now. */ }
+  const door = formDoor(a.goal);
+  if (door) return openForm(door);
   if (a.camera === 'practice' && !practice) {
     try { sessionStorage.setItem(FIRST, JSON.stringify({ course, begun } satisfies First)); } catch { /* Then practice starts with the lessons that are always there. */ }
     location.search = '?practice';
     return;
   }
   keep(course);
-  if (!practice) void camera.start().then(() => {
+  if (!practice) void camera.start(undefined, true).then(() => {
     // The iPhone comes first by itself. Who picked the laptop's own camera gets that one.
     const own = a.camera === 'mac' && camera.state.cameras.find((c) => !/iphone|continuity/i.test(c.label));
     if (own && camera.state.current?.id !== own.id) void camera.choose(own.id);
@@ -403,7 +437,7 @@ const places: Record<Place, Shown> = {
     draw() {
       const s = play.session.state;
       homeScreen(host, {
-        units: path ? [path] : HOME, progress: s.progress, now: new Date(), busy: !!planning || (s.phase === 'home' && s.busy), error: s.message ?? (path && [path.why, path.note].filter(Boolean).join(' ')),
+        units: path ? ('goal' in path ? unitsOf(path as GoalPath) : [path]) : HOME, progress: s.progress, now: new Date(), busy: !!planning || (s.phase === 'home' && s.busy), error: s.message ?? (path && [path.why, path.note].filter(Boolean).join(' ')),
         trail: court ? trail : null, onGoal: (g) => void onGoal(g), onLesson: choose, onTalk: () => go('talk'), climb: jumped(path?.exercise ?? 'broadjump'),
       });
     },
@@ -416,8 +450,8 @@ const places: Record<Place, Shown> = {
     view: shown, inset: sportsRoom, leave() { sports?.leave(); sports = null; },
     draw() {
       sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, study: () => go('study'), back: () => go(null),
-        // Taught by the form coach. He has no shot or throw of his own here, so he stands and waits.
-        ball: { look: () => look(null), open: (skill) => openForm(`app.html?skill=${skill}`) } });
+        // Taught by the form coach.
+        ball: { look, open: (skill) => openForm(`app.html?skill=${skill}`) } });
       sports.draw({ progress: play.session.state.progress, lessons: ALL });
     },
   },
@@ -473,7 +507,8 @@ const places: Record<Place, Shown> = {
     once: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson; }, inset: () => ({ top: 92, bottom: overWords(250) }),
     // The court can show jumps, squats, push-ups and pickleball.
     view: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson.spec.exercise === 'punch' ? boxing : s.phase === 'lesson' && s.move && s.move !== MOVES.squat && s.move !== MOVES.pushup ? company : null; },
-    draw() { const s = play.session.state; if (court && at === 'lesson') stage.show(places.lesson.view!()); if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back(), height: practice ? MADE_UP_HEIGHT : Number(tall()) || null, onHeight: setHeight, onQuestion: () => { if (court) stage.show(floor); },
+    // The tracker loads while the player reads, so the game does not wait for it.
+    draw() { const s = play.session.state; beginTracking(); if (court && at === 'lesson') stage.show(places.lesson.view!()); if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back(), height: practice ? MADE_UP_HEIGHT : Number(tall()) || null, onHeight: setHeight, onQuestion: () => { if (court) stage.show(floor); },
       astra: practice || !astra.ready ? null : { on: auto.state.on, set: (on) => auto.set(on) } }); },
   },
   framing: game, play: game, replay: { ...game, view: () => replay?.view ?? player, inset: () => ({ top: innerHeight * 0.12, bottom: innerHeight * 0.2 }) },
@@ -558,8 +593,7 @@ function corner(s: typeof play.session.state) {
     hidden: at === 'locker' || at === 'start', madeUp: madeUp(),
     camera: camera.state, fps, sound: feel.on, active: isActive(s), tracking: !!read,
     path: at === 'home' && !!path,
-    // Boxing needs no camera while an AirPod in the hand moves.
-    byHand: 'lesson' in s && s.lesson?.spec.exercise === 'punch' && air.state(performance.now()).status === 'moving',
+    byHand: byHand(),
     lines: [
       play.missed, 'saveError' in s ? s.saveError : null,
       !practice && spec?.exercise === 'broadjump' && !cm ? 'No distance without your height. Open Camera and type it before you start.' : null,
@@ -573,6 +607,7 @@ function corner(s: typeof play.session.state) {
 
 // The camera, and the body in it.
 const steady = new Steady();
+let acceptAfter = 0;
 let read: Awaited<ReturnType<typeof createPoseWatcher>> | null = null, seenAt = 0, lookedAt = -Infinity, bodies = 0;
 function body(f: PoseFrame) {
   seenAt = lookedAt = performance.now();
@@ -582,16 +617,55 @@ function body(f: PoseFrame) {
   if (playing() && !sample()) coach.frame(f, seenAt);
   play.body(f);
 }
+// Starting a lesson can require tens of megabytes of model data. Do not
+// compete with the first render, onboarding or practice for that bandwidth.
+let loadingTracker = false;
+function beginTracking() {
+  if (practice || read || loadingTracker) return;
+  loadingTracker = true;
+  void createPoseWatcher(params.get('model') === 'lite' ? 'lite' : 'full', (f) => {
+    if (document.hidden || camera.state.phase !== 'live' || (f && f.t < acceptAfter)) return;
+    lookedAt = performance.now();
+    play.picture(lookedAt);
+    const g = steady.push(f, lookedAt);
+    lens?.draw(g, lookedAt);
+    if (g) body(g);
+  }).then((r) => { read = r; }, (e) => { loadingTracker = false; $('prompt').textContent = `Body tracking did not load: ${e}`; });
+}
+
 const camera = new Camera(video, (t) => {
   film.saw(t);
   auto.saw(video, t);
   // The film study reads its own film: two at once are slow.
   if (at !== 'study') read?.(video, t);
 }, (c) => {
-  if (c.phase !== 'live') { if (c.phase !== 'starting') play.session.cameraLost(); film.stop(); filmed = null; }
+  if (c.phase === 'starting') beginTracking();
+  if (c.phase !== 'live') { acceptAfter = performance.now(); if (c.phase !== 'starting') play.session.cameraLost(); film.stop(); filmed = null; }
   else if (camera.stream && camera.stream !== filmed && film.start(camera.stream)) filmed = camera.stream;
   $('camera-status').textContent = c.text;
   draw();
+});
+
+// A worker can finish an old camera picture while the page is hidden or coming back.
+document.addEventListener('visibilitychange', () => {
+  acceptAfter = performance.now();
+  if (document.hidden) play.session.pause();
+  else play.session.resume();
+});
+let restoreCamera = false;
+addEventListener('pagehide', (event) => {
+  if (!event.persisted) read?.close();
+  restoreCamera = !practice && ['starting', 'lost', 'live'].includes(camera.state.phase);
+  play.session.pause();
+  camera.stop();
+  air.stop();
+});
+addEventListener('pageshow', (event) => {
+  if (!event.persisted) return;
+  acceptAfter = performance.now();
+  if (air.url) air = linkAir(air.url);
+  if (restoreCamera) void camera.start();
+  play.session.resume();
 });
 
 addEventListener('keydown', (e) => {
@@ -604,7 +678,7 @@ addEventListener('keydown', (e) => {
 
 // Also out of the boxes that keep their keys to themselves. The sports page and the first visit have their own Esc.
 addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || only || at === 'sports' || at === 'start' || document.querySelector('.cp-panel:not([hidden]), .locker.ready')) return;
+  if (e.key !== 'Escape' || only || at === 'sports' || at === 'start' || document.querySelector('dialog[open], .cp-panel:not([hidden]), .locker.ready')) return;
   if (at === 'home') (document.activeElement as HTMLElement | null)?.blur?.();
   else if (isActive(play.session.state)) play.session.stop();
   else visit(null);
@@ -612,7 +686,7 @@ addEventListener('keydown', (e) => {
 
 // The choice of cameras, the line that says which one is used now, and help when there is none.
 const pick = practice || only ? null : safe('camera choice', () => cameraPick(document.body, {
-  preview: (id) => camera.preview(id), endPreviews: () => camera.endPreviews(), choose: (id) => void camera.choose(id), again: () => void camera.start(),
+  preview: (id) => camera.preview(id), endPreviews: () => camera.endPreviews(), choose: (id) => void camera.choose(id), again: () => void camera.start(undefined, true),
   practice: () => { location.search = '?practice'; },
 }));
 
@@ -630,24 +704,25 @@ host.addEventListener('click', (e) => { if ((e.target as Element).closest('butto
 if (practice) {
   $('camera').hidden = true;
   const player = new MadeUp(body);
-  setInterval(() => player.step(performance.now(), play.session.state, !!play.replay), 33);
+  setInterval(() => { if (!document.hidden) player.step(performance.now(), play.session.state, !!play.replay); }, 33);
 } else {
-  void createPoseWatcher(params.get('model') === 'lite' ? 'lite' : 'full', (f) => { lookedAt = performance.now(); play.picture(lookedAt); const g = steady.push(f, lookedAt); lens?.draw(g, lookedAt); if (g) body(g); }).then((r) => { read = r; }, (e) => { $('prompt').textContent = `Body tracking did not load: ${e}`; });
   const from = params.get('video');
-  // The first visit asks for the camera only when the player starts.
-  if (from) void camera.film(from); else if (over !== 'start') void camera.start();
+  // The studio and avatar editor can open without a camera prompt or model download.
+  if (from) void camera.film(from);
+  else if (only) void camera.start();
   const look = () => void astraReady().then((a) => { astra = a; });
   look();
   setInterval(look, 30_000);
 }
 setInterval(() => {
+  if (document.hidden) return;
   const now = performance.now();
   play.tick(now);
   // Without new pictures nobody knows whether the player is there, so the coach does not ask.
   if (playing() && !sample() && (practice || now - lookedAt < 700)) coach.tick(now);
   draw();
 }, 100);
-setInterval(() => { if (sample()) play.tick(performance.now()); }, 33);
+setInterval(() => { if (!document.hidden && sample()) play.tick(performance.now()); }, 33);
 const visor = () => { signal.talk.value = level(); requestAnimationFrame(visor); };
 visor();
 

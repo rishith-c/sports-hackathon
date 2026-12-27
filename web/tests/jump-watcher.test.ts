@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Athlete } from '../../mobile/src/flow/athlete';
 import { Session } from '../src/app';
 import type { JumpClip } from '../src/contract';
-import { JumpWatcher } from '../src/jump';
+import { JumpWatcher, legSeen } from '../src/jump';
 import { J, type PoseFrame } from '../src/types';
 import { dice, listen, spread } from './flow-noise';
 import { NOT_JUMPS, randomPlan, truthOf, type Kind } from './jump.study';
@@ -13,6 +13,9 @@ import { webFilm, type WebCamera } from './web-camera';
  * that the code holds together, not how good it is on a person: that needs a tape measure, see docs/results.md.
  */
 const camera = (fps: number): WebCamera => ({ fps, jitter: 0.03, drop: 0.05, strict: true });
+// This camera pivots around the middle of the jump, 1.2 m ahead of the starting
+// feet. Move it back for front views so both ankles stay in the picture.
+const front = (turned: number): WebCamera => ({ ...camera(30), turned, far: 4.5 });
 const HEIGHT = 178.5;
 
 function play(kind: Kind, seed: number, c: WebCamera, set: Partial<{ bodyHeightCm: number | null; begin: number }> = {}) {
@@ -93,7 +96,16 @@ describe('JumpWatcher, on made-up jumps through the page\'s own tracking', () =>
 
   it('leaves the distance empty without a body height, and the angles empty when the player faces the camera', () => {
     expect(play('broadjump', 9, camera(30), { bodyHeightCm: null }).clips[0].clip.rep).toMatchObject({ distanceCm: null, heightCm: expect.any(Number) });
-    expect(play('highjump', 9, { ...camera(30), turned: 80, far: 4.3 }).clips[0].clip.rep).toMatchObject({ lowAngle: null, extendAngle: null, landAngle: null, armSwing: null, heightCm: expect.any(Number) });
+    expect(play('highjump', 9, front(80)).clips[0].clip.rep).toMatchObject({ lowAngle: null, extendAngle: null, landAngle: null, armSwing: null, heightCm: expect.any(Number) });
+  });
+
+  it('rejects a front view with both ankles cut off before and after the jump', () => {
+    // The watcher allows a small ankle overhang. Move closer to crop both feet throughout the stance.
+    const { frames, clips, t } = play('highjump', 9, { ...camera(30), turned: 80, far: 2.9 });
+    const standing = frames.filter(f => f.t < t.start || f.t > t.landed + 600);
+    expect(standing.length).toBeGreaterThan(20);
+    expect(standing.some(f => !legSeen(f))).toBe(true);
+    expect(clips).toHaveLength(0);
   });
 
   it('says how far the player is turned away, also at the edge of the picture', () => {
@@ -121,14 +133,27 @@ describe('JumpWatcher, on made-up jumps through the page\'s own tracking', () =>
     if (!turned) expect(spread(promised).typical).toBeLessThan(12); else if (Math.abs(turned) >= 20) expect(Math.min(...promised)).toBeGreaterThan(12);
   }, 60_000);
 
+  it('does not mistake a new floor after a diagonal jump for time in the air', () => {
+    for (const seed of [301, 303, 309, 317]) {
+      const { clips, t, truth, frames } = play('broadjump', seed, { ...camera(30), turned: 20 });
+      const reset = frames.find((f, i) => f.t > t.landed && f.footHeight === 0 && frames[i - 1]?.footHeight > 0.10);
+      expect(reset).toBeDefined();
+      expect(clips).toHaveLength(1);
+      const { clip } = clips[0];
+      expect(Math.abs(clip.land - t.landed)).toBeLessThan(1000 / 30);
+      expect(clip.rep.distanceCm).not.toBeNull();
+      expect(Math.abs(clip.rep.distanceCm! - truth.distanceCm)).toBeLessThanOrEqual(clip.distanceErrorCm!);
+    }
+  });
+
   it('gives no broad jump numbers to someone who jumps towards the camera, and still a height for a high jump', () => {
     for (const turned of [60, -60]) for (const { clip } of play('broadjump', 11, { ...camera(30), turned }).clips) expect(clip).toMatchObject({ heightError: null, distanceErrorCm: null, rep: { distanceCm: null, heightCm: null, flightMs: null, takeoffAngle: null } });
-    expect(play('highjump', 11, { ...camera(30), turned: 60, far: 4.3 }).clips[0].clip.rep.heightCm).toEqual(expect.any(Number));
+    expect(play('highjump', 11, front(60)).clips[0].clip.rep.heightCm).toEqual(expect.any(Number));
   });
 
   it('promises a wider height error when a high jump is filmed from the front', () => {
     let inside = 0;
-    for (let i = 0; i < 20; i++) { const { clips, truth } = play('highjump', 500 + i, { ...camera(30), turned: 85, far: 4.3 }), { clip } = clips[0]; if (Math.abs(clip.rep.heightCm! - truth.heightCm) <= clip.heightError!) inside++; }
+    for (let i = 0; i < 20; i++) { const { clips, truth } = play('highjump', 500 + i, front(85)), { clip } = clips[0]; if (Math.abs(clip.rep.heightCm! - truth.heightCm) <= clip.heightError!) inside++; }
     expect(inside).toBeGreaterThanOrEqual(19);
   }, 60_000);
 

@@ -71,7 +71,7 @@ describe('the jump', () => {
   });
 });
 
-describe('the path on the stage', () => {
+describe('the path on the dark gym stage', () => {
   let heard: Record<string, (e: unknown) => void>, posed: PoseFrame | null, cast: Cast;
   beforeEach(() => {
     heard = {}; posed = null;

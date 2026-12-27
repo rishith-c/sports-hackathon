@@ -14,6 +14,8 @@ import { Figure } from './figure';
 import { ready } from './gym-ready';
 import { gym, mood, type Mood, Strip } from './gym';
 import { madeUpJump, move } from './moves';
+import { LiveBody } from '../live';
+import { covered } from '../pace';
 import { Pace } from './pace';
 
 /** The bright studio, or the dark gym with ?dark. index.html decides before anything is drawn. */
@@ -66,8 +68,8 @@ function prepare(clip: JumpClip): Ready {
 /** Dots of the picture for one dot of the page. Smoothed four times as well, so more is not seen, only slower. */
 const PACE = 'somatic.pace';
 
-/** The look that was smooth here last time, but one step richer, so that it can also find its way up. */
-function kept(): number { try { return Math.max(0, Number(localStorage.getItem(PACE) ?? 0) - 1); } catch { return 0; } }
+/** Begin at one rendered pixel per CSS pixel, then raise quality after sustained smooth frames. */
+function kept(): number { try { return Number(localStorage.getItem(PACE) ?? 2); } catch { return 2; } }
 
 export class CourtStage {
   private renderer: THREE.WebGLRenderer;
@@ -84,15 +86,15 @@ export class CourtStage {
   private strip!: Strip;
   private hero!: Figure;
   private stills: Figure[] = [];
+  private preparingCopies = false;
   private feet = new Map<Figure, Ground>();
   private contact = new Contact();
   /** What is on the floor in this picture, for the soft shadows under it. */
   private standing: [PoseFrame, Figure][] = [];
   private name: SceneName = 'home';
   private sample: Exercise | null = null;
-  private live: { f: PoseFrame; at: number } | null = null;
-  /** The live body, eased between camera frames. */
-  private eased: number[] | null = null;
+  private live = new LiveBody();
+  private seenAt = -Infinity;
   private play: { r: Ready; t: number; said: Set<Moment>; done: number; shown: number } | null = null;
   private inset = { top: 0, bottom: 0, left: 0, right: 0 };
   /** The same, on its way there, so that a change of page does not push the picture sideways. */
@@ -101,6 +103,7 @@ export class CourtStage {
   private cut = true;
   private heat: Heat = { ...COLD };
   private last = 0;
+  private hidden = false; private looked = -Infinity;
   private drawn = 0; private since = 0; private pace = new Pace(kept()); private ratio = Math.min(devicePixelRatio, this.pace.look.ratio);
   private glow: UnrealBloomPass; private floor: THREE.Object3D | null = null;
   private clock = 0;
@@ -142,11 +145,15 @@ export class CourtStage {
     this.scene.add(this.contact.mesh, this.strip.group, this.hero.group);
     await ready(this.renderer, this.scene, this.camera, this.composer);
     this.renderer.setAnimationLoop((t) => this.frame(t));
-    setTimeout(() => void this.copies(), 2500);
+    // Five extra rigs belong to a replay. Keep them off the home and camera startup paths. The human gets ready in the background,
+    // so the avatar maker can turn into him at once.
+    setTimeout(() => { if (this.name === 'home') void this.hero.human.prepare(this.worn ?? readAvatar({})).catch(() => {}); }, 2500);
   }
 
   /** The still copies a replay leaves behind. Nobody needs them before the first jump, so they come after the first picture. */
   private async copies() {
+    if (this.preparingCopies || this.stills.length) return;
+    this.preparingCopies = true;
     const n = 5, made = await Promise.all(Array.from({ length: n }, (_, i) => Figure.load(1 - i / n)));
     for (const s of made) { s.group.visible = false; if (this.worn && this.view?.mood !== 'locker') s.wear(this.worn); this.feet.set(s, new Ground(s)); this.scene.add(s.group); }
     this.stills = made;
@@ -154,9 +161,8 @@ export class CourtStage {
     if (this.name === 'home') void this.hero.human.prepare(this.worn ?? readAvatar({}));
   }
 
-  private cast(dt: number): Cast {
-    const live = this.live && performance.now() - this.live.at < 700 ? this.ease(this.live.f, dt) : null;
-    if (!live) this.eased = null;
+  private cast(): Cast {
+    const live = this.real();
     return { scene: this.scene, camera: this.camera, hero: this.hero, host: this.host, live, pose: (f) => this.pose(this.hero, f, COLD), renderer: this.renderer, composer: this.composer, lamp: this.lamp };
   }
 
@@ -165,12 +171,12 @@ export class CourtStage {
     if (v === this.view) return;
     // The athlete stands somewhere else on the next page, so the camera cuts, and the last picture melts into the new one.
     const old = this.view;
-    if (old && v && old.mood !== 'replay' && v.mood !== 'replay') this.melt();
-    old?.leave?.(this.cast(0));
+    if (this.pace.level < 3 && old && v && old.mood !== 'replay' && v.mood !== 'replay') this.melt();
+    old?.leave?.(this.cast());
     this.clear(); this.view = v; this.cut = true; this.strip.group.visible = !v;
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity(); this.hero.group.visible = true;
     mood(v ? v.mood ?? 'home' : LIGHT[this.name]);
-    v?.enter?.(this.cast(0));
+    v?.enter?.(this.cast());
     // Keep the same rig throughout editing. A second async model can replace
     // the one being dressed and leave clothing bound to the outgoing skeleton.
     if ((old?.mood === 'locker') !== (v?.mood === 'locker')) {
@@ -183,12 +189,12 @@ export class CourtStage {
   async warm(views: View[]) {
     const c = this.composer.renderTarget1, was = this.renderer.getRenderTarget(), built: Promise<unknown>[] = [], now = this.view;
     this.renderer.setRenderTarget(c);
-    now?.leave?.(this.cast(0));
+    now?.leave?.(this.cast());
     for (const v of views) {
-      try { v.enter?.(this.cast(0)); v.frame(0, this.cast(0)); built.push(this.renderer.compileAsync(this.scene, this.camera)); } catch (e) { console.warn('warm', e); }
-      v.leave?.(this.cast(0)); this.hero.group.visible = true;
+      try { v.enter?.(this.cast()); v.frame(0, this.cast()); built.push(this.renderer.compileAsync(this.scene, this.camera)); } catch (e) { console.warn('warm', e); }
+      v.leave?.(this.cast()); this.hero.group.visible = true;
     }
-    now?.enter?.(this.cast(0));
+    now?.enter?.(this.cast());
     this.renderer.setRenderTarget(was);
     await Promise.race([Promise.allSettled(built), new Promise((r) => setTimeout(r, 2500))]);
   }
@@ -216,9 +222,9 @@ export class CourtStage {
 
   take(m: ToStage) {
     if (m.k === 'scene') { if (m.name !== this.name) { this.name = m.name; if (!this.view) mood(LIGHT[m.name]); if (m.name === 'plan' || m.name === 'ready') this.clear(); } }
-    else if (m.k === 'pose') this.live = { f: m.f, at: performance.now() };
+    else if (m.k === 'pose') { this.seenAt = performance.now(); this.live.see(m.f, this.seenAt); }
     else if (m.k === 'move') { this.sample = m.name; this.clock = 0; this.clear(); }
-    else if (m.k === 'replay') { this.clear(); this.name = 'replay'; mood('replay'); this.play = { r: prepare(m.jump), t: m.jump.frames[0].t, said: new Set(), done: 0, shown: 0 }; this.cut = true; }
+    else if (m.k === 'replay') { void this.copies().catch(() => { this.preparingCopies = false; }); this.clear(); this.name = 'replay'; mood('replay'); this.play = { r: prepare(m.jump), t: m.jump.frames[0].t, said: new Set(), done: 0, shown: 0 }; this.cut = true; }
     else if (m.k === 'form') { const h = (1 - m.v) * 0.9; this.heat = { knee: h, hip: h, elbow: 0, hand: 0 }; }
     else if (m.k === 'inset') this.inset = { top: m.top, bottom: m.bottom, left: m.left ?? 0, right: m.right ?? 0 };
   }
@@ -249,15 +255,29 @@ export class CourtStage {
   }
 
   private frame(now: number) {
-    if (document.hidden || this.renderer.getContext().isContextLost()) return;
+    // Cap fast displays at roughly 60–80 drawings per second. Cloud Pace
+    // remains the single source of adaptive quality and saved settings.
+    if (now - this.last < 12.5) return;
+    if (document.hidden || this.renderer.getContext().isContextLost()) {
+      this.last = now; this.drawn = this.since = 0; return;
+    }
+    // A covered stage should leave the GPU free for the camera. A replay
+    // still advances so its moment and end events cannot get stuck.
+    if (now - this.looked > 300) { this.looked = now; this.hidden = covered(this.renderer.domElement); }
+    if (this.hidden) {
+      if (this.play && !this.view) this.replay(Math.min(0.05, (now - this.last) / 1000));
+      this.last = now; this.drawn = this.since = 0; return;
+    }
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now; this.clock += dt * 1000;
     this.grip(!this.view && this.sample === 'dink');
-    const want = this.view ? this.view.frame(dt, this.cast(dt)) : this.play ? this.replay(dt) : this.loop(dt);
+    const want = this.view ? this.view.frame(dt, this.cast()) : this.play ? this.replay(dt) : this.loop();
     this.aim({ ...want, ...this.fixed }, dt);
     this.contact.clear();
     for (const [f, a] of [...this.standing].reverse()) if (a.group.visible) this.contact.add(f, a.group);
-    this.composer.render();
+    // The locker installs its own transition pass, even on slower devices.
+    if (!this.pace.look.glow && this.view?.mood !== 'locker') this.renderer.render(this.scene, this.camera);
+    else this.composer.render();
     this.cut = false;
     this.drawn++;
     if (now - this.since > 1000) {
@@ -272,6 +292,10 @@ export class CourtStage {
   private dress() {
     const l = this.pace.look; this.floor ??= this.scene.children.find((o) => (o as { isReflector?: boolean }).isReflector) ?? null;
     if (this.floor) this.floor.visible = l.mirror;
+    const shadow = this.sun.shadow, size = l.mirror ? 2048 : 1024;
+    if (shadow.mapSize.x !== size) {
+      shadow.mapSize.set(size, size); shadow.map?.dispose(); shadow.map = null;
+    }
     this.glow.enabled = l.glow && !WHITE; document.documentElement.classList.toggle('so-light', !l.glass);
     const ratio = Math.min(devicePixelRatio, l.ratio, this.view?.mood === 'locker' ? 1 : Infinity);
     if (ratio !== this.ratio) { this.ratio = ratio; this.resize(); }
@@ -287,11 +311,10 @@ export class CourtStage {
   private pickle: typeof import('./pickle') | null = null; private held: ReturnType<typeof import('./pickle').holdPaddle> | null = null; private fetching = false;
 
   /** The made-up movement, or the player as they are tracked. */
-  private loop(dt: number): Shot {
-    const real = this.live && performance.now() - this.live.at < 700 ? this.live.f : null;
+  private loop(): Shot {
+    const real = this.real();
     const name = this.sample, at = this.frozen !== null ? this.frozen * 1000 : this.clock, dink = name === 'dink' && this.pickle?.PICKLEBALL.dink;
-    const f = real ? this.ease(real, dt) : dink ? dink.pose(at) : name && move(name, at);
-    if (!real) this.eased = null;
+    const f = real ?? (dink ? dink.pose(at) : name && move(name, at));
     this.hero.group.visible = !!f;
     this.strip.group.visible = name !== 'squat' && name !== 'pushup';
     if (!f) return { at: new THREE.Vector3(1.1, 0.7, 0), yaw: 0.5, rise: 0.2, tall: 2.6, wide: 1.8 };
@@ -373,10 +396,14 @@ export class CourtStage {
   }
   private hips(f: PoseFrame) { return this.at(f, J.leftHip, J.rightHip); }
 
-  private ease(f: PoseFrame, dt: number): PoseFrame {
-    const k = 1 - Math.exp(-dt * 32);
-    this.eased = this.eased ? this.eased.map((v, i) => v + (f.joints[i] - v) * k) : [...f.joints];
-    return { ...f, joints: this.eased };
+  /** The player as they are tracked, at this very moment. null when nobody is in the picture. */
+  private real(): PoseFrame | null {
+    if (this.seenAt === -Infinity) return null;
+    const now = performance.now();
+    if (now - this.seenAt < 700) return this.live.at(now);
+    this.live.forget();
+    this.seenAt = -Infinity;
+    return null;
   }
 }
 

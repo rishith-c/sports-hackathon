@@ -90,7 +90,14 @@ type Grasp = readonly (readonly [number, number, number, number])[];
 const EASY: Grasp = [[-14, 6, 8, 6], [-10, 6, 12, 6], [-3, 10, 16, 8], [2.5, 2, 18, 9], [16, 18, 16, 8]];
 const REACH: Grasp = [[-22, 0, 0, 0], [-9, -12, -6, -2], [-3, -13, -3, -1], [2, -25, 0, 0], [13, -10, -1, 0]];
 const FLAT: Grasp = [[0, 0, 0, 0], [-2, -14, -7, -3], [0, -15, -4, -2], [0, -27, 0, 0], [4, -13, -2, 0]];
-const v3 = (a: readonly number[]) => new THREE.Vector3(a[0], a[1], a[2]), about = (at: THREE.Vector3, axis: THREE.Vector3, degrees: number) => new THREE.Matrix4().makeTranslation(at).multiply(new THREE.Matrix4().makeRotationAxis(axis, degrees * THREE.MathUtils.DEG2RAD)).multiply(new THREE.Matrix4().makeTranslation(at.clone().negate()));
+const v3 = (a: readonly number[]) => new THREE.Vector3(a[0], a[1], a[2]);
+// Finger transforms are consumed synchronously by multiplyMatrices, which
+// copies the result into the bone. Keep the chain separate from each bend.
+const chain = new THREE.Matrix4(), bendStep = new THREE.Matrix4(), rotation = new THREE.Matrix4(), back = new THREE.Matrix4();
+function about(out: THREE.Matrix4, at: THREE.Vector3, axis: THREE.Vector3, degrees: number) {
+  return out.makeTranslation(at).multiply(rotation.makeRotationAxis(axis, degrees * THREE.MathUtils.DEG2RAD))
+    .multiply(back.makeTranslation(-at.x, -at.y, -at.z));
+}
 
 const HANDS = ['hand.L', 'hand.R'] as const, FEET = ['foot.L', 'foot.R'] as const;
 let PRESSED = '';
@@ -143,19 +150,6 @@ export function setSortBounds(mesh: THREE.SkinnedMesh) {
   mesh.boundingSphere = g.boundingSphere!.clone();
 }
 
-/** Where the picture is made, as seen from the player's own drawing. */
-type Host = { gl: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.Camera; to: THREE.WebGLRenderTarget };
-let host: Host | null = null;
-/** Those who wait for it. The first athlete that is drawn answers all of them. */
-const waiting: ((h: Host) => void)[] = [];
-/** What is built already: which body, cut or whole, and under which lamps. Every set of lamps has shaders of its own. */
-const warmed = new Set<string>();
-/** One at a time. */
-let queue: Promise<unknown> = Promise.resolve();
-/** The still copies, which are made after the player and share all they can. */
-const copies: Human[] = [];
-/** Set once the player's human is ready to appear: copies that are made later get ready by themselves. */
-let early: Avatar | null = null;
 /** The first human that was made. It brings the pictures, and the others borrow them. */
 let first: Promise<{ player: Player; clothes: THREE.Object3D[]; shoes: THREE.Object3D }> | null = null, free = true;
 let cloth: { key: string; jersey: THREE.MeshPhysicalMaterial; shorts: THREE.MeshPhysicalMaterial } | null = null;
@@ -189,27 +183,26 @@ export class Human {
   private fingers: Record<'L' | 'R', { at: THREE.Vector3[]; bend: THREE.Vector3[]; palm: THREE.Vector3 }[]> = { L: [], R: [] };
 
   /** `still` is undefined for the player, and 0 to 1 for the copies a replay leaves behind. */
-  constructor(private into: THREE.Group, private still?: number) { if (still !== undefined) { copies.push(this); if (early) void this.prepare(early); } }
+  constructor(private into: THREE.Group, private still?: number) {}
   /** The copies all fade a little toward the room, the white paper or the dark, and equally, so they stay one person. */
   private get dim() { return this.still === undefined ? 1 : WHITE ? 0.72 : 0.8; }
 
   wear(a: Avatar) {
     this.wants = a;
-    if (a.body === 'human') void this.load(a);
+    if (a.body === 'human') void this.prepare(a).catch(() => { /* The machine stays visible. */ });
     this.show();
   }
 
-  /**
-   * Loads him and builds his shaders while nothing of him shows, so that he can appear at once: whole, and also cut, for the
-   * change from one body to the other. Calling it again is cheap.
-   */
-  async prepare(a: Avatar): Promise<void> {
-    await this.load(a);
-    if (this.still !== undefined) return;
-    await this.warm(false); await this.warm(true);
-    early = a; for (const c of copies) await c.prepare(a);
+  /** The replay figures load on demand. They never block the editor. */
+  prepare(a: Avatar): Promise<void> {
+    return this.ready ??= this.build(a).catch((error) => {
+      this.ready = null;
+      this.group.clear();
+      this.touch.clear();
+      this.meshes = {};
+      throw error;
+    });
   }
-  private load(a: Avatar) { return (this.ready ??= this.build(a).catch((e) => { this.ready = null; console.error('The human could not be loaded', e); })); }
 
   /** Shows both bodies, while one turns into the other. False when there is no human yet. */
   share(both: boolean) { this.both = both && !!this.body; this.show(); return this.both; }
@@ -250,7 +243,6 @@ export class Human {
   }
 
   private async build(a: Avatar) {
-    this.listen();
     const [{ Player }, { Athlete }, cut, { default: rig }] = await Promise.all([import('../game/player'), import('../game/body'), import('../game/kit'), import('../game/assets/body.json')]);
     kit = cut;
     const names = rig.bones.map((b) => b.name), of = (s: string) => names.flatMap((n, i) => (n === 'hand.' + s || (n.startsWith('finger') && n.endsWith(s)) ? [i] : []));
@@ -291,59 +283,11 @@ export class Human {
       return { at: parts.map((b) => v3(b.from)), bend: parts.map((b) => v3(b.to).sub(v3(b.from)).cross(v3(pad)).normalize()), palm: v3(rig.hands[s].palm).normalize() };
     });
     this.key = cloth!.key; this.feel(body, names);
-    await this.warm(false, 3000); this.body = body; this.into.add(this.group); this.show();
-  }
-
-  /**
-   * Builds his shaders and brings his pictures to the graphics chip while the machine is still on show: one piece at a time,
-   * each drawn once into a picture of a few pixels. Without this he stops the page for a second or more when he first appears.
-   * With `cuts` it does the same for the shaders of both bodies that can be cut, for the change from one to the other.
-   */
-  private warm(cuts: boolean, patience?: number) { return (queue = queue.then(() => this.heat(cuts, patience)).catch((e) => console.error('The human could not be made ready', e))); }
-
-  /** The machine's own pieces. */
-  private get theirs() { return this.into.children.filter((o): o is THREE.SkinnedMesh => o instanceof THREE.SkinnedMesh); }
-
-  /** Waits until an athlete is drawn, which shows how. */
-  private seek(patience?: number) {
-    return new Promise<Host | null>((done) => {
-      if (host) return done(host);
-      waiting.push(done); if (patience) setTimeout(() => done(null), patience);
-    });
-  }
-  private listen() {
-    const probe = this.still === undefined && !host && this.theirs.find((o) => o.visible); if (!probe) return;
-    const old = probe.onBeforeRender;
-    probe.onBeforeRender = (gl, scene, camera) => { const to = gl.getRenderTarget(); if (!to) return; probe.onBeforeRender = old; host = { gl, scene, camera, to }; for (const w of waiting.splice(0)) w(host); };
-  }
-
-  private async heat(cuts: boolean, patience?: number) {
-    const at = await this.seek(patience); if (!at) return;
-    const { gl, scene, camera, to } = at, him: THREE.SkinnedMesh[] = [], rest = (ms = 16) => new Promise((z) => setTimeout(z, ms));
-    // A player's body has pieces of its own, the copies share theirs.
-    const key = () => { const l: string[] = []; scene.traverseVisible((o) => { if ((o as THREE.Light).isLight) l.push(o.type + o.castShadow); }); return [this.still === undefined ? this.group.uuid : 'far', cuts, ...l.sort()].join(); };
-    this.group.traverse((o) => { if (o instanceof THREE.SkinnedMesh) him.push(o); });
-    const all = cuts ? [...him, ...this.theirs] : him, small = to.clone(); small.setSize(8, 8);
-    const inside = (run: () => void) => { const was = gl.getRenderTarget(); gl.setRenderTarget(small); try { run(); } finally { gl.setRenderTarget(was); } };
-    /** Does something with the material as it is during a change. */
-    const as = (m: THREE.SkinnedMesh, run: () => void) => { const mat = m.material as THREE.Material, was = mat.defines; if (cuts) { mat.defines = { ...was, CUT: '' }; mat.needsUpdate = true; } run(); if (cuts) { mat.defines = was; mat.needsUpdate = true; } };
-    // Again from the start when the lamps change meanwhile.
-    for (let lamps = key(); !warmed.has(lamps); lamps = key()) {
-      const built: Promise<unknown>[] = [];
-      for (const m of all) { as(m, () => inside(() => { built.push(gl.compileAsync(m, camera, scene)); })); await rest(0); }
-      await Promise.all(built);
-      for (const m of all) {
-        if (key() !== lamps) break;
-        // Drawn alone, straight in the scene, as his body may not stand in it. The rest is on no layer for a moment, and the lamps stay.
-        const home = m.parent!, i = home.children.indexOf(m), seen = m.visible, layer = m.layers.mask, masks: [THREE.Object3D, number][] = [];
-        scene.traverse((o) => { if (o !== m && !(o as THREE.Light).isLight && o.layers.mask) { masks.push([o, o.layers.mask]); o.layers.mask = 0; } });
-        scene.add(m); m.visible = true; m.layers.mask = 1;
-        try { as(m, () => inside(() => gl.render(scene, camera))); } finally { scene.remove(m); home.children.splice(i, 0, m); m.parent = home; m.visible = seen; m.layers.mask = layer; for (const [o, k] of masks) o.layers.mask = k; }
-        await rest();
-      }
-      if (key() === lamps) warmed.add(lamps);
-    }
-    small.dispose();
+    // Never move meshes into the live scene one by one for a warmup render.
+    // The last outfit stays visible until the new skeleton and all its parts are attached.
+    this.body = body;
+    this.into.add(this.group);
+    this.show();
   }
 
   /** Finds the skin of the hands and the soles of the shoes. */
@@ -380,8 +324,8 @@ export class Human {
   lay(hand: 'hand.L' | 'hand.R', flat: number) {
     const bones = this.body!.bones, to = bones.get(hand)!.matrixWorld, s = hand.slice(-1) as 'L' | 'R', k = s === 'L' ? 1 : -1, up = this.reach[s === 'L' ? 0 : 1];
     this.fingers[s].forEach(({ at, bend, palm }, i) => {
-      const turn = (q: number) => THREE.MathUtils.lerp(THREE.MathUtils.lerp(EASY[i][q], REACH[i][q], up), FLAT[i][q], flat), m = about(at[0], palm, k * turn(0));
-      for (let q = 0; q < 3; q++) bones.get(`finger.${i + 1}.${'abc'[q]}.${s}`)!.matrixWorld.multiplyMatrices(to, m.multiply(about(at[q], bend[q], turn(q + 1))));
+      const turn = (q: number) => THREE.MathUtils.lerp(THREE.MathUtils.lerp(EASY[i][q], REACH[i][q], up), FLAT[i][q], flat), m = about(chain, at[0], palm, k * turn(0));
+      for (let q = 0; q < 3; q++) bones.get(`finger.${i + 1}.${'abc'[q]}.${s}`)!.matrixWorld.multiplyMatrices(to, m.multiply(about(bendStep, at[q], bend[q], turn(q + 1))));
     });
   }
 

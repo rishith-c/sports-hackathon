@@ -1,3 +1,4 @@
+import { liveTracker, type LiveTracker } from './live-tracker';
 import { delegateFor, openBody, type Body } from '../app/track';
 import { Camera as Device, type CameraState } from '../camera';
 import type { PoseFrame } from '../types';
@@ -10,6 +11,7 @@ import type { Picture } from './types';
  */
 
 const LOST = 'The camera is gone. Bring the iPhone close, or pick another camera.';
+const CHANGED = 'The camera changed. Stop and start a new recording.';
 const STEP_BACK = 'Step back, your whole body has to fit in the picture.';
 /** At a third of the picture's height the tracker sees nobody. */
 const COME_CLOSER = 'Stand so that you fill at least half of the picture.';
@@ -21,9 +23,25 @@ const MOST_FILM = 60;
 const TYPES = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
 
 /** One tracker that is ready before anybody needs it: loading takes a second or two. */
-let spare: Promise<Body> | null = null;
-function warm() { spare ??= openBody().catch((e: unknown) => { spare = null; throw e; }); spare.catch(() => {}); }
-function body() { const ready = spare ?? openBody(); spare = null; return ready; }
+let spare: Promise<LiveTracker> | null = null;
+let release: ReturnType<typeof setTimeout> | undefined;
+function dropSpare() {
+  clearTimeout(release);
+  void spare?.then(t => t.close(), () => {});
+  spare = null;
+}
+function warm() {
+  if (spare) return;
+  const opening = spare = liveTracker();
+  void opening.catch(() => { if (spare === opening) dropSpare(); });
+  release = setTimeout(dropSpare, 30_000);
+}
+function takeTracker() {
+  clearTimeout(release);
+  const ready = spare ?? liveTracker();
+  spare = null;
+  return ready;
+}
 
 /** What to do when the camera was refused. Every browser keeps its switch in another place. */
 const ALLOW = navigator.userAgent.includes('Chrome/')
@@ -33,8 +51,26 @@ const NO_CAMERA = 'No camera found. Bring the iPhone close, with Wi-Fi and Bluet
 /** Asks for the camera while the player's own click still counts. A browser may refuse a question that comes later. */
 async function ask() {
   if (!navigator.mediaDevices?.getUserMedia) throw new CameraProblem('This page can only use a camera on localhost or https. You can upload a clip.');
-  try { (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks().forEach((t) => t.stop()); } catch (e) {
-    const name = e instanceof DOMException ? e.name : '';
+  try {
+    // Hand this live stream to Camera. Reopening the same device can trigger a second prompt.
+    const pending = navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } }, audio: false,
+    });
+    return await new Promise<MediaStream>((resolve, reject) => {
+      let late = false;
+      const timer = setTimeout(() => {
+        late = true;
+        reject(new CameraProblem('Camera permission is still pending. Try again, or upload a clip.'));
+      }, OPEN_MS);
+      pending.then(stream => {
+        clearTimeout(timer);
+        if (late) stream.getTracks().forEach(t => t.stop());
+        else resolve(stream);
+      }, error => { clearTimeout(timer); reject(error); });
+    });
+  } catch (e) {
+    if (e instanceof CameraProblem) throw e;
+    const name = (e as { name?: string } | null)?.name;
     if (name === 'NotAllowedError' || name === 'SecurityError') throw new CameraProblem(ALLOW);
     if (name === 'NotFoundError' || name === 'OverconstrainedError') throw new CameraProblem(NO_CAMERA);
     // Anything else, such as a camera that another app holds, may still work with one of the other cameras.
@@ -49,7 +85,7 @@ class Take {
   private recorder: MediaRecorder | null = null;
   private ended: Promise<void> = Promise.resolve();
 
-  constructor(stream: MediaStream | null) {
+  constructor(readonly stream: MediaStream | null) {
     // Without a recorder the bodies are still graded. Only the film beside the athlete is missing then.
     try {
       const track = stream?.getVideoTracks()[0], type = TYPES.find((t) => MediaRecorder.isTypeSupported(t));
@@ -78,10 +114,10 @@ class Take {
 }
 
 async function open(): Promise<Camera> {
-  await ask();
+  const initial = await ask();
   const video = document.createElement('video');
   video.muted = true; video.playsInline = true; video.autoplay = true;
-  let tracker: Body | null = null, state: CameraState | null = null, closed = false, settling = true, take: Take | null = null;
+  let tracker: LiveTracker | null = null, state: CameraState | null = null, closed = false, settling = true, take: Take | null = null;
   let last = -Infinity, seenAt = performance.now(), near = false, picture = '', said = '';
   let tell: (f: PoseFrame | null) => void = () => {}, changed: ((c: { cameras: CameraState['cameras']; cameraId: string | null; hint: string | null }) => void) | null = null;
   let ready: () => void = () => {}, refuse: (e: Error) => void = () => {};
@@ -92,21 +128,27 @@ async function open(): Promise<Camera> {
 
   const say = () => {
     if (!state || !changed || closed) return;
-    const hint = state.phase === 'lost' ? LOST : state.phase !== 'live' ? null : near ? STEP_BACK : tracker && performance.now() - seenAt > ALONE_MS ? COME_CLOSER : null;
+    const hint = take && take.stream !== device.stream ? CHANGED : state.phase === 'lost' ? LOST : state.phase !== 'live' ? null : near ? STEP_BACK : tracker && performance.now() - seenAt > ALONE_MS ? COME_CLOSER : null;
     const next = { cameras: state.cameras, cameraId: state.current?.id ?? null, hint }, key = JSON.stringify(next);
     if (key !== said) { said = key; changed(next); }
   };
   const device = new Device(video, (t) => {
     if (!tracker || closed || t <= last) return;
+    // A dead track can still be replaced during a hold. Its pictures are not in this film.
+    if (take && take.stream !== device.stream) { tell(null); say(); return; }
+    if (state?.phase !== 'live') return;
     // Another camera or another size: the floor is somewhere else now.
     const now = `${state?.current?.id} ${video.videoWidth} ${video.videoHeight}`;
     if (now !== picture) { picture = now; tracker.reset(); }
     last = t;
-    const { frame, framing } = tracker.read(video, t);
-    if (frame === undefined) return;
-    if (frame) { seenAt = performance.now(); take?.add(frame); }
-    near = !!framing.tooClose;
-    tell(frame); say();
+    const source = device.stream, recording = take;
+    tracker.read(video, t, ({ frame, framing }) => {
+      if (closed || source !== device.stream || picture !== now || recording !== take
+          || frame === undefined || state?.phase !== 'live' || document.hidden) return;
+      if (frame) { seenAt = performance.now(); recording?.add(frame); }
+      near = !!framing.tooClose;
+      tell(frame); say();
+    });
   }, (s) => {
     state = s;
     if (s.phase === 'live') checkReady();
@@ -117,14 +159,14 @@ async function open(): Promise<Camera> {
   });
   /** It shows a picture early, and may open the camera again to get more pictures a second. A recording has to wait for that. */
   const settle = async (run: Promise<void>) => { settling = true; try { await run; } finally { settling = false; } };
-  const close = () => { if (closed) return; closed = true; device.stop(); tracker?.close(); void take?.end().then((film) => film && URL.revokeObjectURL(film)); take = null; };
+  const close = () => { if (closed) return; closed = true; device.hold = false; device.stop(); tracker?.close(); void take?.end().then((film) => film && URL.revokeObjectURL(film)); take = null; };
 
   const timeout = setTimeout(() => refuse(new CameraProblem(
     state?.phase === 'live' ? TRACKER_FAILED : 'No picture came. Try again, or upload a clip.',
   )), OPEN_MS);
   try {
-    void settle(device.start()).catch(refuse);
-    void body().then((b) => {
+    void settle(device.start(initial)).catch(refuse);
+    void takeTracker().then((b) => {
       if (closed) return b.close();
       tracker = b; seenAt = performance.now(); checkReady();
     }, () => refuse(new CameraProblem(TRACKER_FAILED)));
@@ -132,12 +174,16 @@ async function open(): Promise<Camera> {
   } catch (e) { close(); throw e; }
   finally { clearTimeout(timeout); }
   return {
-    video, close, busy: () => settling || !tracker,
+    video, close, busy: () => settling || !tracker || state?.phase !== 'live',
     onFrame: (t) => { tell = t; }, onChange: (t) => { changed = t; said = ''; say(); },
-    use: (id) => settle(device.choose(id)),
-    record: () => { take = new Take(device.stream); },
+    use: async (id) => { if (!closed && !take) await settle(device.choose(id)); },
+    record: () => {
+      if (closed || take || state?.phase !== 'live') return;
+      device.hold = true;
+      take = new Take(device.stream);
+    },
     stop: async () => {
-      const done = take; take = null;
+      const done = take; take = null; device.hold = false;
       return done ? { frames: done.frames, film: await done.end(), start: done.begun } : { frames: [], film: null };
     },
   };
@@ -166,7 +212,8 @@ async function read(file: File, tell: (done: number, soFar: PoseFrame[]) => void
     if (!Number.isFinite(video.duration)) await seek(video, 1e7);
     const long = Math.min(MOST_FILM, Number.isFinite(video.duration) ? video.duration : video.currentTime);
     if (!(long > 0)) throw new Error('The film is empty.');
-    tracker = await body();
+    dropSpare();
+    tracker = await openBody();
     const rate = Math.min(delegateFor(navigator.userAgent) === 'CPU' ? 20 : 30, long <= 20 ? 30 : long <= 40 ? 20 : 15), count = Math.max(1, Math.floor(long * rate));
     let missed = 0;
     for (let i = 0; i < count; i++) {

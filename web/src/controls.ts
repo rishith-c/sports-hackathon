@@ -132,8 +132,8 @@ export function controls(on: On) {
       if (sound.ariaPressed !== String(v.sound)) { sound.ariaPressed = String(v.sound); sound.querySelector('svg')!.innerHTML = ICONS[v.sound ? 'on' : 'off']; }
       stop.hidden = !v.active;
       write(open.querySelector('span')!, c.phase === 'live' || c.phase === 'starting' ? 'Camera' : 'Camera is off');
-      // In a game the game itself says what is wrong with the camera.
-      write(warn, [...v.lines, !on.practice && !v.active && !v.byHand && c.phase !== 'live' && c.phase !== 'starting' ? c.text : null].filter(Boolean).join('\n'));
+      // In a game the game itself says what is wrong with the camera. Before the first start it is only off.
+      write(warn, [...v.lines, !on.practice && !v.active && !v.byHand && !['off', 'live', 'starting'].includes(c.phase) ? c.text : null].filter(Boolean).join('\n'));
       all.hidden = !v.path;
 
       const a = v.astra, l = a?.look, waits = !!a?.done && l?.k === 'idle';

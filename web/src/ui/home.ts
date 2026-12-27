@@ -3,6 +3,7 @@ import { type Progress, type Unit, statusOf } from '../learn';
 import type { Climb } from '../course';
 import { GOES } from '../goal';
 import { pathData } from '../screens/learning';
+import { formDoors } from '../form/door';
 import { arrive } from './motion';
 import './tokens.css';
 import './home.css';
@@ -26,7 +27,7 @@ export interface HomeOptions {
   onTalk?(): void;
 }
 
-const IDEAS = ['Jump further', 'Jump higher', 'Push-ups', 'Pickleball', 'Boxing'], ASK = 'What do you want to get better at?';
+const IDEAS = ['Shooting', 'Dribbling', 'Jump further', 'Jump higher', 'Push-ups', 'Throwing', 'Pickleball', 'Boxing'], ASK = 'What do you want to get better at?';
 const ICONS = {
   flame: '<path d="M12.4 1.6c.9 4.6-3.7 6-3.7 10.3 0 1 .3 1.700.8 2.300-.1-2 1.300-3 2.500-4.500 3 2 5.600 4.500 5.600 8 0 3.200-2.500 5.200-5.700 5.200-3.900 0-6.900-2.700-6.900-6.800C5 10.200 11.300 7.600 12.400 1.600Z" fill="currentColor"/>',
   bolt: '<path d="M13.6 1.500 4.700 13.300h6l-1.300 9.200 9.900-12.600h-6.500l.8-8.400Z" fill="currentColor"/>',
@@ -76,7 +77,7 @@ function build(host: HTMLElement, first: HomeOptions) {
 
   const names = el('ol', 'home-names');
   const column = el('div', 'home-foot', caption, row, el('div', 'home-dock', ideas, form, status));
-  view.append(names, column);
+  view.append(names, column, formDoors());
 
   const spots = new Map<string, HTMLElement>();
   function turn(by: number) { at = Math.min(opts.units.length - 1, Math.max(0, at + by)); key = ''; update(opts); arrive([title.parentElement!, caption], by > 0 ? 1 : -1); names.animate([{ opacity: 0 }, { opacity: 1 }], 200); }
