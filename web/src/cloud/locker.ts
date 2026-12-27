@@ -143,7 +143,7 @@ export const ACTS = {
 } satisfies Record<string, Act>;
 export type ActName = keyof typeof ACTS;
 
-const REACT: Record<AvatarPart, ActName> = { shell: 'hands', base: 'hands', accent: 'hands', light: 'mirror', visor: 'mirror', head: 'touch', build: 'shoulders', shoes: 'shoes', number: 'chest' };
+const REACT: Record<AvatarPart, ActName> = { shell: 'hands', base: 'hands', accent: 'hands', light: 'mirror', visor: 'mirror', head: 'touch', build: 'shoulders', shoes: 'shoes', number: 'chest', body: 'whole', skin: 'hands', hair: 'touch', hairColor: 'touch' };
 /** What it does after a change from one look to the next, or null when nothing changed. */
 export function reaction(from: Avatar, to: Avatar): ActName | null {
   const changed = (Object.keys(REACT) as AvatarPart[]).filter((k) => from[k] !== to[k]);
@@ -178,7 +178,7 @@ export const FRAMING: Record<'all' | 'head' | 'feet' | 'chest', { y: number; tal
   all: { y: 0.8, tall: 2.24, wide: 1.3, rise: 0.06, face: 0.42 }, head: { y: 1.55, tall: 0.68, wide: 0.6, rise: 0.02, face: 0.5 },
   feet: { y: 0.15, tall: 0.8, wide: 0.85, rise: 0.22, face: 0.8 }, chest: { y: 1.27, tall: 0.98, wide: 0.8, rise: 0.04, face: 0.14 },
 };
-export const placeOf = (p: AvatarPart | null): keyof typeof FRAMING => (p === 'visor' || p === 'head' || p === 'light' ? 'head' : p === 'shoes' ? 'feet' : p === 'number' ? 'chest' : 'all');
+export const placeOf = (p: AvatarPart | null): keyof typeof FRAMING => (p === 'visor' || p === 'head' || p === 'light' || p === 'hair' || p === 'hairColor' ? 'head' : p === 'shoes' ? 'feet' : p === 'number' ? 'chest' : 'all');
 
 /** Flat light: a fine line at a distance from the middle and the soft glow round it. The line is never thinner than a dot, so it never breaks up. */
 const LINE = `uniform vec3 color; uniform float power; varying vec2 at;
@@ -415,6 +415,7 @@ export class Album {
 
   /** Dresses the small athlete. A build is cut into the model itself, so each build has its own copy, cut once. */
   private wear(a: Avatar) {
+    a = { ...a, body: 'machine' };
     let set = this.cut.get(a.build); if (!set) this.cut.set(a.build, (set = new Map()));
     for (const { on, geometry: g } of this.pieces) { let c = set.get(g); if (!c) { c = g.clone(); c.userData = { ...g.userData }; set.set(g, c); } on.geometry = c; }
     this.figure.wear(a);

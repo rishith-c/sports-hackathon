@@ -1,11 +1,18 @@
 .locker { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
 .locker-panel { position: absolute; top: 28px; right: 28px; bottom: 28px; width: 500px; display: flex; flex-direction: column; padding: 28px 28px 26px; pointer-events: auto; }
-.locker h1 { font-size: 44px; font-weight: 720; line-height: 1; letter-spacing: -.04em; }
+.locker-head { display: flex; align-items: center; justify-content: space-between; }
+.locker h1 { font-size: 40px; font-weight: 720; line-height: 1; letter-spacing: -.04em; }
 
-.locker-tabs { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 24px; padding: 5px; border-radius: 28px; background: var(--lift); }
-.locker-tabs::before { content: ''; position: absolute; top: 5px; bottom: 5px; left: 5px; width: calc((100% - 10px) / 3); border-radius: 23px; background: var(--lift-more); transform: translateX(calc(var(--at, 0) * 100%)); transition: transform .45s var(--out); }
+.locker-tabs { position: relative; display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); margin-top: 24px; padding: 5px; border-radius: 28px; background: var(--lift); }
+.locker-tabs::before { content: ''; position: absolute; top: 5px; bottom: 5px; left: 5px; width: calc((100% - 10px) / var(--n, 3)); border-radius: 23px; background: var(--lift-more); transform: translateX(calc(var(--at, 0) * 100%)); transition: transform .45s var(--out); }
 .so .locker-tabs button { position: relative; height: 46px; border-radius: 23px; color: var(--soft); font-size: 18px; font-weight: 600; transition: color .2s; }
 .so .locker-tabs button:hover, .so .locker-tabs [aria-selected=true] { color: var(--text); }
+
+/* Machine or human: a small switch beside the title. */
+.locker-kinds { display: flex; gap: 2px; margin-right: -4px; }
+.locker-kinds span { display: block; padding: 0 13px; border-radius: 19px; color: var(--soft); font-size: 17px; font-weight: 600; line-height: 38px; transition: color .2s, background .2s; }
+.locker-kinds .locker-choice:hover span { color: var(--text); } .locker-kinds .locker-choice:has(:checked) span { color: var(--text); background: var(--lift-more); }
+.so .locker-kinds .locker-choice:has(:focus-visible) { outline-offset: 2px; border-radius: 19px; }
 
 .locker-pages { flex: 1; min-height: 0; margin: 24px 0 22px; }
 .locker-page { height: 100%; display: flex; flex-direction: column; justify-content: space-between; animation: locker-in .42s var(--out) both; }
@@ -24,7 +31,7 @@
 
 /* Materials: a ball of the real thing, photographed in 3D. The plain colour is only there until the picture is. */
 .as-ball .locker-list { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); gap: 12px 0; margin-top: 12px; }
-.of-base { --n: 4; --d: 70px; } .of-accent { --n: 5; --d: 64px; }
+.as-ball.of-base { --n: 4; --d: 70px; } .as-ball.of-accent { --n: 5; --d: 64px; }
 .as-ball .locker-choice { display: grid; justify-items: center; }
 .as-ball .locker-face { width: max-content; text-align: center; }
 .as-ball canvas { display: block; width: var(--d, 74px); height: var(--d, 74px); margin: 0 auto; border-radius: 50%; background: radial-gradient(circle at 42% 26%, color-mix(in oklab, var(--c), #fff 24%), var(--c) 45%, color-mix(in oklab, var(--c), #000 55%)); outline: 2px solid transparent; outline-offset: 10px; transition: outline-color .2s, outline-offset .4s var(--spring), transform .35s var(--spring); }
@@ -32,6 +39,19 @@
 .as-ball .locker-choice:has(:checked) canvas { outline-color: var(--titanium); outline-offset: 4px; }
 .as-ball span span, .as-picture .locker-face span { color: var(--soft); font-size: 16px; font-weight: 560; transition: color .2s; }
 .as-ball span span { display: block; margin-top: 7px; line-height: 1.2; }
+
+/* Skin, hair and cloth: the plain colour, softly lit. */
+.as-cloth .locker-list { display: grid; grid-template-columns: repeat(var(--n, 6), 1fr); gap: 12px 0; margin-top: 12px; }
+.as-cloth .locker-choice { display: grid; justify-items: center; } .as-cloth .locker-face { display: grid; justify-items: center; width: 100%; }
+.as-cloth .locker-face::before { content: ''; width: var(--d, 54px); height: var(--d, 54px); border-radius: 50%; background: radial-gradient(circle at 40% 24%, color-mix(in oklab, var(--c), #fff 20%), var(--c) 48%, color-mix(in oklab, var(--c), #000 42%)); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .07); outline: 2px solid transparent; outline-offset: 10px; transition: outline-color .2s, outline-offset .4s var(--spring), transform .35s var(--spring); }
+.as-cloth .locker-choice:hover .locker-face::before { transform: scale(1.05); } .as-cloth .locker-choice:has(:checked) .locker-face::before { outline-color: var(--titanium); outline-offset: 4px; }
+.as-cloth .locker-face span { margin-top: 8px; color: var(--soft); font-size: 15px; font-weight: 560; line-height: 1.2; transition: color .2s; }
+.of-skin { --n: 3; --d: 74px; } .of-skin .locker-face span { font-size: 16px; }
+
+.as-word .locker-list { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.as-word .locker-face { height: 60px; border-radius: 20px; background: var(--lift); color: var(--soft); font-size: 18px; font-weight: 600; line-height: 60px; text-align: center; }
+.as-word .locker-choice:hover .locker-face { background: var(--lift-more); } .as-word .locker-choice:has(:checked) .locker-face { color: var(--text); background: var(--lift-more); box-shadow: inset 0 0 0 2px var(--titanium); }
+.as-word .locker-choice:has(:focus-visible) { outline-offset: 2px; border-radius: 20px; }
 
 /* Light: a piece of the visor, black glass with the line in it. */
 .as-light .locker-list { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
@@ -55,6 +75,7 @@
 .so .locker-plate input { width: 100%; height: 100%; text-align: center; font: 800 88px/1 "Avenir Next Condensed", "DIN Condensed", "Arial Narrow", Impact, sans-serif; letter-spacing: .02em; color: #2b2723; text-shadow: 0 1px 0 rgb(255 255 255 / .35); caret-color: transparent; border-radius: 26px; }
 .so .locker-plate:is([data-shell=graphite], [data-shell=cobalt], [data-shell=moss]) input { color: #ecebe6; text-shadow: 0 -1px 0 rgb(0 0 0 / .5); }
 .so .locker-plate input::placeholder { color: rgb(0 0 0 / .16); text-shadow: none; } .so .locker-plate input::selection { background: rgb(255 255 255 / .28); }
+.locker-plate[data-body=human] { background: linear-gradient(172deg, var(--c), color-mix(in oklab, var(--c), #000 16%)); }
 .so .locker-step { flex: none; width: 60px; height: 60px; border-radius: 30px; background: var(--lift); font-size: 28px; font-weight: 400; line-height: 1; transition: transform .35s var(--spring), background .2s; }
 .so .locker-step:hover { background: var(--lift-more); } .so .locker-step:active { transform: scale(.93); transition-duration: .09s; }
 .so .locker-none { position: absolute; right: 2px; top: -6px; height: 36px; color: var(--soft); } .so .locker-none:hover { color: var(--text); }
@@ -63,4 +84,6 @@
 .so .locker-foot .so-quiet { flex: 1; height: 64px; border-radius: 32px; font-size: 19px; } .so .locker-foot .so-go { flex: 1.25; }
 .locker-hint { background: var(--glass-deep); position: absolute; left: 0; right: 528px; bottom: 36px; width: fit-content; margin: 0 auto; padding: 12px 22px; border-radius: 24px; font-size: 18px; animation: locker-hint .6s 1.4s var(--out) both; transition: opacity .5s; } .locker-hint.gone { opacity: 0 !important; }
 @keyframes locker-hint { from { opacity: 0; transform: translateY(8px); } }
-@media (max-height: 800px) { .locker-panel { top: 16px; bottom: 16px; padding: 20px 26px 18px; } .locker h1 { font-size: 34px; } .locker-tabs { margin-top: 14px; } .locker-pages { margin: 16px 0 14px; } .locker-list { margin-top: 8px; } .as-picture .locker-face { height: 116px; } .as-picture canvas { height: 116px; width: 120px; margin-left: -60px; } .locker-plate { height: 84px; } .so .locker-plate input { font-size: 70px; } }
+@media (max-height: 800px) { .locker-panel { top: 16px; bottom: 16px; padding: 20px 26px 18px; } .locker h1 { font-size: 32px; } .locker-tabs { margin-top: 14px; } .locker-pages { margin: 16px 0 14px; } .locker-list { margin-top: 8px; } .as-picture .locker-face { height: 116px; } .as-picture canvas { height: 116px; width: 120px; margin-left: -60px; } .locker-plate { height: 84px; } .so .locker-plate input { font-size: 70px; }
+  .as-ball.of-shell { --n: 6; --d: 58px; } .as-ball span span { font-size: 15px; } .of-skin { --n: 6; --d: 54px; } .of-skin .locker-face span { font-size: 15px; } }
+@media (max-height: 740px) { .as-cloth { --d: 46px; } .of-skin { --d: 50px; } .as-word .locker-face { height: 50px; line-height: 50px; } }

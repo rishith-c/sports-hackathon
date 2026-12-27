@@ -1,20 +1,24 @@
 import './tokens.css';
 import './locker.css';
-import { ACCENTS, BASES, BUILDS, HEADS, LIGHTS, SHELLS, SHOES, surprise, VISORS, type Avatar } from '../cloud/avatar';
+import { ACCENTS, BASES, BODIES, BUILDS, HAIR_COLORS, HAIRS, HEADS, LIGHTS, SHELLS, SHOES, SKINS, surprise, VISORS, type Avatar } from '../cloud/avatar';
 import { Album, type Pictured } from '../cloud/locker';
 
 type Part = keyof Avatar;
-type Choice = Exclude<Part, 'number'>;
+type Choice = Exclude<Part, 'number' | 'body'>;
 type Options = Record<string, { name: string; color?: string }>;
 export interface LockerOptions { avatar: Avatar; onChange(a: Avatar): void; onPart(part: Part | null): void; onDone(): void }
 
-interface Row { part: Choice; name: string; as: 'ball' | 'light' | 'picture'; options: Options }
-/** Three calm steps, three choices in each. The number comes last. */
-export const STEPS: { name: string; first: Part | null; rows: Row[] }[] = [
+interface Row { part: Choice; name: string; as: 'ball' | 'cloth' | 'light' | 'word' | 'picture'; options: Options }
+interface Step { name: string; first: Part | null; rows: Row[] }
+/** A few calm steps for each kind of body. The number comes last. */
+export const STEPS: Record<Avatar['body'], Step[]> = { machine: [
   { name: 'Material', first: null, rows: [{ part: 'shell', name: 'Metal', as: 'ball', options: SHELLS }, { part: 'base', name: 'Base', as: 'ball', options: BASES }, { part: 'accent', name: 'Accent', as: 'ball', options: ACCENTS }] },
   { name: 'Head', first: 'visor', rows: [{ part: 'visor', name: 'Visor', as: 'picture', options: VISORS }, { part: 'light', name: 'Light', as: 'light', options: LIGHTS }, { part: 'head', name: 'Headgear', as: 'picture', options: HEADS }] },
   { name: 'Body', first: 'build', rows: [{ part: 'build', name: 'Build', as: 'picture', options: BUILDS }, { part: 'shoes', name: 'Shoes', as: 'picture', options: SHOES }] },
-];
+], human: [
+  { name: 'Skin and hair', first: null, rows: [{ part: 'skin', name: 'Skin', as: 'cloth', options: SKINS }, { part: 'hair', name: 'Hair', as: 'word', options: HAIRS }, { part: 'hairColor', name: 'Hair color', as: 'cloth', options: HAIR_COLORS }] },
+  { name: 'Kit', first: null, rows: [{ part: 'shell', name: 'Jersey', as: 'cloth', options: SHELLS }, { part: 'accent', name: 'Trim', as: 'cloth', options: ACCENTS }, { part: 'base', name: 'Shoes', as: 'cloth', options: BASES }] },
+] };
 
 /** One up or down from here, round through "no number". */
 export function nextNumber(n: number | null, by: 1 | -1): number | null {
@@ -33,10 +37,10 @@ export function lockerScreen(host: HTMLElement, opts: LockerOptions): void {
   root.setAttribute('aria-label', 'Your athlete');
   const at = (p: Part | null) => { if (p !== part) { part = p; opts.onPart(p); } };
   const change = (a: Partial<Avatar>) => { now = { ...now, ...a }; draw(); opts.onChange({ ...now }); };
-  const draws: (() => void)[] = [], draw = () => { for (const d of draws) d(); shoot(); };
+  let draws: (() => void)[] = []; const draw = () => { if (laid !== now.body) lay(); for (const d of draws) d(); shoot(); };
 
   // Pictures of the real pieces, on the player's own look. Only those on screen, one at a time, and only when they are out of date.
-  const shots: { step: number; kind: Pictured; key: string; canvas: HTMLCanvasElement; seen: string }[] = [];
+  let shots: { step: number; kind: Pictured; key: string; canvas: HTMLCanvasElement; seen: string }[] = [];
   let album: Album | null = null, busy = 0;
   const wants = (k: Pictured) => (k === 'shell' || k === 'base' || k === 'accent' ? 'always' : [now.shell, now.base, now.accent, now.light, k === 'head' ? now.visor : ''].join());
   const shoot = () => { clearTimeout(busy); busy = window.setTimeout(one, 160); };
@@ -53,7 +57,7 @@ export function lockerScreen(host: HTMLElement, opts: LockerOptions): void {
       const label = el('label', 'locker-choice'), input = el('input'), face = el('span', 'locker-face');
       Object.assign(input, { type: 'radio', name: `locker-${p}`, value: key }); input.setAttribute('aria-label', o.name);
       if (o.color) label.style.setProperty('--c', o.color);
-      if (as !== 'light') { const canvas = el('canvas'); canvas.width = as === 'ball' ? 176 : 296; canvas.height = as === 'ball' ? 176 : 288; face.append(canvas); shots.push({ step: page, kind: p as Pictured, key, canvas, seen: '' }); }
+      if (as === 'ball' || as === 'picture') { const canvas = el('canvas'); canvas.width = as === 'ball' ? 176 : 296; canvas.height = as === 'ball' ? 176 : 288; face.append(canvas); shots.push({ step: page, kind: p as Pictured, key, canvas, seen: '' }); }
       face.append(el('span', '', o.name));
       label.dataset.is = key;
       input.addEventListener('change', () => { at(p); change({ [p]: key }); });
@@ -85,7 +89,7 @@ export function lockerScreen(host: HTMLElement, opts: LockerOptions): void {
     field.addEventListener('keydown', (e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); go(e.key === 'ArrowUp' ? 1 : -1); } });
     draws.push(() => {
       const n = now.number; if (document.activeElement !== field || typedNumber(field.value) !== n) field.value = n === null ? '' : String(n).padStart(2, '0');
-      value.textContent = n === null ? 'Type two digits' : ''; none.hidden = n === null; row.style.setProperty('--c', SHELLS[now.shell].color); plate.dataset.shell = now.shell;
+      value.textContent = n === null ? 'Type two digits' : ''; none.hidden = n === null; row.style.setProperty('--c', SHELLS[now.shell].color); plate.dataset.shell = now.shell; plate.dataset.body = now.body;
       if (n === null) field.removeAttribute('aria-valuenow'); else field.setAttribute('aria-valuenow', String(n));
       field.setAttribute('aria-valuetext', n === null ? 'No number' : String(n));
     });
@@ -94,34 +98,45 @@ export function lockerScreen(host: HTMLElement, opts: LockerOptions): void {
     return row;
   };
 
+  const steps = () => STEPS[now.body];
   const open = (i: number, ask = true) => {
     const back = i < step; step = i;
     [...tabs.children].forEach((t, k) => { t.setAttribute('aria-selected', String(k === i)); (t as HTMLElement).tabIndex = k === i ? 0 : -1; });
     [...pages.children].forEach((p, k) => { (p as HTMLElement).hidden = k !== i; p.classList.toggle('back', back); });
     tabs.style.setProperty('--at', String(i)); shoot();
-    if (ask) at(STEPS[i].first);
+    if (ask) at(steps()[i].first);
   };
   tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'What to change');
-  STEPS.forEach((s, i) => {
+  // Each kind of body has its own choices, so they are laid out again when it changes.
+  let laid: Avatar['body'] | null = null;
+  const lay = () => { laid = now.body; draws = [drawBody]; shots = []; tabs.replaceChildren(); pages.replaceChildren(); tabs.style.setProperty('--n', String(steps().length)); steps().forEach((s, i) => {
     const tab = button('', s.name, () => open(i)), page = el('div', 'locker-page');
     for (const [k, v] of [['role', 'tab'], ['id', `locker-tab-${i}`], ['aria-controls', `locker-page-${i}`]]) tab.setAttribute(k, v);
     for (const [k, v] of [['role', 'tabpanel'], ['id', `locker-page-${i}`], ['aria-labelledby', `locker-tab-${i}`]]) page.setAttribute(k, v);
-    page.append(...s.rows.map((r) => rowOf(r, i))); if (i === STEPS.length - 1) page.append(numberRow());
+    page.append(...s.rows.map((r) => rowOf(r, i))); if (i === steps().length - 1) page.append(numberRow());
     tabs.append(tab); pages.append(page);
-  });
+  }); open(0, false); };
   tabs.addEventListener('keydown', (e) => {
     const by = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (!by) return;
-    e.preventDefault(); open((step + by + STEPS.length) % STEPS.length); (tabs.children[step] as HTMLElement).focus();
+    e.preventDefault(); open((step + by + steps().length) % steps().length); (tabs.children[step] as HTMLElement).focus();
   });
 
-  const foot = el('footer', 'locker-foot'), title = el('h1', '', 'Your athlete');
-  foot.append(button('so-quiet', 'Surprise me', () => { at(null); change(surprise()); }), button('so-go', 'Done', () => opts.onDone()));
-  panel.append(title, tabs, pages, foot);
+  const kinds = el('div', 'locker-kinds'); kinds.setAttribute('role', 'radiogroup'); kinds.setAttribute('aria-label', 'Kind of athlete');
+  const bodies = Object.entries(BODIES).map(([key, o]) => {
+    const label = el('label', 'locker-choice'), input = el('input'); Object.assign(input, { type: 'radio', name: 'locker-body', value: key }); label.dataset.is = key;
+    input.addEventListener('change', () => { at('body'); change({ body: key as Avatar['body'] }); });
+    label.append(input, el('span', '', o.name)); kinds.append(label); return input;
+  });
+  const drawBody = () => { for (const i of bodies) i.checked = i.value === now.body; };
+
+  const head = el('header', 'locker-head'), foot = el('footer', 'locker-foot'); head.append(el('h1', '', 'Your athlete'), kinds);
+  foot.append(button('so-quiet', 'Surprise me', () => { at(null); change(surprise(now.body)); }), button('so-go', 'Done', () => opts.onDone()));
+  panel.append(head, tabs, pages, foot);
 
   // Said once, then gone: when the player has turned it, or after a few seconds.
   const hint = el('p', 'so-glass locker-hint', 'Drag to turn it. Scroll to come closer.');
   const seen = new AbortController(), gone = () => { hint.classList.add('gone'); seen.abort(); };
   for (const k of ['pointerdown', 'wheel']) window.addEventListener(k, (e) => { if (!panel.contains(e.target as Node)) gone(); }, { signal: seen.signal, passive: true });
   setTimeout(gone, 7000);
-  root.append(panel, hint); host.replaceChildren(root); open(0, false); draw();
+  root.append(panel, hint); host.replaceChildren(root); draw();
 }

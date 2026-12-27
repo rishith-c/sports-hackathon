@@ -56,8 +56,8 @@ describe('the turning platform', () => {
 
 describe('the panel', () => {
   it('offers every part of the avatar, each choice with a name', () => {
-    const ROWS = STEPS.flatMap((s) => s.rows);
-    expect([...ROWS.map((r) => r.part), 'number'].sort()).toEqual(Object.keys(plain).sort());
+    const ROWS = Object.values(STEPS).flat().flatMap((s) => s.rows);
+    expect([...new Set([...ROWS.map((r) => r.part), 'number', 'body'])].sort()).toEqual(Object.keys(plain).sort());
     for (const r of ROWS) for (const o of Object.values(r.options)) expect(o.name).toMatch(/^[A-Z]/);
   });
   it('counts the number from 0 to 99 and through no number', () => {
