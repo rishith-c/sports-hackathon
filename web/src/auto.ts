@@ -204,6 +204,10 @@ export class Auto {
       if (set) return this.count(s.reps, true);
       // Nothing was measured: what Astra said about the last movement is all there is, or it is asked now.
       if (!this.jumps && this.state.k === 'idle') this.last(now);
+    } else if (this.running && !('game' in s)) {
+      // The player has left the result, so nobody waits for this answer any more.
+      this.stop();
+      this.become(NOTHING);
     }
   }
 

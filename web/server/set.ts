@@ -42,7 +42,8 @@ const LOOK: Record<'pushup' | 'squat' | 'punch', Look> = {
     none: 'the player sits, stands around, walks, kneels, lies down, gets into place or is not in the picture, or nothing has moved between the two',
     clean: `- low: the elbows are well bent and the chest has come down towards the floor. About level upper arms are enough.
 - both: the body is roughly one line from the shoulders to the heels, or to the knees in a push-up on the knees, which is just as good. A small bend is fine. It is not clean when the hips clearly hang down towards the floor or clearly stick up.
-- top: the arms are about straight. The picture is taken while they come up, so nearly straight counts as straight.` },
+- top: the arms are about straight. The picture is taken while they come up, so nearly straight counts as straight.
+- A player who faces the camera hides the hips and legs behind the chest. Then the depth and the arms alone decide, and what is hidden is no fault.` },
   squat: { one: 'squat', many: 'squats', first: 'low', second: 'top', shows: '"low" at its lowest point and "top" when it is up again',
     none: 'the player sits, walks, bends over to reach something, gets into place or is not in the picture, or nothing has moved between the two',
     clean: `- low: the hips have come down until the thighs are close to level. A little above that is fine.
@@ -109,8 +110,8 @@ export function checkSet(raw: unknown, reps: SetRep[]): AstraNote {
   }) };
 }
 
-/** Astra's note on a set, already checked. onFix gets the fix once, early. */
-export async function astraOnSet(job: SetJob, sheets: SheetIn[], onFix: (fix: string) => void, signal: AbortSignal, effort: Effort = 'low'): Promise<AstraNote> {
+/** Astra's note on a set, already checked. onFix gets the fix once, early. A set gets more thought than a jump: about 16 s instead of 7. Measured for twelve push-ups: low 12.5 s, high 15.6 s, max 21.4 s. */
+export async function astraOnSet(job: SetJob, sheets: SheetIn[], onFix: (fix: string) => void, signal: AbortSignal, effort: Effort = 'high'): Promise<AstraNote> {
   let told = false;
   const early = (half: string) => { const fix = told ? null : fixIn(half); if (fix) { told = true; onFix(fix); } };
   for (let left = 2; ; left--) {
