@@ -1,8 +1,6 @@
-import type { CoachNote, GameSpec, Rep } from '../../../web/src/contract';
 import type { GoalPath } from '../flow/types';
-import { adviceIn, buildPath, careFor, gameFor, hintFor, skillInWords, type RawPath } from './path';
+import { buildPath, careFor, hintFor, type RawPath } from './path';
 import { movementHint, newId, savedPath, tidyGoal } from './saved';
-import { SKILLS, type SkillId } from './skills';
 
 /** What modules/goal-ai offers. Passed in, so check/path.test.ts can run the same code with the Mac's model. */
 export interface NativePlanner {
@@ -10,8 +8,6 @@ export interface NativePlanner {
   warmUp(): void;
   /** One of the two is set. `error` is 'declined' or 'failed'. */
   write(run: string, goal: string, hint: string): Promise<{ json?: string; error?: string }>;
-  /** Which skill the words are about, 'other', or '' when the AI could not say. */
-  skill(exercise: string, advice: string): Promise<string>;
   stop(run: string): void;
   addListener(event: 'part', on: (e: { run: string; json: string }) => void): { remove(): void };
 }
@@ -84,18 +80,5 @@ export function createPlanner(native: NativePlanner | null, limitMs = 12_000) {
     }
   }
 
-  /** The next game after Astra watched a jump: the same one, changed for the one thing to fix. Never throws. */
-  async function nextGame(spec: GameSpec, note: CoachNote, reps: Rep[]): Promise<GameSpec> {
-    if (!note.clear) return spec;
-    const advice = adviceIn(note).slice(0, 300);
-    let skill = '';
-    if (native && aiStatus() === 'ready') {
-      const late = new Promise<string>((done) => { setTimeout(() => done(''), 4000); });
-      skill = await Promise.race([native.skill(spec.exercise, advice), late]).catch(() => '');
-    }
-    if (skill === 'other') return spec;
-    return gameFor(spec, skill in SKILLS ? (skill as SkillId) : skillInWords(advice, spec.exercise), reps);
-  }
-
-  return { aiStatus, warmUp, planPath, nextGame };
+  return { aiStatus, warmUp, planPath };
 }

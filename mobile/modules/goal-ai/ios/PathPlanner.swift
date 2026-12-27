@@ -45,11 +45,6 @@ struct PathDraft: Codable, Equatable, Sendable {
   var json: String { String(decoding: (try? JSONEncoder().encode(self)) ?? Data("{}".utf8), as: UTF8.self) }
 }
 
-// What a coach's advice can be about. other: nothing the phone can measure.
-@Generable enum JumpFix: String { case dip, quickDip, arms, legs, landing, angle, jumpUp, other }
-@Generable enum SquatFix: String { case squatDeep, squatHigh, squatSlow, squatSmooth, squatFast, squatSteady, other }
-@Generable enum PushupFix: String { case pushLine, pushDeep, pushHigh, pushSlow, pushSmooth, pushFast, pushHead, other }
-
 actor PathPlanner {
   static let instructions = """
     You plan short training paths for a phone that films the player. It measures only four movements. \
@@ -130,24 +125,6 @@ actor PathPlanner {
     guard run == nil || run == running?.run else { return }
     running?.task.cancel()
     running = nil
-  }
-
-  /// Which skill a coach's advice is about, or "other".
-  func skill(for exercise: String, advice: String) async throws -> String {
-    let session = LanguageModelSession(instructions: """
-      Say which skill the coach's advice is about.
-      dip: bend deeper before the jump. quickDip: bend less or go sooner. arms: the arm swing. legs: straighten the legs at take-off. \
-      landing: land softer. angle: jump more forward. jumpUp: jump more upward.
-      Deep: go lower. High: do not go so low. Slow: slower going down. Smooth: slower coming up. Fast: faster coming up. \
-      Steady: less wobble. Line: level hips. Head: still head.
-      other: anything else.
-      """)
-    let prompt = "The advice: \"\(advice)\""
-    switch exercise {
-    case "squat": return try await session.respond(to: prompt, generating: SquatFix.self, options: Self.options).content.rawValue
-    case "pushup": return try await session.respond(to: prompt, generating: PushupFix.self, options: Self.options).content.rawValue
-    default: return try await session.respond(to: prompt, generating: JumpFix.self, options: Self.options).content.rawValue
-    }
   }
 
   /// The parts of a half-written answer that will not change any more: a part is finished once the next one has begun.

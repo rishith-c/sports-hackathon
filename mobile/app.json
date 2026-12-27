@@ -2,6 +2,7 @@
   "expo": {
     "name": "Somatic",
     "slug": "somatic",
+    "scheme": "somatic",
     "version": "1.0.0",
     "orientation": "default",
     "icon": "./assets/icon.png",

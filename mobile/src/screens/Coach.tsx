@@ -59,7 +59,7 @@ export function CoachScreen({ state, actions }: CoachProps) {
             )) : wait ? (
               <View style={styles.list}>
                 <T kind="heading" accessibilityLiveRegion="polite">{coach.state === 'sending' ? 'Sending your film' : 'Astra is watching'}</T>
-                {coach.state === 'sending' ? <ProgressBar value={coach.part} tone="blue" label="Sending" /> : <T tone="soft">It looks at your film from start to end. You can jump on and read it later.</T>}
+                {coach.state === 'sending' ? <ProgressBar value={coach.part} tone="blue" label="Sending" /> : <T tone="soft">It looks at your jump picture by picture. You can jump on in the meantime.</T>}
               </View>
             ) : (
               <View style={styles.list}>

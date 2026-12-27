@@ -27,27 +27,34 @@ struct JumpWatch {
   /// `h` is the player's height in metres.
   mutating func push(t: Double, hip: Double, ankle: Double, height h: Double) -> JumpSpan? {
     if let last = past.last, t - last.t > 0.4 { past.removeAll(); takeoff = nil }
+    // No ankle moves 0.35 body heights between two frames: a wrong sample.
+    if let last = past.last, abs(ankle - last.ankle) > 0.35 * h, t - last.t < 0.1 { return nil }
     past.append(Sample(t: t, hip: hip, ankle: ankle))
     past.removeAll { $0.t < t - 5 }
 
+    var cut: JumpSpan?
     if let start = takeoff {
       peak = max(peak, hip)
-      let before = past.last { $0.t < t - 0.05 } ?? past[0]
-      let fall = (hip - before.hip) / max(0.02, t - before.t), still = abs(ankle - before.ankle) / max(0.02, t - before.t)
+      // On a floor of another height the feet stop while the hips still sink.
+      let before = past.last { $0.t < t - 0.12 } ?? past[0]
+      let stopped = abs(ankle - before.ankle) < 0.015 * h && before.hip - hip > 0.03 * h && peak - hip > 0.08 * h
       if t - start > 1.3 { takeoff = nil }
-      else if t - start > 0.12, fall < 0, ankle < 0.065 * h || still < 0.4 {
+      else if t - start > 0.12, ankle < 0.065 * h || stopped {
         takeoff = nil
         // A step or a kick lifts the feet but not the hips.
-        if peak > 0.56 * h { landed = (start, t); lastLanding = t }
+        if peak > 0.54 * h { landed = (start, t); lastLanding = t }
       }
-    } else if ankle > 0.09 * h, let ground = past.last(where: { $0.ankle < 0.055 * h }), t - ground.t < 0.25,
-      hip - ground.hip > 0.02 * h {
+    } else if ankle > 0.09 * h, let ground = past.last(where: { $0.ankle < 0.06 * h }), t - ground.t < 0.25, hip - ground.hip > 0.02 * h {
+      // The next jump begins before the last one was handed over: hand it over now.
+      if let done = landed { cut = span(done, to: ground.t, h); landed = nil }
       takeoff = ground.t; peak = hip
     }
+    if let done = landed, t >= done.land + 1 { cut = span(done, to: done.land + 1, h); landed = nil }
+    return cut
+  }
 
-    guard let done = landed, t >= done.land + 1 else { return nil }
-    landed = nil
-    return JumpSpan(from: dipStart(done.takeoff, h) - 1, takeoff: done.takeoff, land: done.land, to: done.land + 1)
+  private func span(_ j: (takeoff: Double, land: Double), to: Double, _ h: Double) -> JumpSpan {
+    JumpSpan(from: dipStart(j.takeoff, h) - 1, takeoff: j.takeoff, land: j.land, to: to)
   }
 
   /// When the hips started to go down for this jump.

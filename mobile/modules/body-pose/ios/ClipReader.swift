@@ -199,33 +199,43 @@ enum ClipReader {
         a.y = y; b.y = y
         return
       }
-      let before = low(span.0 - 1.5, span.0 - 0.1), after = low(span.1 + 0.08, span.1 + 0.8)
+      let before = low(span.0 - 0.5, span.0 - 0.14), after = low(span.1 + 0.05, span.1 + 0.4)
       a = (span.0, before ?? after ?? 0); b = (span.1, after ?? before ?? 0)
     }
     func at(_ t: Double) -> Double { a.y + (b.y - a.y) * max(0, min(1, (t - a.t) / max(0.01, b.t - a.t))) }
   }
 
-  /// How high the ankle is when the toes leave the floor and when the foot touches it again, as a share of body height.
-  /// Set by stepping through real films by eye, see the module's report.
-  static var ankleAtTakeoff = 0.05, ankleAtLanding = 0.03
+  /// How far the ankle has risen from where it stood when the toes leave the floor, and when the foot touches it again, as a share of body height.
+  /// Measured on 11 real jumps by stepping through the frames by eye: 0.035 and 0.045, each give or take 0.02, which is about 20 ms.
+  private static let ankleAtTakeoff = 0.035, ankleAtLanding = 0.045, ankleOff = 0.02
 
-  /// The moment the ankles pass those heights, finer than one frame.
+  /// The moment the last foot leaves and the first foot lands, finer than one frame. Each foot is compared with its own place on the floor.
   private static func contact(_ line: [Line], _ span: (Double, Double), _ h: Double, _ fps: Double) -> (takeoff: Double, land: Double, off: Double)? {
-    let s = line.compactMap { l -> (t: Double, y: Double)? in
-      let feet = [l.b[.lAnkle], l.b[.rAnkle]].filter { $0.c >= seenAt }
-      guard !feet.isEmpty else { return nil }
-      return (l.t, feet.map(\.p.y).min()! - Share.ankleHeight * h)
+    let feet = [P.lAnkle, .rAnkle].compactMap { k -> (before: Double, after: Double, k: P)? in
+      func level(_ from: Double, _ to: Double) -> Double? {
+        let ys = line.filter { $0.t >= from && $0.t <= to && $0.b[k].c >= seenAt }.map(\.b[k].p.y).sorted()
+        return ys.isEmpty ? nil : ys[ys.count / 2]
+      }
+      let before = level(span.0 - 0.5, span.0 - 0.14) ?? level(span.0 - 1, span.0 - 0.06), after = level(span.1 + 0.05, span.1 + 0.4)
+      guard let one = before ?? after else { return nil }
+      return (before ?? one, after ?? one, k)
     }
-    guard let top = s.filter({ $0.t >= span.0 && $0.t <= span.1 }).max(by: { $0.y < $1.y }) else { return nil }
+    func rise(_ after: Bool) -> [(t: Double, y: Double)] {
+      line.compactMap { l in
+        let up = feet.filter { l.b[$0.k].c >= seenAt }.map { l.b[$0.k].p.y - (after ? $0.after : $0.before) }
+        return up.min().map { (l.t, $0) }
+      }
+    }
     func cross(_ list: [(t: Double, y: Double)], _ y: Double) -> Double? {
       for i in list.indices.dropLast() where list[i].y >= y && list[i + 1].y < y {
         return list[i].t + (list[i + 1].t - list[i].t) * (list[i].y - y) / (list[i].y - list[i + 1].y)
       }
       return nil
     }
-    guard let off = cross(s.filter { $0.t <= top.t && $0.t > span.0 - 0.3 }.reversed(), ankleAtTakeoff * h),
-      let on = cross(s.filter { $0.t >= top.t && $0.t < span.1 + 0.3 }, ankleAtLanding * h), on - off > 0.08 else { return nil }
-    return (off, on, max(0.012, 0.5 / max(1, fps)))
+    guard let top = rise(false).filter({ $0.t >= span.0 && $0.t <= span.1 }).max(by: { $0.y < $1.y }),
+      let off = cross(rise(false).filter { $0.t <= top.t && $0.t > span.0 - 0.3 }.reversed(), ankleAtTakeoff * h),
+      let on = cross(rise(true).filter { $0.t >= top.t && $0.t < span.1 + 0.3 }, ankleAtLanding * h), on - off > 0.08 else { return nil }
+    return (off, on, max(ankleOff, 0.5 / max(1, fps)))
   }
 
   /// Takes out single wild points and fills them from their neighbours, then smooths evenly to both sides, so nothing is late.

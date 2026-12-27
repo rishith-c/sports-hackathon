@@ -11,7 +11,7 @@ import { describe, expect, it, test } from 'vitest';
 import { GameSpec } from '../../../../web/src/contract';
 import { statusOf, newProgress } from '../../../../web/src/learn';
 import { CUES } from '../../../src/ai/cues';
-import { buildPath, careFor, cleanTitle, gameFor } from '../../../src/ai/path';
+import { buildPath, careFor, cleanTitle, nextGame, skillInWords } from '../../../src/ai/path';
 import { createPlanner, NOTES } from '../../../src/ai/plan';
 import { FACTS } from '../../../src/ai/questions';
 import { SAVED, savedKey, savedPath } from '../../../src/ai/saved';
@@ -96,10 +96,9 @@ describe('without the AI', () => {
   });
   it('gives the same names in Swift and TypeScript', () => {
     const swift = readFileSync(join(__dirname, '../ios/PathPlanner.swift'), 'utf8');
-    const names = [...swift.matchAll(/enum (\w+(?:Skill|Fix)): String \{ case ([^}]+) \}/g)].flatMap((m) => m[2].split(',').map((x) => x.trim()));
+    const names = [...swift.matchAll(/enum (\w+Skill): String \{ case ([^}]+) \}/g)].flatMap((m) => m[2].split(',').map((x) => x.trim()));
     expect(names.length).toBeGreaterThan(20);
-    for (const n of new Set(names)) if (n !== 'other') expect(SKILLS).toHaveProperty(n);
-    for (const n of Object.keys(SKILLS)) expect(names).toContain(n);
+    for (const n of new Set(names)) expect(SKILLS).toHaveProperty(n);
     const of = (name) => swift.match(new RegExp(`enum ${name}: String \\{ case ([^}]+) \\}`))[1].split(',').map((x) => x.trim()).sort();
     for (const [name, e] of [['HighSkill', 'highjump'], ['FarSkill', 'broadjump'], ['SquatSkill', 'squat'], ['PushupSkill', 'pushup']]) expect(of(name)).toEqual([...TAUGHT[e]].sort());
   });
@@ -121,7 +120,7 @@ describe('without the AI', () => {
     expect(cleanTitle('squatSlow power')).toBeNull();
   });
   it('answers with a saved path when the AI is off, slow, rude or broken', async () => {
-    const fake = (over) => ({ status: () => 'ready', warmUp() {}, stop() {}, skill: async () => '', addListener: () => ({ remove() {} }), write: async () => ({ error: 'failed' }), ...over });
+    const fake = (over) => ({ status: () => 'ready', warmUp() {}, stop() {}, addListener: () => ({ remove() {} }), write: async () => ({ error: 'failed' }), ...over });
     const note = async (n) => { const p = await createPlanner(n, 50).planPath('jump higher'); check(p, 'jump higher'); return [p.source, p.note]; };
     expect(await note(null)).toEqual(['saved', NOTES.missing]);
     for (const s of ['off', 'unsupported', 'downloading']) expect(await note(fake({ status: () => s }))).toEqual(['saved', NOTES[s]]);
@@ -132,14 +131,51 @@ describe('without the AI', () => {
     expect(await note(fake({ addListener() { throw new Error('x'); } }))).toEqual(['saved', NOTES.failed]);
     expect((await createPlanner(fake({})).planPath('  ')).note).toBe(NOTES.empty);
   });
+  it('keeps the lessons the player saw when the AI is cut off halfway', async () => {
+    const raw = { player: 'regular', exercise: 'highjump', skills: ['legs', 'dip', 'landing'] };
+    const run = async (skills) => {
+      const seen = [], stopped = [], ran = [];
+      let on;
+      const native = { status: () => 'ready', warmUp() {}, stop: (id) => stopped.push(id), addListener: (_, f) => { on = f; return { remove() {} }; },
+        write: (id) => { ran.push(id); on({ run: 'an older one', json: '{"exercise":"squat","skills":["squatDeep"]}' }); on({ run: id, json: JSON.stringify({ ...raw, skills }) }); return new Promise(() => {}); } };
+      const path = await createPlanner(native, 50).planPath('jump higher', (p) => seen.push(p));
+      on({ run: ran[0], json: JSON.stringify({ ...raw, skills: ['arms'] }) });
+      check(path, 'jump higher');
+      expect(stopped).toEqual(ran);
+      return { path, seen };
+    };
+    const three = await run(raw.skills);
+    expect([three.path.source, three.path.note, three.seen.length]).toEqual(['on-device-ai', undefined, 1]);
+    expect(three.path.lessons.slice(0, 3)).toEqual(three.seen[0].lessons);
+    expect((await run(['legs'])).path).toMatchObject({ source: 'saved', note: NOTES.slow });
+  });
+  it.each(['x'.repeat(5000), 'jump\n\nhigher', '🦘🦘', '"}]} jump', '   ', '\u0000', 'أريد أن أقفز'])('survives odd words: %j', (goal) => check(savedPath(goal), goal));
   it('changes the next game for one fix', () => {
     const spec = savedPath('improve my broad jump').lessons.at(-1).spec;
     const rep = { n: 1, start: 0, bottom: 1, end: 2, seenBy: 'both', lowAngle: 110, lineOff: null, downMs: 1, upMs: 1, shake: null, headTilt: null, landAngle: 150, armSwing: 40 };
-    const next = gameFor(spec, 'landing', [rep]);
+    const note = (fix, clear = true) => ({ clear, why: '', fix, cue: '', kudos: '', points: [] });
+    const next = nextGame(spec, note('Land softer.'), [rep]);
     expect(next.rules.map((r) => [r.metric, r.value, r.points])).toEqual([['landAngle', 132, 60], ['armSwing', spec.rules[0].value, 40]]);
-    expect(gameFor(spec, 'arms', [rep]).rules[0]).toMatchObject({ metric: 'armSwing', value: 47, cue: 'Big arm swing this time' });
-    expect(gameFor(spec, null, [rep])).toBe(spec);
+    expect(GameSpec.safeParse(next).success).toBe(true);
+    expect(nextGame(spec, note('Bigger arm swing.'), [rep]).rules[0]).toMatchObject({ metric: 'armSwing', value: 47, cue: 'Big arm swing this time' });
+    expect(nextGame(spec, note('Smile more.'), [rep])).toBe(spec);
+    expect(nextGame(spec, note('Land softer.', false), [rep])).toBe(spec);
   });
+  it.each([
+    ['broadjump', 'Your arms barely move. Swing them back past your hips before you jump.', 'arms'],
+    ['broadjump', 'You land with stiff legs. Bend your knees as your feet touch.', 'landing'],
+    ['broadjump', 'You go straight up. Push forward more. Jump out, not up.', 'angle'],
+    ['highjump', 'Your knees are still bent at take-off. Push the floor until your legs are straight.', 'legs'],
+    ['highjump', 'You barely dip. Sit lower before the jump. Go deeper.', 'dip'],
+    ['highjump', 'You wait at the bottom. Dip and go in one move.', 'quickDip'],
+    ['highjump', 'Film from the side with your whole body in the picture.', null],
+    ['squat', 'You drop into it. Take two seconds on the way down.', 'squatSlow'],
+    ['squat', 'Slower on the way down.', 'squatSlow'],
+    ['squat', 'Go a little lower.', 'squatDeep'],
+    ['pushup', 'Your hips sag. Squeeze your stomach and keep one line.', 'pushLine'],
+    ['pushup', 'Look at the floor, stop nodding.', 'pushHead'],
+    ['pushup', 'Slower on the way down.', 'pushSlow'],
+  ])('reads advice for a %s: %s', (exercise, words, skill) => expect(skillInWords(words, exercise)).toBe(skill));
 });
 
 const BIN = process.env.GOAL_AI;
@@ -163,13 +199,15 @@ function mac(log) {
       });
       return out;
     },
-    async skill(exercise, advice) {
-      let out = '';
-      await run(['skill', exercise, advice], (l) => { const [k, , r] = l.split(' '); if (k === 'done') out = r; });
-      return out;
-    },
   };
 }
+
+it('keeps fast push-ups for stronger punches', () => {
+  const p = buildPath({ player: 'regular', exercise: 'pushup', skills: ['pushSmooth', 'pushFast', 'pushDeep'], testReps: 4, title: 'Stronger punches' }, 'stronger punches', 'p', true);
+  check(p.path, 'stronger punches');
+  expect(p.fixes).toEqual([]);
+  expect(p.path.lessons.at(-1).spec.rules.map((r) => r.metric)).toEqual(['upMs', 'lowAngle']);
+});
 
 test.runIf(BIN)('with the real model', { timeout: 600_000 }, async () => {
   const rows = [];

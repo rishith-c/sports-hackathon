@@ -29,10 +29,6 @@ public final class GoalAiModule: Module {
       }
     }
 
-    AsyncFunction("skill") { (exercise: String, advice: String) async -> String in
-      (try? await self.planner.skill(for: exercise, advice: advice)) ?? ""
-    }
-
     OnDestroy {
       let planner = self.planner
       Task { await planner.stop() }

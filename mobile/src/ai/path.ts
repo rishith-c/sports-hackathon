@@ -62,7 +62,7 @@ export const playerIn = (goal: string): Player | null =>
 
 /** How the path helps, in words written here, because it is also where the honest part is said. */
 function whyFor(goal: string, exercise: Exercise, taught: SkillId[], care: Care): string {
-  if (care.hurts) return 'Ask a doctor or physio before you start, and stop if it hurts. This path is small and slow on purpose.';
+  if (care.hurts) return 'Ask a doctor or physio before you start, and stop if it hurts. This path is small and slow on purpose, so there are no jumps in it.';
   const first = taught.slice(0, 2).map((id) => skillOf(id).teaches.toLowerCase());
   const plan = `First you learn to ${first.join(', then to ')}. ${isJump(exercise) ? 'It ends with your best jump.' : 'It ends with one full set.'}`;
   if (/long jump|triple jump/i.test(goal)) return `This trains a standing jump, without the run-up. ${plan}`;
@@ -88,6 +88,11 @@ function cardFor(id: FactId, n: number): QuizCard {
   return { ask: f.ask, answers, right, because: f.because };
 }
 
+/** Deep and High cannot be in one path. Smooth and Fast can: they are different ways to come up, in different lessons. */
+const opposite = (a: SkillId, b: SkillId) => {
+  const x = skillOf(a), y = skillOf(b);
+  return x.metric === y.metric && x.is !== y.is && x.metric !== 'upMs' && x.exercise === y.exercise;
+};
 const isSkill = (id: string): id is SkillId => id in SKILLS;
 
 export interface Built { path: GoalPath; /** What had to be put right, for the test. */ fixes: string[] }
@@ -108,8 +113,7 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
   for (const s of raw.skills ?? []) {
     if (!isSkill(s) || !allowed.includes(s)) fixes.push(`dropped ${s}`);
     else if (taught.includes(s)) fixes.push(`dropped second ${s}`);
-    // Deep and High ask for opposite things.
-    else if (taught.some((t) => skillOf(t).metric === skillOf(s).metric && skillOf(t).is !== skillOf(s).is && skillOf(t).exercise === skillOf(s).exercise)) fixes.push(`dropped opposite ${s}`);
+    else if (taught.some((t) => opposite(t, s))) fixes.push(`dropped opposite ${s}`);
     else if (taught.length < 5) taught.push(s);
   }
   if (!whole && !taught.length) return null;
@@ -117,9 +121,8 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
   const own = (s: SkillId) => !skillOf(s).needsAirpods && (skillOf(s).exercise ?? exercise) === exercise;
   if (whole) {
     for (const s of allowed) {
-      if (taught.length >= 3 && taught.filter(own).length >= 2) break;
-      const clash = taught.some((t) => skillOf(t).metric === skillOf(s).metric && skillOf(t).exercise === skillOf(s).exercise);
-      if (!taught.includes(s) && !clash) { taught.push(s); fixes.push(`added ${s}`); }
+      if (taught.length >= 3 && new Set(taught.filter(own).map((t) => skillOf(t).metric)).size >= 2) break;
+      if (!taught.includes(s) && !taught.some((t) => opposite(t, s))) { taught.push(s); fixes.push(`added ${s}`); }
     }
   }
 
@@ -160,7 +163,7 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
 
   if (whole) {
     const test = { ...TEST[exercise], ...(care.hurts ? GENTLE_TEST : {}) };
-    const [a, b] = taught.filter(own) as [SkillId, SkillId];
+    const a = taught.find(own)!, b = taught.find((t) => own(t) && skillOf(t).metric !== skillOf(a).metric)!;
     const [low, high] = jump ? [2, 5] : [3, care.hurts ? 6 : 12];
     const wanted = Number.isFinite(raw.testReps) ? Math.round(raw.testReps!) : 0;
     const reps = Math.min(high, Math.max(low, wanted));
@@ -194,28 +197,31 @@ export function cleanTitle(title: string | undefined): string | null {
   return t[0]!.toUpperCase() + t.slice(1).toLowerCase();
 }
 
-/** The skill a coach's words are about, by simple matching. For when the AI cannot say. */
+/** The skill a coach's words are about, or null. Apple's model was tried for this: it got 3 of 10 right. */
 export function skillInWords(words: string, exercise: Exercise): SkillId | null {
   const find = (list: [RegExp, SkillId][]) => list.find(([re]) => re.test(words))?.[1] ?? null;
   if (isJump(exercise)) {
     return find([
-      [/\barms?\b|\bhands?\b|swing/i, 'arms'], [/\bland/i, 'landing'], [/straight|extend|finish/i, 'legs'],
-      [/less (deep|dip)|shorter dip|too deep|quicker dip/i, 'quickDip'], [/dip|deeper|crouch|bend/i, 'dip'],
-      [/forward|too (high|steep)|flatter/i, exercise === 'broadjump' ? 'angle' : 'legs'],
+      [/\barms?\b|\bswing/i, 'arms'],
+      [/\bland/i, 'landing'],
+      ...(exercise === 'broadjump' ? [[/forward|\bout\b|(not|less) up|too (high|steep)|flatter/i, 'angle'] as [RegExp, SkillId]] : []),
+      [/too deep|(less|shorter|quicker) (deep|dip)|\bwait|pause|one move/i, 'quickDip'],
+      [/straighten|legs (are )?straight|straight legs|still bent|extend|finish/i, 'legs'],
+      [/\bdip|deeper|\blower|crouch/i, 'dip'],
     ]);
   }
-  if (exercise === 'squat') return find([[/deep|lower/i, 'squatDeep'], [/slow|drop/i, 'squatSlow'], [/fast|power|explo/i, 'squatFast'], [/wobbl|stead|balance/i, 'squatSteady']]);
-  return find([[/hips?|line|level|sag/i, 'pushLine'], [/deep|lower/i, 'pushDeep'], [/slow|drop/i, 'pushSlow'], [/fast|power|explo/i, 'pushFast'], [/head|neck/i, 'pushHead']]);
+  if (exercise === 'squat') return find([[/wobbl|stead|balance/i, 'squatSteady'], [/\bdeep|\blower/i, 'squatDeep'], [/slow|drop|seconds/i, 'squatSlow'], [/fast|power|explo/i, 'squatFast']]);
+  return find([[/\bhead|\bneck|\bnod/i, 'pushHead'], [/\bhips?\b|\bline\b|\bsag|\blevel/i, 'pushLine'], [/\bdeep|\blower/i, 'pushDeep'], [/slow|drop|seconds/i, 'pushSlow'], [/fast|power|explo/i, 'pushFast']]);
 }
 
 /**
  * The same game, changed for the one thing the coach saw. The limit sits one step past what the player last did, so it can
  * be reached on the next try. The rule that mattered most stays as the second one.
  */
-export function gameFor(spec: GameSpec, fix: SkillId | null, reps: Rep[]): GameSpec {
+export function nextGame(spec: GameSpec, note: CoachNote, reps: Rep[]): GameSpec {
+  const fix = note.clear ? skillInWords(`${note.fix} ${note.cue}`, spec.exercise) : null;
   if (!fix) return spec;
   const s = skillOf(fix);
-  if ((s.exercise ?? spec.exercise) !== spec.exercise) return spec;
   const old = spec.rules.find((r) => r.metric === s.metric);
   const rule = ruleFor(fix, 0.4, 60, !!old);
   const last = [...reps].reverse().find((r) => r[s.metric] != null)?.[s.metric];
@@ -228,5 +234,3 @@ export function gameFor(spec: GameSpec, fix: SkillId | null, reps: Rep[]): GameS
   if (!rest) rule.points = 100;
   return { ...spec, rules: rest ? [rule, { ...rest, points: 40 }] : [rule], airpods: s.airpods.place };
 }
-
-export const adviceIn = (note: CoachNote) => `${note.fix} ${note.cue}`;

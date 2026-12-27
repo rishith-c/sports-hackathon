@@ -16,7 +16,7 @@ export type NoReason =
 export type CoachState =
   /** The film is on its way to the Mac. part is 0 to 1. */
   | { k: 'sending'; part: number }
-  /** Astra is watching. Usually 15 to 25 seconds. */
+  /** Astra is watching. Usually 6 to 12 seconds, longer when other films are waiting. */
   | { k: 'watching' }
   /**
    * Done. Look at note.clear first. When it is false the film could not be judged:
