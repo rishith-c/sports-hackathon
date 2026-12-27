@@ -6,7 +6,7 @@
 .form-door strong { font-size: 18px; font-weight: 640; letter-spacing: -.01em; white-space: nowrap; }
 .form-door small { overflow: hidden; color: var(--soft); font-size: 15px; white-space: nowrap; text-overflow: ellipsis; }
 @media (max-width: 1180px) { .form-door small { display: none; } }
-@media (max-height: 760px) { .so .form-door { height: 54px; } .form-doors { margin-top: 12px; } }
+@media (max-height: 800px) { .so .form-door { height: 50px; border-radius: 17px; } .form-door small { display: none; } .form-doors { margin-top: 10px; } .home-ask:has(.form-doors) .home-ideas { gap: 7px; margin-top: 12px; } .so .home-ask:has(.form-doors) .home-ideas .so-quiet { height: 38px; font-size: 16px; } .home-ask:has(.form-doors) .home-goal { height: 64px; margin-top: 14px; } .so .home-ask:has(.form-doors) .home-build, .so .home-ask:has(.form-doors) .home-talk { height: 48px; } .home-ask:has(.form-doors) h1 { font-size: clamp(38px, 7.4vh, 58px); } }
 /* Both pages are one app: the change between them is a short fade. */
 @view-transition { navigation: auto; }
 .to-form body { opacity: 0; transition: opacity .18s; }

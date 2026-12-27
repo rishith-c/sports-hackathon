@@ -120,6 +120,9 @@ const motion = (seconds: number, rate = 1) => ({
   userAcceleration:{x:0,y:0,z:0}, rotationRate:{x:0,y:0,z:rate},
 });
 
+/** Time goes by while the bridge says every second that it is there. A silent line is given up after five seconds. */
+const alive = (ms: number) => { for (let t = 0; t < ms; t += 1000) { Socket.all.at(-1)!.send({type:'status',airpodsConnected:true}); vi.advanceTimersByTime(1000); } };
+
 describe('Mac bridge', () => {
   beforeEach(() => {
     Socket.all = [];
@@ -174,7 +177,7 @@ describe('Mac bridge', () => {
 
   it('aligns a distant AirPod clock to the page, then to a later film start exactly once', () => {
     const pod = airpods(); pod.connect();
-    vi.advanceTimersByTime(40_000);
+    alive(40_000);
     const start = performance.now();
     for (let ms = 0; ms <= 2000; ms += 20) {
       if (ms) vi.advanceTimersByTime(20);
@@ -213,7 +216,7 @@ describe('Mac bridge', () => {
     session.check();
     session.wear('hand');
     await session.openCamera();
-    vi.advanceTimersByTime(12_000);
+    alive(12_000);
     session.record();
     Socket.all[0].send(motion(5000, 20)); // Faster motion before the countdown ends.
     vi.advanceTimersByTime(3000);
