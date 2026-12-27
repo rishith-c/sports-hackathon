@@ -3,7 +3,7 @@ import { feel } from '../feel';
 import { currentLesson, starsFor, type Earned, type Lesson, type Progress } from '../learn';
 import { rewards } from '../screens/learning';
 import { assess, bestJump, detailMetrics, formatMetric, jumpCm, measurements, metricName } from '../screens/stats';
-import { button, drawing, drop, el, mount } from './game';
+import { button, drawing, drop, el, mount, outline, partsSeen, type Why } from './game';
 import { arrive, burst, count, still } from './motion';
 
 /** The path this lesson is on, and the progress after this game. */
@@ -12,7 +12,15 @@ export type ResultOptions = {
   saved?: boolean;
   earned?: Earned;
   path?: OnPath;
+  /** Nothing was seen in the whole game, and why. `picture` is the last PoseFrame.picture. */
+  nothing?: Why | null;
+  picture?: ArrayLike<number> | null;
+  /** The player asked for a made-up jump. It wins nothing. */
+  madeUp?: boolean;
   onContinue?(): void;
+  /** Straight on, also without a star. */
+  onNext?(): void;
+  onSitting?(): void;
   onAgain(): void;
   onNew(): void;
 };
@@ -57,9 +65,10 @@ export function resultView(spec: GameSpec, state: GameState, reps: Rep[], earned
   const { title } = spec, seen = reps.filter((r) => jumpCm(spec.exercise, r) !== null).length;
   const big = !won.measured && best === null ? { name: title, value: 'Nothing measured', unit: '' }
     : !jump ? { name: `${title}, good form`, value: String(won.quality), unit: '%' }
-    : best === null ? { name: title, value: 'Not seen', unit: '' } : { name: seen > 1 ? `${title}, best of ${seen}` : title, value: String(Math.round(best)), unit: 'cm' };
-  const facts = !won.measured ? [] : [won.xp === null ? [String(state.score), 'points'] : [`+${won.xp}`, 'XP']];
-  if (won.measured && jump) facts.push([`${won.quality}%`, 'good form']);
+    : best === null ? { name: title, value: spec.exercise === 'broadjump' ? 'No distance' : 'No height', unit: '' } : { name: seen > 1 ? `${title}, best of ${seen}` : title, value: String(Math.round(best)), unit: 'cm' };
+  // A zero says nothing, so it is left out.
+  const facts = !won.measured ? [] : won.xp ? [[`+${won.xp}`, 'XP']] : won.xp === null && state.score ? [[String(state.score), 'points']] : [];
+  if (won.measured && jump && won.quality) facts.push([`${won.quality}%`, 'good form']);
   if (won.measured && earned) facts.push([String(earned.streak), 'day streak']);
   const news = [
     earned?.unlocked && (won.unlocked ? `${won.unlocked.title} is open` : 'The next lesson is open'),
@@ -100,7 +109,33 @@ function details(spec: GameSpec, reps: Rep[]) {
   return box;
 }
 
+const NOTHING: Record<Why, string> = {
+  feet: 'Your feet were outside the picture. Put the laptop 3 metres away, side on.',
+  nobody: 'Nobody was in the picture. Stand 3 metres from the laptop, side on.',
+  camera: 'The camera was off. Allow it in the address bar.',
+};
+
+/** A page that helps, for a game that has no score: nothing was seen, or the jump was made up. */
+function noScore(host: HTMLElement, spec: GameSpec, opts: ResultOptions) {
+  const { nothing, madeUp } = opts, jump = isJump(spec.exercise), panel = el('div', 'so-glass sp-panel'), actions = el('div', 'sp-actions');
+  if (nothing && !madeUp) {
+    const body = outline();
+    body.draw(partsSeen(nothing, opts.picture));
+    panel.append(el('div', 'sp-unseen', body.svg, el('div', '', el('h1', '', `I could not see ${jump ? 'your jump' : 'you'}`), el('p', 'sp-lead', NOTHING[nothing]))));
+    actions.append(button('Try again', 'so-go sm-primary', opts.onAgain));
+    if (opts.onSitting) actions.append(button('Box instead, sitting is fine', 'so-quiet', opts.onSitting));
+    if (opts.onNext) actions.append(button('Next lesson', 'so-quiet', opts.onNext));
+  } else {
+    panel.append(el('h1', '', jump ? 'Made-up jump' : 'Made-up try'), el('p', 'sp-lead', 'This was not you, so it wins no stars.'));
+    if (opts.onNext) actions.append(button('Next lesson', 'so-go sm-primary', opts.onNext));
+    actions.append(button('Try it yourself', opts.onNext ? 'so-quiet' : 'so-go sm-primary', opts.onAgain));
+  }
+  panel.append(actions);
+  mount(host, el('section', 'so sp-side sp-result', panel));
+}
+
 export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState, reps: Rep[], opts: ResultOptions): void {
+  if (opts.nothing || opts.madeUp) return noScore(host, spec, opts);
   const v = resultView(spec, state, reps, opts.earned, opts.path);
   const value = el('div', '', el('strong', '', v.big.value), el('small', '', v.big.unit));
   const won = Array.from({ length: v.stars }, () => star(true)), row = el('div', 'sp-stars', ...[0, 1, 2].map((i) => el('span', '', star(false), ...won.slice(i, i + 1))));
@@ -119,7 +154,7 @@ export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState
   const again = button('Play again', opts.onContinue || v.finished ? 'so-quiet' : 'so-go sm-primary', opts.onAgain);
   // After the last lesson there is nothing to go on to but a new goal.
   if (v.finished && !opts.onContinue) actions.append(button('New goal', 'so-go sm-primary', opts.onNew), again);
-  else actions.append(again, button('New goal', 'so-quiet', opts.onNew));
+  else actions.append(again, ...(opts.onNext ? [button('Next lesson', 'so-quiet', opts.onNext)] : []), button('New goal', 'so-quiet', opts.onNew));
   panel.append(actions);
   if (reps.length) panel.append(details(spec, reps));
   mount(host, el('section', 'so sp-side sp-result', panel));
