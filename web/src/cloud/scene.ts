@@ -15,7 +15,7 @@ import { ready } from './gym-ready';
 import { gym, mood, type Mood, Strip } from './gym';
 import { madeUpJump, move } from './moves';
 import { LiveBody } from '../live';
-import { covered } from '../pace';
+import { covered, Pace as TrackerPace } from '../pace';
 import { Pace } from './pace';
 
 /** The bright studio, or the dark gym with ?dark. index.html decides before anything is drawn. */
@@ -103,7 +103,10 @@ export class CourtStage {
   private cut = true;
   private heat: Heat = { ...COLD };
   private last = 0;
-  private hidden = false; private looked = -Infinity;
+  private hidden = false; private looked = -Infinity; private began = 0; private lastPaint = -Infinity;
+  // Tracking can spend fewer pixels or frames without saving the temporary
+  // camera budget as the quality of the studio and the character editor.
+  private tracking: TrackerPace | null = null;
   private drawn = 0; private since = 0; private pace = new Pace(kept()); private ratio = Math.min(devicePixelRatio, this.pace.look.ratio);
   private glow: UnrealBloomPass; private floor: THREE.Object3D | null = null;
   private clock = 0;
@@ -253,19 +256,29 @@ export class CourtStage {
   }
 
   private frame(now: number) {
-    // Cap fast displays at roughly 60–80 drawings per second. Cloud Pace
-    // remains the single source of adaptive quality and saved settings.
-    if (now - this.last < 12.5) return;
     if (document.hidden || this.renderer.getContext().isContextLost()) {
-      this.last = now; this.drawn = this.since = 0; return;
+      this.last = now; this.drawn = this.since = 0; this.tracking?.rest(); return;
     }
+    const live = now - this.seenAt < 700 && !this.play && this.view?.mood !== 'locker';
+    if (live !== !!this.tracking) {
+      this.tracking = live ? new TrackerPace(() => 1, () => this.dress()) : null;
+      this.drawn = this.since = 0;
+      this.dress();
+    }
+    if (this.tracking ? !this.tracking.due(now) : now - this.last < 12.5) return;
     // A covered stage should leave the GPU free for the camera. A replay
     // still advances so its moment and end events cannot get stuck.
     if (now - this.looked > 300) { this.looked = now; this.hidden = covered(this.renderer.domElement); }
-    if (this.hidden) {
-      if (this.play && !this.view) this.replay(Math.min(0.05, (now - this.last) / 1000));
-      this.last = now; this.drawn = this.since = 0; return;
+    // Warm up the first picture, then refresh once a second while covered.
+    this.began ||= now;
+    if (this.hidden && now - this.began > 2000) {
+      this.drawn = this.since = 0; this.tracking?.rest();
+      if (now - this.lastPaint < 1000) {
+        if (this.play && !this.view) this.replay(Math.min(0.05, (now - this.last) / 1000));
+        this.last = now; return;
+      }
     }
+    this.lastPaint = now;
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now; this.clock += dt * 1000;
     this.grip(!this.view && this.sample === 'dink');
@@ -273,10 +286,16 @@ export class CourtStage {
     this.aim({ ...want, ...this.fixed }, dt);
     this.contact.clear();
     for (const [f, a] of [...this.standing].reverse()) if (a.group.visible) this.contact.add(f, a.group);
-    // The locker installs its own transition pass, even on slower devices.
-    if (!this.pace.look.glow && this.view?.mood !== 'locker') this.renderer.render(this.scene, this.camera);
-    else this.composer.render();
+    // Keep the same shader targets at every quality level, including the
+    // locker's custom transition pass. Lower quality drops MSAA instead.
+    this.composer.render();
     this.cut = false;
+    if (this.hidden) return;
+    if (this.tracking) {
+      const v = this.tracking.drew(now);
+      if (v !== null) this.say({ k: 'fps', v });
+      return;
+    }
     this.drawn++;
     if (now - this.since > 1000) {
       const v = Math.round((this.drawn * 1000) / (now - this.since));
@@ -289,13 +308,18 @@ export class CourtStage {
   /** What this computer can draw smoothly, see pace.ts. */
   private dress() {
     const l = this.pace.look; this.floor ??= this.scene.children.find((o) => (o as { isReflector?: boolean }).isReflector) ?? null;
-    if (this.floor) this.floor.visible = l.mirror;
-    const shadow = this.sun.shadow, size = l.mirror ? 2048 : 1024;
+    const plain = !l.glow || !!this.tracking?.plain;
+    if (this.floor) this.floor.visible = l.mirror && !plain;
+    const samples = plain ? 0 : 4;
+    for (const t of [this.composer.renderTarget1, this.composer.renderTarget2]) {
+      if (t.samples !== samples) { t.samples = samples; t.dispose(); }
+    }
+    const shadow = this.sun.shadow, size = l.mirror && !plain ? 2048 : 1024;
     if (shadow.mapSize.x !== size) {
       shadow.mapSize.set(size, size); shadow.map?.dispose(); shadow.map = null;
     }
-    this.glow.enabled = l.glow && !WHITE; document.documentElement.classList.toggle('so-light', !l.glass);
-    const ratio = Math.min(devicePixelRatio, l.ratio, this.view?.mood === 'locker' ? 1 : Infinity);
+    this.glow.enabled = !plain && !WHITE; document.documentElement.classList.toggle('so-light', !l.glass || plain);
+    const ratio = Math.min(devicePixelRatio, l.ratio, this.tracking?.ratio ?? Infinity, this.view?.mood === 'locker' ? 1 : Infinity);
     if (ratio !== this.ratio) { this.ratio = ratio; this.resize(); }
   }
 
