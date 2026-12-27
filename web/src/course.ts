@@ -31,10 +31,10 @@ export function saveUnit(unit: Unit | null, store?: Pick<Storage, 'setItem'>): v
   try { (store ?? localStorage).setItem(UNIT, unit?.id ?? ''); } catch { /* Then it is only for now. */ }
 }
 
-/** The course with one more measured jump. The same course when the camera measured nothing. */
+/** The course with one more measured jump. The same course when the camera measured nothing, or only roughly, because he jumped at an angle. */
 export function withJump(c: Course, clip: JumpClip, now: Date): Course {
   const cm = jumpCm(clip.exercise, clip.rep), far = clip.exercise === 'broadjump';
-  if (cm === null || cm <= 0) return c;
+  if (cm === null || cm <= 0 || (far && (clip.distanceErrorCm ?? 0) > cm / 4)) return c;
   // The first jump of each kind always stays: progress is counted from it.
   const all = [...c.marks, { day: dayOf(now), exercise: clip.exercise as Kind, cm: Math.round(cm), error: (far ? clip.distanceErrorCm : clip.heightError) ?? null }];
   const first = Kind.options.map((k) => all.findIndex((m) => m.exercise === k));
