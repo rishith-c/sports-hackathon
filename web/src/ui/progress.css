@@ -1,7 +1,7 @@
 .prog { position: fixed; inset: 0; pointer-events: none; }
-.prog-in { position: absolute; inset: 92px var(--edge) 118px; display: flex; flex-direction: column; padding: clamp(22px, 3.6vh, 36px) clamp(28px, 2.8vw, 44px) clamp(20px, 3vh, 30px); background: var(--glass-deep); pointer-events: auto; }
-.prog header { display: flex; align-items: flex-start; justify-content: space-between; gap: 32px; }
-.prog h1 { font-size: clamp(42px, 7vh, 62px); font-weight: 580; line-height: 1; letter-spacing: -.025em; font-variant-numeric: proportional-nums; }
+.prog-in { position: absolute; overflow: auto; inset: 92px var(--edge) 118px; display: flex; flex-direction: column; padding: clamp(22px, 3.6vh, 36px) clamp(28px, 2.8vw, 44px) clamp(20px, 3vh, 30px); background: var(--glass-deep); pointer-events: auto; }
+.prog header { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 32px; }
+.prog h1 { white-space: normal; text-wrap: balance; font-size: clamp(42px, 7vh, 62px); font-weight: 580; line-height: 1; letter-spacing: -.025em; font-variant-numeric: proportional-nums; }
 .prog-text { margin-top: 12px; max-width: 46em; color: var(--soft); font-size: 17px; text-wrap: pretty; }
 .prog-made { margin-top: 4px; color: var(--titanium); font-size: 17px; }
 .prog-side { flex: none; display: grid; justify-items: end; gap: 8px; }
@@ -11,7 +11,7 @@
 .so .prog-pick button:hover { color: var(--text); }
 .so .prog-pick button[aria-pressed=true] { background: var(--lift-more); color: var(--text); }
 
-.prog-fig { position: relative; flex: 1; min-height: 0; margin-top: clamp(10px, 2vh, 22px); border-radius: var(--r-s); }
+.prog-fig { position: relative; flex: 1 0 158px; min-width: 460px; margin-top: clamp(10px, 2vh, 22px); border-radius: var(--r-s); }
 .prog-fig svg { position: absolute; inset: 0; overflow: visible; }
 .prog-grid { stroke: rgb(var(--fore) / .09); stroke-width: 1; }
 .prog-tick { fill: var(--soft); font-size: 16px; }
@@ -22,7 +22,7 @@
 /* A ring in the colour of the ground keeps every dot apart from the lines behind it. */
 .prog-dot { fill: color-mix(in srgb, var(--titanium) 58%, var(--page)); stroke: var(--page); stroke-width: 2; } .prog-dot.step { fill: var(--titanium); } .prog-dot.best { fill: var(--text); } .prog-dot.dense:not(.best) { stroke: none; }
 .prog-at { fill: none; stroke: var(--text); stroke-width: 2; opacity: 0; } .prog-at.on { opacity: 1; }
-.prog-left { fill: var(--text); font-size: 36px; font-weight: 580; letter-spacing: -.025em; font-variant-numeric: proportional-nums; }
+.prog-left { fill: var(--text); font-size: 32px; font-weight: 580; letter-spacing: -.025em; font-variant-numeric: proportional-nums; }
 .prog-note { fill: var(--soft); font-size: 17px; } .prog-best { fill: var(--text); font-size: 18px; font-weight: 550; }
 .fresh svg { animation: prog-show .2s var(--out) both; }
 .fresh .prog-gap { animation: prog-rise .45s .12s var(--out) both; }
@@ -30,7 +30,7 @@
 @keyframes prog-rise { from { transform: scaleY(0); } }
 .prog-tip { position: absolute; left: 0; top: 0; display: grid; padding: 9px 14px 10px; border-radius: var(--r-s); background: var(--solid); box-shadow: var(--edge-light); font-size: 16px; line-height: 1.3; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .09s; }
 .prog-tip.on { opacity: 1; } .prog-tip b { font-size: 19px; font-weight: 550; } .prog-tip span { color: var(--strong); }
-.prog-table { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.prog-table { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* The drawing before its first jump: the line begins where that jump will stand. No numbers, because none are known yet. */
 .prog-empty { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: flex-start; gap: clamp(20px, 4vh, 40px); margin-top: 28px; }
 .prog-empty div { flex: 1; align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; padding: 9px 0; }
@@ -53,3 +53,12 @@
 .prog-skill-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
 .prog-stars { display: inline-flex; gap: 3px; color: var(--titanium); } .prog-stars svg { width: 20px; height: 20px; } .prog-stars .off { opacity: .25; }
 @media (max-height: 760px) { .prog-week { margin: 7px 0 5px; } .prog-week li { width: 30px; height: 30px; } .prog-bar { margin: 18px 0 14px; } }
+@media (max-width: 900px) {
+  .prog header { flex-wrap: wrap; gap: 12px; }
+  .prog h1 { font-size: 36px; }
+  .prog-side { display: flex; flex-wrap: wrap; align-items: center; }
+  .prog-under { grid-template-columns: 1fr; gap: 18px; }
+  .prog-under section, .prog-under section + section { border: 0; padding: 0; }
+}
+
+.prog-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 8px; }

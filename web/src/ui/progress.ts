@@ -5,7 +5,7 @@ import './progress.css';
 
 export type Kind = Mark['exercise'];
 export interface ProgressState { course: Course; progress: Progress; /** The path the player is on. */ lessons: Lesson[]; now: Date; /** The jumps are made up. */ practice: boolean }
-export interface ProgressOn { onPractise(lessonId: string): void; onJump(kind: Kind): void; /** Opens the film study. Without it there is no button for it. */ onStudy?(): void }
+export interface ProgressOn { history?: HTMLElement; onPractise(lessonId: string): void; onJump(kind: Kind): void; /** Opens the film study. Without it there is no button for it. */ onStudy?(): void }
 
 // ---- What the page says and where everything stands. No page is needed for this part, so tests can read it.
 
@@ -39,6 +39,8 @@ export interface Chart {
   dots: { x: number; y: number; r: number; /** Error bar, null when the error is not known. */ up: number | null; down: number | null; is: 'best' | 'step' | '' }[];
   /** The best so far, as an SVG path of steps. */
   line: string; bestY: number; goalY: number;
+  /** Baselines for the separate label column to the right of the graph. */
+  labels: { x: number; left: number; note: number; best: number };
   ticks: { y: number; text: string }[]; days: { x: number; text: string }[];
 }
 /** Room on the right for the best, the goal and what is left. */
@@ -71,7 +73,12 @@ export function chart(marks: Mark[], to: number, w: number, h: number, now: Date
   // From the last day back, so today is always named.
   const days: Chart['days'] = [];
   for (let i = n - 1; i >= 0; i--) if (!i || marks[i - 1].day !== marks[i].day) if (!days.length || days[0].x - x(i) > 78) days.unshift({ x: x(i), text: dayName(marks[i].day, now) });
-  return { left, right, top, bottom, dots, line, bestY: y(best), goalY: y(to), ticks, days };
+  // Near the goal, both lines can share a pixel. Keep the two label groups apart.
+  const bestY = y(best), goalY = y(to), goalOver = goalY <= bestY;
+  const gapText = goalOver ? Math.max(36, goalY - 28) : Math.min(h - 34, goalY + 34);
+  const labels = { x: right + 18, left: gapText, note: gapText + 24,
+    best: goalOver ? Math.max(gapText + 54, bestY + 20) : Math.min(gapText - 44, bestY - 10) };
+  return { left, right, top, bottom, dots, line, bestY, goalY, labels, ticks, days };
 }
 
 /** Monday to Sunday of this week. Nothing keeps a list of days, so they come from the streak, the jumps and the lessons. */
@@ -113,7 +120,13 @@ export function progressScreen(host: HTMLElement, on: ProgressOn) {
   const pick = el('div', 'prog-pick', ...tabs); pick.setAttribute('role', 'group'); pick.setAttribute('aria-label', 'Which jump');
   const side = el('div', 'prog-side', pick, ...(on.onStudy ? [press('so-quiet prog-study', () => on.onStudy?.(), 'Study a film')] : []));
 
-  const plot = svg('svg', { 'aria-hidden': 'true' }), tip = el('div', 'prog-tip', el('b'), el('span')), rows = el('tbody'), table = el('table', 'prog-table', el('caption'), rows), fig = el('div', 'prog-fig', plot, tip);
+  if (on.history) {
+    const tools = el('div', 'prog-tools', on.history);
+    const study = side.querySelector('.prog-study');
+    if (study) tools.append(study);
+    side.append(tools);
+  }
+  const plot = svg('svg', { 'aria-hidden': 'true' }), tip = el('div', 'prog-tip', el('b'), el('span')), rows = el('tbody'), table = el('table', '', rows), fig = el('div', 'prog-fig', plot, tip);
   fig.setAttribute('role', 'img');
   const jump = press('so-go', () => on.onJump(kind)), empty = el('div', 'prog-empty', jump, el('div', '', el('i'), el('i'), el('i'), el('i')));
 
@@ -123,7 +136,7 @@ export function progressScreen(host: HTMLElement, on: ProgressOn) {
     el('section', '', el('h2', '', 'This week'), week, row),
     el('section', '', level, el('div', 'prog-bar', fill), xp),
     el('section', 'prog-skill', el('div', '', el('div', 'prog-skill-top', skill, stars), why), practise));
-  const view = el('section', 'so prog', el('div', 'prog-in so-glass', el('header', '', el('div', '', title, text, madeUp), side), fig, empty, table, under));
+  const view = el('section', 'so prog', el('div', 'prog-in so-glass', el('header', '', el('div', '', title, text, madeUp), side), fig, empty, el('div', 'prog-table', table), under));
 
   /** Shows one jump in words: the nearest one under the pointer, or the one the arrow keys stand on. */
   function point(i: number) {
@@ -153,23 +166,22 @@ export function progressScreen(host: HTMLElement, on: ProgressOn) {
     const wide = fig.clientWidth, high = fig.clientHeight;
     points = []; shown = w.marks;
     if (!w.best || w.to === null || !wide || !high || !state) { plot.replaceChildren(); return; }
-    const c = chart(w.marks, w.to, wide, high, state.now), many = w.marks.length > 120, end = c.right + 22, dense = w.marks.length > 40, goalOver = c.goalY <= c.bestY;
+    const c = chart(w.marks, w.to, wide, high, state.now), many = w.marks.length > 120, labels = c.labels, dense = w.marks.length > 40, goalOver = c.goalY <= c.bestY;
     points = c.dots;
     plot.setAttribute('width', String(wide)); plot.setAttribute('height', String(high)); plot.setAttribute('viewBox', `0 0 ${wide} ${high}`);
     const words = (cls: string, x: number, y: number, s: string, anchor = 'start') => svg('text', { class: cls, x, y, 'text-anchor': anchor }, s);
     const upper = goalOver ? c.goalY : c.bestY, lower = goalOver ? c.bestY : c.goalY;
-    // The upper line carries its words above it, the lower one below it, so they never meet.
-    const goalWords = goalOver ? [words('prog-left', end, upper - 34, w.left), words('prog-note', end, upper - 11, w.goal)] : [words('prog-left', end, lower + 34, w.left), words('prog-note', end, lower + 57, w.goal)];
-    const bestWords = words('prog-best', end, goalOver ? lower + 25 : upper - 12, `Best ${size(w.best)}`);
+    const goalWords = [words('prog-left', labels.x, labels.left, w.left), words('prog-note', labels.x, labels.note, w.goal)];
+    const bestWords = words('prog-best', labels.x, labels.best, `Best ${size(w.best)}`);
     // With many jumps the plain dots go under the line, or their rings would cut it into pieces.
     const spots = (plain: boolean) => c.dots.filter((d) => !dense || !d.is === plain).map((d) => svg('circle', { class: `prog-dot ${d.is}${dense ? ' dense' : ''}`, cx: d.x, cy: d.y, r: d.r }));
     plot.replaceChildren(
       ...c.ticks.flatMap((t, i) => [svg('line', { class: 'prog-grid', x1: c.left, x2: c.right, y1: t.y, y2: t.y }), words('prog-tick', c.left - 14, t.y + 5, i === c.ticks.length - 1 ? `${t.text} cm` : t.text, 'end')]),
       ...c.days.flatMap((d) => [svg('line', { class: 'prog-grid', x1: d.x, x2: d.x, y1: c.bottom, y2: c.bottom + 6 }), words('prog-tick', d.x, c.bottom + 26, d.text, 'middle')]),
       ...c.dots.flatMap((d) => (d.up === null || d.down === null ? [] : [svg('path', { class: `prog-err${many ? ' many' : ''}`, d: `M${d.x.toFixed(1)} ${d.up.toFixed(1)}V${d.down.toFixed(1)}${dense ? '' : `M${(d.x - 5).toFixed(1)} ${d.up.toFixed(1)}h10M${(d.x - 5).toFixed(1)} ${d.down.toFixed(1)}h10`}` })])),
-      svg('line', { class: `prog-goal${w.reached ? ' done' : ''}`, x1: c.left, x2: wide, y1: c.goalY, y2: c.goalY }),
+      svg('line', { class: `prog-goal${w.reached ? ' done' : ''}`, x1: c.left, x2: c.right, y1: c.goalY, y2: c.goalY }),
       ...(dense ? spots(true) : []),
-      svg('path', { class: 'prog-line', d: `${c.line}H${wide}` }),
+      svg('path', { class: 'prog-line', d: c.line }),
       ...(!w.reached && lower - upper > 5 ? [svg('line', { class: 'prog-gap', x1: c.right, x2: c.right, y1: lower - 2, y2: upper + 2, style: `transform-origin:${c.right}px ${c.bestY}px` })] : []),
       ...spots(false),
       svg('circle', { class: 'prog-at', r: c.dots[0].r + 6 }), ...goalWords, bestWords);
@@ -189,7 +201,8 @@ export function progressScreen(host: HTMLElement, on: ProgressOn) {
     fig.hidden = none; empty.hidden = !none; table.hidden = none; write(jump, `Do a ${NAME[kind]}`);
     fig.tabIndex = none ? -1 : 0; fig.setAttribute('aria-label', none ? '' : `${w.marks.length} ${w.marks.length === 1 ? 'jump' : 'jumps'}. Best ${size(w.best!)}. ${w.goal}: ${w.left}. Arrow keys go through the jumps.`);
     fig.classList.toggle('fresh', fresh); fresh = false;
-    write(table.caption!, `Every ${NAME[kind]}`);
+    // A caption paints outside the table's clip on WebKit. Name the table without a visible caption.
+    table.setAttribute('aria-label', `Every ${NAME[kind]}`);
     rows.replaceChildren(...w.marks.map((m, i) => el('tr', '', el('th', '', `Jump ${i + 1}, ${dayName(m.day, now)}`), el('td', '', size(m)))));
     point(-1); picture(w);
 

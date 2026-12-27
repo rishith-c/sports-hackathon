@@ -217,7 +217,7 @@ describe('a player who is stuck', () => {
   it('says what is really wrong: an open question, tracking that loads or failed, a covered lens, and a body too near although its feet are seen', () => {
     expect(doNow({ why: 'camera', trouble: 'asking' })).toMatch(/^Press Allow/);
     expect(doNow({ why: 'camera', trouble: null })).toBe('Getting ready to see you');
-    expect(doNow({ why: 'camera', trouble: 'tracker' })).toMatch(/Reload the page$/);
+    expect(doNow({ why: 'camera', trouble: 'tracker' })).toMatch(/Try again or use a clip/);
     expect([doNow({ why: 'nobody', trouble: 'black' }), doNow({ why: 'nobody', trouble: null })]).toEqual(['Uncover the camera', 'Stand in front of the camera']);
     expect(doNow({ why: 'feet', picture: picture() })).toBe('One step back, you fill the picture');
     expect(doNow({ why: 'feet', picture: picture(27, 28, 31, 32) })).toBe('Step back until I see your feet');

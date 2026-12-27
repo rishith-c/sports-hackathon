@@ -173,7 +173,14 @@ export class PlanWorld implements View {
   private camera(dt: number, c: Cast): Shot {
     const w = c.host.clientWidth || 1440, h = c.host.clientHeight || 900, f = this.free, on = this.jump ? this.jump.to : this.on;
     // Close by, his feet stand over the caption, however tall it is, and his head stays where it was.
-    const foot = Math.min(0.66, 1 - f.bottom / h), tall = ((3.46 * 0.52) / Math.max(0.2, foot - (this.high ? 0.3 : 0.14))) * (1 + 0.5 * (0.66 - foot)), close: Eye = [LINE.x, ((foot - 0.5) * tall) / Math.cos(0.3) + 0.03, at(on) + BEHIND, 0.85, 0.3, tall];
+    // Reserve the entire jump at once. Tracking a moving hand with the camera
+    // would make the picture pulse on every warm-up repetition.
+    const jumping = this.act?.name === 'highjump' || this.act?.name === 'broadjump';
+    const foot = Math.min(0.66, 1 - f.bottom / h);
+    const tall = jumping
+      ? (this.act?.name === 'highjump' ? 2.85 : 2.5) / Math.max(0.16, foot - (f.top + 12) / h)
+      : ((3.46 * 0.52) / Math.max(0.2, foot - (this.high ? 0.3 : 0.14))) * (1 + 0.5 * (0.66 - foot));
+    const close: Eye = [LINE.x, ((foot - 0.5) * tall) / Math.cos(0.3) + 0.03, at(on) + BEHIND, 0.85, 0.3, tall];
     const want = this.wide ? WIDE : close, key = [this.wide, this.high, w, h, this.wide ? 0 : on, this.wide ? 0 : Math.round(f.bottom / 8)].join();
     if (key !== this.aimed) { const first = !this.eye; this.from = first ? (want.map((v, i) => v + (still() ? 0 : [0, 0.1, 0, -0.1, 0.05, 0.6][i])) as Eye) : this.eye; this.glide = still() ? 1 : 0; this.aimed = key; }
     this.glide = Math.min(1, this.glide + dt / 1.2);

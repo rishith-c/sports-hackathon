@@ -156,7 +156,7 @@ describe('JumpWatcher, on made-up jumps through the page\'s own tracking', () =>
       const { clip } = clips[0];
       found++;
       expect(clip).toMatchObject({ heightError: null, rep: { heightCm: null, flightMs: null, takeoffAngle: null } });
-      if (clip.rep.distanceCm === null) { inside++; continue; }
+      if (clip.rep.distanceCm == null) { expect(clip.rep.distanceCm).toBeNull(); continue; }
       expect(clip.distanceErrorCm!).toBeGreaterThanOrEqual(0.2 * clip.rep.distanceCm);
       if (Math.abs(clip.rep.distanceCm - truth.distanceCm) <= clip.distanceErrorCm!) inside++;
     }

@@ -1,5 +1,6 @@
 import { OFF_CM } from '../air/foot';
-import { isJump, type Exercise, type GameSpec, type GameState, type Rep } from '../contract';
+import { jumpFeedback } from '../app/jump-feedback';
+import { isJump, type JumpClip, type Exercise, type GameSpec, type GameState, type Rep } from '../contract';
 import { assess, bestJump, feedback, jumpCm, progress } from '../screens/stats';
 import type { CameraTrouble } from '../camera';
 import type { PathLesson } from '../goal';
@@ -97,6 +98,7 @@ export interface GameOptions {
   stepped?: boolean;
   /** What stands on the court just now, over the number: "Your film", "Your athlete". While it is there the words are white, on the dark film. */
   says?: string | null;
+  lastJump?: JumpClip | null;
   stuck?: Stuck | null; onSample?(): void; onSkip?(): void; onRetryCamera?(): void; onClip?(): void;
   /** In a drill of the learning loop, the answer to the last try stands in the place of the number. */
   drill?: { verdict: Verdict | null; value: number | null } | null;
@@ -104,7 +106,7 @@ export interface GameOptions {
   astra?: { waits?: boolean; fix?: string | null } | null;
 }
 const CAMERA: Record<CameraTrouble | 'tracker', string> = {
-  asking: 'Press Allow in the browser’s question', tracker: 'Body tracking did not load. Reload the page', refused: 'Allow the camera in the browser', dismissed: 'Try again, then choose Allow', system: 'Switch the camera on in System Settings', insecure: 'Open this page with https',
+  asking: 'Press Allow in the browser’s question', tracker: 'Tracking didn’t load. Try again or use a clip.', refused: 'Allow the camera in the browser', dismissed: 'Try again, then choose Allow', system: 'Switch the camera on in System Settings', insecure: 'Open this page with https',
   none: 'Connect a camera', busy: 'Close the app that uses the camera', black: 'Uncover the camera', frozen: 'Connect the camera again',
 };
 /** What to do now, in one line that can be read from three metres. */
@@ -244,7 +246,14 @@ function createGame() {
   const over = line(says, ([t]) => { says.textContent = t; }), counted = line(count, ([n, u = '']) => { number.textContent = n; unit.textContent = u; }), told = line(cue, ([t, d = '']) => { text.textContent = t; detail.textContent = d; });
   // Also for a player who is seen, but does not get into the position.
   const skip = button('Skip this lesson', 'sp-corner sp-top', () => opts.onSkip?.());
-  const view = el('section', 'so sp-game', title, foot, skip);
+  const marker = el('span'), measurement = el('strong'), positive = el('p'), change = el('h2'), evidence = el('p');
+  const summary = el('aside', 'sp-jump-review', marker, measurement, positive, change, evidence);
+  summary.setAttribute('aria-label', 'Jump feedback');
+  summary.setAttribute('aria-live', 'polite');
+  summary.setAttribute('aria-atomic', 'true');
+  summary.hidden = true;
+  let reviewed: JumpClip | null = null;
+  const view = el('section', 'so sp-game', title, foot, skip, summary);
 
   let spec: GameSpec, state: GameState, reps: Rep[] = [], key: string | null = null;
   let first = true, begun = false, gone = false, left = false, phase: GameState['phase'] = 'ready', landed = true, showing = false, timer: ReturnType<typeof setTimeout>, opts: GameOptions = {}, help: ReturnType<typeof helpLine> | null = null, melting = false;
@@ -269,6 +278,22 @@ function createGame() {
     skip.hidden = helps || last || !opts.onSkip;
 
     write(title, spec.title); write(set, v.set);
+    // The last jump stays readable while the athlete walks back, even if the
+    // camera loses their feet or the voice service has not replied yet.
+    const clip = opts.lastJump?.exercise === 'broadjump' ? opts.lastJump : null;
+    if (clip !== reviewed) {
+      reviewed = clip;
+      summary.hidden = !clip;
+      if (clip) {
+        const note = jumpFeedback(clip, spec.rules);
+        write(marker, (clip.madeUp ? 'Practice · ' : '') + 'Jump ' + clip.rep.n);
+        write(measurement, note.distance);
+        positive.hidden = !note.good;
+        write(positive, note.good ?? '');
+        write(change, note.cue);
+        write(evidence, note.why);
+      }
+    }
     gone ||= !!opts.back;
     over([opts.says ?? (opts.stepped && v.number && !gone ? 'Counted, with a step after the landing' : '')], !begun);
     counted(gone ? ['', ''] : opts.drill && v.number ? drillWords(opts.drill) : [v.number, v.unit], !begun);

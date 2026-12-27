@@ -100,7 +100,7 @@ function build(host: HTMLElement, first: HomeOptions) {
 
   function update(o: HomeOptions) {
     opts = o;
-    view.classList.toggle('busy', o.busy); form.setAttribute('aria-busy', String(o.busy)); input.readOnly = go.disabled = o.busy;
+    view.classList.toggle('busy', o.busy); form.setAttribute('aria-busy', String(o.busy)); input.readOnly = go.disabled = start.disabled = plan.disabled = o.busy;
     view.classList.toggle('writing', !!o.writing); making.hidden = !o.writing;
     if (o.writing) {
       write(said, `“${o.writing.goal}”`);
@@ -149,21 +149,27 @@ function build(host: HTMLElement, first: HomeOptions) {
 
   /** The next step of today. It is always clear what comes next. */
   function today(p: DayPlan) {
-    const { day, step, line, finished } = p.today, warm = step && !step.lesson;
-    if (opts.world) { opts.world.wide = false; daysOnTrack(p, opts.world); opts.world.show(warm ? step.exercise : null); }
+    const { day, step, line, finished } = p.today, warm = step?.kind === 'warmup';
+    // No camera on this screen. Repeating the lesson demo here looks like a stuck live session.
+    if (opts.world) { opts.world.wide = false; daysOnTrack(p, opts.world); opts.world.show(null); }
     write(lesson, !day ? (isOver(p) ? `${p.days.length} days done` : p.title) : finished ? `Day ${day.n} is done` : `Day ${day.n}. ${step ? step.name : day.name}`);
     write(teaches, warm && step.how.length ? step.how.map((h) => (/[.!?]$/.test(h) ? h : `${h}.`)).join(' ') : line);
-    write(far, opts.by ?? ''); far.hidden = !opts.by; start.hidden = !step && !opts.onPlan; plan.hidden ||= !step; key = '';
-    write(start, !step ? 'Your plan' : warm ? 'Done' : 'Start');
+    const note = [warm && 'Tracking starts in the lesson.', opts.by].filter(Boolean).join(' ');
+    write(far, note); far.hidden = !note; start.hidden = !step && !opts.onPlan; plan.hidden ||= !step; key = '';
+    write(start, !step ? 'Your plan' : warm ? 'I’m warmed up · Continue' : 'Start');
   }
 
   // The world has the whole window. Only the caption at the bottom stays free. It is measured when its size changes, not in every picture.
   const room = { left: 40, right: 40, top: 84, bottom: 0 }, measure = () => { if (column.offsetHeight) room.bottom = innerHeight - column.getBoundingClientRect().top + 24; };
-  new ResizeObserver(measure).observe(column); addEventListener('resize', measure);
+  const size = new ResizeObserver(measure);
+  size.observe(column); addEventListener('resize', measure);
 
   /** The names stay beside their boards while the camera moves. */
   function follow() {
-    if (!view.isConnected) return removeEventListener('resize', measure);
+    // A fading screen stays connected briefly, but must relinquish the runway immediately.
+    if (!view.isConnected || view.parentNode !== host) {
+      size.disconnect(); removeEventListener('resize', measure); return;
+    }
     if (!host.hidden && room.bottom) Object.assign((opts.plan && opts.world ? opts.world : opts.trail)?.free ?? {}, room);
     if (opts.trail && !opts.plan && !host.hidden) {
       for (const l of opts.trail.labels()) {

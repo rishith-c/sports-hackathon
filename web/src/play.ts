@@ -14,8 +14,8 @@ import { assess, bestJump, jumpCm } from './screens/stats';
 import { SPORTS } from './sports';
 import { J, type PoseFrame } from './types';
 
-/** How long the measured jump stays up after its replay, and when a replay that never ends is given up. */
-const HOLD_MS = 700, STUCK_MS = 24_000;
+/** Give the film time to start, then wait only as long as the replay keeps moving. */
+const HOLD_MS = 700, START_MS = 12_000, STUCK_MS = 7500;
 /** Nobody in the picture for this long, and the coach says so. */
 const GONE_MS = 2500;
 /** The session gives up on a player after 600 ms without a body. A busy Mac can stall for longer than that, so a jump game waits this long. */
@@ -58,7 +58,8 @@ export interface Stuck {
 export const isActive = (s: SessionState) => s.phase === 'getReady' || s.phase === 'playing' || s.phase === 'rest';
 
 interface Parts {
-  stage(m: ToStage): void;
+  /** Return false on a replay when the court is still loading or unavailable. */
+  stage(m: ToStage): boolean | void;
   sound: Feel;
   /** Centimetres, or null when the player has not said. Without it a broad jump has no distance. */
   height(): number | null;
@@ -113,6 +114,7 @@ export class Play {
   /** The next step of the loop starts then. */
   private onAt = Infinity;
   private until = Infinity;
+  private announced = false;
   /** What ask() wants played, for the session to check and take. */
   private wanted: unknown = null;
 
@@ -330,7 +332,10 @@ export class Play {
     if (this.player && !this.replay && now > this.playerUntil) this.next();
     if (now >= this.onAt) this.step();
     this.session.tick(this.waiting && now - this.seenAt < HOLD_ON_MS ? Math.min(now, this.seenAt + PATIENCE_MS) : now);
-    if (this.replay && now >= this.until) this.endReplay();
+    if (this.replay && now >= this.until) {
+      if (!this.announced) this.moment('number');
+      this.endReplay();
+    }
     const s = this.session.state;
     if (s.phase !== 'getReady' || s.paused || this.replay || this.player || this.byHand(s.lesson.spec)) return;
     const { unseen } = this, gone = now - Math.max(this.seenAt, this.waitsFrom);
@@ -344,7 +349,10 @@ export class Play {
     const { replay } = this, s = this.session.state;
     if (!replay) return;
     if (at === 'end') { this.until = this.now + HOLD_MS; return; }
+    this.until = this.now + STUCK_MS;
     if (at !== 'number') return this.o.sound.moment(at);
+    if (this.announced) return;
+    this.announced = true;
     const cm = jumpCm(replay.exercise, replay.rep), reps = 'reps' in s ? s.reps : [];
     if (cm !== null) this.o.sound.measured(Math.round(cm), reps.length > 1 && cm >= (bestJump(replay.exercise, reps) ?? Infinity));
   }
@@ -357,10 +365,15 @@ export class Play {
 
   private show(clip: JumpClip) {
     this.replay = clip;
-    this.until = this.now + STUCK_MS;
+    this.announced = false;
+    this.until = this.now + START_MS;
     // The player stands still for a while first. The replay starts just before the dip.
     const { frames, rep: { start } } = clip;
-    this.o.stage({ k: 'replay', jump: { ...clip, frames: frames.filter((f) => f.t >= start - 300) } });
+    if (this.o.stage({ k: 'replay', jump: { ...clip, frames: frames.filter((f) => f.t >= start - 300) } }) === false) {
+      // The result and the next try do not depend on the court.
+      this.moment('number');
+      this.replay = null;
+    }
   }
 
   /** The last jump that counted in this game. */

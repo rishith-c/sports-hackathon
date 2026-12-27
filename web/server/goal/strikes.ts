@@ -1,13 +1,13 @@
 import type { Punch, Rule } from '../../src/contract';
 
 /**
- * Punches and soft pickleball shots as lessons. src/hits.ts counts them and measures how fast the arm turns, the reach, the way back to the
+ * Punches as lessons. src/hits.ts counts them and measures how fast the arm turns, the reach, the way back to the
  * chin, the beat, and whether it was the punch that was called. How hard a punch lands and where a ball goes is never measured.
  * The limits are the starting values of src/sports.ts, chosen by hand and not yet checked on real people.
  */
 type Limit = [metric: Rule['metric'], is: Rule['is'], value: number, /** Harder by one step. */ notch: number, cue: string, points: number];
 export interface Strike {
-  sport: 'punch' | 'dink';
+  sport: 'punch';
   /** The first time, the second time, and after a miss. */
   names: [string, string, string];
   teaches: string;
@@ -28,8 +28,7 @@ const snap = (points: number, value = 400): Limit => ['handSpeed', 'atLeast', va
 const home = (points: number, value = 500): Limit => ['guardMs', 'atMost', value, -40, 'Hand back to your chin', points];
 const called = (points: number): Limit => ['rightPunch', 'atLeast', 50, 0, 'Listen for the call', points];
 const prompt = (points: number): Limit => ['callMs', 'atMost', 1200, -100, 'Answer faster', points];
-const soft = (points: number): Limit => ['handSpeed', 'atMost', 350, -25, 'Softer hands', points];
-const FACE = 'Face the laptop, with nothing in reach.', HANDS = 'Your front hand jabs, your back hand crosses.', PADDLE = 'Stand with your paddle arm towards the camera.';
+const FACE = 'Face the laptop, with nothing in reach.', HANDS = 'Your front hand jabs, your back hand crosses.';
 
 export const STRIKES = {
   jab: { sport: 'punch', names: ['A long, straight jab', 'A longer, faster jab', 'Slow arm, full reach'], teaches: 'Reach all the way out', gives: 'The jab opens the way for every other punch.',
@@ -59,16 +58,6 @@ export const STRIKES = {
   rounds: { sport: 'punch', names: ['Hands that keep going', 'Longer, same hands', 'Half the pace'], teaches: 'Keep punching when you get tired', gives: 'A round belongs to the hands that are still busy at the end.',
     how: [FACE, 'Punch at a pace you can keep, without long breaks.', 'Hands home every time, most of all when you are tired.'], easy: ['Half the pace, and never stop completely.', 'Breathe out with every punch.'],
     unit: 'punches', good: 'no long break and the hand home again', tries: 16, limits: [['gapMs', 'atMost', 1500, -150, 'Quicker', 40], home(40, 540), snap(20, 370)] },
-
-  softdink: { sport: 'dink', names: ['Soft hands', 'Even softer', 'A smaller swing'], teaches: 'Push the ball, do not swing at it', gives: 'A soft shot drops close to the net, where it is hard to attack.',
-    how: [PADDLE, 'Lift the ball over the net with a slow arm.', 'Rest after each one.'], easy: ['Leave the ball for now.', 'Only half the swing, as slow as you like.'],
-    unit: 'shots', good: 'a slow, soft arm', tries: 8, limits: [soft(100)] },
-  samedink: { sport: 'dink', names: ['The same shot again', 'All of them alike', 'Shorter, all alike'], teaches: 'Make every soft shot like the last one', gives: 'When every swing is the same, you know where the ball will go.',
-    how: [PADDLE, 'The same short swing every time.', 'Each one is compared with your own last ones.'], easy: ['A shorter swing is easier to repeat.', 'Stop for a breath after each one.'],
-    unit: 'shots', good: 'the same swing as before', tries: 10, limits: [['speedOff', 'atMost', 25, -3, 'Same speed again', 70], soft(30)] },
-  rally: { sport: 'dink', names: ['Keep it going', 'A calmer rally', 'Find a calm beat'], teaches: 'Play on one steady beat', gives: 'Long rallies are won by the player who stays calm.',
-    how: [PADDLE, 'Find a calm beat and stay on it.', 'Bring the paddle back to the middle after each shot.'], easy: ['Count to two between shots.', 'Slower is fine, as long as it is steady.'],
-    unit: 'shots', good: 'a steady beat', tries: 16, limits: [['beatOff', 'atMost', 25, -3, 'Keep your own beat', 70], soft(30)] },
 } satisfies Record<string, Strike>;
 export type StrikeId = keyof typeof STRIKES;
 
@@ -84,7 +73,6 @@ const MAYBE = /\bcross(es)?\b(?![ -]?(country|fit|over|train|body))|\bhooks?\b(?
 const OTHER = /soccer|football|basketball|hoops|\bnba\b|tennis|golf|\brun|\bski|volleyball|hockey|rugby|cricket|lacrosse|fish|jump|squat|push.?up|press.?up|plank|lunge|yoga|\bkick/i;
 /** Is this goal about hitting, and with what? A box jump is a jump. */
 export function strikesIn(goal: string): Strike['sport'] | null {
-  if (/pickle|\bdink/i.test(goal)) return 'dink';
   if (/\bbox(ing|ers?)?\b(?![ -]?(jump|squat|step|breath))|punch|\bjabs?\b|\bupper.?cut|\bspar(s|ring)?\b|\bmma\b/i.test(goal)) return 'punch';
   return MAYBE.test(goal) && !OTHER.test(goal) ? 'punch' : null;
 }

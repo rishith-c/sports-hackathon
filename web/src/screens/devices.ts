@@ -1,4 +1,5 @@
 import type { FormActions, FormState } from '../form/types';
+import { realOf } from '../form/build';
 import { HEIGHTS } from '../form/session';
 import { el } from './formUI';
 
@@ -61,7 +62,7 @@ export function devices(panel: HTMLElement, a: FormActions) {
       if (s.cameraId != null) cameras.value = s.cameraId;
       cameras.disabled = s.camera === 'starting';
     }
-    scale.hidden = reason.hidden = started || s.skill.id !== 'broadjump' || typeof a.setHeight !== 'function';
+    scale.hidden = reason.hidden = started || realOf(s.skill.id) !== 'broadjump' || typeof a.setHeight !== 'function';
     if (!scale.hidden && document.activeElement !== height && height.validity.valid) height.value = s.height == null ? '' : String(s.height);
     const pod = s.airpods;
     air.hidden = started || !pod;

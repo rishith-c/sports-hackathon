@@ -145,3 +145,21 @@ body:has(.lens-word:not(:empty)) .sp-game[data-lens]:not([data-back], [data-cue]
 .sp-panel { background: rgb(var(--ground) / .94); box-shadow: var(--edge-light); pointer-events: auto; align-self: stretch; width: clamp(520px, 46vw, 640px); padding: clamp(20px, 3.4vh, 40px) clamp(28px, 3vw, 44px); display: flex; flex-direction: column; align-items: start; justify-content: center; }
 .sp-panel h1 { font-size: clamp(44px, 7.6vh, 68px); font-weight: 580; line-height: 1.02; letter-spacing: -.03em; text-wrap: balance; }
 .sp-talk .sp-back { margin: 0 0 auto; }
+
+/* One measured jump, kept clear of the camera in the opposite corner. */
+.sp-jump-review {
+  position: absolute; left: clamp(20px, 3.6vw, 64px); top: clamp(96px, 17vh, 180px);
+  width: clamp(245px, 24vw, 355px); padding: 18px 20px; text-align: left;
+  color: var(--text); background: rgb(var(--ground) / .96);
+  border: 1px solid rgb(var(--fore) / .14); border-radius: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.sp-jump-review[hidden], .sp-jump-review [hidden] { display: none; }
+.sp-jump-review > span, .sp-jump-review p { margin: 0; color: var(--soft); font-size: clamp(15px, 1.25vw, 19px); line-height: 1.3; }
+.sp-jump-review > strong { display: block; margin: 3px 0 8px; font-size: clamp(22px, 2.05vw, 34px); font-weight: 560; line-height: 1.12; letter-spacing: -.03em; }
+.sp-jump-review h2 { font-size: clamp(20px, 1.7vw, 28px); line-height: 1.14; font-weight: 560; letter-spacing: -.025em; padding-top: 13px; margin: 13px 0 6px; border-top: 1px solid rgb(var(--fore) / .16); text-wrap: balance; }
+@media (max-height: 680px), (max-width: 980px) {
+  .sp-jump-review { top: 82px; left: 16px; padding: 12px; max-width: 33vw; }
+  .sp-jump-review h2 { font-size: 18px; margin: 8px 0 4px; padding-top: 8px; }
+  .sp-jump-review > span, .sp-jump-review p { font-size: 14px; }
+}

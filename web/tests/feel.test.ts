@@ -198,7 +198,7 @@ describe('feel', () => {
     ];
     for (let i = 0; i < 10000; i++) {
       calls[rnd(calls.length)]();
-      await vi.advanceTimersByTimeAsync(rnd(900));
+      vi.advanceTimersByTime(rnd(900));
     }
     const said = spoken();
     expect(said.length).toBeGreaterThan(1000);

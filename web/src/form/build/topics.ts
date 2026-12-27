@@ -106,6 +106,8 @@ export const TOPICS: Topic[] = [
   // Legs, running and jumps
   t(/\bjump ?-?rop|\bskip|double ?-?unders?/i, 'Jump rope', 'Small, soft and on the beat.',
     'jumpingjack|Find the beat|Arms all the way up', 'highjump.landing|Land soft|Bend your knees as you land', 'heelback|Quick heels|Heel to your seat', 'running|Fast feet|Knees up', 'plank.held|Strong middle|Hold your body in one line', 'jumpingjack|Keep the beat|Every one the same'),
+  t(/\b(broad|long|standing long)[ -]?jump|\bjump(?:ing)? (?:far|further|farther)|\bjump distance/i, 'Broad jump', 'Swing forward, push off with both feet and hold the landing.',
+    'broadjump.dip|Load your legs|Bend your knees before takeoff', 'broadjump.arms|Use your arms|Reach back, then swing forward', 'broadjump.legs|Finish the push|Extend both legs as you leave the ground', 'broadjump.landing|Stick the landing|Bend your knees and hold still', 'broadjump|The whole jump|Jump across the picture with both feet in view'),
   t(/jump|\bdunk|\bvertical\b|\bhops?\b|\bleap|plyo|explosi|\brim\b/i, 'Jump higher', 'Dip, swing, push and land soft.',
     'squat.range|Load your legs|Sit back, chest up', 'highjump.dip|Quick dip|Bend, then go', 'highjump.arms|Swing your arms|From far back', 'highjump.legs|Push the floor away|Until your legs are long', 'highjump.landing|Land soft|Bend your knees as you land', 'highjump|The whole jump|Dip, swing, push, land'),
   t(/\brun|sprint|\b\d+ ?k\b|marathon|\bjog|\bfast(er)?\b|\bspeed|hurdle|40 ?-?yard|\btrack\b/i, 'Running form', 'Knees up, heels up, stay tall.',

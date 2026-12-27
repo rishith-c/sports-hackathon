@@ -24,10 +24,10 @@ describe('on the public page', () => {
     expect(Object.values(FROM).join()).not.toMatch(/Mac/);
   });
 
-  it('has no way to the form coach, which is not there', async () => {
+  it('opens the deployed studio for camera checks and the library', async () => {
     const { formDoor } = await import('../src/form/door');
-    for (const goal of ['basketball', 'free throws', 'baseball pitching', 'check my form', 'learn from the pros']) expect(formDoor(goal), goal).toBeNull();
-    expect(await sports()).toEqual(['study', 'any', 'jump', 'pushups', 'squats', 'pickleball', 'boxing', 'coach']);
+    for (const goal of ['basketball', 'free throws', 'baseball pitching', 'check my form', 'learn from the pros']) expect(formDoor(goal), goal).toMatch(/^app\.html\?/);
+    expect(await sports()).toEqual(['study', 'any', 'jump', 'pushups', 'squats', 'boxing', 'shot', 'pound', 'throw', 'coach', 'form']);
   });
 });
 

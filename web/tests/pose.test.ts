@@ -1,9 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPoseWatcher, FloorTracker } from '../src/pose';
 import { practiceFrame, PUSHUP, pushupFrame, repLength } from '../src/practice';
 import { J, type PoseFrame } from '../src/types';
 
-const loaded = vi.hoisted(() => vi.fn(async () => ({ detectForVideo: () => ({ worldLandmarks: [], landmarks: [] }) })));
+const { loaded, reader, release } = vi.hoisted(() => {
+  const release = vi.fn();
+  const reader = { close: vi.fn(), detectForVideo: vi.fn(() => ({ worldLandmarks: [], landmarks: [], close: release })) };
+  return { loaded: vi.fn(async () => reader), reader, release };
+});
 vi.mock('@mediapipe/tasks-vision', () => ({ FilesetResolver: { forVisionTasks: async () => ({}) }, PoseLandmarker: { createFromOptions: loaded } }));
 
 const ASPECT = 16 / 9, LEGS: number[] = [J.leftKnee, J.rightKnee, J.leftAnkle, J.rightAnkle];
@@ -71,10 +75,14 @@ describe('FloorTracker and a player who walks', () => {
 });
 
 describe('a tracking thread that is slow', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.clearAllMocks();
+  });
   /** The thread answers each picture after `slow` ms. */
   async function thread(slow: () => number) {
     vi.useFakeTimers();
-    loaded.mockClear();
     const heard: number[] = [];
     vi.stubGlobal('window', globalThis);
     vi.stubGlobal('document', { baseURI: 'http://127.0.0.1/' });
@@ -88,7 +96,7 @@ describe('a tracking thread that is slow', () => {
     const started = createPoseWatcher('full', () => heard.push(performance.now()));
     await vi.advanceTimersByTimeAsync(20_000);
     const read = await started, video = { videoWidth: 1280, videoHeight: 720 } as HTMLVideoElement;
-    return { heard, async run(ms: number) { for (let t = 0; t < ms; t += 100) { read(video, performance.now()); await vi.advanceTimersByTimeAsync(100); } } };
+    return { heard, close: read.close, async run(ms: number) { for (let t = 0; t < ms; t += 100) { read(video, performance.now()); await vi.advanceTimersByTimeAsync(100); } } };
   }
   it('gets time to load over a slow network and to answer on a busy computer, and nothing is loaded twice', async () => {
     let slow = 30;
@@ -97,12 +105,28 @@ describe('a tracking thread that is slow', () => {
     slow = 2500;
     await t.run(6000);
     expect(loaded).not.toHaveBeenCalled();
-    // Now it looks broken twice, and is only slow both times.
-    loaded.mockImplementation(async () => { await new Promise((r) => setTimeout(r, 1500)); return { detectForVideo: () => ({ worldLandmarks: [], landmarks: [] }) }; });
+    // The worker answers during setup, then stalls again. Reuse the spare.
+    loaded.mockImplementationOnce(async () => { await new Promise((r) => setTimeout(r, 1500)); return reader; });
     slow = 5000;
     await t.run(16_000);
     expect(loaded).toHaveBeenCalledTimes(1);
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
+    expect(reader.detectForVideo).toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(reader.detectForVideo.mock.calls.length);
+    t.close();
+    t.close();
+    expect(reader.close).toHaveBeenCalledTimes(1);
+  });
+  it('releases a spare that finishes loading after the camera closes', async () => {
+    let slow = 30;
+    const t = await thread(() => slow);
+    await t.run(1000);
+    loaded.mockImplementationOnce(async () => { await new Promise((r) => setTimeout(r, 2500)); return reader; });
+    slow = 5000;
+    await t.run(4500);
+    expect(loaded).toHaveBeenCalledTimes(1);
+    t.close();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(reader.detectForVideo).not.toHaveBeenCalled();
+    expect(reader.close).toHaveBeenCalledTimes(1);
   });
 });

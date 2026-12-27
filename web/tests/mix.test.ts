@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Athlete, KEY } from '../../mobile/src/flow/athlete';
 import { barFor, DRILLS, drillOf, isDrill, moveOf, passDrill, type DrillId } from '../server/goal/drills';
-import { line, wantsMix, WRITTEN } from '../server/goal/mix';
+import { line, MIXABLE, wantsMix, WRITTEN } from '../server/goal/mix';
 import { buildPath, GoalPath, type RawPath } from '../server/goal/path';
 import { next, type Result } from '../server/goal/plan';
 import { savedPath } from '../server/goal/saved';
@@ -123,9 +123,14 @@ describe('what Astra chose for a sport', () => {
 describe('a goal that is about hitting', () => {
   const build = (raw: Partial<RawPath>, goal: string) => buildPath({ player: 'regular', exercise: 'squat', skills: [], title: 'Fast and home', gives: 'A fast cross is a loose arm that goes straight out and straight home.', ...raw }, goal, 'p', true, 'codex')!;
   const M = (...ids: string[]) => ids.map((exercise, i) => ({ exercise, title: `Lesson for you ${'abcdefg'[i]}`, because: 'This one is what your goal is made of.', tries: 10, level: 'normal' }));
-  it('knows boxing and pickleball by their words, and nothing else', () => {
+  it('only recognises boxing and never offers removed drills in a new path', () => {
     for (const g of ['throw a faster cross without dropping my guard', 'survive three rounds', 'jab like Ali', 'boxing', 'a harder punch', 'a better left hook', 'land more punches', 'win my first fight', 'learn to box']) expect([g, strikesIn(g), wantsMix(g)]).toEqual([g, 'punch', true]);
-    for (const g of ['pickleball', 'softer dinks']) expect([g, strikesIn(g)]).toEqual([g, 'dink']);
+    for (const id of ['softdink', 'samedink', 'rally']) expect(MIXABLE).not.toContain(id);
+    for (const g of ['pickleball', 'softer dinks']) {
+      expect(strikesIn(g)).toBeNull();
+      const offered = build({ mix: M('softdink', 'samedink', 'rally', 'squat'), last: { exercise: 'rally' } }, g).path;
+      expect(offered.lessons.some((l) => l.spec.exercise === 'dink')).toBe(false);
+    }
     for (const g of ['box jumps', 'cross country running', 'a round of golf', 'better crosses in soccer', 'a hook shot in basketball', 'three rounds of push-ups', 'crossfit', 'learn a spinning back kick', 'jump higher', 'dance']) expect([g, strikesIn(g)]).toEqual([g, null]);
     expect(['survive three rounds', 'go 12 rounds', 'two hard rounds', '1 round', 'boxing'].map(roundsIn)).toEqual([3, 3, 2, 1, null]);
   });

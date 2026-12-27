@@ -154,8 +154,9 @@ export async function createPoseReader(model: 'full' | 'lite') {
   return Object.assign((video: HTMLVideoElement, t: number): PoseFrame | null => reader.read(video, t)?.frame ?? null, { close: reader.close });
 }
 
-/** How long the model may take to load, and for its first picture. After that, one second without an answer looks broken. */
-const LOAD_MS = 12_000, FIRST_MS = 5000, SILENT_MS = 1000;
+/** Allow a slow first download, leaving room for fallback before the page's 25 s timeout.
+ * A busy laptop can also take a few seconds to return a picture. */
+const LOAD_MS = 21_000, FIRST_MS = 5000, SILENT_MS = 4000;
 
 /**
  * Like createPoseReader, but the model runs in a thread of its own, so the page keeps drawing while it works. The answer comes later, through `on`.
@@ -166,6 +167,7 @@ export async function createPoseWatcher(model: 'full' | 'lite', on: (f: PoseFram
   type Picture = { picture: VideoFrame | ImageBitmap; t: number; aspect: number };
   let worker: Worker | null = null, read: Awaited<ReturnType<typeof createPoseReader>> | null = null, busy: Picture | null = null, next: Picture | null = null, last = -Infinity, timer = 0, answered = false, closed = false, loading = false;
   const floor = new FloorTracker();
+  let standby: Awaited<ReturnType<typeof createPoseReader>> | null = null;
   const stopWorker = () => {
     clearTimeout(timer);
     if (worker) {
@@ -180,9 +182,11 @@ export async function createPoseWatcher(model: 'full' | 'lite', on: (f: PoseFram
     if (closed || !worker || loading) return;
     loading = true;
     try {
-      const own = await createPoseReader(model);
-      // It may have answered while this loaded: then it was only slow.
-      if (closed || !worker || (silent && busy !== silent)) return own.close();
+      // If the worker recovers during setup, keep the same reader for the
+      // next stall. Rebuilding it on each slow picture makes stalls worse.
+      const own = standby ?? await createPoseReader(model);
+      if (closed || !worker) return own.close();
+      if (silent && busy !== silent) { standby = own; return; }
       console.warn('pose: tracking in the page itself.', why);
       stopWorker();
       read = own;
@@ -246,7 +250,7 @@ export async function createPoseWatcher(model: 'full' | 'lite', on: (f: PoseFram
     if (closed) return;
     closed = true;
     stopWorker();
-    read?.close();
+    (read ?? standby)?.close();
   } });
 }
 

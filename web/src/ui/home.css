@@ -1,10 +1,11 @@
 /* The 3D world is the page. On it stand only a caption and one dock. */
-.home { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+.home { position: fixed; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
 .home button, .home input, .home form { pointer-events: auto; }
 .so-i { width: 1.15em; height: 1.15em; flex: none; }
 
 .home-foot { position: absolute; left: 50%; bottom: 26px; width: min(620px, calc(100vw - 48px)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; text-align: center; }
-.home h1 { font-size: clamp(34px, 5vh, 46px); font-weight: 550; line-height: 1.08; letter-spacing: -.022em; text-wrap: balance; }
+.home-caption { max-width: 100%; overflow-wrap: anywhere; }
+.home h1 { white-space: normal; font-size: clamp(34px, 5vh, 46px); font-weight: 550; line-height: 1.08; letter-spacing: -.022em; text-wrap: balance; }
 .home-teaches { margin-top: 8px; font-size: 18px; line-height: 1.4; color: var(--soft); text-wrap: balance; }
 .home-far { margin-top: 2px; font-size: 16px; color: var(--soft); } .home-far b { color: var(--text); font-weight: 550; }
 
@@ -62,6 +63,22 @@
 /* Without the 3D path the names stand in a plain column. */
 .home-names.flat { inset: 120px var(--edge) auto auto; display: grid; justify-items: end; gap: 12px; animation: home-names .3s 4s both; } @keyframes home-names { from { opacity: 0; } } .home-names.flat li { position: static; }
 
-@media (max-height: 720px) { .home-foot { bottom: 18px; } .home-row { margin: 14px 0 18px; } }
+@media (max-height: 720px) {
+  .home-foot { bottom: 16px; }
+  .home h1 { font-size: 32px; }
+  .home-teaches { margin-top: 5px; font-size: 17px; line-height: 1.3; }
+  .home-far { font-size: 15px; }
+  .home-row { margin: 12px 0 14px; }
+}
+@media (max-height: 600px) {
+  .home-foot { bottom: 8px; }
+  .home h1 { font-size: 28px; }
+  .home-teaches, .home-far { font-size: 15px; }
+  .home-row { margin: 8px 0; }
+}
+@media (max-width: 480px) {
+  .so .home-start { padding: 0 16px; font-size: 16px; }
+  .so .home-plan { margin-left: 4px; padding: 0 8px; white-space: nowrap; font-size: 16px; }
+}
 @media (max-width: 700px) { .home-ideas { gap: 14px; } .so .home-ideas button { font-size: 15px; } }
 @media (prefers-reduced-motion: reduce) { .home-ideas { transform: none; } }

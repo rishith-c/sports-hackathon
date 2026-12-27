@@ -36,6 +36,12 @@ export function startWords({ today }: DayPlan) {
   if (!today.day || !today.step) return null;
   return today.day.steps.some((s) => s.done) ? `Continue day ${today.day.n}` : `Start day ${today.day.n}`;
 }
+/** Only a lesson counts attempts. The warm-up is a demonstration, even for a jump goal. */
+export function nextAction({ today }: DayPlan) {
+  if (today.step?.kind !== 'warmup') return '';
+  const next = today.day?.steps.find(s => !s.done && s.lesson);
+  return next ? `Warm up with the demo. Tracking starts in “${next.name}”.` : 'Warm up with the demo. This step isn’t measured.';
+}
 /** The short words beside a day on the runway, when nobody points at it. */
 export const besideDay = (plan: DayPlan, d: PlanDay) => (isDone(plan, d) ? (d.cm !== null ? metres(d.cm) : '') : d.state === 'today' ? 'Today' : '');
 
@@ -43,9 +49,13 @@ export function planScreen(host: HTMLElement, first: DayPlan, options: PlanOptio
   let plan = first, opts = options, seen: number | null = null, key = '', live = true, shown = 0;
   const goal = el('h1'), by = el('p', 'plan-by'), line = el('p', 'plan-line'), saw = el('div', 'plan-saw'), name = el('h2'), purpose = el('p', 'plan-purpose'), steps = el('ol', 'plan-steps');
   const start = press('plan-start', () => { if (plan.today.step) opts.onStart(plan.today.step); });
+  const back = press('plan-back', () => opts.onBack(), 'Back');
+  const hint = el('p', 'plan-hint');
   const day = el('div', 'plan-day', name, purpose, steps); day.setAttribute('aria-live', 'polite');
   const marks = el('ol', 'plan-marks'), end = el('p', 'plan-end');
-  const top = el('div', 'plan-top', goal, by, line, saw), view = el('section', 'so plan', top, el('div', 'plan-now', day, start), marks, end);
+  const top = el('div', 'plan-top', goal, by, line, saw);
+  const copy = el('div', 'plan-copy', el('div', 'plan-scroll', top, day), hint, el('div', 'plan-actions', start, back));
+  const view = el('section', 'so plan', copy, marks, end);
   view.setAttribute('aria-label', 'Your plan');
   const spots = new Map<number, HTMLElement>();
   const now = () => plan.today.day?.n ?? (isOver(plan) ? plan.days.length : 1);
@@ -75,7 +85,7 @@ export function planScreen(host: HTMLElement, first: DayPlan, options: PlanOptio
 
   /** The words have the left side, and the runway all the rest. */
   function measure() {
-    const w = opts.world, right = top.offsetLeft + top.offsetWidth; if (!w || !top.offsetWidth) return;
+    const w = opts.world, right = copy.getBoundingClientRect().right; if (!w || !copy.offsetWidth) return;
     Object.assign(w.free, { left: right, right: 0, top: 84, bottom: 0 });
   }
 
@@ -97,6 +107,7 @@ export function planScreen(host: HTMLElement, first: DayPlan, options: PlanOptio
       const li = el('li', '', b); li.dataset.n = String(d.n); spots.set(d.n, b); return li;
     }));
     write(end, plan.goalCm !== null ? metres(plan.goalCm) : 'Your goal');
+    write(hint, nextAction(plan)); hint.hidden = !hint.textContent;
     const words = startWords(plan); start.hidden = !words; if (words) write(start, words);
     tell();
   }
@@ -116,6 +127,8 @@ export function planScreen(host: HTMLElement, first: DayPlan, options: PlanOptio
     const all = host.hidden || !opts.world ? [] : opts.world.labels(), first = all.filter((l) => [0, now(), seen].includes(l.n));
     for (const l of all) {
       const e = l.n ? spots.get(l.n)?.parentElement : end; if (!e) continue;
+      // Invisible labels must not sit over the lesson button while the runway turns.
+      if (l.n) e.style.visibility = l.front ? 'visible' : 'hidden';
       e.style.transform = `translate(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px) translateY(-50%)`; e.style.opacity = l.front && (first.includes(l) || !first.some((f) => Math.abs(f.y - l.y) < 18)) ? '1' : '0';
     }
     requestAnimationFrame(follow);

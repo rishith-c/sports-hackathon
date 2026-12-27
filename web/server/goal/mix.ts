@@ -33,10 +33,6 @@ interface Written { goal: { test(goal: string): boolean }; title: string; gives:
 
 const RUN = 'Every step starts with a knee that comes up.';
 export const WRITTEN: Written[] = [
-  { goal: { test: (g) => strikesIn(g) === 'dink' }, title: 'Softer hands at the net',
-    gives: 'Pickleball is won at the net with soft hands and a low stance, so you train the touch, the repeat and the legs under it.',
-    mix: [['softdink', 'The soft shot is the one that wins the kitchen.'], ['squatDeep', 'At the net you wait low, and your legs hold you there.'], ['samedink', 'A shot you can repeat is a shot you can place.'],
-      ['lunge', 'The wide ball is one long step away.'], ['softdink', 'Soft again, now on legs that have worked.']], last: ['rally', 'One long rally', 'All of it at once: soft, the same every time, and calm.'] },
   { goal: { test: (g) => strikesIn(g) === 'punch' && /\brounds\b|stamina|surviv|\btired|\blast(ing)?\b|condition|\bgas/i.test(g) }, title: 'Last every round',
     gives: 'A round is long when your hands get slow, so you train a pace you can keep, hands that come home and legs that carry you.',
     mix: [['jab', 'The jab costs the least, so it keeps you in the fight.'], ['guard', 'Tired hands drop first, so this has to work by itself.'], ['flurry', 'This is the end of a round, when nobody wants to throw any more.'],
@@ -123,7 +119,7 @@ interface Pick { id: DrillId | StrikeId | SkillId; /** Null for a drill or a pun
 interface Ask { exercise: string; because?: string | null; title?: string | null; tries?: number; level?: number }
 const kindOf = (p: Pick) => p.on ?? p.id;
 /** Punches belong in boxing, and a dribble needs a ball in his hand. */
-const fits = (x: string, goal: string, hits: 'punch' | 'dink' | null) =>
+const fits = (x: string, goal: string, hits: ReturnType<typeof strikesIn>) =>
   isStrike(x) ? strikeOf(x).sport === (hits ?? (/\bkick|karate|muay|martial|taekwondo|self.?defen/i.test(goal) ? 'punch' : null)) : x !== 'dribble' || /ball|\bhoops|\bnba\b|handles?\b|dribbl|crossover/i.test(goal);
 
 function pick(list: Ask[], leap: Exercise, goal: string): Pick[] {

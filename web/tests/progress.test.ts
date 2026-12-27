@@ -59,6 +59,17 @@ describe('the drawing', () => {
     expect(Math.min(c.bestY, c.goalY) - c.top).toBeGreaterThan(Math.min(74, h * 0.2) - 2); expect(c.bottom - Math.max(c.bestY, c.goalY)).toBeGreaterThan(32);
     expect(c.dots.filter((d) => d.is === 'best')).toHaveLength(1);
   });
+  it.each([220, 233, 234, 260])('keeps goal %i and a 233 cm best in their own column on a short screen', (goal) => {
+    const c = chart([mark(229), mark(233)], goal, 880, 158, now);
+    expect(c.line.endsWith(`H${c.right}`)).toBe(true);
+    expect(c.labels.x).toBeGreaterThan(c.right + 12);
+    expect(c.labels.left).toBeGreaterThanOrEqual(32);
+    expect(c.labels.note).toBeLessThanOrEqual(150);
+    expect(c.labels.best).toBeGreaterThan(18);
+    expect(c.labels.best).toBeLessThanOrEqual(150);
+    if (goal >= 233) expect(c.labels.best - c.labels.note).toBeGreaterThan(24);
+    else expect(c.labels.left - c.labels.best).toBeGreaterThan(38);
+  });
   it('steps up only with a new best, and higher is up', () => {
     const c = chart([mark(180), mark(176), mark(190), mark(190), mark(185)], 205, 1200, 400, now);
     expect(c.dots.map((d) => d.is)).toEqual(['step', '', 'best', '', '']);
