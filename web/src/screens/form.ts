@@ -1,8 +1,199 @@
-import type { CourtView, FormActions, FormState, Inset } from '../form/types';
+import { EXERCISES } from '../contract';
+import type { CourtView, FormActions, FormState, Inset, SkillInfo } from '../form/types';
+import { streakOn } from '../learn';
+import { button, el, icon, stars } from './formUI';
+import { playback } from './playback';
+import { back, lessonPanel, readingPanel, recordPanel } from './capture';
+import { matchingSkills } from './formStats';
+import { resultPanel } from './gradeView';
 import './form.css';
 
-/** Draws one phase of the app over the gym and says how many pixels it covers. */
-export function drawForm(host: HTMLElement, state: FormState, _actions: FormActions, _court: CourtView): Inset {
-  host.textContent = state.phase;
-  return { top: 0, bottom: 0, left: 0, right: 0 };
+type Home = Extract<FormState, { phase: 'home' }>;
+
+function masthead(s: FormState) {
+  const header = el('header', 'header');
+  const brand = el('strong','brand','Somatic');
+  brand.prepend(icon('logo'));
+  const streak = el('span', 'counter', String(streakOn(s.progress, new Date()).days));
+  streak.title = streak.textContent + ' day streak';
+  streak.setAttribute('aria-label',streak.title);
+  streak.prepend(icon('fire'));
+  const xp = el('span','counter', s.progress.xp + ' XP');
+  xp.prepend(icon('bolt'));
+  header.append(brand, streak, xp);
+  return header;
+}
+
+function picker(s: Home, actions: FormActions) {
+  const dialog = el('dialog', 'picker');
+  dialog.setAttribute('aria-label', 'Choose a movement');
+  const close = button('', () => dialog.close(), 'circle', 'close');
+  close.setAttribute('aria-label','Close movements');
+  const top = el('div','line');
+  top.append(el('h2','','Choose a movement'),close);
+  const field = el('label','search');
+  const input = el('input');
+  input.type = 'search';
+  input.maxLength = 120;
+  input.placeholder = 'Search ' + s.skills.length + ' movements';
+  input.setAttribute('aria-label','Search movements');
+  field.append(icon('search'),input);
+  const list = el('div','options');
+  function pick(skill: SkillInfo) {
+    dialog.close();
+    if (s.skill.id !== skill.id) actions.pick(skill.id);
+  }
+  function filter() {
+    const matches = matchingSkills(s.skills, input.value);
+    list.replaceChildren();
+    for (const group of new Set(matches.map(k => k.group))) {
+      list.append(el('h3', '', group));
+      for (const skill of matches.filter(k => k.group === group)) {
+        const opt = button(skill.name, () => pick(skill),'option');
+        if (skill.id === s.skill.id) { opt.append(icon('check')); opt.setAttribute('aria-current','true'); }
+        else if (skill.done) opt.append(el('span','muted',skill.done + ' / ' + skill.total));
+        list.append(opt);
+      }
+    }
+    if (!matches.length) list.append(el('p','muted','No match. Try another movement.'));
+    list.scrollTop = 0;
+  }
+  input.oninput = filter;
+  input.onkeydown = e => { if (e.key === 'Enter') list.querySelector('button')?.click(); };
+  dialog.append(top, field, list);
+  dialog.onclick = e => {
+    const r = dialog.getBoundingClientRect();
+    if (e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dialog.close();
+  };
+  const change = button(s.skill.name, () => {
+    input.value = ''; filter(); dialog.showModal(); input.focus();
+  },'choose');
+  change.setAttribute('aria-haspopup','dialog');
+  change.title = 'Change movement';
+  change.append(icon('angle'));
+  const heading = el('h1'); heading.append(change);
+  return {heading,dialog};
+}
+
+function home(panel: HTMLElement, s: Home, a: FormActions) {
+  const {heading,dialog} = picker(s,a);
+  const summary = el('div','summary');
+  summary.append(heading, el('p','muted', s.skill.best === null ? 'Record or upload a video for a form grade.' : 'Best form score ' + s.skill.best + ' / 100'));
+  const check = button('Check my form',() => a.check(),'primary','scan');
+  summary.append(check);
+  const title = el('div','line');
+  title.append(el('h2','','Lesson path'),el('span','muted',s.skill.done + ' of ' + s.skill.total));
+  const progress = el('div','progress');
+  const path = el('ol','path');
+  for (const [i, {lesson, status, stars: earned}] of s.path.entries()) {
+    const current = lesson.id === s.current;
+    const bar = el('i');
+    if (status === 'done') bar.className = 'sf-complete';
+    progress.append(bar);
+    const row = el('li');
+    const b = button('', () => { if (status !== 'locked') a.choose(lesson.id); }, 'step');
+    b.disabled = status === 'locked';
+    const node = el('span','node');
+    if (status === 'locked') node.append(icon('lock'));
+    else if (status === 'done') node.append(icon('check'));
+    else node.textContent = String(i+1);
+    const text = el('span','description');
+    text.append(el('strong','',lesson.title));
+    b.append(node,text);
+    if (current) {
+      b.setAttribute('aria-current','step');
+      text.append(el('small','',lesson.teaches));
+      b.append(icon('arrow'));
+    } else if (earned) b.append(stars(earned));
+    else b.append(el('span','reward',lesson.xp + ' XP'));
+    row.append(b); path.append(row);
+  }
+  panel.append(summary,title,progress,path,dialog);
+}
+
+interface Screen {
+  key: string;
+  root: HTMLElement;
+  panel: HTMLElement;
+  message: HTMLElement;
+  update?(s: FormState): void;
+  dispose(): void;
+}
+const screens = new WeakMap<HTMLElement,Screen>();
+
+function bounds({root,panel}: Screen): Inset {
+  const rect = panel.getBoundingClientRect();
+  const compact = root.clientWidth <= 760;
+  const bar = root.querySelector<HTMLElement>('.sf-playback');
+  const film = root.querySelector<HTMLElement>('.sf-film');
+  const tools = root.querySelector<HTMLElement>('.sf-tools,.sf-review-tools,.sf-demo-label');
+  const top = tools ? Math.ceil(tools.getBoundingClientRect().bottom) : 16;
+  const bottom = bar ? root.clientHeight - bar.getBoundingClientRect().top : (compact ? rect.height : 0) + 16;
+  const right = film && !film.hidden ? root.clientWidth - film.getBoundingClientRect().left : 0;
+  // The follow camera aims at the torso. Leave the shooting hand and ball clear at release.
+  const reach = root.dataset.skill === 'shot' && bar ? Math.max(0, root.clientHeight - top - bottom) * .19 : 0;
+  return { left: compact ? 0 : rect.right, right, top: top + reach, bottom };
+}
+
+function build(host: HTMLElement, s: FormState, a: FormActions, court: CourtView, key: string): Screen {
+  const root = el('div','root');
+  root.dataset.phase = s.phase;
+  root.dataset.skill = s.skill.id;
+  const panel = el('section','panel');
+  const message = el('p','message');
+  message.setAttribute('role','status');
+  panel.append(masthead(s));
+  if (s.phase !== 'home') panel.append(back(s.skill.name,a));
+  panel.append(message);
+  root.append(panel);
+  let update: Screen['update'];
+  if (s.phase === 'home') home(panel,s,a);
+  if (s.phase === 'lesson') update = lessonPanel(panel,s,a);
+  if (s.phase === 'record') update = recordPanel(root,panel,s,a);
+  if (s.phase === 'reading') update = readingPanel(panel,s,a);
+  const studying = s.phase === 'home' || s.phase === 'lesson';
+  // Older courts show a static reference pose for skills that have no demo track.
+  const animated = s.skill.id === 'shot' || court.moments.length > 0 || EXERCISES.some(id => id === s.skill.id);
+  const transport = s.phase === 'result' ? resultPanel(root,panel,s,a,court)
+    : studying && animated ? playback(court) : null;
+  if (transport) root.append(transport.el);
+  if (studying && s.skill.id !== 'shot') {
+    root.append(el('span','demo-label',animated ? '3D demo' : 'No demo for this movement yet'));
+  }
+  if (s.skill.id === 'shot' && studying) {
+    const tools = el('div','tools');
+    const choice = el('div','seg');
+    for (const who of ['klay','ray'] as const) {
+      const pick = button(who === 'klay' ? 'Klay Thompson' : 'Ray Allen',() => {
+        court.show({pro:who}); transport?.refresh();
+        for (const b of choice.children) b.setAttribute('aria-pressed', String(b === pick));
+      },'pro');
+      pick.setAttribute('aria-pressed',String(who === (s.phase === 'lesson' ? s.lesson.pro : 'klay')));
+      choice.append(pick);
+    }
+    tools.append(el('span','demo','3D demo'),choice); root.append(tools);
+  }
+  host.replaceChildren(root);
+  const screen: Screen = {key, root, panel, message, update, dispose: () => { observer.disconnect(); transport?.destroy(); }};
+  const observer = new ResizeObserver(() => court.inset(bounds(screen)));
+  observer.observe(root); observer.observe(panel);
+  if (transport) observer.observe(transport.el);
+  const video = root.querySelector('.sf-film');
+  if (video) observer.observe(video);
+  return screen;
+}
+
+/** Draw one phase over the gym without disturbing a live camera or a focused control. */
+export function drawForm(host: HTMLElement, state: FormState, actions: FormActions, court: CourtView): Inset {
+  const key = [state.phase, state.skill.id, 'lesson' in state ? state.lesson.id : ''].join('/');
+  let screen = screens.get(host);
+  if (!screen || key !== screen.key || !host.contains(screen.root)) {
+    screen?.dispose();
+    screen = build(host,state,actions,court,key);
+    screens.set(host, screen);
+  }
+  screen.message.hidden = !state.message;
+  if (screen.message.textContent !== (state.message ?? '')) screen.message.textContent = state.message;
+  screen.update?.(state);
+  return bounds(screen);
 }

@@ -1,7 +1,155 @@
-import type { FilmTools } from './session';
+import { delegateFor, openBody, type Body } from '../app/track';
+import { Camera as Device, type CameraState } from '../camera';
+import type { PoseFrame } from '../types';
+import type { Camera, FilmTools } from './session';
+import type { Picture } from './types';
 
-/** The camera and film files. */
-export const film: FilmTools = {
-  open: () => Promise.reject(new Error('not ready')),
-  read: () => Promise.reject(new Error('not ready')),
-};
+/**
+ * Films in and bodies out. Everything stays in this page: a recording and a clip are only ever a link inside it.
+ * The camera itself is Rishith's camera.ts: an iPhone first, then the laptop's own.
+ */
+
+const LOST = 'The camera is gone. Bring the iPhone close, or pick another camera.';
+const STEP_BACK = 'Step back, your whole body has to fit in the picture.';
+/** At a third of the picture's height the tracker sees nobody. */
+const COME_CLOSER = 'Stand so that you fill at least half of the picture.';
+const ALONE_MS = 1500;
+/** The longest film that is read, in seconds. */
+const MOST_FILM = 60;
+const TYPES = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01F', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+
+/** One tracker that is ready before anybody needs it: loading takes a second or two. */
+let spare: Promise<Body> | null = null;
+function warm() { spare ??= openBody().catch((e: unknown) => { spare = null; throw e; }); spare.catch(() => {}); }
+function body() { const ready = spare ?? openBody(); spare = null; return ready; }
+
+const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+/** One recording: the film and the bodies in it, both from the same moment on. */
+class Take {
+  readonly begun = performance.now();
+  readonly frames: PoseFrame[] = [];
+  private parts: Blob[] = [];
+  private recorder: MediaRecorder | null = null;
+  private ended: Promise<void> = Promise.resolve();
+
+  constructor(stream: MediaStream | null) {
+    // Without a recorder the bodies are still graded. Only the film beside the athlete is missing then.
+    try {
+      const track = stream?.getVideoTracks()[0], type = TYPES.find((t) => MediaRecorder.isTypeSupported(t));
+      if (!track || !type) return;
+      const recorder = new MediaRecorder(new MediaStream([track]), { mimeType: type, videoBitsPerSecond: 6_000_000 });
+      recorder.ondataavailable = (e) => { if (e.data.size) this.parts.push(e.data); };
+      this.ended = new Promise((done) => { recorder.onstop = () => done(); recorder.onerror = () => done(); });
+      recorder.start(1000);
+      this.recorder = recorder;
+    } catch { this.recorder = null; }
+  }
+
+  add(f: PoseFrame) { const t = f.t - this.begun; if (t >= 0) this.frames.push({ ...f, t }); }
+
+  /** The film as a link for this page, or null. Never fails and never hangs. */
+  async end(): Promise<string | null> {
+    if (!this.recorder) return null;
+    try { if (this.recorder.state !== 'inactive') this.recorder.stop(); } catch { /* It ended by itself. */ }
+    await Promise.race([this.ended, wait(3000)]);
+    const film = new Blob(this.parts, { type: this.recorder.mimeType });
+    return film.size ? URL.createObjectURL(film) : null;
+  }
+}
+
+async function open(): Promise<Camera> {
+  const video = document.createElement('video');
+  video.muted = true; video.playsInline = true; video.autoplay = true;
+  let tracker: Body | null = null, state: CameraState | null = null, closed = false, settling = true, take: Take | null = null;
+  let last = -Infinity, seenAt = performance.now(), near = false, picture = '', said = '';
+  let tell: (f: PoseFrame | null) => void = () => {}, changed: ((c: { cameras: CameraState['cameras']; cameraId: string | null; hint: string | null }) => void) | null = null;
+  let ready: () => void = () => {}, refuse: (e: Error) => void = () => {};
+  const first = new Promise<void>((done, fail) => { ready = done; refuse = fail; });
+
+  const say = () => {
+    if (!state || !changed || closed) return;
+    const hint = state.phase === 'lost' ? LOST : state.phase !== 'live' ? null : near ? STEP_BACK : tracker && performance.now() - seenAt > ALONE_MS ? COME_CLOSER : null;
+    const next = { cameras: state.cameras, cameraId: state.current?.id ?? null, hint }, key = JSON.stringify(next);
+    if (key !== said) { said = key; changed(next); }
+  };
+  const device = new Device(video, (t) => {
+    if (!tracker || closed || t <= last) return;
+    // Another camera or another size: the floor is somewhere else now.
+    const now = `${state?.current?.id} ${video.videoWidth} ${video.videoHeight}`;
+    if (now !== picture) { picture = now; tracker.reset(); }
+    last = t;
+    const { frame, framing } = tracker.read(video, t);
+    if (frame === undefined) return;
+    if (frame) { seenAt = performance.now(); take?.add(frame); }
+    near = !!framing.tooClose;
+    tell(frame); say();
+  }, (s) => {
+    state = s;
+    if (s.phase === 'live') ready();
+    if (s.phase === 'blocked' || s.phase === 'none') refuse(new Error(s.text));
+    if (s.phase === 'lost') tell(null);
+    say();
+  });
+  /** It shows a picture early, and may open the camera again to get more pictures a second. A recording has to wait for that. */
+  const settle = async (run: Promise<void>) => { settling = true; try { await run; } finally { settling = false; } };
+  const close = () => { if (closed) return; closed = true; device.stop(); tracker?.close(); void take?.end().then((film) => film && URL.revokeObjectURL(film)); take = null; };
+
+  void settle(device.start()).then(() => refuse(new Error('No picture came.')), refuse);
+  void body().then((b) => { if (closed) b.close(); else { tracker = b; seenAt = performance.now(); } }, (e: Error) => { refuse(e); });
+  try { await first; } catch (e) { close(); throw e; }
+  return {
+    video, close, busy: () => settling || !tracker,
+    onFrame: (t) => { tell = t; }, onChange: (t) => { changed = t; said = ''; say(); },
+    use: (id) => settle(device.choose(id)),
+    record: () => { take = new Take(device.stream); },
+    stop: async () => {
+      const done = take; take = null;
+      return done ? { frames: done.frames, film: await done.end(), start: done.begun } : { frames: [], film: null };
+    },
+  };
+}
+
+const once = (video: HTMLVideoElement, name: 'loadeddata' | 'seeked' | 'durationchange', ms: number) => new Promise<boolean>((done, fail) => {
+  const end = (then: () => void) => { clearTimeout(timer); video.removeEventListener(name, yes); video.removeEventListener('error', no); then(); };
+  const yes = () => end(() => done(true)), no = () => end(() => fail(new Error('This browser cannot play the film.'))), timer = setTimeout(() => end(() => done(false)), ms);
+  video.addEventListener(name, yes); video.addEventListener('error', no);
+});
+async function seek(video: HTMLVideoElement, t: number) { const there = once(video, 'seeked', 5000); video.currentTime = t; return there; }
+
+/** Reads a film picture by picture. It seeks and does not play, so a busy laptop is only slower and loses nothing. */
+async function read(file: File, tell: (done: number, soFar: PoseFrame[]) => void, stopped: () => boolean): Promise<{ frames: PoseFrame[]; film: string | null }> {
+  const url = URL.createObjectURL(file), video = document.createElement('video'), frames: Picture[] = [];
+  video.muted = true; video.playsInline = true; video.preload = 'auto';
+  // A browser may skip the pictures of a film that is not on the page.
+  video.style.cssText = 'position:fixed;left:0;bottom:0;width:4px;height:4px;opacity:.01;pointer-events:none';
+  let tracker: Body | null = null, whole = false;
+  try {
+    document.body.append(video);
+    const loaded = once(video, 'loadeddata', 20_000);
+    video.src = url;
+    if (!(await loaded)) throw new Error('The film did not load.');
+    // A film recorded in a browser does not say how long it is until somebody goes to its end.
+    if (!Number.isFinite(video.duration)) await seek(video, 1e7);
+    const long = Math.min(MOST_FILM, Number.isFinite(video.duration) ? video.duration : video.currentTime);
+    if (!(long > 0)) throw new Error('The film is empty.');
+    tracker = await body();
+    const rate = Math.min(delegateFor(navigator.userAgent) === 'CPU' ? 20 : 30, long <= 20 ? 30 : long <= 40 ? 20 : 15), count = Math.max(1, Math.floor(long * rate));
+    let missed = 0;
+    for (let i = 0; i < count; i++) {
+      if (stopped()) return { frames, film: null };
+      const t = ((i + 0.5) / rate);
+      if (!(await seek(video, t))) { if (++missed > 3) throw new Error('The film stopped.'); continue; }
+      const { frame, hidden } = tracker.read(video, t * 1000 + 1, false);
+      if (frame) frames.push(hidden.length ? { ...frame, t: t * 1000, hidden } : { ...frame, t: t * 1000 });
+      tell((i + 1) / count, frames);
+    }
+    whole = true;
+    return { frames, film: url };
+  } finally {
+    tracker?.close(); video.removeAttribute('src'); video.load(); video.remove();
+    if (!whole) URL.revokeObjectURL(url);
+  }
+}
+
+export const film: FilmTools = { open, read, warm };

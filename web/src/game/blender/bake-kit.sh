@@ -8,17 +8,17 @@ BLENDER=${BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}
 blender() { $BLENDER -b --factory-startup --disable-autoexec -P $HERE/kit.py -- $@ 2>&1 | grep -v '^00:\|^Blender\|^$' || true; }
 BODY=athlete; if [[ -f $WEB/src/game/body.ts && -f $WORK/rig.npz ]] { BODY=body }
 
-# 1. Every bone for every frame, 120 a second.
+# 1. Every bone for every frame, 200 a second.
 PAGE=$WEB/tmp-kitbones.html; trap "rm -f $PAGE" EXIT
 cat > $PAGE <<HTML
 <script type="module">
 const { Athlete } = await import('/src/game/$BODY.ts'), { LOOKS } = await import('/src/game/look.ts');
 const { shotFrame, START, END } = await import('/src/game/shot.ts'), { COLD } = await import('/src/stage.ts');
-const out = {}, N = Math.round((END - START) * 120) + 1;
+const out = {}, N = Math.round((END - START) * 200) + 1;
 for (const id of ['klay', 'ray']) {
   const a = await Athlete.load({ ...LOOKS[id], shirt: LOOKS[id].jersey }), names = [...a.bones.keys()], m = new Float32Array(N * names.length * 16);
   for (let k = 0; k < 60; k++) a.pose(shotFrame(id, START).pose, COLD); // the body size settles first
-  for (let f = 0; f < N; f++) { a.pose(shotFrame(id, START + f / 120).pose, COLD); names.forEach((n, i) => m.set(a.bones.get(n).matrixWorld.elements, (f * names.length + i) * 16)); }
+  for (let f = 0; f < N; f++) { a.pose(shotFrame(id, START + f / 200).pose, COLD); names.forEach((n, i) => m.set(a.bones.get(n).matrixWorld.elements, (f * names.length + i) * 16)); }
   const b = new Uint8Array(m.buffer); let s = ''; for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
   out[id] = { names, frames: N, data: btoa(s) };
 }
