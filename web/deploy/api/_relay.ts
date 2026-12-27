@@ -3,12 +3,13 @@
 import { createHmac } from 'node:crypto';
 
 /** What the relay takes. */
-const MAX = 4 * 1024;
+const MAX = 4 * 1024, size = (s: string) => new TextEncoder().encode(s).length;
 const WHY = {
   'not-ours': [403, 'Only the Somatic page can ask this.'], 'bad-request': [400, 'That could not be read.'], 'too-big': [413, 'That is too long.'],
   'astra-off': [503, 'Astra is not there right now.'],
 } as const;
-export const no = (why: keyof typeof WHY) => Response.json({ why, text: WHY[why][1] }, { status: WHY[why][0], headers: { 'cache-control': 'no-store' } });
+export const json = (body: unknown, status = 200, cache = 'no-store') => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': cache } });
+const no = (why: keyof typeof WHY) => json({ why, text: WHY[why][1] }, WHY[why][0]);
 
 export function there(): { url: string; secret: string } | null {
   const url = process.env.SOMATIC_RELAY_URL?.trim().replace(/\/+$/, ''), secret = process.env.SOMATIC_RELAY_SECRET?.trim();
@@ -17,18 +18,18 @@ export function there(): { url: string; secret: string } | null {
 
 /** A browser always says in Origin which page a POST comes from, and a page cannot change that. */
 function ours(req: Request): boolean {
-  try { return new URL(req.headers.get('origin') ?? '').host === req.headers.get('host') && [null, 'same-origin'].includes(req.headers.get('sec-fetch-site')); } catch { return false; }
+  try { return new URL(req.headers.get('origin') ?? '').host === (req.headers.get('host') ?? new URL(req.url).host) && [null, 'same-origin'].includes(req.headers.get('sec-fetch-site')); } catch { return false; }
 }
 
 /** A long talk loses its oldest words first, because the relay takes only so much. */
 function fit(text: string): string | null {
-  if (Buffer.byteLength(text) <= MAX) return text;
+  if (size(text) <= MAX) return text;
   try {
     const body = JSON.parse(text) as { messages?: unknown[] };
     while (Array.isArray(body.messages) && body.messages.length > 1) {
       body.messages.shift();
       const shorter = JSON.stringify(body);
-      if (Buffer.byteLength(shorter) <= MAX) return shorter;
+      if (size(shorter) <= MAX) return shorter;
     }
   } catch { /* It is not a talk. */ }
   return null;
@@ -46,7 +47,7 @@ export async function pass(req: Request, kind: 'path' | 'talk'): Promise<Respons
   const visitor = createHmac('sha256', relay.secret).update(`visitor ${from.trim()}`).digest('hex').slice(0, 32);
   try {
     const r = await fetch(`${relay.url}/${kind}`, {
-      method: 'POST', body, redirect: 'error', signal: AbortSignal.any([req.signal, AbortSignal.timeout(50_000)]),
+      method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(50_000),
       headers: { 'content-type': 'application/json', 'x-somatic-relay': relay.secret, 'x-somatic-visitor': visitor },
     });
     // The relay always answers in JSON. Anything else is the tunnel talking about itself.
