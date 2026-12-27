@@ -7,6 +7,7 @@ import roomUrl from '../game/assets/arena-room.webp?url';
 import gymUrl from '../game/assets/arena.glb?url';
 import hdrUrl from '../game/assets/arena.hdr?url';
 import propsUrl from '../game/assets/props.glb?url';
+import { LANE, marks } from '../cloud/gym-look';
 import { BALL, RIM } from '../game/shot';
 
 /** Mario's gym from web/src/game/arena.ts, as functions other pages can use. It reads his files, so newer ones show up here too. */
@@ -42,14 +43,32 @@ export async function gym(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   scene.add(glb.scene, shade, shine);
 }
 
+/** Thin lines on the paper floor of the white studio: the court in front of the hoop, and the measured lane for a broad jump. */
+export function floorLines(anisotropy: number) {
+  const ink = (opacity: number) => new THREE.MeshBasicMaterial({ color: '#2b2b2c', transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const court = new THREE.Group(), line = ink(0.3), wide = 0.05, z = RIM[2], free = z - 4.19, flat = (g: THREE.BufferGeometry, x: number, at: number) => { const m = new THREE.Mesh(g, line); m.rotation.x = -Math.PI / 2; m.position.set(x, 0.004, at); court.add(m); };
+  // The three-point line is 7.24 m from the hoop, the free-throw line 4.19 m, the lane 4.88 m wide.
+  flat(new THREE.RingGeometry(7.24 - wide, 7.24, 160, 1, Math.PI * 0.2, Math.PI * 0.6), 0, z); flat(new THREE.RingGeometry(1.83 - wide, 1.83, 96), 0, free);
+  flat(new THREE.PlaneGeometry(4.88, wide), 0, free); for (const x of [-2.44, 2.44]) flat(new THREE.PlaneGeometry(wide, 5.6), x, free + 2.8);
+  const lane = () => {
+    const g = new THREE.Group(), long = LANE.to - LANE.from, m = ink(0.85), start = new THREE.Mesh(new THREE.PlaneGeometry(0.035, LANE.half * 2), new THREE.MeshBasicMaterial({ color: '#ff7a1f', depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+    m.alphaMap = marks(anisotropy);
+    const sheet = new THREE.Mesh(new THREE.PlaneGeometry(long, LANE.half * 2), m); sheet.position.set((LANE.from + LANE.to) / 2, 0.004, 0); start.position.set(-0.0175, 0.005, 0);
+    for (const o of [sheet, start]) { o.rotation.x = -Math.PI / 2; g.add(o); }
+    g.rotation.y = -Math.PI / 2; g.visible = false; // it runs the way the athlete faces
+    return g;
+  };
+  return { court, lanes: [lane(), lane()] };
+}
+
 /** Ball, hoop and a net that moves when the ball goes through. */
-export async function hoop(scene: THREE.Scene) {
+export async function hoop(scene: THREE.Scene, white = false) {
   const { scene: made } = await new GLTFLoader().loadAsync(propsUrl), part = (n: string) => made.getObjectByName(n) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   const ball = part('ball'), net = part('net'), glass = part('glass'), g = new THREE.Group();
   for (const n of ['rim', 'steel', 'paint', 'pad', 'net', 'glass']) { const m = part(n); m.castShadow = n !== 'glass'; g.add(m); }
   g.position.set(...RIM); scene.add(g, ball);
   ball.castShadow = ball.receiveShadow = true; ball.material.map!.anisotropy = ball.material.normalMap!.anisotropy = 8;
-  glass.material = new THREE.MeshPhysicalMaterial({ color: '#dfe9ee', transparent: true, opacity: 0.12, roughness: 0.03, envMapIntensity: 1.5, depthWrite: false }) as unknown as THREE.MeshStandardMaterial;
+  glass.material = new THREE.MeshPhysicalMaterial({ color: white ? '#8fa0a8' : '#dfe9ee', transparent: true, opacity: white ? 0.2 : 0.12, roughness: 0.03, envMapIntensity: 1.5, depthWrite: false }) as unknown as THREE.MeshStandardMaterial;
   const at = net.geometry.getAttribute('position'), still = Float32Array.from(at.array), top = -0.0185, deep = 0.46;
   net.frustumCulled = false;
   const swish = (since: number | null, y: number) => {
@@ -62,5 +81,6 @@ export async function hoop(scene: THREE.Scene) {
     }
     at.needsUpdate = true;
   };
-  return { ball, swish };
+  if (white) net.material.color.set('#8f8b84');
+  return { ball, swish, stand: g };
 }

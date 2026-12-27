@@ -9,7 +9,7 @@ import { SKILLS } from '../form/skills';
 import type { Attempt, CourtView, Inset, Showing, View } from '../form/types';
 import type { PoseFrame } from '../types';
 import { Cast, DEMO_LOOKS, type Actor } from './cast';
-import { gym, hoop } from './gym';
+import { floorLines, gym, hoop } from './gym';
 import { LiveBody } from './live';
 import { Props } from './props';
 import { hasShot } from './shooters';
@@ -17,6 +17,8 @@ import { playerDemo } from './styles';
 import { attemptTrack, demoTrack, reachOf, shotTrack, together, turnOf, type Track } from './tracks';
 
 const V3 = THREE.Vector3;
+/** The bright studio of the home page, or the dark gym with ?dark. app.html decides before anything is drawn. */
+const WHITE = document.documentElement.dataset.look !== 'dark', PAGE = WHITE ? '#f3f1ed' : '#0d0e10';
 /** For shots: where the camera stands and what it looks at. The shooter stands at 0 and faces the hoop along +z. */
 const VIEWS: Record<View | 'score', [THREE.Vector3, THREE.Vector3]> = {
   follow: [new V3(-3.5, 1.35, 2.7), new V3(0, 1.2, 0.1)], side: [new V3(-4.6, 1.45, 0.4), new V3(0, 1.3, 0.2)],
@@ -50,6 +52,8 @@ export class Court implements CourtView {
   private cast: Cast;
   private ball: Awaited<ReturnType<typeof hoop>> | null = null;
   private bodies: Body[] = [];
+  private lines: ReturnType<typeof floorLines> | null = null;
+  private skill = '';
   private spare = [0, 1].map(() => ({ holder: new THREE.Group(), props: new Props(), tag: document.createElement('span') }));
   private person = new LiveBody();
   private asked: Showing | null = null;
@@ -72,9 +76,9 @@ export class Court implements CourtView {
   constructor(private host: HTMLElement) {
     const { renderer, scene, camera, sun } = this;
     renderer.setPixelRatio(this.crisp);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05; renderer.shadowMap.enabled = true;
+    renderer.toneMapping = WHITE ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = WHITE ? 1 : 1.05; renderer.shadowMap.enabled = true;
     host.append(renderer.domElement);
-    scene.background = new THREE.Color('#0d0e10');
+    scene.background = new THREE.Color(PAGE);
     this.controls = new OrbitControls(camera, renderer.domElement);
     Object.assign(this.controls, { enableDamping: true, minDistance: 1, maxDistance: 9, maxPolarAngle: 1.62 });
     this.controls.addEventListener('start', () => { this.mine = true; });
@@ -84,24 +88,42 @@ export class Court implements CourtView {
     scene.add(sun, sun.target, edge);
     for (const s of this.spare) {
       s.holder.add(s.props.group); scene.add(s.holder);
-      s.tag.style.cssText = 'position:absolute;left:0;top:0;padding:3px 11px;border-radius:99px;background:rgba(13,14,16,.62);color:#f4f1ec;font:600 14px/1.35 -apple-system,"SF Pro Text",system-ui,sans-serif;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .25s;will-change:transform';
+      s.tag.style.cssText = 'position:absolute;left:0;top:0;padding:3px 11px;border-radius:99px;background:var(--glass-deep);color:var(--text);font:600 14px/1.35 -apple-system,"SF Pro Text",system-ui,sans-serif;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .25s;will-change:transform';
       host.append(s.tag);
     }
     // Every shader is made before a body is seen, so nothing stops while it loads.
     this.cast = new Cast(scene, async (a) => { a.group.visible = true; try { await renderer.compileAsync(a.group, camera, scene); } finally { a.group.visible = false; } });
     this.composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
     this.composer.addPass(new RenderPass(scene, camera));
-    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.13, 0.5, 1.5));
+    if (!WHITE) this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.13, 0.5, 1.5));
     this.composer.addPass(new OutputPass());
     this.watch = new ResizeObserver(() => this.fit());
     this.watch.observe(host);
   }
 
   async load() {
-    const [ball] = await Promise.all([hoop(this.scene), gym(this.renderer, this.scene)]);
-    this.ball = ball; ball.ball.visible = false;
+    const [ball] = await Promise.all([hoop(this.scene, WHITE), WHITE ? import('../cloud/studio').then((m) => m.studio(this.renderer, this.scene)) : gym(this.renderer, this.scene)]);
+    this.ball = ball; ball.ball.visible = false; if (WHITE) this.paper();
     this.snap = true; this.fit();
     this.renderer.setAnimationLoop((now) => this.frame(now));
+  }
+
+  /** The studio's sheet, made wide enough for the hoop, with thin lines on it. */
+  private paper() {
+    for (const o of this.scene.children) if (o instanceof THREE.Mesh && o.geometry instanceof THREE.LatheGeometry) o.scale.set(1.5, 1, 1.5);
+    this.lines = floorLines(Math.min(8, this.renderer.capabilities.getMaxAnisotropy())); this.scene.add(this.lines.court, ...this.lines.lanes); this.floor();
+  }
+
+  /** Shows the hoop for basketball only, and the measured lane under a broad jump. In the gym the hoop always stands there. */
+  private floor() {
+    if (!this.lines) return;
+    const hoops = this.bodies.some((b) => b.track?.hoop), ball = hoops || ['Shooting', 'Handles'].includes(SKILLS.find((s) => s.id === this.skill)?.group ?? '');
+    this.lines.court.visible = ball; if (this.ball) this.ball.stand.visible = ball;
+    this.lines.lanes.forEach((lane, i) => {
+      const b = this.bodies[i], f = this.skill === 'broadjump' && b?.track ? b.track.at(b.track.from).pose.joints : null; lane.visible = !!f; if (!f || !b) return;
+      const toes = [31, 32].map((k) => new V3(f[k * 3], 0, f[k * 3 + 2]).applyAxisAngle(new V3(0, 1, 0), b.holder.rotation.y).add(b.holder.position));
+      lane.position.set((toes[0].x + toes[1].x) / 2, 0, Math.max(toes[0].z, toes[1].z) + 0.02);
+    });
   }
 
   dispose() {
@@ -114,6 +136,7 @@ export class Court implements CourtView {
     // Asked again for the same thing: it just goes on.
     if (this.asked && Object.keys(what).length === Object.keys(this.asked).length && Object.entries(what).every(([k, v]) => (this.asked as Record<string, unknown>)[k] === v)) { this.playing = true; return; }
     this.asked = what;
+    this.skill = 'attempt' in what ? what.attempt.skill : 'demo' in what ? what.demo : 'pro' in what ? what.skill ?? playerOf(what.pro)?.skills[0] ?? 'shot' : this.skill;
     const list: [key: string, name: string, track: Track | null][] = [];
     const skillOf = (id: string) => SKILLS.find((s) => s.id === id);
     const demo = (id: string): typeof list[number] => {
@@ -183,6 +206,7 @@ export class Court implements CourtView {
     }
     for (const r of reach) this.box.union(new THREE.Box3(new V3(...r.min), new V3(...r.max)));
     const mid = this.box.getCenter(new V3()), wide = Math.max(2.8, this.box.getSize(new V3()).length() / 2 + 0.7), cam = this.sun.shadow.camera;
+    this.floor();
     this.sun.target.position.set(mid.x, 0, mid.z); this.sun.position.set(mid.x - 2.2, 5, mid.z + 2.6);
     Object.assign(cam, { left: -wide, right: wide, top: wide, bottom: -wide, near: 0.5, far: 11 }); cam.updateProjectionMatrix();
   }

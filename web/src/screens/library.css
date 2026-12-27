@@ -2,7 +2,7 @@
 .sf-tabs { display: flex; gap: 4px; padding: 4px; background: var(--lift); border-radius: 14px; margin-bottom: clamp(22px, 3vh, 36px); }
 .sf-tabs .sf-tab { flex: 1; padding: 10px 9px; font-size: 16px; font-weight: 560; border-radius: 11px; color: var(--titanium); }
 .sf-tab .sf-icon { width: 19px; height: 19px; }
-.sf-tab[aria-pressed=true] { color: var(--text); background: var(--lift-more); box-shadow: 0 1px 4px #0003; }
+.sf-tab[aria-pressed=true] { color: var(--text); background: var(--lift-more); box-shadow: 0 1px 4px rgb(var(--shade) / .16); }
 .sf-tab[aria-pressed=true] .sf-icon { color: var(--orange); }
 .sf-tab:hover, .sf-skill-chip:hover { color: var(--text); background: var(--lift); }
 .sf-library .sf-search { margin-top: 0; background: var(--lift); border: 1px solid var(--hair); }
@@ -29,7 +29,7 @@
 .sf-player-known { color: var(--titanium); font-size: 18px; margin-top: 16px; }
 .sf-player-skills { display: flex; gap: 6px; flex-wrap: wrap; margin-block: 16px 22px; }
 .sf-player-skills .sf-skill-chip { border-radius: 40px; padding: 7px 13px; border: 1px solid var(--hair); font-size: 15px; }
-.sf-skill-chip[aria-pressed=true] { color: var(--orange); border-color: currentColor; background: #ff7a1f0e; }
+.sf-skill-chip[aria-pressed=true] { color: var(--orange-ink); border-color: currentColor; background: color-mix(in srgb, var(--orange) 8%, transparent); }
 .sf-profile h2 { margin-block: 26px 14px; }
 .sf-player-tips { padding-left: 1.25em; }
 .sf-player-tips li { padding-left: 5px; margin-bottom: 10px; font-size: 17px; }
@@ -58,10 +58,10 @@
   mask: radial-gradient(circle,transparent 42%,black 45%);
 }
 .sf-progress-dialog {
-  color: var(--text); width: min(355px,92vw); margin: auto; padding: 24px; background: #151619;
+  color: var(--text); width: min(355px,92vw); margin: auto; padding: 24px; background: var(--solid);
   border-radius: var(--r-l); border: 1px solid var(--hair); pointer-events: auto;
 }
-.sf-progress-dialog::backdrop { background: #07080ab8; backdrop-filter: blur(8px); }
+.sf-progress-dialog::backdrop { background: rgb(var(--shade) / .28); backdrop-filter: blur(8px); }
 .sf-progress-dialog .sf-line:not(:first-child) { margin-top: 17px; }
 .sf-level { width: 100%; height: 8px; accent-color: var(--orange); margin: 16px 0 4px; }
 .sf-root[data-phase=home] { --rail: clamp(430px, 36vw, 535px); }
@@ -74,9 +74,9 @@
 .sf-find-path input { min-width: 0; flex: 1; padding: 0; border: 0; background: none; outline: 0; }
 .sf-find-path input:focus-visible { outline: none; }
 .sf-find-path input::placeholder, .sf-search input::placeholder { color: var(--soft); opacity: 1; }
-.sf-find-path .sf-find { font-size: 16px; font-weight: 620; border-radius: 30px; background: var(--ink); color: #111; padding: 11px 16px; gap: 6px; }
+.sf-find-path .sf-find { font-size: 16px; font-weight: 620; border-radius: 30px; background: var(--ink); color: var(--on-text); padding: 11px 16px; gap: 6px; }
 .sf-find .sf-icon { width: 17px; height: 17px; }
-.sf-find:hover { background: var(--titanium); }
+.sf-root .sf-find:hover { background: var(--titanium); color: var(--on-titanium); }
 .sf-shortcuts { display: flex; flex-wrap: wrap; gap: 7px; }
 .sf-shortcuts .sf-shortcut {
   background: var(--lift); color: var(--text); border-radius: 24px; gap: 5px; padding: 9px 13px;
@@ -84,7 +84,7 @@
 }
 .sf-shortcut .sf-icon { width: 15px; height: 15px; order: 1; }
 .sf-shortcut:hover { background: var(--lift-more); }
-.sf-shortcut[aria-pressed=true] { background: color-mix(in srgb,var(--orange) 17%,transparent); color: #ff9d5b; }
+.sf-shortcut[aria-pressed=true] { background: color-mix(in srgb,var(--orange) 17%,transparent); color: var(--orange-ink); }
 .sf-goal-status:not(:empty) { margin-top: 14px; color: var(--titanium); }
 .sf-goal-status .sf-all-moves { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .sf-lessons { margin-top: clamp(20px,3.5vh,40px); border-top: 1px solid var(--hair); padding-top: clamp(17px,2.6vh,30px); }
