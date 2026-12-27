@@ -167,7 +167,7 @@ export const TAUGHT: Record<Exercise, SkillId[]> = {
   highjump: ['dip', 'legs', 'arms', 'landing', 'squatDeep', 'squatSlow', 'squatFast'],
   squat: ['squatDeep', 'squatSlow', 'squatSmooth', 'squatFast', 'squatSteady', 'squatHigh'],
   pushup: ['pushLine', 'pushDeep', 'pushSlow', 'pushSmooth', 'pushFast', 'pushHead', 'pushHigh'],
-  // Hits have ready-made units, in sports.ts. No planner writes them.
+  // Punches and soft shots are in strikes.ts. A path with them is always a mix.
   dink: [], punch: [],
 };
 

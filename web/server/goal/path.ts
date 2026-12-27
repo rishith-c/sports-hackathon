@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { EXERCISES, type Exercise, GameSpec, isJump, PLACES, type Rule } from '../../src/contract';
+import { EXERCISES, type Exercise, GameSpec, isHit, isJump, PLACES, type Rule } from '../../src/contract';
 import { Move } from '../../src/moves';
 import { evidenceOf, isEvidence } from '../know/evidence';
 import { studyFor } from '../know/find';
 import { FACTS, type Fact, type FactId } from './questions';
-import { buildMix, wantsMix } from './mix';
+import { buildMix, line, wantsMix } from './mix';
 import { bestCm, goalLine, inOrder, look, type Saw, show } from './saw';
 import { cueText, GENTLE, skillOf, SKILLS, TAUGHT, type SkillId } from './skills';
 import { WORDS } from './words';
@@ -79,8 +79,12 @@ export interface RawPath {
   reps?: number;
   restSeconds?: number;
   evidence?: string[];
-  /** For a sport or a way to move: different exercises in order, each with why it helps there. */
-  mix?: { exercise: string; because?: string }[];
+  /** One for each skill, in the same order: why it matters for this goal. */
+  reasons?: string[];
+  /** For a sport or a way to move: different exercises in order, each with its name, why it helps there, how many and how strict. */
+  mix?: { exercise: string; title?: string; because?: string; tries?: number; level?: string }[];
+  /** The lesson at the end of a mix: the goal itself. */
+  last?: { exercise: string; title?: string; because?: string };
   /** What the player gets out of it, in one sentence. */
   gives?: string;
 }
@@ -165,9 +169,9 @@ const opposite = (a: SkillId, b: SkillId) => {
 };
 /** One star needs half of the points, and a try that nobody saw does not count against the player. */
 export const passFor = (skill: SkillId, exercise: Exercise, tries: number) => `${Math.ceil(tries / 2)} of ${tries} ${exercise === 'pushup' ? 'push-ups' : exercise === 'squat' ? 'squats' : 'jumps'} with ${WORDS[skill].good}`;
-/** Our own estimate: half a minute to read, the warm-up, and 20 s for a jump, 6 s for a rep, 5 s for a piece of a hold and 2 s for two steps. */
+/** Our own estimate: half a minute to read, the warm-up, and 20 s for a jump, 6 s for a rep, 3 s for a punch, 5 s for a piece of a hold and 2 s for two steps. */
 export const minutesFor = (spec: PathLesson['spec'], warmUp?: string) =>
-  Math.max(1, Math.round((30 + (warmUp ? 40 : 0) + spec.sets * spec.repsPerSet * (spec.move ? { reps: 6, hold: 5, cycle: 2 }[spec.move.kind] : isJump(spec.exercise) ? 20 : 6) + (spec.sets - 1) * spec.restSeconds) / 60));
+  Math.max(1, Math.round((30 + (warmUp ? 40 : 0) + spec.sets * spec.repsPerSet * (spec.move ? { reps: 6, hold: 5, cycle: 2 }[spec.move.kind] : isJump(spec.exercise) ? 20 : isHit(spec.exercise) ? 3 : 6) + (spec.sets - 1) * spec.restSeconds) / 60));
 
 const isSkill = (id: string): id is SkillId => Object.hasOwn(SKILLS, id);
 
@@ -180,11 +184,12 @@ export interface Built { path: GoalPath; /** What had to be put right, for the t
 export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean, source: GoalPath['source'] = 'on-device-ai', note?: string, looked: Saw | null = null): Built | null {
   const fixes: string[] = [];
   const exercise = raw.exercise as Exercise;
-  if (!EXERCISES.includes(exercise) || !TAUGHT[exercise].length) return null;
+  if (!EXERCISES.includes(exercise)) return null;
   const care = careFor(goal);
-  if (care.exercise && exercise !== care.exercise) return null;
   // A sport needs more than one exercise. Nothing of it is shown before the end, because the order can still change.
   if (!care.hurts && wantsMix(goal, raw.mix)) return whole ? { fixes, path: buildMix(raw, goal, id, source, note, looked, fixes) } : null;
+  if (!TAUGHT[exercise].length) return null;
+  if (care.exercise && exercise !== care.exercise) return null;
   // The first look can only speak for its own movement. It can still change the order, so nothing is shown before the end.
   const saw = looked?.exercise === exercise && !care.hurts ? looked : null;
   if (saw && !whole) return null;
@@ -248,7 +253,7 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
     add({
       skill, exercise: on, title: WORDS[skill].names[second ? 1 : 0], teaches: s.teaches, how: s.how, why: s.why,
       rules: [rule], facts: s.facts, sets: 1, reps, xp: 20, optional: !!s.needsAirpods,
-      because: second ? 'You know this one by now, so the bar is a little higher.' : look(saw, exercise, skill, rule.value).because ?? s.why,
+      because: second ? 'You know this one by now, so the bar is a little higher.' : look(saw, exercise, skill, rule.value).because ?? (care.hurts ? null : line(raw.reasons?.[raw.skills?.indexOf(skill) ?? -1], 110)) ?? s.why,
       pass: passFor(skill, on, reps), ...(second ? {} : { warmUp: WORDS[skill].warmUp }),
     });
   });
@@ -292,7 +297,7 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
 
 /** Sentence case, no promises about health, no longer than a heading. Null when it cannot be used. */
 export function cleanTitle(title: string | undefined): string | null {
-  const t = (title ?? '').replace(/[^\p{L}\p{N}' -]/gu, '').replace(/\bpush ?ups?\b/gi, (m) => (/s$/i.test(m) ? 'push-ups' : 'push-up')).trim();
+  const t = (title ?? '').replace(/[^\p{L}\p{N}', -]/gu, '').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\bpush ?ups?\b/gi, (m) => (/s$/i.test(m) ? 'push-ups' : 'push-up')).trim();
   if (t.length < 3 || t.length > 32) return null;
   if (/safe|heal|injur|pain|protect|prevent|cure|therap|doctor/i.test(t) || /[a-z][A-Z]/.test(t)) return null;
   return t[0]!.toUpperCase() + t.slice(1).toLowerCase();

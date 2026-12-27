@@ -482,7 +482,7 @@ export function pictureJump(all: PoseFrame[], takeoff: number, land: number): { 
   // change, but by how much depends on the height and tilt of the camera. And the bent body looks bigger, which is rougher.
   const lower = (y1 - y0) / (CAMERA_UP * size), bent = limbs(during(takeoff - 380, takeoff - 100)), bigger = bent.length ? middle(limbs(stand)) / middle(bent) - 1 : 0;
   const w1 = 1 / (0.012 + 0.5 * Math.abs(lower)) ** 2, w2 = bent.length ? 1 / 0.04 ** 2 : 0, loose = 1 / Math.sqrt(w1 + w2);
-  const grown = Math.min(1.6, Math.max(0.6, 1 + (lower * w1 + bigger * w2) / (w1 + w2))), away = LENS / size;
+  const grown = Math.min(2.4, Math.max(0.45, 1 + (lower * w1 + bigger * w2) / (w1 + w2))), away = LENS / size;
 
   const ahead = feet.map(([heel, toe]) => (at(touch, heel) - CENTRE) / (size * grown) - (at(push, toe) - CENTRE) / size);
   const side = (ahead[0] + ahead[1]) / 2, deep = away * (1 / grown - 1), whole = Math.hypot(side, deep), length = whole - IN_SHOE;
@@ -674,9 +674,54 @@ const SHORTEST_MS = 280;
 const SETTLED_MS = 700;
 
 /** From live frames to measured jumps. One call per frame, for the page. */
+/** Shoulder to ankle in the picture, along the longer leg. */
+const limbLong = (f: PoseFrame) => Math.max(...(['left', 'right'] as const).map((s) => {
+  const j = sideJoints(s), p = [j.shoulder, j.hip, j.knee, j.ankle];
+  return p.slice(1).reduce((sum, i, n) => sum + Math.hypot(pic(f, i) - pic(f, p[n]), pic(f, i, 1) - pic(f, p[n], 1)), 0);
+}));
+/** Both feet this far up and the hips this far out of the dip, in body heights. Feet slower than this, in body heights a second and for this long, stand. */
+const LEAP = { feet: 0.035, hips: 0.09, rises: 0.5, stands: 0.45, standsMs: 200, least: 180, most: 1000, wait: 800 };
+/**
+ * A jump in any direction, from the picture alone: both feet and the hips go up together, and then the feet stand. Who walks lifts one
+ * foot at a time, and who gets up lifts none. The floor finder knows the moments better, but it needs a jump across the picture.
+ */
+export function leap(frames: PoseFrame[], after = -Infinity): Contact | null {
+  const all = frames.filter((f) => f.picture && legSeen(f)), n = all.length, ts = all.map((f) => f.t);
+  if (n < 12 || ts[n - 1] - ts[0] < 1200) return null;
+  const size = middle(all.map(limbLong)) / LIMBS;
+  if (!(size > 0.12)) return null;
+  const path = (ids: number[], c: number) => { const v = all.map((f) => ids.reduce((s, i) => s + pic(f, i, c), 0) / ids.length / size); return v.map((_, i) => middle(v.slice(Math.max(0, i - 1), i + 2))); };
+  const feet = [[J.leftAnkle, J.leftHeel, J.leftFoot], [J.rightAnkle, J.rightHeel, J.rightFoot]].map((ids) => [path(ids, 0), path(ids, 1)]), hips = path([J.leftHip, J.rightHip], 1);
+  const rate = (v: number[], i: number) => {
+    let a = i, b = i;
+    while (a > 0 && ts[i] - ts[a - 1] <= 70) a--;
+    while (b < n - 1 && ts[b + 1] - ts[i] <= 70) b++;
+    if (a === i) a = Math.max(0, i - 1);
+    if (b === i) b = Math.min(n - 1, i + 1);
+    return ((v[b] - v[a]) / (ts[b] - ts[a])) * 1000;
+  };
+  const stands = (k: number) => feet.every(([x, y]) => Math.hypot(rate(x, k), rate(y, k)) < LEAP.stands);
+  for (let i = 4; i < n - 2; i++) {
+    if (ts[i] <= after) continue;
+    const then = ts.map((_, k) => k).filter((k) => ts[k] >= ts[i] - 520 && ts[k] <= ts[i] - 110), dip = Math.max(...hips.filter((_, k) => ts[k] >= ts[i] - 500 && k <= i));
+    if (then.length < 2 || dip - hips[i] < LEAP.hips || -rate(hips, i) < LEAP.rises || feet.some(([, y]) => middle(then.map((k) => y[k])) - y[i] < LEAP.feet)) continue;
+    for (let j = i + 1; j < n; j++) {
+      if (ts[j] < ts[i] + LEAP.least) continue;
+      if (ts[j] > ts[i] + LEAP.most) break;
+      if (ts[n - 1] < ts[j] + LEAP.standsMs) return null;
+      let k = j;
+      while (k < n && ts[k] <= ts[j] + LEAP.standsMs && stands(k)) k++;
+      if (k === n || ts[k] > ts[j] + LEAP.standsMs) return { takeoff: ts[i] - 25, land: ts[j], offMs: 60 };
+    }
+  }
+  return null;
+}
+
 export class JumpWatcher {
+  private lookedAt = -Infinity;
+  private after = -Infinity;
   private readonly finder = new JumpFinder();
-  private found: (Contact & { frames: PoseFrame[] }) | null = null;
+  private found: (Contact & { frames: PoseFrame[]; leap?: boolean }) | null = null;
   private air_: AirSample[] = [];
   private from = Infinity;
   private n = 0;
@@ -697,14 +742,22 @@ export class JumpWatcher {
     try {
       const hit = this.finder.push(f, seen);
       if (hit) this.found = hit;
+      else if (!this.found && this.set.exercise === 'broadjump' && f.t - this.lookedAt > 100) {
+        this.lookedAt = f.t;
+        const near = this.finder.recent(3200), c = leap(near, this.after);
+        // The floor finder goes first. This one speaks only when that one had nothing to say.
+        if (c && f.t > c.land + LEAP.wait) { this.after = c.land + 300; this.found = { ...c, frames: near.slice(), leap: true }; return this.clip(this.found, () => { this.found = null; }); }
+      }
       const c = this.found;
       if (!c) return null;
       if (hit !== c) c.frames.push(f);
       if (f.t < c.land + SETTLED_MS) return null;
-      this.found = null;
-      return this.measure(c);
+      this.after = c.land + 300;
+      return this.clip(c, () => { this.found = null; });
     } catch { return null; }
   }
+
+  private clip(c: Contact & { frames: PoseFrame[]; leap?: boolean }, done: () => void) { done(); return this.measure(c); }
 
   /** Degrees away from straight side on in the last second, to ask for a turn before the jump. Null until there are enough frames. */
   get turned(): number | null {
@@ -712,10 +765,10 @@ export class JumpWatcher {
     return last.length < 5 ? null : viewOf(last).turned;
   }
 
-  private measure(c: Contact & { frames: PoseFrame[]; seen?: number[][] }): JumpClip | null {
+  private measure(c: Contact & { frames: PoseFrame[]; seen?: number[][]; leap?: boolean }): JumpClip | null {
     const { frames } = c, { exercise, bodyHeightCm, place } = this.set, inAir = frames.filter((f) => f.t > c.takeoff && f.t < c.land).length;
     const view = c.seen ? {} : viewOf(frames);
-    const shown = liftOff(frames, c), late = shown === null ? 0 : TAKEOFF_LATE_MS;
+    const shown = c.leap ? null : liftOff(frames, c), late = shown === null ? 0 : TAKEOFF_LATE_MS;
     const takeoff = (shown ?? c.takeoff) - late, close = frames.map((x) => x.t > takeoff - 1600 + 250), again = shown === null ? null : findContact(frames.filter((_, i) => close[i]), c.seen?.filter((_, i) => close[i]), sideSeen(c.seen), takeoff), land = again && Math.abs(again.land - c.land) < 80 ? again.land : c.land;
     // Someone who sits, leans in or walks up to the camera has no legs in the picture, only guessed ones.
     const dip = middle(frames.filter((f) => f.t > takeoff - 420 && f.t < takeoff - 180).map((f) => f.t)) || takeoff - 300;
@@ -723,7 +776,7 @@ export class JumpWatcher {
     if (Math.min(whole(dip), whole(takeoff)) < 0.5) return null;
     // He landed outside the picture: the jump counts and has no distance.
     const cut = whole(land) < 0.5;
-    const contact = { takeoff, land, offMs: LEFT_MS + (FRAME_SHARE * (land - takeoff)) / Math.max(1, inAir) };
+    const contact = { takeoff, land, offMs: c.leap ? c.offMs : LEFT_MS + (FRAME_SHARE * (land - takeoff)) / Math.max(1, inAir) };
     const clip = measureJump({ exercise, n: this.n + 1, frames, ...view, contact, late, bodyHeightCm, air: this.air_, place });
     if (!clip || clip.land - clip.takeoff < SHORTEST_MS || clip.takeoff <= this.from) return null;
     this.n++;

@@ -4,6 +4,7 @@ import { Athlete, KEY, squat, type Pose } from '../../mobile/src/flow/athlete';
 import { LiveCoach, SENTENCES, type Lesson, type Spoken } from '../src/coach-live';
 import type { JumpClip, Rep, Rule } from '../src/contract';
 import { BROAD_GAME, HIGH_GAME, PUSHUP_GAME, SQUAT_GAME } from '../src/fixtures';
+import { STUDIO } from '../src/feel/studio-clips';
 import { JumpWatcher } from '../src/jump';
 import { MOVES, MoveCounter } from '../src/moves';
 import type { PoseFrame } from '../src/types';
@@ -181,6 +182,11 @@ describe.runIf(existsSync(FILMS))('filmed jumps of real people', () => {
 });
 
 describe('the words', () => {
+  it('tell the player what to do, never that something could not be measured', () => {
+    const excuse = /could ?n.?t measure|no number|did ?n.?t/i;
+    expect([...SENTENCES, ...Object.keys(STUDIO)].filter((l) => excuse.test(l))).toEqual([]);
+  });
+
   it('are all in the list that the voice gets ready', () => {
     const known = new Set(SENTENCES.map((l) => l.replace('#', '0')));
     const cues = [...HIGH_GAME.rules, ...BROAD_GAME.rules].map((x) => x.cue.replace(/\.$/, ''));

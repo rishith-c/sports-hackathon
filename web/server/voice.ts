@@ -22,6 +22,8 @@ const SOUND = 'atempo=1.1,highpass=f=65,equalizer=f=130:t=q:w=1:g=2.5,equalizer=
 export const MAX_WORDS = 45;
 /** Nobody asked for so long: the program ends and gives back its 1.6 GB. A page where the coach speaks keeps it awake. */
 const IDLE_MS = 60 * 60_000;
+/** It hangs. On a busy Mac one sentence took 25 s, and the first one also waits for the voice to load. */
+const STUCK_MS = 60_000;
 const RATE = 24000;
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -92,14 +94,13 @@ export function sayLine(text: string, signal?: AbortSignal): Promise<Buffer> {
   const mine = last.then(async () => {
     signal?.throwIfAborted();
     clearTimeout(idle);
-    // The first sentence also waits for the voice to load, which can take long on a busy Mac.
-    const most = running ? 25_000 : 60_000, me = running ??= start();
+    const me = running ??= start();
     me.sound = [];
     let slow: ReturnType<typeof setTimeout> | undefined;
     try {
       await new Promise<void>((resolve, reject) => {
         me.done = (e) => (e ? reject(e) : resolve());
-        slow = setTimeout(() => { stopVoice(); reject(new Error('the voice is too slow')); }, most);
+        slow = setTimeout(() => { stopVoice(); reject(new Error('the voice is too slow')); }, STUCK_MS);
         // An empty line makes it start now, not when the next text comes.
         me.program.stdin.write(`${text}\n\n`);
       });

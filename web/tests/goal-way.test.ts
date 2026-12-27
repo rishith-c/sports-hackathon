@@ -10,7 +10,8 @@ describe('where a goal goes', () => {
     'I want to dunk', 'dunk a basketball', 'jump higher for basketball', 'a bigger vertical for basketball', 'jump like a pro', 'box jumps', 'Jump further', 'Jump higher',
     'more push-ups', 'Push-ups', 'squats', 'become a better soccer player', 'tennis serve', 'asdf qwerty', 'become a potato',
   ])('Astra writes a path for %j', (goal) => { expect(at(goal)).toBe('path'); });
-  it.each([['boxing', 'boxing'], ['throw a punch', 'boxing'], ['a faster jab', 'boxing'], ['Pickleball', 'pickleball'], ['better dinks', 'pickleball']])('%j is ready-made', (goal, unit) => { expect(at(goal)).toBe(unit); });
+  it.each([['boxing', 'boxing'], ['Boxing ', 'boxing'], ['Pickleball', 'pickleball']])('%j is ready-made, as on the Sports page', (goal, unit) => { expect(at(goal)).toBe(unit); });
+  it.each(['throw a punch', 'a faster jab', 'better dinks', 'throw a faster cross without dropping my guard', 'survive three rounds', 'a sharper left hook', 'get better at boxing', 'win more pickleball games', 'learn a spinning back kick', 'better handles in basketball', 'basketball', 'play basketball', 'dribble better', 'dunk by summer'])('Astra writes a path for %j, in his own words', (goal) => { expect(at(goal)).toBe('path'); });
   it.each(['pull-ups', 'plank', 'jumping jacks', 'lunges'])('%j is one game', (goal) => { expect(at(goal)).toBe('game'); });
-  it.each([['fix my jump shot', 'app.html?skill=shot'], ['basketball', 'app.html?skill=shot'], ['throw a football further', 'app.html?skill=throw'], ['show me the players', 'app.html?players']])('%j opens the form coach', (goal, door) => { expect(at(goal)).toBe(door); });
+  it.each([['fix my jump shot', 'app.html?skill=shot'], ['shoot better in basketball', 'app.html?skill=shot'], ['handles like Kyrie', 'app.html?skill=pound&player=kyrie'], ['my crossover', 'app.html?skill=crossover'], ['throw a football further', 'app.html?skill=throw'], ['show me the players', 'app.html?players']])('%j opens the form coach', (goal, door) => { expect(at(goal)).toBe(door); });
 });
