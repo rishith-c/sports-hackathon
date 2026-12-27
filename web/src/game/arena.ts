@@ -1,28 +1,21 @@
+import '@fontsource-variable/saira/wdth.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
-import { Reflector } from 'three/addons/objects/Reflector.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { COLD } from '../stage';
-import { Athlete, type Look } from './athlete';
-import { BALL, END, measure, RIM, shotFrame, SHOOTERS, START, through, type ShooterId } from './shot';
-import gymUrl from './assets/arena.glb?url';
-import hdrUrl from './assets/arena.hdr?url';
-import floorUrl from './assets/arena-floor.webp?url';
-import roomUrl from './assets/arena-room.webp?url';
-import propsUrl from './assets/props.glb?url';
+import { J } from '../types';
+import { hall as build } from './hall';
+import { Shooter } from './player';
+import { BALL, END, landing, measure, shotFrame, SHOOTERS, START, through, type ShooterId } from './shot';
+import { Sound } from './sound';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const V3 = THREE.Vector3;
-
-const LOOKS: Record<ShooterId, Look> = {
-  klay: { shirt: '#1d4fa8', shorts: '#1d4fa8', trim: '#f2b632', shoe: '#a9a8a4', sole: '#b9b7b0', lace: '#e9e6df', skin: '#b98a66', hair: '#1a120d' },
-  ray: { shirt: '#0e6b43', shorts: '#0e6b43', trim: '#f1efe8', shoe: '#17181a', sole: '#a9a7a0', lace: '#e9e6df', skin: '#7b4d33', hair: '#120c09' },
-};
+const V3 = THREE.Vector3, clamp = THREE.MathUtils.clamp, ease = THREE.MathUtils.smootherstep;
+const WHO = ['klay', 'ray'] as const;
 const ABOUT: Record<ShooterId, string> = {
   klay: 'Wide base, short dip, ball set in front of his forehead. He lets go while still rising.',
   ray: 'Deep dip to the knees, ball set above his head. He lets go at the top of a high jump.',
@@ -30,159 +23,153 @@ const ABOUT: Record<ShooterId, string> = {
 
 const host = $('view');
 const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1.32;
 renderer.shadowMap.enabled = true;
 host.append(renderer.domElement);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#0d0e10');
-const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 60);
+scene.background = new THREE.Color('#030406'); scene.environmentIntensity = 1.15;
+const camera = new THREE.PerspectiveCamera(30, 1, 0.08, 90);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true; controls.minDistance = 1; controls.maxDistance = 9; controls.maxPolarAngle = 1.62;
+controls.enableDamping = true; controls.minDistance = 0.9; controls.maxDistance = 9; controls.maxPolarAngle = 1.56; controls.enablePan = false;
 
-// The gym's light was worked out in Blender. This adds only what moves: the player, the ball and their shadows.
-const sun = new THREE.DirectionalLight('#fff1de', 2.3);
-sun.position.set(-2.2, 5, 2.6); sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 5; sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.012;
-Object.assign(sun.shadow.camera, { left: -2.2, right: 2.2, top: 2.6, bottom: -2.2, near: 1, far: 9 });
-const edge = new THREE.DirectionalLight('#ffd2a1', 2.2);
-edge.position.set(3, 3.2, -3.5);
-scene.add(sun, sun.target, edge);
-
-async function gym() {
-  const tex = async (url: string) => { const t = await new THREE.TextureLoader().loadAsync(url); t.flipY = false; t.anisotropy = 8; return t; };
-  const [glb, hdr, floor, room] = await Promise.all([new GLTFLoader().loadAsync(gymUrl), new HDRLoader().loadAsync(hdrUrl), tex(floorUrl), tex(roomUrl)]);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromEquirectangular(hdr).texture; hdr.dispose(); pmrem.dispose();
-  scene.environmentIntensity = 0.9;
-  glb.scene.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
-    const m = new THREE.MeshBasicMaterial({ map: (o.material as THREE.Material).name === 'floor' ? floor : room });
-    // The baked light is stored as a square root of a quarter, so bright lamps fit in 8 bits.
-    m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'vec3 lit = texture2D(map, vMapUv).rgb; diffuseColor.rgb = lit * lit * 7.;'); };
-    o.material = m;
-  });
-  scene.add(glb.scene);
-
-  const shade = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.ShadowMaterial({ opacity: 0.5 }));
-  shade.rotation.x = -Math.PI / 2; shade.position.y = 0.002; shade.receiveShadow = true;
-  const shine = new Reflector(new THREE.PlaneGeometry(14.6, 13.4), {
-    textureWidth: 1024, textureHeight: 1024, multisample: 0, clipBias: 0.002,
-    shader: {
-      name: 'Shine', uniforms: { color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null } },
-      vertexShader: 'uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vAt; void main() { vUv = textureMatrix * vec4(position, 1.); vAt = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: `uniform sampler2D tDiffuse; varying vec4 vUv; varying vec3 vAt;
-        void main() { vec2 uv = vUv.xy / vUv.w; vec3 c = vec3(0.); float w = 0.;
-          for (int x = -2; x <= 2; x++) for (int y = -3; y <= 3; y++) { float k = exp(-.35 * float(x * x) - .18 * float(y * y)); c += k * min(texture2D(tDiffuse, uv + vec2(x, y) * vec2(.0016, .0034)).rgb, vec3(3.)); w += k; }
-          float up = normalize(cameraPosition - vAt).y; gl_FragColor = vec4(c / w * (.05 + .5 * pow(1. - up, 4.)), 1.); }`,
-    },
-  });
-  const gloss = shine.material as THREE.ShaderMaterial;
-  gloss.transparent = true; gloss.blending = THREE.AdditiveBlending; gloss.depthWrite = false;
-  shine.rotation.x = -Math.PI / 2; shine.position.set(0, 0.003, 1.4);
-  scene.add(shade, shine);
-}
-
-/** The ball and hoop made in Blender at regulation size. */
-async function props() {
-  const { scene: made } = await new GLTFLoader().loadAsync(propsUrl), part = (n: string) => made.getObjectByName(n) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
-  const ball = part('ball'), net = part('net'), glass = part('glass'), g = new THREE.Group();
-  for (const n of ['rim', 'steel', 'paint', 'pad', 'net', 'glass']) { const m = part(n); m.castShadow = n !== 'glass'; g.add(m); }
-  g.position.set(...RIM); scene.add(g, ball);
-  ball.castShadow = ball.receiveShadow = true; ball.material.map!.anisotropy = ball.material.normalMap!.anisotropy = 8;
-  glass.material = new THREE.MeshPhysicalMaterial({ color: '#dfe9ee', transparent: true, opacity: 0.12, roughness: 0.03, envMapIntensity: 1.5, depthWrite: false });
-  const at = net.geometry.getAttribute('position'), still = Float32Array.from(at.array), top = -0.0185, deep = 0.46;
-  net.frustumCulled = false;
-  /** The net opens round the ball, is dragged down by it, then snaps up and settles. */
-  const swish = (since: number | null, y: number) => {
-    const b = y - RIM[1], gone = since === null ? -1 : since - 0.13, flick = gone < 0 ? 0 : Math.exp(-gone * 4.6) * Math.sin(gone * 17);
-    for (let i = 0; i < at.count; i++) {
-      const X = still[i * 3], Y = still[i * 3 + 1], Z = still[i * 3 + 2], r = Math.hypot(X, Z) || 1, down = Math.max(0, (top - Y) / deep);
-      const near = since === null || b < -0.75 ? 0 : Math.sqrt(Math.max(0, (BALL + 0.012) ** 2 - (Y - b) ** 2));
-      const want = Math.max(r, near) + flick * 0.09 * down * down, k = want / r;
-      at.setXYZ(i, X * k, Y + Math.max(-0.02, flick) * 0.3 * down * down - (near > 0 ? 0.025 * down : 0), Z * k);
-    }
-    at.needsUpdate = true;
-  };
-  return { ball, swish };
-}
-
-const [bodies, { ball, swish }] = await Promise.all([Promise.all((['klay', 'ray'] as const).map((k) => Athlete.load(LOOKS[k]))), props(), gym()]);
-const cast = { klay: bodies[0], ray: bodies[1] };
-for (const c of Object.values(cast)) scene.add(c.group);
-
+// --- Picture: a little glow on the lamps, then the grade of a sports photo.
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
 composer.addPass(new RenderPass(scene, camera));
-composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.5, 1.1));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.55, 1.35));
 composer.addPass(new OutputPass());
+const grade = new ShaderPass({
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time; varying vec2 vUv;
+    void main() { vec3 c = texture2D(tDiffuse, vUv).rgb; c = mix(c, c * c * (3. - 2. * c), .42); float l = dot(c, vec3(.2126, .7152, .0722)); c = mix(vec3(l), c, 1.16);
+      c *= 1. - .34 * pow(length((vUv - .5) * vec2(1.05, .9)) * 1.35, 2.6); float n = fract(sin(dot(gl_FragCoord.xy + time * 61., vec2(12.9898, 78.233))) * 43758.5453); gl_FragColor = vec4(c + (n - .5) * .018, 1.); }`,
+});
+composer.addPass(grade);
+let wide = 1;
 new ResizeObserver(() => {
-  const { clientWidth: w, clientHeight: h } = host;
-  camera.aspect = w / h; camera.fov = w < h ? 56 : 38; camera.updateProjectionMatrix();
-  renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h);
+  const { clientWidth: w, clientHeight: h } = host; if (!w || !h) return;
+  camera.aspect = w / h; wide = clamp(1.35 / camera.aspect, 1, 1.9);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2, Math.sqrt(4.2e6 / (w * h)))); renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h);
 }).observe(host);
 
 const q = new URLSearchParams(location.search);
 const state = { who: (q.get('who') === 'ray' ? 'ray' : 'klay') as ShooterId, t: q.has('t') ? Number(q.get('t')) : START, playing: !q.has('t'), speed: q.get('speed') ?? 'slow', cam: q.get('cam') ?? 'auto' };
-const VIEWS: Record<string, [THREE.Vector3, THREE.Vector3]> = {
-  side: [new V3(-4.4, 1.45, 0.5), new V3(0, 1.32, 0.2)], front: [new V3(-1.5, 1.5, 4.3), new V3(0, 1.32, 0)], back: [new V3(-1.5, 1.9, -4.1), new V3(0, 1.75, 1.6)],
-  start: [new V3(-3.5, 1.35, 2.7), new V3(0, 1.28, 0.1)], score: [new V3(-2.3, 2.1, -3.6), new V3(0, 2.2, 3)],
-};
-let mine = false; // the viewer took the camera
-controls.addEventListener('start', () => { mine = true; });
 
-function aim(snap = false) {
-  if (mine) return;
-  const at = SHOOTERS[state.who].at, late = state.t > at.release + 0.08 && state.t < END - 0.25;
-  const [from, to] = VIEWS[state.cam] ?? VIEWS[late ? 'score' : 'start'], k = snap ? 1 : 0.045;
-  camera.position.lerp(from, k); controls.target.lerp(to, k);
+// The player on show loads first, the other one right after the page is up.
+const cast: Partial<Record<ShooterId, Shooter>> = {};
+async function cue(id: ShooterId) {
+  const s = await Shooter.load(id); s.group.visible = id === state.who; scene.add(s.group);
+  s.pose(START, COLD); await renderer.compileAsync(s.group, camera, scene); cast[id] = s;
+}
+const [hall] = await Promise.all([build(renderer, scene), cue(state.who)]);
+
+// --- Cameras. Each shot is a camera position, what it looks at, the angle of the lens and how soft the stands are.
+type View = [from: THREE.Vector3, to: THREE.Vector3, fov: number, blur: number];
+const v = (x: number, y: number, z: number) => new V3(x, y, z);
+const blend = (a: View, b: View, k: number): View => [a[0].clone().lerp(b[0], k), a[1].clone().lerp(b[1], k), a[2] + (b[2] - a[2]) * k, a[3] + (b[3] - a[3]) * k];
+const FIXED: Record<string, View> = {
+  side: [v(-5.6, 1.35, 0.35), v(0, 1.36, 0.25), 34, 1.3], front: [v(-1.35, 1.2, 5.3), v(0, 1.42, 0), 35, 1.5],
+  back: [v(-0.95, 1.75, -3.9), v(0.05, 1.95, 3), 40, 0.6], rim: [v(-1.7, 2.75, 5.35), v(0.05, 2.86, 7.5), 40, 2.8],
+};
+
+/** The broadcast cut: low and wide on the catch, tight on the release, over his shoulder for the flight, under the net for the swish. */
+function director(who: ShooterId, t: number): { shot: number; view: View } {
+  const { at } = SHOOTERS[who], hoop = through(who), u = (a: number, b: number) => ease(clamp((t - a) / (b - a), 0, 1), 0, 1);
+  const rise = at.set - 0.03, flight = at.release + 0.26, net = hoop - 0.24, home = hoop + 0.78;
+  if (t < rise) return { shot: 0, view: blend([v(-3.5, 0.72, 3.5), v(0, 1.12, 0), 29, 1.1], [v(-3.05, 0.62, 3.05), v(0, 1.05, 0.05), 27, 1.3], u(START, rise)) };
+  if (t < flight) return { shot: 1, view: blend([v(-3.5, 0.95, 1.25), v(0, 1.62, 0.15), 30, 2.2], [v(-3.45, 1.0, 0.85), v(0, 2.02 + 0.6 * SHOOTERS[who].jump, 0.32), 32, 2.2], u(rise, at.release)) };
+  if (t < net) return { shot: 2, view: blend([v(0.95, 1.55, -2.75), v(-0.1, 2.35, 2.4), 38, 0.5], [v(0.9, 1.7, -2.45), v(-0.02, 2.75, 5), 34, 0.2], u(flight, net)) };
+  if (t < home) return { shot: 3, view: blend([v(-1.45, 2.42, 6.0), v(0, 3.0, 7.5), 41, 3], [v(-1.35, 2.34, 6.1), v(0, 2.78, 7.5), 41, 3], u(hoop, home)) };
+  return { shot: 4, view: blend([v(-1.7, 0.9, 3.9), v(0, 1.25, 0.2), 29, 1.4], [v(-1.35, 0.98, 3.5), v(0, 1.3, 0.2), 27, 1.4], u(home, END)) };
 }
 
-const time = $<HTMLInputElement>('time'), bar = $('bar');
+/** Slides the picture up and to the right, so the player stands clear of the numbers in the bottom left corner. */
+function frame() {
+  const { clientWidth: w, clientHeight: h } = host, wideEnough = clamp((w / h - 0.9) / 0.7, 0, 1);
+  camera.setViewOffset(w, h, -w * 0.08 * wideEnough, h * (0.025 + 0.07 * (1 - wideEnough)), w, h);
+}
+
+let mine = false, shot = -1; // mine: the viewer took the camera
+controls.addEventListener('start', () => { mine = true; });
+const target = new V3(), eye = new V3();
+function aim(now: number, snap = false) {
+  if (mine) { controls.update(); frame(); return; }
+  const auto = state.cam === 'auto', d = director(state.who, state.t), [from, to, fov, blur] = auto ? d.view : FIXED[state.cam], id = auto ? d.shot : 10 + Object.keys(FIXED).indexOf(state.cam);
+  const cut = snap || id !== shot, k = cut ? 1 : 0.12; shot = id;
+  eye.lerp(from, k); target.lerp(to, k);
+  // A shoulder camera is never perfectly still.
+  const s = now / 1000, sway = 0.006; camera.position.copy(eye).add(v(Math.sin(s * 1.1) * sway, Math.sin(s * 1.7 + 1) * sway, Math.cos(s * 0.9) * sway));
+  camera.lookAt(target.x + Math.sin(s * 0.83) * 0.008, target.y + Math.sin(s * 1.31) * 0.006, target.z);
+  camera.fov += (fov * wide - camera.fov) * k; frame(); hall.blur.value = blur; controls.target.copy(target);
+}
+
+// --- Controls on the page
+const sound = new Sound(), time = $<HTMLInputElement>('time'), bar = $('bar');
 time.min = String(START); time.max = String(END);
-const marks: { el: HTMLElement; t: number }[] = [];
+const marks: { el: HTMLElement; t: number }[] = [], share = (t: number) => (t - START) / (END - START);
 function choose() {
-  const s = SHOOTERS[state.who], u = (t: number) => `calc(8px + (100% - 16px) * ${(t - START) / (END - START)})`;
+  const s = SHOOTERS[state.who];
   $('name').textContent = s.name; $('about').textContent = ABOUT[state.who];
   for (const m of marks.splice(0)) m.el.remove();
   for (const [label, t] of [['Dip', 0], ['Set', s.at.set], ['Release', s.at.release], ['Rim', through(state.who)]] as const) {
-    const el = document.createElement('i'); el.textContent = label; el.style.left = u(t); bar.append(el); marks.push({ el, t });
+    const el = document.createElement('i'); el.textContent = label; el.style.left = `calc(9px + (100% - 18px) * ${share(t)})`; bar.append(el); marks.push({ el, t });
   }
-  for (const k of ['klay', 'ray'] as const) cast[k].group.visible = k === state.who;
+  for (const k of WHO) if (cast[k]) cast[k].group.visible = k === state.who;
   for (const id of ['who', 'speed', 'cam'] as const) for (const b of $(id).querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.v === state[id]));
 }
 for (const id of ['who', 'speed', 'cam'] as const) $(id).addEventListener('click', (e) => {
-  const v = (e.target as HTMLElement).closest('button')?.dataset.v;
-  if (!v) return;
-  if (id === 'who') { state.who = v as ShooterId; state.t = START; state.playing = true; } else state[id] = v;
-  if (id === 'cam') mine = false;
+  const value = (e.target as HTMLElement).closest('button')?.dataset.v;
+  if (!value) return;
+  if (id === 'who') { state.who = value as ShooterId; state.t = START; state.playing = true; } else state[id] = value;
+  if (id !== 'speed') { mine = false; shot = -1; }
   choose();
 });
 const toggle = () => { state.playing = !state.playing; };
 $('play').addEventListener('click', toggle);
+$('sound').addEventListener('click', () => { sound.toggle(); $('sound').setAttribute('aria-pressed', String(sound.on)); });
 time.addEventListener('input', () => { state.playing = false; state.t = Number(time.value); });
 addEventListener('keydown', (e) => { if (e.code === 'Space' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); toggle(); } });
 
+/** Sounds and flashes that belong to a moment play when time passes it. */
+function events(from: number, to: number, slow: number) {
+  const { at } = SHOOTERS[state.who], hoop = through(state.who), land = landing(state.who), hit = (t: number) => from < t && t <= to;
+  if (hit(at.catch)) sound.hit('catch', 1, slow);
+  if (hit(at.catch - 0.14)) sound.hit('step', 0.5, slow);
+  if (hit(at.low - 0.12)) { sound.hit('step', 0.7, slow); sound.hit('squeak', 1, slow); }
+  if (hit(at.release)) sound.mood(0.028, 0.25);
+  if (hit(land)) { sound.hit('step', 1, slow); sound.hit('squeak', 0.6, slow); }
+  if (hit(hoop + 0.02)) { sound.hit('swish', 1, slow); sound.mood(0.34, 0.16); }
+  if (hit(hoop + 1.2)) sound.mood(0.05, 1.4);
+  const a = shotFrame(state.who, from).ball[1], b = shotFrame(state.who, to).ball[1], c = shotFrame(state.who, to + 0.004).ball[1];
+  if (to > hoop + 0.2 && b < a && c > b && b < BALL + 0.12) sound.hit('bounce', clamp(1.3 - (to - hoop) * 0.4, 0.15, 1), slow);
+}
+
 function draw() {
-  const f = shotFrame(state.who, state.t), { at } = SHOOTERS[state.who], c = cast[state.who], m = measure(f.pose);
-  c.pose(f.pose, COLD);
-  ball.position.set(...f.ball); ball.quaternion.setFromAxisAngle(new V3(...f.axis), f.spin);
-  swish(f.scored, f.ball[1]);
-  $('clock').textContent = `${Math.min(at.clear, Math.max(0, state.t)).toFixed(2)} s`;
+  const f = cast[state.who]?.pose(state.t, COLD) ?? shotFrame(state.who, state.t), { at } = SHOOTERS[state.who], m = measure(f.pose), hoop = through(state.who), j = f.pose.joints;
+  hall.ball.position.set(...f.ball); hall.ball.quaternion.setFromAxisAngle(new V3(...f.axis), f.spin); hall.swish(f.scored, f.ball[1]);
+  for (const [i, a, b] of [[0, J.leftHeel, J.leftFoot], [1, J.rightHeel, J.rightFoot]]) hall.feet[i].set((j[a * 3] + j[b * 3]) / 2, Math.max(0, Math.min(j[a * 3 + 1], j[b * 3 + 1]) - 0.014), (j[a * 3 + 2] + j[b * 3 + 2]) / 2, 0);
+  const near = Math.max(Math.exp(-(((state.t - at.release) / 0.18) ** 2)), state.t > hoop ? Math.exp(-(state.t - hoop) * 1.6) : 0); hall.flashes = 1.2 + 26 * near;
+  hall.cheer.value = state.t < hoop ? 0.05 : Math.min(1, 0.05 + (state.t - hoop) * 6) * Math.max(0.25, Math.exp(-(state.t - hoop) * 0.5));
+  hall.clock(state.t > hoop + 0.05 ? 24 : Math.max(0, 7.4 - state.t));
+  $('clock').textContent = `${clamp(state.t, 0, at.clear).toFixed(2)} s`;
   $('knee').textContent = `${m.knee.toFixed(0)}°`; $('elbow').textContent = `${m.elbow.toFixed(0)}°`; $('air').textContent = `${(f.pose.footHeight * 100).toFixed(0)} cm`;
   $('play').textContent = state.playing ? 'Pause' : 'Play';
-  time.value = String(state.t);
+  time.value = String(state.t); time.style.setProperty('--at', `calc(9px + (100% - 18px) * ${share(state.t)})`);
   for (const k of marks) k.el.classList.toggle('on', state.t >= k.t);
 }
 
-choose(); aim(true);
+choose(); aim(0, true);
 let last = performance.now();
 renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (state.playing) {
-    const { at } = SHOOTERS[state.who], inShot = state.t > -0.15 && state.t < at.release + 0.15;
-    state.t += dt * (state.speed === 'slow' ? (inShot ? 0.2 : 0.7) : 1);
-    if (state.t > END) state.t = START;
+    const { at } = SHOOTERS[state.who], hoop = through(state.who), slow = state.speed === 'slow';
+    const rate = !slow ? 1 : state.t > -0.1 && state.t < at.release + 0.12 ? 0.2 : state.t > hoop - 0.12 && state.t < hoop + 0.4 ? 0.25 : 0.65, before = state.t;
+    state.t += dt * rate; events(before, state.t, 1 / rate);
+    if (state.t > END) { state.t = START; shot = -1; }
   }
-  draw(); aim(); controls.update(); composer.render();
+  draw(); hall.tick(state.playing && state.speed === 'slow' ? dt * 0.6 : dt); aim(now); grade.uniforms.time.value = now % 1000; composer.render();
 });
+host.classList.add('on');
+void cue(state.who === 'klay' ? 'ray' : 'klay').then(choose);
