@@ -16,7 +16,7 @@ ARGS = sys.argv[sys.argv.index('--') + 1:]
 STAGE, WORK = ARGS[0], ARGS[1]
 KIT = os.path.join(WORK, 'kit')
 GAP = .011                      # space between cloth points
-FPS, REST, MOVE, HOLD = 120, 150, 60, 40   # frames: hang at rest, move to the first pose, settle there
+FPS, REST, MOVE, HOLD = 200, 250, 100, 68   # both take-offs fall exactly on a frame at 200 a second. Frames: hang at rest, move to the first pose, settle there
 ARM = re.compile(r'arm|hand|finger|thumb|wrist|elbow', re.I)
 
 # Heights on the undressed body.
@@ -114,22 +114,22 @@ def panel(edges, counts):
     return pts, np.array([[back[i] for i in f] for f in out[2]], np.int32), idx
 
 
-JB, JH = .282, .272                 # half widths at the armpit and at the tuck
-JPIT = .242                         # length from the tuck to the armpit, about 4 cm more than the body needs
+JB, JH = .270, .264                 # half widths at the armpit and at the tuck
+JPIT = .218                         # length from the tuck to the armpit, with some to spare for the bulge over the band
 
 
 def jersey_half(front):
-    so, si, top = (.143, .447), (.087, .468), (0, .352 if front else .438)
-    if not front: so, si = (.143, .462), (.087, .483)
+    so, si, top = (.155, .452), (.088, .475), (0, .360 if front else .438)
+    if not front: so, si = (.155, .467), (.088, .490)
     hem = np.array([(0, 0), (JH, 0)]); side = np.array([(JH, 0), (JB, JPIT)])
-    dip = .118 if front else .128
+    dip = .138 if front else .148
     hole = np.r_[bez((JB, JPIT), (JB - .045, JPIT + .012), (dip + .004, JPIT + .055), (dip + .003, JPIT + .115)), bez((dip + .003, JPIT + .115), (dip + .003, JPIT + .15), (so[0] - .012, so[1] - .04), so)[1:]]
     if front: neck = np.r_[bez(si, (.080, si[1] - .045), (.050, top[1] + .034), (.017, top[1] + .0055)), bez((.017, top[1] + .0055), (.010, top[1] + .0008), (0, top[1]))[1:]]
     else: neck = bez(si, (.074, top[1] + .012), (.045, top[1]), top)
     return [('hem', hem), ('side', side), ('hole', hole), ('shoulder', np.array([so, si])), ('neck', neck), ('centre', np.array([top, (0, 0)]))]
 
 
-VT, VC = .512, .240                 # shorts: top of the band and height of the crotch above the hem
+VT, VC = .503, .231                 # shorts: top of the band and height of the crotch above the hem
 SLIT = .062
 
 
@@ -214,7 +214,7 @@ def sew():
     sides = {}
     for front in (True, False):
         e = jersey_half(front); pts, tri, idx = panel(e, {'side': round(JPIT / GAP), 'shoulder': 6}); xyz = np.zeros((len(pts), 3)); held = pts[:, 1] < .016
-        vtop = lambda u: np.interp(u, [.087, .143], [e[3][1][1][1], e[3][1][0][1]])
+        vtop = lambda u: np.interp(u, [.088, .155], [e[3][1][1][1], e[3][1][0][1]])
         for i, (u, v) in enumerate(pts):
             half = np.interp(v, [0, JPIT], [JH, JB]); y = TUCK + v * (1.192 - TUCK) / JPIT if v < JPIT else 1.192
             slack = 0.0025 if held[i] else .004 + .020 * min(1, max(0, v - .016) / .03)
@@ -288,6 +288,7 @@ def sew():
     mass = np.zeros(n)
     for t, f in zip(T, F):
         a, b, c = UV[t]; mass[f] += abs((b - a)[0] * (c - a)[1] - (b - a)[1] * (c - a)[0]) / 6
+    mass = np.maximum(mass, .6 * np.median(mass))  # a corner point with almost no weight would whip about
     # The held rows follow the body under them, evenly.
     HW, _ = nearest(co, tris, W * ~arm + 1e-9, X[held]); hw = np.zeros((n, len(names))); hw[held] = HW; m = held[E].all(1); a, b = E[m].T; deg = np.maximum(1, np.bincount(np.r_[a, b], minlength=n))[:, None]
     for _ in range(25): hw = .5 * hw + .5 * np.stack([np.bincount(a, hw[b, k], n) + np.bincount(b, hw[a, k], n) for k in range(hw.shape[1])], 1) / deg
@@ -325,21 +326,21 @@ int main(int argc, char **argv) {
   in = fopen(argv[1], "rb"); int *H = rd(4,10); int n=H[0], ne=H[1], nb=H[2], nt=H[3], bn=H[4], bt=H[5], nf=H[6], rest=H[7], first=H[8], sub_=H[9];
   float *A = rd(4,16); float S=A[0], stretch=A[1], squash=A[2], B=A[3], rho=A[4], air=A[5], thick=A[6], self=A[7], mu=A[8], visc=A[9], drag=A[10], mu2=A[11];
   V *x=rd(12,n); float *w=rd(4,n); int *g=rd(4,n), *E=rd(8,ne); float *L=rd(4,ne); int *Q=rd(16,nb); float *K=rd(20,nb); int *T=rd(12,nt), *BT=rd(12,bt), *cls=rd(4,bt);
-  int *held=rd(4,n); float *area=rd(4,n); V *body=rd(12,(size_t)nf*bn), *pins=rd(12,(size_t)nf*n); fclose(in);
+  int *held=rd(4,n); float *area=rd(4,n); V *body=rd(12,(size_t)nf*bn), *pins=rd(12,(size_t)nf*n); float *leash=rd(4,n); fclose(in);
   V *v=calloc(n,12), *p=malloc(n*12), *nor=calloc(n,12), *dv=calloc(n,12); float *dw=calloc(n,4);
   V *n0=calloc(bn,12), *n1=calloc(bn,12); int *hit=malloc(n*8); FILE *out=fopen(argv[2],"wb");
   int *head=malloc(HN*4), *nxt=NULL, *item=NULL; size_t cap=0; int *ph=malloc(HN*4), *pn=malloc(n*4); int *pair=malloc(n*64*8); int np=0;
   /* neighbours within two edges never push each other apart */
   int *deg=calloc(n+1,4); for (int i=0;i<ne;i++) { deg[E[2*i]+1]++; deg[E[2*i+1]+1]++; } for (int i=0;i<n;i++) deg[i+1]+=deg[i]; int *adj=malloc(8*ne), *fil=calloc(n,4);
   for (int i=0;i<ne;i++) { int a=E[2*i], b=E[2*i+1]; adj[deg[a]+fil[a]++]=b; adj[deg[b]+fil[b]++]=a; }
-  float dt=1.f/120/sub_, a1=stretch/(dt*dt), a2=squash/(dt*dt); int *seen=malloc(n*4); memset(seen,255,n*4);
+  float fps=A[12], dt=1.f/fps/sub_, a1=stretch/(dt*dt), a2=squash/(dt*dt); int *seen=malloc(n*4); memset(seen,255,n*4);
   double worst=0;
   for (int f=0; f<nf; f++) {
     V *b0=body+(size_t)(f?f-1:0)*bn, *b1=body+(size_t)f*bn, *q0=pins+(size_t)(f?f-1:0)*n, *q1=pins+(size_t)f*n; int arms = f > rest*0.45f; float calm = f < rest*0.4f ? .985f : 1.f;
     memcpy(n0,n1,bn*12); memset(n1,0,bn*12);
     for (int i=0;i<bt;i++) { int *t=BT+3*i; V m=cross(sub(b1[t[1]],b1[t[0]]),sub(b1[t[2]],b1[t[0]])); for (int k=0;k<3;k++) n1[t[k]]=add(n1[t[k]],m); }
     for (int i=0;i<bn;i++) n1[i]=unit(n1[i]); if (!f) memcpy(n0,n1,bn*12);
-    V wind={0,0,0}; for (int i=0;i<n;i++) wind=add(wind,sub(q1[i],q0[i])); { int c=0; for (int i=0;i<n;i++) c+=held[i]; wind=mul(wind,air*120/c); }
+    V wind={0,0,0}; for (int i=0;i<n;i++) if (held[i]) wind=add(wind,sub(q1[i],q0[i])); { int c=0; for (int i=0;i<n;i++) c+=held[i]; wind=mul(wind,air*fps/c); }
     /* closest body triangle for every point: one for trunk and legs, one for arms */
     float R=.06f, cell=.05f; V lo={9,9,9}, hi={-9,-9,-9}; for (int i=0;i<n;i++) { V a=x[i]; if(a.x<lo.x)lo.x=a.x; if(a.y<lo.y)lo.y=a.y; if(a.z<lo.z)lo.z=a.z; if(a.x>hi.x)hi.x=a.x; if(a.y>hi.y)hi.y=a.y; if(a.z>hi.z)hi.z=a.z; }
     memset(head,255,HN*4); int used=0;
@@ -347,7 +348,7 @@ int main(int argc, char **argv) {
       if (mx[0]<lo.x||mx[1]<lo.y||mx[2]<lo.z||mn[0]>hi.x||mn[1]>hi.y||mn[2]>hi.z) continue;
       for (int X=(int)floorf(mn[0]/cell);X<=(int)floorf(mx[0]/cell);X++) for (int Y=(int)floorf(mn[1]/cell);Y<=(int)floorf(mx[1]/cell);Y++) for (int Z=(int)floorf(mn[2]/cell);Z<=(int)floorf(mx[2]/cell);Z++) {
         if ((size_t)used>=cap) { cap=cap?cap*2:1<<20; nxt=realloc(nxt,cap*4); item=realloc(item,cap*4); } unsigned h=hsh(X,Y,Z); item[used]=i; nxt[used]=head[h]; head[h]=used++; } }
-    for (int i=0;i<n;i++) { float best[2]={R*R,R*R}; hit[2*i]=hit[2*i+1]=-1; if (held[i]) continue; V a=add(x[i],mul(v[i],1.f/120));
+    for (int i=0;i<n;i++) { float best[2]={R*R,R*R}; hit[2*i]=hit[2*i+1]=-1; if (held[i]) continue; V a=add(x[i],mul(v[i],1/fps));
       for (int k=head[hsh((int)floorf(a.x/cell),(int)floorf(a.y/cell),(int)floorf(a.z/cell))];k>=0;k=nxt[k]) { int t=item[k], c=cls[t]; int *q=BT+3*t; V m=sub(b1[q[0]],a); if (dot(m,m)>(R+.05f)*(R+.05f)) continue;
         float u,s; V c0=nearestOn(a,b1[q[0]],b1[q[1]],b1[q[2]],&u,&s), d=sub(a,c0); float dd=dot(d,d); if (dd<best[c]) { best[c]=dd; hit[2*i+c]=t; } } }
     /* cloth points close to each other */
@@ -366,22 +367,25 @@ int main(int argc, char **argv) {
         for (int j=0;j<4;j++) x[q[j]]=add(x[q[j]],mul(d,l*w[q[j]]*c[j])); }
       for (int k=0;k<np;k++) { int a=pair[2*k], b=pair[2*k+1]; V d=sub(x[a],x[b]); float l2=dot(d,d); if (l2>=self*self||l2<1e-12f) continue; float l=sqrtf(l2), ww=w[a]+w[b]; if (ww==0) continue; float q=(self-l)/l/ww*.6f; x[a]=add(x[a],mul(d,q*w[a])); x[b]=sub(x[b],mul(d,q*w[b]));
         V r=sub(sub(x[a],p[a]),sub(x[b],p[b])); r=sub(r,mul(d,dot(r,d)/l2)); float m=mu2/ww; x[a]=sub(x[a],mul(r,m*w[a])); x[b]=add(x[b],mul(r,m*w[b])); }
+      /* straps and chest stay near their place on the trunk */
+      for (int i=0;i<n;i++) if (leash[i]>0) { V q=mix(q0[i],q1[i],t1), d=sub(x[i],q); float l=sqrtf(dot(d,d)); if (l>leash[i]) x[i]=sub(x[i],mul(d,fminf(.3f*(l-leash[i]),.0015f)/l)); }
       for (int c=1;c>=0;c--) if (c==0||arms) for (int i=0;i<n;i++) { int t=hit[2*i+c]; if (t<0) continue; int *q=BT+3*t; float u,z; V a=mix(b0[q[0]],b1[q[0]],t1), b=mix(b0[q[1]],b1[q[1]],t1), e=mix(b0[q[2]],b1[q[2]],t1);
-        V h=nearestOn(x[i],a,b,e,&u,&z); float y=1-u-z; V m=unit(add(add(mul(mix(n0[q[0]],n1[q[0]],t1),y),mul(mix(n0[q[1]],n1[q[1]],t1),u)),mul(mix(n0[q[2]],n1[q[2]],t1),z))); float d=dot(sub(x[i],h),m), push=thick-d; if (push<=0) continue;
-        if (push>.004f) push=.004f; /* deep points come out over a few steps, not in one jump */
-        x[i]=add(x[i],mul(m,push)); V was=add(add(mul(mix(b0[q[0]],b1[q[0]],t0),y),mul(mix(b0[q[1]],b1[q[1]],t0),u)),mul(mix(b0[q[2]],b1[q[2]],t0),z)); V r=sub(sub(x[i],p[i]),sub(h,was)); r=sub(r,mul(m,dot(r,m))); float l=sqrtf(dot(r,r)); if (l>1e-9f) x[i]=sub(x[i],mul(r,fminf(1,mu*push/l))); }
+        V h=nearestOn(x[i],a,b,e,&u,&z); float y=1-u-z; V m=unit(add(add(mul(mix(n0[q[0]],n1[q[0]],t1),y),mul(mix(n0[q[1]],n1[q[1]],t1),u)),mul(mix(n0[q[2]],n1[q[2]],t1),z))); V away=sub(x[i],h); float d=dot(away,m), push=thick-d; if (push<=0||dot(away,away)-d*d>(d<0?d*d+1e-4f:1e-4f)) continue; /* beside the triangle, not over it */
+        if (push>.01f) push=.01f; /* deep points come out over a few steps, not in one jump */
+        x[i]=add(x[i],mul(m,push)); V was=add(add(mul(mix(b0[q[0]],b1[q[0]],t0),y),mul(mix(b0[q[1]],b1[q[1]],t0),u)),mul(mix(b0[q[2]],b1[q[2]],t0),z)); V r=sub(sub(x[i],p[i]),sub(h,was)); r=sub(r,mul(m,dot(r,m))); float l=sqrtf(dot(r,r)); if (l>1e-9f) x[i]=sub(x[i],mul(r,fminf(1,(c?.25f*mu:g[i]?mu:2.2f*mu)*push/l))); }
       for (int i=0;i<n;i++) { v[i]=mul(sub(x[i],p[i]),1/dt); float l=dot(v[i],v[i]); if (l>144) v[i]=mul(v[i],12/sqrtf(l)); }
     }
     /* inner friction of the cloth: neighbours share a little speed, which stops shaking */
     for (int r=0;r<2;r++) { memset(dv,0,n*12); memset(dw,0,n*4); for (int e=0;e<ne;e++) { int a=E[2*e], b=E[2*e+1]; dv[a]=add(dv[a],v[b]); dv[b]=add(dv[b],v[a]); dw[a]++; dw[b]++; } for (int i=0;i<n;i++) if (!held[i]) v[i]=mix(v[i],mul(dv[i],1/dw[i]),visc); }
     if (f==rest-1||f>=first) fwrite(x,12,n,out);
-    double m=0, st=0; for (int i=0;i<n;i++) { float l=dot(v[i],v[i]); if (l>m) m=l; } for (int e=0;e<ne;e++) { V d=sub(x[E[2*e]],x[E[2*e+1]]); double l=sqrtf(dot(d,d))/L[e]; if (l>st) st=l; } if (f%60==0||f==rest-1) printf("frame %d fastest %.2f m/s most stretch %.2f pairs %d\n", f, sqrt(m), st, np); if (st>worst&&f>=first) worst=st;
+    double m=0, st=0; for (int i=0;i<n;i++) { float l=dot(v[i],v[i]); if (l>m) m=l; } for (int e=0;e<ne;e++) { V d=sub(x[E[2*e]],x[E[2*e+1]]); double l=sqrtf(dot(d,d))/L[e]; if (l>st) st=l; } if (f%100==0||f==rest-1) printf("frame %d fastest %.2f m/s most stretch %.2f pairs %d\n", f, sqrt(m), st, np); if (st>worst&&f>=first) worst=st;
   }
   printf("worst stretch in the shot %.2f\n", worst); fclose(out); return 0; }
 '''
-CLOTH = dict(stretch=3e-3, squash=9e-3, bend=5e-6, air_density=1.0, air_follow=.45, thick=.0045, self=.0098, rub=.30, inner=.05, drag=.35, rub2=.06)
+CLOTH = dict(stretch=1.5e-3, squash=9e-3, bend=1.6e-5, air_density=.8, air_follow=.45, thick=.0045, self=.0098, rub=.30, inner=.03, drag=.35, rub2=.06)
 WEIGHT = .15                    # kg per square metre
-STEPS = 12
+STEPS = 10
+LEASH = (1.06, 1.12, 1.19, 1.27, 1.36), (.100, .060, .035, .020, .012)  # height on the body, and how far the jersey may slide there
 
 
 def quat(R):
@@ -408,13 +412,19 @@ def sim(who):
     path = np.concatenate([np.array(path), M]); nf = len(path)
     body = np.stack([skin(co, W, m) for m in path]).astype('<f4'); held = d['held']; pins = np.zeros((nf, n, 3), '<f4'); hx, hw = d['X'][held], d['hw'][held]
     for f, m in enumerate(path): pins[f, held] = skin(hx, hw, m)
+    # The upper jersey may slide only so far from its place on the trunk: little at the straps, more toward the waist, freely below.
+    trunk = np.array([str(b) in ('pelvis', 'spine', 'neck') or str(b).startswith('clavicle') for b in names]); y = d['X'][:, 1]; on = (d['g'] == 0) & (y > LEASH[0][0]) & ~held
+    keep = (W[:, trunk].sum(1) > .3)[d['tris']].all(1); LW = np.zeros((n, len(names))); LW[on], _ = nearest(co, d['tris'][keep], W * trunk + 1e-9, d['X'][on]); m = on[d['E']].all(1); a, b = d['E'][m].T; deg = np.maximum(1, np.bincount(np.r_[a, b], minlength=n))[:, None]
+    for _ in range(25): LW = .5 * LW + .5 * np.stack([np.bincount(a, LW[b, k], n) + np.bincount(b, LW[a, k], n) for k in range(LW.shape[1])], 1) / deg
+    LW = LW[on] / LW[on].sum(1, keepdims=True); leash = np.where(on, np.interp(y, *LEASH) * S, 0)
+    for f, m in enumerate(path): pins[f, on] = skin(d['X'][on], LW, m)
     x0 = d['X'] * S + home[pel, :3, 3]; area = d['mass'] * S * S; w = np.where(held, 0, 1 / (area * WEIGHT)); E, L0, Q = d['E'], d['L0'], d['bend']; order = np.random.default_rng(1).permutation(len(E)); E, L0 = E[order], L0[order]
     Q = Q[np.random.default_rng(2).permutation(len(Q))]; bt = d['tris']; cls = (d['is_arm'][bt].sum(1) > 1).astype('<i4')
     c = CLOTH; head = np.array([n, len(E), len(Q), len(d['F']), len(co), len(bt), nf, REST, REST + MOVE + HOLD, STEPS], '<i4')
-    par = np.array([S, c['stretch'], c['squash'], c['bend'], c['air_density'], c['air_follow'], c['thick'], c['self'] * S, c['rub'], c['inner'], c['drag'], c['rub2'], 0, 0, 0, 0], '<f4')
+    par = np.array([S, c['stretch'], c['squash'], c['bend'], c['air_density'], c['air_follow'], c['thick'], c['self'] * S, c['rub'], c['inner'], c['drag'], c['rub2'], FPS, 0, 0, 0], '<f4')
     K = np.concatenate([Q[:, 4:8], Q[:, 8:9] * S * S], 1).astype('<f4'); path_in, path_out = os.path.join(KIT, who + '.in'), os.path.join(KIT, who + '.out')
     with open(path_in, 'wb') as o:
-        for a in (head, par, x0.astype('<f4'), w.astype('<f4'), d['g'].astype('<i4'), E.astype('<i4'), (L0 * S).astype('<f4'), Q[:, :4].astype('<i4'), K, d['F'].astype('<i4'), bt.astype('<i4'), cls, held.astype('<i4'), area.astype('<f4'), body, pins): o.write(np.ascontiguousarray(a).tobytes())
+        for a in (head, par, x0.astype('<f4'), w.astype('<f4'), d['g'].astype('<i4'), E.astype('<i4'), (L0 * S).astype('<f4'), Q[:, :4].astype('<i4'), K, d['F'].astype('<i4'), bt.astype('<i4'), cls, held.astype('<i4'), area.astype('<f4'), body, pins, leash.astype('<f4')): o.write(np.ascontiguousarray(a).tobytes())
     print(subprocess.run([os.path.join(KIT, 'cloth'), path_in, path_out], capture_output=True, text=True).stdout); os.remove(path_in)
     X = np.fromfile(path_out, '<f4').reshape(-1, n, 3); os.remove(path_out); np.savez(os.path.join(KIT, who + '.npz'), rest=(X[0] - home[pel, :3, 3]) / S, shot=X[1:], S=S)
 
@@ -454,9 +464,9 @@ LIP = .0022                     # thickness of the folded hems
 def pack(out):
     d = np.load(os.path.join(KIT, 'sew.npz')); names = [str(n) for n in d['names']]; lines = json.load(open(os.path.join(KIT, 'lines.json')))
     rest = np.load(os.path.join(KIT, 'klay.npz'))['rest'].astype(np.float64); g, gr, sim_, T, F, UV, E = d['g'], d['gr'], d['sim'], d['T'], d['F'], d['UV'], d['E']; nor = normals(rest, F)
-    arm = np.array([bool(ARM.search(n)) for n in names]); keep = ~d['is_arm'][d['tris']].all(1); W, _ = nearest(d['co'], d['tris'][keep], d['W'] * ~arm + 1e-9, rest)
+    keep = ~d['is_arm'][d['tris']].all(1); W, _ = nearest(d['co'], d['tris'][keep], d['W'], rest)
     a, b = E.T; deg = np.bincount(np.r_[a, b], minlength=len(g))[:, None]
-    for _ in range(12): W = .5 * W + .5 * np.stack([np.bincount(a, W[b, k], len(g)) + np.bincount(b, W[a, k], len(g)) for k in range(W.shape[1])], 1) / deg
+    for _ in range(6): W = .5 * W + .5 * np.stack([np.bincount(a, W[b, k], len(g)) + np.bincount(b, W[a, k], len(g)) for k in range(W.shape[1])], 1) / deg
     W[d['held']] = d['hw'][d['held']]; top = np.argsort(-W, 1)[:, :4]; tw = np.take_along_axis(W, top, 1); tw /= tw.sum(1, keepdims=True); used = np.unique(top[tw > .002]); to = np.zeros(len(names), int); to[used] = np.arange(len(used)); tj = np.where(tw > .002, to[top], 0); tw = np.where(tw > .002, tw, 0); tw /= tw.sum(1, keepdims=True)
     meshes, first = [], [0, int((g == 0).sum())]
     for k, name in enumerate(('jersey', 'shorts')):
@@ -478,11 +488,11 @@ def pack(out):
         S0 = info[:, 0].astype(int) + first[k]; P = rest[S0] + nor[S0] * info[:, 3:4]; N = nor[S0].copy(); L = info[:, 1] >= 0
         tan = rest[info[L, 2].astype(int) + first[k]] - rest[info[L, 1].astype(int) + first[k]]; c = np.cross(tan, N[L]); N[L] = c / np.maximum(np.linalg.norm(c, axis=1, keepdims=True), 1e-9)
         ext = dict(bones=[names[i] for i in used], points=int((g == k).sum()), lines=[dict(edge=a, side=b, at=c) for a, b, c in lines[name]])
-        meshes.append(dict(name=name, p=P, n=N, uv=np.r_[uv, np.array([e[4] for e in extra])], j=tj[S0], w=tw[S0], sim=info, tri=np.r_[tri, np.array(ntri)], extras=ext)); print(name, 'drawn points', len(P), 'triangles', len(meshes[-1]['tri']))
+        meshes.append(dict(name=name, p=P + nor[S0] * .003, n=N, uv=np.r_[uv, np.array([e[4] for e in extra])], j=tj[S0], w=tw[S0], sim=info, tri=np.r_[tri, np.array(ntri)], extras=ext)); print(name, 'drawn points', len(P), 'triangles', len(meshes[-1]['tri']))
     glb(os.path.join(out, 'kit.glb'), meshes)
 
     for who in ('klay', 'ray'):
-        X = np.load(os.path.join(KIT, who + '.npz'))['shot'].astype(np.float64); X = np.r_[X[:1], (X[:-2] + 2 * X[1:-1] + X[2:]) / 4, X[-1:]]; nf = len(X); head, body = dict(frames=nf, fps=FPS, start=-.9, parts=[]), b''
+        X = np.load(os.path.join(KIT, who + '.npz'))['shot'].astype(np.float64); nf = len(X); head, body = dict(frames=nf, fps=FPS, start=-.9, parts=[]), b''
 
         def put(a):
             nonlocal body
@@ -504,7 +514,7 @@ def pack(out):
         print(p, os.path.getsize(p))
 
 
-COMPS, ERR = (56, 60), .0007
+COMPS, ERR = (64, 60), .0005
 
 
 if STAGE == 'sew': sew()

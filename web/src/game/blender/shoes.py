@@ -9,7 +9,7 @@ from mathutils.bvhtree import BVHTree
 
 SRC, WORK, OUT = sys.argv[sys.argv.index('--') + 1:][:3]
 rng = np.random.default_rng(3)
-NS = 96        # columns around the shoe
+NS = 92        # columns around the shoe
 SIZE = 2048    # both texture sheets
 
 # Shoe space: u runs from the heel to the toe, v to the player's outer side, z up. Metres, left foot, rest pose.
@@ -62,7 +62,7 @@ ground = spline([-.02, -.012, .012, .03, .165, .195, .222, .247, .26], [.0085, .
 rim = spline([-.02, -.012, .02, .06, .10, .14, .18, .215, .247, .26], [.0500, .0490, .0430, .0350, .0320, .0325, .0325, .0340, .0410, .0425])
 
 # --- Tongue line, throat and collar: the edge of the opening ---------------------------------------------------------
-TONGUE = spline(np.linspace(0, 1, 8), [(.178, .0500), (.156, .0590), (.136, .0685), (.118, .0803), (.1045, .0950), (.0970, .1100), (.0945, .1250), (.0955, .1390)])
+TONGUE = spline(np.linspace(0, 1, 8), [(.178, .0500), (.156, .0590), (.136, .0685), (.118, .0803), (.1045, .0950), (.0948, .1100), (.0895, .1250), (.0880, .1390)])
 VC, BOW = .003, .034
 def tongue_top(q, v, lift=0.):
     """A point on the outer face of the tongue, v metres from its middle line."""
@@ -163,7 +163,7 @@ def halves(S, V, sheet, name):
 
 half = NS // 2; w_ = np.linspace(0, 1, half, endpoint=False); w_ = w_ - .035 * np.sin(w_ * 2 * math.pi) * 0 - .028 * np.sin(4 * math.pi * w_) * -1 * .5  # a few more columns at the heel and the toe
 w_ = np.clip(w_, 0, .999); S = np.r_[w_ * .5, .5 + w_ * .5]; f_, o_2 = feather(S), outward(S)
-tv = np.array([0, .07, .15, .24, .34, .45, .56, .66, .75, .83, .90, .96, 1.])
+tv = np.array([0, .08, .18, .29, .41, .53, .64, .74, .83, .90, .96, 1.])
 U = np.stack([upper(S, np.full(NS, t)) for t in tv]); grid(U, halves(S, tv, A, 'upper'), 'upper', True, True)
 
 # Lining: rolls over the edge, thick round the ankle and thin along the laces, then goes down inside.
@@ -171,12 +171,13 @@ top = U[-1]; inw = -unit(np.concatenate([o_2, np.zeros((NS, 1))], -1)); c3 = col
 under = -upper_n(S, np.full(NS, .985)); inn = unit(inw * c3 + under * (1 - c3)); along_ = unit(top - U[-2]); th = .0078 * c3 + .0022 * (1 - c3)
 ring_ = [top]
 for ang in (40, 85, 130, 175): ring_.append(top + inn * th * (1 - math.cos(math.radians(ang))) / 2 + along_ * th * .42 * math.sin(math.radians(ang)))
-for deep in (.010, .022):
+for deep in (.012, .046):
     t_ = t_from_top(S, deep * (c3[:, 0] + (1 - c3[:, 0]) * .4)); ring_.append(upper(S, t_) - upper_n(S, t_) * (th + .0006))
-LV = np.array([0, .12, .25, .38, .5, .72, 1]); LP = np.stack(ring_); LU = np.stack([put(B['lining'], np.r_[S, 1.], v) for v in LV]); grid(LP, LU, 'lining', True, True)
+ring_.append(np.stack([np.clip(f_[:, 0], .022, .19), .012 + 0 * S, np.full(NS, .036)], -1))  # the insole closes it, so nobody looks out through the shoe
+LV = np.array([0, .10, .20, .30, .40, .55, .85, 1]); LP = np.stack(ring_); LU = np.stack([put(B['lining'], np.r_[S, 1.], v) for v in LV]); grid(LP, LU, 'lining', True, True)
 
 # Midsole wall, and its lip that closes on the upper.
-hv = np.array([0, .06, .16, .32, .45, .485, .505, .535, .555, .68, .90]); M = [midsole(S, np.full(NS, h)) for h in hv]
+hv = np.array([0, .06, .16, .32, .45, .485, .505, .535, .555, .75]); M = [midsole(S, np.full(NS, h)) for h in hv]
 rt = t_at_rim(S); at_rim = upper(S, rt); out3 = np.concatenate([o_2, np.zeros((NS, 1))], -1)
 M += [at_rim + out3 * .0021 + [0, 0, -.0010], at_rim + out3 * .0013, at_rim - out3 * .0025 - [0, 0, .0012]]; hv = np.r_[hv * .95, .965, .98, 1.]
 grid(np.stack(M), halves(S, hv, A, 'mid'), 'midsole', True, True)
@@ -243,7 +244,7 @@ qs = np.r_[np.linspace(.0, .84, 11), .90, .945, .975, .992, 1.0]; wide = spline(
 angs = np.linspace(0, 2 * math.pi, 18, endpoint=False); TP = []
 for q, w, h in zip(qs, wide, thick):
     cs, sn = np.cos(angs), np.sin(angs); v = np.sign(cs) * abs(cs) ** .7 * w; l = (np.sign(sn) * abs(sn) ** .7 - 1) * h / 2; TP.append(np.stack([tongue_top(q, vv, ll)[0] for vv, ll in zip(v, l)]))
-TP = np.stack(TP); TU = np.stack([put(A['tongue'], qs, np.full(len(qs), k / 18)) for k in range(19)], 1); grid(TP, TU, 'upper', True, True); cap = len(angs)
+TP = np.stack(TP); TU = np.stack([put(A['tongue'], qs, np.full(len(qs), k / 18)) for k in range(19)], 1); grid(TP, TU, 'upper', True, True); cap = len(angs); TONGUE_AT = len(VERTS) - 1
 
 # --- Laces --------------------------------------------------------------------------------------------------------
 cell = [0]
@@ -289,7 +290,7 @@ for sg in (1, -1):
 ribbon([K + [0, -.0042, 0] - Kn * .0022, K + [0, -.0030, 0] + Kn * .0006, K + Kn * .0018, K + [0, .0030, 0] + Kn * .0006, K + [0, .0042, 0] - Kn * .0022], [[0, -1, .3], Kn + [0, -.6, 0], Kn, Kn + [0, .6, 0], [0, 1, .3]], .0072, .0026)
 for sg in (1, -1):
     # A loop is the lace doubled back on itself: out on top, round the end, back underneath.
-    c, cn = lie([0, 22, 44, 62, 78], [.002, .003, .007, .013, .021], 25, .0036, sg); q = np.linspace(0, 1, 17); x = np.sin(q * math.pi) ** .85 * 24
+    c, cn = lie([0, 22, 44, 62, 78], [.002, .003, .007, .013, .021], 25, .0036, sg); q = np.linspace(0, 1, 15); x = np.sin(q * math.pi) ** .85 * 24
     at = lambda a: np.stack([np.interp(x, np.arange(25), a[:, i]) for i in range(3)], -1); e = unit(at(np.gradient(c, axis=0))); up_ = at(cn); gap = .0028 * np.cos(q * math.pi) * np.minimum(1, .25 + x / 9)
     ribbon(at(c) + up_ * gap[:, None], up_ * np.cos(q * math.pi)[:, None] + e * np.sin(q * math.pi)[:, None], .0054)
     end, nn = lie([0, 14, 30, 46, 60], [.003, .010, .019, .027, .034], 11, .0016, sg); ribbon(end, nn, np.r_[np.full(9, .0054), .0036, .0032])
@@ -311,13 +312,25 @@ def leg_ring(z):
     r = np.where(np.isnan(r), np.nanmedian(r), r); r = np.minimum(r, np.where(np.cos(ang) > 0, (.0925 + max(0, z - .1) * .5 - c[0]) / np.maximum(np.cos(ang), .05), 9))
     for _ in range(2): r = (np.roll(r, 1) + 2 * r + np.roll(r, -1)) / 4
     return c, r
-zs = np.r_[np.linspace(.066, .222, 15), .2255, .2275, .2375, .2475, .2505, .2512, .2490, .240]; off = np.r_[np.full(15, .0025), .0025, .0040, .0043, .0043, .0036, .0020, .0004, -.0004]
+zs = np.r_[np.linspace(.066, .222, 13), .2255, .2275, .2375, .2475, .2505, .2512, .2490, .240]; off = np.r_[-.0040, np.full(12, .0025), .0025, .0040, .0043, .0043, .0036, .0020, .0004, -.0004]
 # Soft folds above the shoe, where a pulled-up sock bunches a little.
 rings = []
 for z, o in zip(zs, off):
     c, r = leg_ring(z); wr = .0011 * math.exp(-((z - .128) / .022) ** 2) * (np.sin(z * 520 + 1.3 * np.sin(ang + .6)) * .6 + .4) if o > .002 else 0
     rings.append(np.stack([c[0] + (r + o + wr) * np.cos(ang), c[1] + (r + o + wr) * np.sin(ang), np.full(NC, z)], -1))
 sl = np.r_[0, np.cumsum(np.abs(np.diff(zs)) + abs(np.diff(off)))]; sl /= sl[-1]; grid(np.stack(rings), np.stack([put(B['sock'], np.linspace(0, 1, NC + 1), v) for v in sl]), 'sock', True)
+
+# The free end of the tongue is laid on the sock, also at its two edges.
+rg = np.stack(rings); ri, rj = rg.shape[:2]; rv = [Vector(q) for q in rg.reshape(-1, 3)]
+sock_tree = BVHTree.FromPolygons(rv, [(i * rj + j, i * rj + (j + 1) % rj, (i + 1) * rj + (j + 1) % rj, (i + 1) * rj + j) for i in range(ri - 1) for j in range(rj)])
+TP2 = VERTS[TONGUE_AT].reshape(TP.shape).copy(); move = np.zeros(TP.shape[:2])
+for i, h in enumerate(thick):
+    for j in range(TP.shape[1]):
+        v, z = TP2[i, j, 1], TP2[i, j, 2]; hit = sock_tree.ray_cast(Vector((.2, v, z)), Vector((-1, 0, 0)), .2)
+        if hit[0]: move[i, j] = np.clip(hit[0].x + .0026 - tongue_top(qs[i], v - VC, -h)[0][0], -.013, .005) * step(.098, .120, z)
+for _ in range(4): move = (np.roll(move, 1, 1) + 2 * move + np.roll(move, -1, 1)) / 4; move[1:-1] = (move[:-2] + 2 * move[1:-1] + move[2:]) / 4; move[-1] = move[-2]
+print('tongue moved, mm', (move.min(1) * 1000).round(1), (move.max(1) * 1000).round(1))
+TP2[..., 0] += move; VERTS[TONGUE_AT] = TP2.reshape(-1, 3)
 
 # --- Mesh and bones -----------------------------------------------------------------------------------------------
 scene = bpy.data.scenes.new('shoes'); bpy.context.window.scene = scene
@@ -329,11 +342,15 @@ bpy.ops.object.shade_smooth_by_angle(angle=math.radians(52))
 v_ = np.array([v.co[:] for v in me.vertices]); vol = {}
 for p in me.polygons: vol[p.material_index] = vol.get(p.material_index, 0) + p.center.dot(p.normal) * p.area
 print('tris per shoe', len(me.polygons), {n: int(sum(p.material_index == i for p in me.polygons)) for i, n in enumerate(NAMES)}); print('size', v_.min(0), v_.max(0))
-def bend(p, sock):
+def bend(p, sock, tongue=False):
     """How much a point follows the shin: the sock just like the skin under it, the shoe only near its opening and most at the heel."""
     u, z = (p[:2] - HEEL) @ D, p[2]; k = [.05, .06, .07, .08, .09, .10, .11, .13]
     if sock: a = step(.05, .09, u); return (1 - a) * np.interp(z, k, [.50, .61, .75, .85, .92, .96, .98, 1]) + a * np.interp(z, k, [.40, .47, .56, .64, .79, .88, .94, 1])
-    b = step(.055, .0, u); return b * step(.058, .112, z) + (1 - b) * step(.066, .150, z)
+    b = step(.078, .022, u); w = b * np.interp(z, [.050, .062, .076, .090, .105, .125], [0, .13, .55, .84, .96, 1]) + (1 - b) * step(.066, .150, z)
+    # The free end of the tongue stays on the sock.
+    if tongue: k2 = step(.094, .116, z); w = w * (1 - k2) + bend(p, True) * k2
+    return w
+def toe_part(p): return float(step(.146, .198, (p[:2] - HEEL) @ D))  # the front of the shoe bends at the ball of the foot
 
 
 # Every closed part must face outward, and every open sheet away from the foot.
@@ -460,12 +477,19 @@ right = shoe.copy(); right.data = me.copy(); scene.collection.objects.link(right
 for v in bm.verts: v.co.x = -v.co.x
 bmesh.ops.reverse_faces(bm, faces=bm.faces); bm.to_mesh(right.data); bm.free()
 arm = bpy.data.objects['rig'].copy(); arm.data = arm.data.copy(); scene.collection.objects.link(arm); arm.name = 'shoeRig'
+bpy.context.view_layer.objects.active = arm; bpy.ops.object.mode_set(mode='EDIT')
+for s, m in (('L', 1), ('R', -1)):
+    b = arm.data.edit_bones.new('toe.' + s); b.parent = arm.data.edit_bones['foot.' + s]; b.head, b.tail = [(m * x, y, .012) for x, y in (HEEL + D * .165, HEEL + D * .240)]
+bpy.ops.object.mode_set(mode='OBJECT')
 for ob, s in ((shoe, 'L'), (right, 'R')):
-    f, sh = ob.vertex_groups.new(name='foot.' + s), ob.vertex_groups.new(name='shin.' + s)
+    f, sh = ob.vertex_groups.new(name='foot.' + s), ob.vertex_groups.new(name='shin.' + s); to = ob.vertex_groups.new(name='toe.' + s)
+    uppers = {i for p in ob.data.polygons if p.material_index == NAMES.index('upper') for i in p.vertices}
     socks = {i for p in ob.data.polygons if p.material_index == NAMES.index('sock') for i in p.vertices}
     for v in ob.data.vertices:
-        w = float(bend(np.array([abs(v.co.x), v.co.y, v.co.z]), v.index in socks))
-        if w < .998: f.add([v.index], 1 - w, 'REPLACE')
+        q = np.array([abs(v.co.x), v.co.y, v.co.z]); a, side_v = (q[:2] - HEEL) @ D, (q[:2] - HEEL) @ N2
+        w = float(bend(q, v.index in socks, v.index in uppers and a > .078 and q[2] > .09 and abs(side_v - VC) < .0275)); front = toe_part(q) * (1 - w)
+        if 1 - w - front > .002: f.add([v.index], 1 - w - front, 'REPLACE')
+        if front > .002: to.add([v.index], front, 'REPLACE')
         if w > .002: sh.add([v.index], w, 'REPLACE')
 bpy.ops.object.select_all(action='DESELECT'); right.select_set(True); shoe.select_set(True); bpy.context.view_layer.objects.active = shoe; bpy.ops.object.join()
 shoe.parent = arm; shoe.modifiers.new('rig', 'ARMATURE').object = arm; arm.select_set(True)
