@@ -64,6 +64,8 @@ describe('the recordings', () => {
   it('has the counts of a long set', async () => {
     const { STUDIO } = await vi.importActual<typeof import('../src/feel/studio-clips')>('../src/feel/studio-clips');
     for (let n = 1; n <= 20; n++) expect(STUDIO[`n${n}`][1]).toBeGreaterThan(150);
+    // And every distance of a broad jump, so that nothing has to be made for it.
+    for (let n = 100; n <= 260; n++) expect(STUDIO[`n${n}`]?.[1], `${n}`).toBeGreaterThan(400);
   });
 
   it('has every sentence the coach can be asked to say', () => {
