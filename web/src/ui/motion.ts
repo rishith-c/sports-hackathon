@@ -12,7 +12,7 @@ export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matche
 
 type Direction = 1 | -1 | 0;
 interface Piece { el: HTMLElement; ground: boolean }
-interface Held { el: HTMLElement; ground: boolean; opacity: string; transform: string }
+interface Held { el: HTMLElement; ground: boolean; opacity: string; translate: string }
 
 const isGlass = (e: Element) => e.matches('.so-glass, .sp-panel');
 const shown = (e: HTMLElement) => !e.hidden && e.getClientRects().length > 0;
@@ -38,15 +38,16 @@ function play(el: HTMLElement, frames: Keyframe[], options: KeyframeAnimationOpt
   a.finished.then(() => { if (mine.get(el) === a) mine.delete(el); }, () => {});
   return a;
 }
-const moved = (x: number) => (x && !still() ? `translate3d(${x}px, 0, 0)` : 'none');
+/** Always `translate`, never `transform`: a part that is centred with a transform keeps it. */
+const moved = (x: number) => (x && !still() ? `${x}px 0` : 'none');
 
 /** How a page stands now, also in the middle of a movement. */
-const hold = (page: Element): Held[] => pieces(page).map((p) => { const s = getComputedStyle(p.el); return { ...p, opacity: s.opacity, transform: s.transform }; });
+const hold = (page: Element): Held[] => pieces(page).map((p) => { const s = getComputedStyle(p.el); return { ...p, opacity: s.opacity, translate: s.translate }; });
 
 /** Only where it starts is given: it ends on whatever the page itself says. Things come in one after the other, 30 ms apart. For the lines of a panel that changes its words. */
 export function arrive(lines: Iterable<Element>, direction: Direction = 1, from = 0) {
   [...lines].filter((l): l is HTMLElement => l instanceof HTMLElement).forEach((el, i) => play(el,
-    [{ offset: 0, opacity: 0, transform: moved(direction * NEAR) }],
+    [{ offset: 0, opacity: 0, translate: moved(direction * NEAR) }],
     { duration: still() ? TIME.answer : TIME.page, delay: still() ? 0 : from + Math.min(i, LINES) * TIME.line, easing: OUT, fill: 'backwards' }));
 }
 
@@ -59,10 +60,10 @@ function leave(page: HTMLElement, held: Held[], host: HTMLElement, direction: Di
   const top = page.scrollTop;
   exit.replaceChildren(page);
   page.scrollTop = top;
-  const all = held.map(({ el, ground, opacity, transform }) => {
+  const all = held.map(({ el, ground, opacity, translate }) => {
     // A shade behind the words goes slower, so the lamps do not flash up before the new glass is there. Words over the whole page, like the names on the path, go with the rest.
     const shade = ground && !el.textContent?.trim();
-    return play(el, ground ? [{ opacity }, { opacity: 0 }] : [{ opacity, transform }, { opacity: 0, transform: moved(-direction * NEAR) }],
+    return play(el, ground ? [{ opacity }, { opacity: 0 }] : [{ opacity, translate }, { opacity: 0, translate: moved(-direction * NEAR) }],
       { duration: shade ? TIME.page : TIME.answer, easing: shade ? 'linear' : OUT, fill: 'forwards' });
   });
   const gone = () => { if (page.parentNode === exit) page.remove(); all.forEach((a) => a.cancel()); };
@@ -76,7 +77,7 @@ export function turn(from: HTMLElement | null, to: HTMLElement | null, direction
   if (from && host && from !== to) leave(from, held, host, direction);
   if (!to) return;
   for (const { el, ground } of pieces(to)) {
-    play(el, [ground ? { offset: 0, opacity: 0 } : { offset: 0, opacity: 0, transform: moved(direction * FAR) }],
+    play(el, [ground ? { offset: 0, opacity: 0 } : { offset: 0, opacity: 0, translate: moved(direction * FAR) }],
       { duration: still() ? TIME.answer : TIME.page, easing: OUT, fill: 'backwards' });
     if (isGlass(el)) arrive(children(el), direction, TIME.line);
   }
