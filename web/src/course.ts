@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { JumpClip } from './contract';
 import { GoalPath } from '../server/goal/path';
-import { dayOf } from './learn';
+import { dayOf, type Unit } from './learn';
 import { jumpCm } from './screens/stats';
 
 /** What the player is working on, kept in this browser: their own path, and every jump that was measured. */
@@ -20,6 +20,15 @@ export function loadCourse(store?: Pick<Storage, 'getItem'>): Course {
 }
 export function saveCourse(c: Course, store?: Pick<Storage, 'setItem'>): boolean {
   try { (store ?? localStorage).setItem(KEY, JSON.stringify(c)); return true; } catch { return false; }
+}
+
+/** A ready-made unit that the player asked for, by its id. The course only keeps a path that was written. Null forgets it. */
+const UNIT = 'somatic.unit';
+export function loadUnit(units: Unit[], store?: Pick<Storage, 'getItem'>): Unit | null {
+  try { const id = (store ?? localStorage).getItem(UNIT); return units.find((u) => u.id === id) ?? null; } catch { return null; }
+}
+export function saveUnit(unit: Unit | null, store?: Pick<Storage, 'setItem'>): void {
+  try { (store ?? localStorage).setItem(UNIT, unit?.id ?? ''); } catch { /* Then it is only for now. */ }
 }
 
 /** The course with one more measured jump. The same course when the camera measured nothing. */
