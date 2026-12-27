@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { Athlete } from '../../mobile/src/flow/athlete';
 import { checkStudy, question, readStudy, schema } from '../server/study';
-import { equal, furthest, type Found } from '../src/study';
+import type { JumpClip } from '../src/contract';
+import { equal, FilmJumps, furthest, type Found } from '../src/study';
+import { J } from '../src/types';
+import { dice } from './flow-noise';
+import { randomPlan, truthOf } from './jump.study';
+import { webFilm } from './web-camera';
 
 const jumps = (...l: [number | null, number][]) => l.map(([length, off]) => ({ length, off }) as Found);
 const marks = { arms: 2, dip: 3, takeoff: 3, air: 4, landing: 3 }, answer = (more = {}) => ({ jumps: [{ seen: 'a', ...marks }, { seen: 'b', ...marks }], best: 2, why: 'You drive forward with your whole body.', part: 'arms', change: 'Swing both arms further behind your hips.', drill: 'Swing your arms and rise onto your toes.', cue: 'Arms back, then drive', ...more });
@@ -23,4 +29,21 @@ describe('film study', () => {
     expect(schema(3).properties.jumps).toMatchObject({ minItems: 3, maxItems: 3 });
     expect(question([{ times: { bottom: 950, takeoff: 1183 }, sheets: [{ jpeg: Buffer.alloc(0), pictures: [{ t: 0 }, { t: 100 }] }] }])).toContain('leaving the ground at 1.18 s');
   });
+  it('finds every made-up jump of one long film once, with the walks back between them, and measures it with the second before it', () => {
+    let near = 0, all = 0;
+    for (const seed of [1, 2, 3]) {
+      const d = dice(seed), a = new Athlete('broadjump', 0).to(null, 2500);
+      for (let i = 0; i < 4; i++) { const x = () => a.body(a.end - 1).frame.joints[J.leftAnkle * 3], from = x(); a.jump(randomPlan('broadjump', d)).to(null, 1000); a.walk(from - x()).to(null, 2500); }
+      const film = new FilmJumps(178.5), found: JumpClip[] = [], add = (c: JumpClip | null) => { if (c) found.push(c); };
+      for (const f of webFilm(a, a.end, { fps: 30, jitter: 0.03, drop: 0.05, strict: true }, d)) add(film.push(f));
+      add(film.end());
+      expect(found).toHaveLength(4);
+      found.forEach((c, i) => {
+        const before = c.takeoff - c.frames[0].t;
+        expect(before).toBeGreaterThan(400); expect(before).toBeLessThan(1800);
+        all++; if (Math.abs(c.rep.distanceCm! - truthOf(a, a.jumps[i]).distanceCm) <= c.distanceErrorCm!) near++;
+      });
+    }
+    expect(near).toBeGreaterThanOrEqual(all - 1);
+  }, 60_000);
 });
