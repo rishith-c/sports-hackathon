@@ -144,17 +144,43 @@ function footPoints(seen: number[][] | undefined, side: Side | null): { ids: num
 }
 
 /**
+ * A jump away from the camera lands higher in the picture. Once those feet are
+ * still, FloorTracker adopts the new floor and zeroes their apparent height in
+ * one frame. Fit contact on a single floor so this reset cannot extend flight.
+ * Require a stationary foot in both the picture and the height trace. A real
+ * descending foot, a cut in the film or a missing picture is not a floor reset.
+ */
+function floorOffsets(frames: PoseFrame[]): number[] {
+  let offset = 0;
+  const feet = [J.leftHeel, J.rightHeel, J.leftFoot, J.rightFoot];
+  const bottom = (f: PoseFrame) => Math.max(...feet.map(j => f.picture![j * 3 + 1]));
+  return frames.map((f, i) => {
+    const prev = frames[i - 1];
+    if (!prev?.picture || !f.picture || f.footHeight !== 0 || !(prev.footHeight >= 0.06) || f.t - prev.t > 100) return offset;
+    if (!(Math.abs(bottom(f) - bottom(prev)) <= 0.015)) return offset;
+    let j = i - 1;
+    while (j > 0 && prev.t - frames[j].t < 120) {
+      if (frames[j].t - frames[j - 1].t > 100 || Math.abs(frames[j - 1].footHeight - prev.footHeight) > 0.04) return offset;
+      j--;
+    }
+    if (prev.t - frames[j].t >= 120) offset += prev.footHeight;
+    return offset;
+  });
+}
+
+/**
  * Finds take-off and landing from the frames alone. The feet follow free fall while they are up, so all frames of the
  * flight help to place both ends, and the answer is finer than the time between two frames.
  */
 export function findContact(frames: PoseFrame[], seen?: number[][], side: Side | null = sideSeen(seen)): Contact | null {
   if (frames.length < 10) return null;
   const k = new Track(frames, side), ts = k.t, first = ts[0], last = ts[ts.length - 1];
-  const hip = k.path('hip'), grid = every(first, last, 10);
+  const floor = floorOffsets(frames);
+  const hip = k.path('hip').map(([x, y, z], i): V => [x, y + floor[i], z]), grid = every(first, last, 10);
   let peak = first, high = -Infinity;
   for (const t of grid) { const y = smooth(ts, hip, t, 40)[1]; if (y > high) { high = y; peak = t; } }
 
-  const { ids, toes } = footPoints(seen, side), foot = ids.map((i) => frames.map((f) => f.joints[i * 3 + 1])), lift = toes ? 0 : TOES_LIFT;
+  const { ids, toes } = footPoints(seen, side), foot = ids.map((i) => frames.map((f, n) => f.joints[i * 3 + 1] + floor[n])), lift = toes ? 0 : TOES_LIFT;
   /** How high each point sits while it stands on the floor. The floor after a long jump is another part of the picture. */
   const rest = (from: number, to: number) => {
     const i = ts.map((_, n) => n).filter((n) => ts[n] >= from && ts[n] <= to);
