@@ -9,10 +9,10 @@ const done = (...ids: string[]): Progress => ({ ...newProgress(), lessons: Objec
 const row = (p: Progress, id: string, all = lessons) => sportsView({ progress: p, lessons: all }).find((r) => r.id === id)!;
 
 describe('the list of sports', () => {
-  it('has the seven sports in order, each with what it trains, and the three with a ball only when they can be opened', () => {
+  it('has the active sports in order, each with what it trains, and the three with a ball only when they can be opened', () => {
     const all = sportsView({ progress: newProgress(), lessons }), more = sportsView({ progress: newProgress(), lessons }, { ball: true, study: true, any: true });
-    expect(all.map((r) => r.name)).toEqual(['Jump', 'Push-ups', 'Squats', 'Pickleball', 'Boxing', 'Follow the coach', 'Form studio']);
-    expect(more.map((r) => r.name).slice(7, 10)).toEqual(['Shooting', 'Dribbling', 'Throwing']);
+    expect(all.map((r) => r.name)).toEqual(['Jump', 'Push-ups', 'Squats', 'Boxing', 'Follow the coach', 'Form studio']);
+    expect(more.filter(r => ['shot', 'pound', 'throw'].includes(r.id)).map(r => r.name)).toEqual(['Shooting', 'Dribbling', 'Throwing']);
     for (const r of more) { expect(r.trains).toMatch(/^[A-Z].+[a-zA-Z]$/); expect(r.trains.length).toBeLessThan(52); }
   });
 
@@ -24,10 +24,12 @@ describe('the list of sports', () => {
   });
 
   it('counts only the lessons of that sport, once each and without the optional one', () => {
-    const ids = (unit: string) => SPORTS.find((u) => u.id === unit)!.lessons.map((l) => l.id), soft = ids('pickleball'), boxing = ids('boxing');
-    expect(row(newProgress(), 'pickleball').count).toBe(`0 of ${soft.length} lessons`);
-    expect(row(done(soft[0]), 'pickleball')).toMatchObject({ count: `1 of ${soft.length} lessons` });
-    expect(row(done(soft[0]), 'boxing').count).toBe(`0 of ${boxing.length} lessons`);
+    const boxing = SPORTS.find(u => u.id === 'boxing')!.lessons.map(l => l.id);
+    expect(SPORTS.some(u => u.id === 'pickleball' || u.lessons.some(l => l.spec.exercise === 'dink'))).toBe(false);
+    const legacy = done('pickleball-soft');
+    expect(sportsView({ progress: legacy, lessons }, { ball: true, study: true, any: true }).map(r => r.id)).not.toContain('pickleball');
+    expect(row(legacy, 'boxing').count).toBe(`0 of ${boxing.length} lessons`);
+    expect(row(done(boxing[0]), 'boxing').count).toBe(`1 of ${boxing.length} lessons`);
     expect(row(done(...boxing), 'boxing').count).toBe(`${boxing.length} of ${boxing.length} lessons`);
     const squats = LESSONS.filter((l) => l.spec.exercise === 'squat' && !l.optional).length;
     expect(row(newProgress(), 'squats', [...lessons, ...LESSONS]).count).toBe(`0 of ${squats} lessons`);

@@ -191,7 +191,7 @@ const walks: Record<string, Walk> = {
     }
   } },
   exercises: { async run(t) {
-    const { p } = t; for (const n of ['Pickleball', 'Boxing', 'Push-ups', 'Squats', 'Pull-ups', 'Planks', 'Curl-ups']) {
+    const { p } = t; for (const n of ['Boxing', 'Push-ups', 'Squats', 'Pull-ups', 'Planks', 'Curl-ups']) {
       await p.locator('.home-goal input').fill(n); await p.keyboard.press('Enter'); await p.waitForTimeout(700); if (await p.locator('.home.busy').count()) { await p.locator('.home-start').click(); await p.waitForTimeout(500); t.ok(`${n}: Start waits while the path is written`, (await phase(p)) === 'home', await phase(p)); } await t.until(`${n}: the path is there`, () => !document.querySelector('.home.busy'), 30000); await p.waitForTimeout(500); if ((await phase(p)) === 'home') await t.press(/^start/i);
       await t.see(`${n} lesson`, true); await toGame(t); const ok = await t.until(`${n}: a rep is counted`, () => (window as any).somatic.play.session.state.reps?.length > 0 || (window as any).somatic.play.session.state.heldMs > 1500, 20000); await p.waitForTimeout(400); await t.see(`${n} game`, true); t.ok(`${n} counts`, ok);
       await p.keyboard.press('h'); await p.waitForTimeout(600);

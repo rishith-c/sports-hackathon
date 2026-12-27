@@ -5,7 +5,7 @@ import './tokens.css';
 import './sports.css';
 
 /** The page where a player picks a sport: large words at the left, and in the world the athlete doing it, with one line and Start under him. */
-export type SportId = 'jump' | 'pushups' | 'squats' | 'pickleball' | 'boxing' | 'coach' | 'form';
+export type SportId = 'jump' | 'pushups' | 'squats' | 'boxing' | 'coach' | 'form';
 /** Taught by the form coach: app.html?skill= takes these words. */
 export type BallSkill = 'shot' | 'pound' | 'throw';
 export interface SportsState { progress: Progress; /** Every lesson there is, of all sports together. */ lessons: Lesson[] }
@@ -33,7 +33,6 @@ const LIST: Sport[] = [
   { id: 'jump', name: 'Jump', trains: 'Distance, height and a soft landing', exercises: ['broadjump', 'highjump'] },
   { id: 'pushups', name: 'Push-ups', trains: 'Depth, a straight body and tempo', exercises: ['pushup'] },
   { id: 'squats', name: 'Squats', trains: 'Depth and tempo, and a still head with AirPods in', exercises: ['squat'] },
-  { id: 'pickleball', name: 'Pickleball', trains: 'Soft hands on a steady beat, by camera or AirPod', exercises: ['dink'] },
   { id: 'boxing', name: 'Boxing', trains: 'Reach, guard and hand speed', exercises: ['punch'] },
   { id: 'shot', name: 'Shooting', trains: 'Your jump shot, angle by angle', needs: 'ball' },
   { id: 'pound', name: 'Dribbling', trains: 'Handles, from the pound dribble on', needs: 'ball' },

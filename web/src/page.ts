@@ -238,8 +238,8 @@ type Way = Unit & Partial<Pick<GoalPath, 'why' | 'note' | 'exercise'>>;
 let path: Way | null = first?.begun ?? course.path, planning: AbortController | null = null;
 function usePath(p: Way | null) { path = p; play.open(play.session.state.progress, p?.lessons ?? ALL); }
 
-/** Pickleball and boxing are ready-made: nobody has to write a path for them. */
-const sportOf = (goal: string) => SPORTS.find((u) => u.id === (/pickle|\bdink/i.test(goal) ? 'pickleball' : /\b(box|punch|jab)/i.test(goal) ? 'boxing' : ''));
+/** Boxing has a ready-made path. */
+const sportOf = (goal: string) => SPORTS.find((u) => u.id === (/\b(box|punch|jab)/i.test(goal) ? 'boxing' : ''));
 
 async function onGoal(goal: string) {
   const door = formDoor(goal);
@@ -338,7 +338,7 @@ function train(way: Way | null, has: Exercise[] = []) {
   const { currentLesson: now } = play.session, l = now && (!has.length || has.includes(now.spec.exercise)) ? now : way?.lessons[0];
   if (l) choose(l.id); else draw();
 }
-const LOOKS: Record<SportId, Exercise> = { jump: 'broadjump', pushups: 'pushup', squats: 'squat', pickleball: 'dink', boxing: 'punch', coach: 'squat', form: 'highjump' };
+const LOOKS: Record<SportId, Exercise> = { jump: 'broadjump', pushups: 'pushup', squats: 'squat', boxing: 'punch', coach: 'squat', form: 'highjump' };
 let looks: Exercise | BallSkill | null = 'broadjump', sports: ReturnType<typeof sportsScreen> | null = null, progressPage: ReturnType<typeof progressScreen> | null = null, starting: ReturnType<typeof startScreen> | null = null, study: ReturnType<typeof studyScreen> | null = null, anyPage: ReturnType<typeof anyScreen> | null = null;
 const ballPreviews = new Map<BallSkill, View>();
 /** The court knows most movements itself. Boxing and the ball sports bring their own. Null: he stands. */
@@ -514,7 +514,7 @@ const places: Record<Place, Shown> = {
   lesson: {
     // Built again once when Astra answers that she is there: only then the page can ask about the pictures.
     once: () => { const s = play.session.state; return s.phase === 'lesson' && (astra.ready ? s.lesson : s.lesson.id); }, inset: () => ({ top: 92, bottom: overWords(250) }),
-    // The court can show jumps, squats, push-ups and pickleball.
+    // The court can show jumps, squats and push-ups.
     view: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson.spec.exercise === 'punch' ? boxing : s.phase === 'lesson' && s.move && s.move !== MOVES.squat && s.move !== MOVES.pushup ? company : null; },
     // The tracker loads while the player reads, so the game does not wait for it.
     draw() { const s = play.session.state; beginTracking(); if (court && at === 'lesson') stage.show(places.lesson.view!()); if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back(), height: practice ? MADE_UP_HEIGHT : Number(tall()) || null, onHeight: setHeight, onQuestion: () => { if (court) stage.show(floor); },

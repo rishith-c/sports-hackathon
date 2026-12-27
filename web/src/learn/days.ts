@@ -80,8 +80,6 @@ const SAY: Partial<Record<SkillId, Words>> & Record<string, Words> = {
   pushSmooth: { it: 'the smooth way up', goal: 'push-ups without a jerk', can: 'Comes up without a jerk' },
   pushFast: { it: 'the fast way up', goal: 'push-ups, fast on the way up', can: 'Pushes up fast' },
   pushHigh: { it: 'the small bend', goal: 'small, easy push-ups', can: 'Does small, easy push-ups' },
-  'pickleball-soft': { it: 'the soft hand', goal: 'soft shots', can: 'Plays a soft shot' },
-  'pickleball-same': { it: 'the same swing', goal: 'shots, all alike', can: 'Repeats the same shot' },
   'boxing-jab': { it: 'the straight jab', goal: 'jabs with a long arm', can: 'Reaches all the way out' },
   'boxing-guard': { it: 'the way back to guard', goal: 'punches with the hand home in time', can: 'Brings the hand home' },
   'boxing-fast': { it: 'the speed', goal: 'punches, less than a second apart', can: 'Punches without a pause' },

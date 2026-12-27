@@ -152,8 +152,8 @@ describe('hits', () => {
     expect(reps.map((r) => r.seenBy)).toEqual(['camera']);
   });
 
-  it('has two units whose games the contract accepts', () => {
-    expect(SPORTS.map((u) => u.title)).toEqual(['Pickleball', 'Boxing']);
+  it('keeps the boxing unit and validates every active game', () => {
+    expect(SPORTS.map((u) => u.title)).toEqual(['Boxing']);
     for (const l of SPORTS.flatMap((u) => u.lessons)) {
       expect(GameSpec.safeParse(l.spec).success, l.id).toBe(true);
       expect(l.spec.rules.reduce((a, r) => a + r.points, 0)).toBe(100);

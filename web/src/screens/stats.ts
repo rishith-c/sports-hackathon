@@ -126,7 +126,7 @@ export function repKey(state: GameState): string | null {
 
 export function movement(exercise: Exercise) {
   const names: Record<string, string> = {
-    pushup: 'Push-ups', squat: 'Squats', broadjump: 'Broad jumps', highjump: 'High jumps', dink: 'Soft hits', punch: 'Punches',
+    pushup: 'Push-ups', squat: 'Squats', broadjump: 'Broad jumps', highjump: 'High jumps', dink: 'Swings', punch: 'Punches',
   };
   return names[exercise] ?? 'Reps';
 }

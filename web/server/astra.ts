@@ -70,13 +70,13 @@ const KNOW: Record<Exercise, Know> = {
     'arms going all the way straight at the top',
     'hands under the shoulders and elbows not flared out wide',
     'head in line with the back'] },
-  dink: { name: 'a dink: a soft pickleball shot that just clears the net, with or without a ball', moments: { start: 'the swing starts', bottom: 'fastest part of the swing', end: 'the swing ends' },
+  dink: { name: 'a short arm swing', moments: { start: 'the swing starts', bottom: 'fastest part of the swing', end: 'the swing ends' },
     unclear: ['nobody swings an arm forward', 'the hitting arm is outside the picture or hidden'], helps: [
     'a short push from the shoulder, not a big swing and not a flick of the wrist',
-    'meeting the ball in front of the body',
-    'knees bent and body low and quiet, not standing up during the shot',
-    'the paddle starting and finishing in front, and coming back to the middle',
-    'the paddle face a little open and steady'] },
+    'keeping the swing in front of the body',
+    'a steady stance',
+    'returning the hand to the middle',
+    'a steady wrist'] },
   punch: { name: 'a straight punch into the air, no opponent', moments: { start: 'the hand leaves', bottom: 'about the furthest reach', end: 'about when the hand should be back' },
     unclear: ['nobody punches', 'the punching arm is outside the picture or hidden'], helps: [
     'the hand going out in a straight line until the arm is long',
@@ -126,7 +126,7 @@ export function shotsFor({ exercise, kind, times }: Job, lengthMs: number): { me
 }
 
 /** The same for every question, so Codex can have it ready before the film is here. */
-const INSTRUCTIONS = `You coach movement: jumps, push-ups, squats, pickleball and boxing. A friend has sent you a film of one try, cut into still pictures, in order, on a few sheets. Follow the body from picture to picture like a film, then answer in the given JSON form. Use no tools.
+const INSTRUCTIONS = `You coach movement: jumps, push-ups, squats and boxing. A friend has sent you a film of one try, cut into still pictures, in order, on a few sheets. Follow the body from picture to picture like a film, then answer in the given JSON form. Use no tools.
 
 First decide "clear". It is false when the question says so, or when it is too dark or too blurred to see what the arms and legs do.
 When it is false: "why" says in one sentence what is wrong with the film, "fix" says in one sentence how to film the next one, "better" is "first", and "good", "drill", "cue", "say" and "moments" are empty. Do not coach.
