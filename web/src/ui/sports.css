@@ -9,8 +9,9 @@
 /* The same sides as sportsRoom() in sports.ts, so the line stands under the athlete. */
 .sports-foot { position: absolute; left: 320px; right: clamp(24px, 100vw - 1120px, 320px); bottom: 44px; text-align: center; }
 .sports-trains { font-size: 18px; line-height: 1.4; color: var(--soft); text-wrap: balance; }
-/* The button is in the middle, the count beside it. */
+/* Start is in the middle, the count at its right and, for boxing, the match at its left. */
 .sports-do { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 18px; margin-top: 18px; }
 .so .sports-start { grid-column: 2; height: 48px; min-width: 132px; padding: 0 28px; border-radius: 24px; background: var(--text); color: var(--on-text); font-size: 17px; font-weight: 550; transition: transform .35s var(--spring), opacity .15s; }
 .so .sports-start:hover { opacity: .86; } .so .sports-start:active { transform: scale(.965); transition-duration: .09s; }
-.sports-count { justify-self: start; font-size: 16px; color: var(--soft); white-space: nowrap; }
+.sports-fight { justify-self: end; white-space: nowrap; }
+.sports-count { grid-column: 3; justify-self: start; font-size: 16px; color: var(--soft); white-space: nowrap; }
