@@ -24,6 +24,8 @@ const HOLD_ON_MS = 1500, PATIENCE_MS = 500;
 const READ_MS = 2500;
 /** A set that waits this long for a body it can use is stuck, and the player gets a way on. */
 const WAIT_MS = 3000;
+/** Too near for this long, and the player is asked to step back. */
+const CLOSE_MS = 400;
 /** Without a new picture or a new body for this long, it is not there. */
 const FRESH_MS = 1000;
 /** A sample that does not come to its end by itself is ended. */
@@ -132,6 +134,15 @@ export class Play {
   }
 
   private get unseen(): Unseen { return this.now - this.bodyAt < FRESH_MS ? 'feet' : this.now - this.pictureAt < FRESH_MS ? 'nobody' : 'camera'; }
+
+  /**
+   * The player has to step back: a body is there, but not all of it, for longer than a short slip of the tracker. From then on the last
+   * number and its line leave the picture. During the replay he walks back to the start, and nothing is asked.
+   */
+  get back(): boolean {
+    const s = this.session.state;
+    return 'game' in s && isActive(s) && !this.replay && !this.player && !this.byHand(s.lesson.spec) && this.unseen === 'feet' && this.now - this.seenAt > CLOSE_MS;
+  }
 
   /** The game runs on the AirPod in the hand alone, so nothing has to be said about the camera. */
   get handOnly(): boolean { const s = this.session.state; return 'game' in s && this.byHand(s.lesson.spec) && this.now - this.seenAt > FRESH_MS; }
