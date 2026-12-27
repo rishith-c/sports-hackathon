@@ -22,11 +22,12 @@ import { feel } from './feel';
 import { level, speak } from './feel/speak';
 import { FilmKeeper, type JumpFilm } from './film';
 import { FAKE_JUMPS } from './fixtures';
-import { plan, savedPath, type GoalPath } from './goal';
+import { plan, savedPath } from './goal';
 import { advice, sureCue } from './advice';
 import { Auto, type AutoState } from './auto';
 import { AirLink, type Spot } from './head';
-import { newProgress, UNITS, type Unit } from './learn';
+import { newProgress, type Progress, UNITS, type Unit } from './learn';
+import { type DayPlan, dayPlan, type DaysPath, samplePlayer, startDays, type Step, tickWarmUp, type Today } from './learn/days';
 import { loadProgress, saveProgress } from './learn/storage';
 import { step } from './levels';
 import { type Exercise, type GameSpec, isHit, isJump, type JumpClip, type Rule } from './contract';
@@ -49,6 +50,9 @@ import { cameraPick } from './ui/camera-pick';
 import { gameScreen, numberLands } from './ui/game';
 import { formDoor, openForm } from './form/door';
 import { homeScreen } from './ui/home';
+import { dayDone } from './ui/daydone';
+import { planScreen } from './ui/plan';
+import { PlanWorld } from './ui/plan-world';
 import { Lens, type Part } from './ui/lens';
 import { lessonScreen } from './ui/lesson';
 import { lockerScreen } from './ui/locker';
@@ -147,7 +151,7 @@ function boxer(): View {
 /** The floor alone, for a page that covers the middle. */
 const floor: View = { frame(dt, c) { const shot = company.frame(dt, c); c.hero.group.visible = false; return shot; } };
 const company = athlete(2.5), player = athlete(2.45), boxing = boxer();
-const trail = new Trail({ pick: (id) => choose(id) });
+const trail = new Trail({ pick: (id) => choose(id) }), world = new PlanWorld({ over: (n) => planPage?.over(n), pick: (n) => planPage?.over(n) });
 let locker = new Locker();
 $('stage').style.opacity = '0'; // the page's own paper (or the dark) until the world is ready
 void stage.load().then(async () => {
@@ -156,7 +160,7 @@ void stage.load().then(async () => {
   await Marks.warm();
   const made = (['broadjump', 'highjump'] as const).map((kind) => new Marks(madeUpJump(kind, FAKE_JUMPS[0])));
   made[0].fix = { metric: 'lowAngle', is: 118, want: 92 };
-  await stage.warm([player, locker, ...made, trail]);
+  await stage.warm([player, locker, ...made, trail, world]);
   court = true;
   waiting.forEach((m) => stage.take(m));
   if (at) stage.show(places[at].view?.() ?? null);
@@ -199,7 +203,9 @@ const FIRST = 'somatic.first';
 /** What the first visit hands to practice: the course, the path or sport to begin with, and whether its first lesson was opened already. */
 interface First { course: Course; begun: Way | null; opened?: boolean }
 const first = practice ? safe('first path', () => JSON.parse(sessionStorage.getItem(FIRST) ?? 'null') as First | null) : null;
-let course: Course = first?.course ?? (practice ? newCourse() : loadCourse());
+/** Without a first visit the made-up player is in the middle of a plan. Its page says that he is made up. */
+const someone = practice && !first ? safe('made-up plan', () => samplePlayer(new Date())) : null;
+let course: Course = first?.course ?? (someone ? { ...newCourse(), path: someone.path, marks: someone.marks } : practice ? newCourse() : loadCourse());
 function keep(next: typeof course) { course = next; if (!practice) saveCourse(course); }
 const jumped = (kind: Exercise) => (kind === 'broadjump' || kind === 'highjump' ? climb(course, kind) : null);
 const best = (kind: Exercise) => jumped(kind)?.best;
@@ -229,9 +235,32 @@ const play: Play = new Play({
 const [far, high] = [savedPath('jump further', '', 'start-far'), savedPath('jump higher', '', 'start-high')].map((p) => [p.lessons[0], p.lessons.at(-1)!]);
 const HOME: Unit[] = [{ id: 'start-jumps', title: 'Jump further and higher', lessons: far.flatMap((l, i) => [l, high[i]]) }, ...SPORTS, ...UNITS], ALL = HOME.flatMap((u) => u.lessons);
 /** What the home page shows: the player's own path, or one of the sports. Null is every lesson there is. */
-type Way = Unit & Partial<Pick<GoalPath, 'why' | 'note' | 'exercise'>>;
+type Way = DaysPath;
 let path: Way | null = first?.begun ?? course.path, planning: AbortController | null = null;
-function usePath(p: Way | null) { path = p; play.open(play.session.state.progress, p?.lessons ?? ALL); }
+/** The 14 days begin with a path that was written for this player, or go on. */
+function usePath(p: Way | null, progress = play.session.state.progress) {
+  path = p;
+  keepDays(p?.goal ? startDays(progress, p, new Date()) : progress);
+}
+function keepDays(p: Progress) { if (!practice && path?.goal) saveProgress(p); play.open(p, path?.lessons ?? ALL); }
+/** The plan day by day. The ready-made sports have none. */
+const days = () => (path?.goal ? safe('plan', () => dayPlan(path!, play.session.state.progress, new Date(), course.marks)) : null);
+/** What comes now on the plan: the first lesson of today that is not done. */
+function upNext() {
+  const step = days()?.today.day?.steps.find((s) => !s.done && s.lesson), lesson = step && path!.lessons.find((l) => l.id === step.lesson);
+  return lesson ? { lesson, because: step.because } : null;
+}
+/** The black button of a day. Nobody can measure a warm-up, so the player says when it is done. */
+function take(step: Step) {
+  over = null;
+  const plan = days();
+  if (step.lesson) choose(step.lesson); else if (plan) keepDays(tickWarmUp(play.session.state.progress, plan, new Date()));
+  draw();
+}
+/** A path that was just written opens with its days. A sport opens its next lesson. */
+function arrive(way: Way | null) { if (!way?.goal) return train(way); usePath(way); go('plan'); }
+/** The learn page is the player's own plan, whatever sport was last. */
+function learn() { visit(null); if (course.path && path !== course.path && play.session.state.phase === 'home') usePath(course.path); }
 
 /** Pickleball and boxing are ready-made: nobody has to write a path for them. */
 const sportOf = (goal: string) => SPORTS.find((u) => u.id === (/pickle|\bdink/i.test(goal) ? 'pickleball' : /\b(box|punch|jab)/i.test(goal) ? 'boxing' : ''));
@@ -256,7 +285,7 @@ async function onGoal(goal: string) {
   if (planning !== mine) return;
   planning = null;
   keep({ ...course, path: answer });
-  usePath(answer);
+  arrive(answer);
 }
 
 const panel = controls({
@@ -272,12 +301,21 @@ const panel = controls({
 
 function choose(id: string) { planning?.abort(); planning = null; play.session.choose(id); }
 function begin() { follow(); play.session.start(); }
-/** The next lesson, at once: he is standing there already. */
-function ahead() { play.next(); if (play.session.state.phase === 'lesson') begin(); }
+/** The next lesson, at once: he is standing there already. Only the last of these pages is drawn. */
+function ahead() {
+  const next = upNext();
+  still = true;
+  if (next) { play.session.back(); choose(next.lesson.id); } else play.next();
+  if (play.session.state.phase === 'lesson') begin();
+  still = false;
+  draw();
+}
+let still = false;
 /** The coach and the small film follow the movement that comes now. */
 function follow() {
   const s = play.session.state;
   advised = null;
+  before = days()?.today ?? null;
   if (lens) { lens.fix = null; lens.clear(); }
   if ('lesson' in s) coach.begin({ exercise: s.lesson.spec.exercise, rules: s.lesson.spec.rules, move: s.move ?? undefined, repsPerSet: s.lesson.spec.repsPerSet, best: best(s.lesson.spec.exercise) });
 }
@@ -289,7 +327,7 @@ const air = new AirLink(params.has('airpod') || ['localhost', '127.0.0.1'].inclu
 let last: { spec: GameSpec; facts: ReturnType<typeof nowOf> } | null = null, told: SessionState | null = null;
 
 /** Where the player is. The session knows most of it. The other pages lie over the home page. */
-type Over = 'start' | 'sports' | 'study' | 'any' | 'progress' | 'pods' | 'locker' | 'talk';
+type Over = 'start' | 'plan' | 'done' | 'sports' | 'study' | 'any' | 'progress' | 'pods' | 'locker' | 'talk';
 type Place = 'home' | Over | 'lesson' | 'framing' | 'play' | 'replay' | 'result';
 let over: Over | null = null, at: Place | null = null, built: unknown = null;
 function where(): Place {
@@ -309,9 +347,9 @@ function visit(to: typeof over) {
   if (play.session.state.phase === 'home') draw(); else play.session.back();
 }
 /** From left to right in the top bar, and then deeper into a game. */
-const ORDER: Place[] = ['start', 'home', 'talk', 'sports', 'study', 'any', 'progress', 'locker', 'pods', 'lesson', 'framing', 'play', 'replay', 'result'];
-const TAB: Partial<Record<Place, Page>> = { home: 'learn', talk: 'learn', lesson: 'learn', result: 'learn', sports: 'sports', study: 'sports', any: 'sports', progress: 'progress', locker: 'athlete', pods: 'pods' };
-const bar = topBar(document.body, { go: (to) => visit(to === 'learn' ? null : to === 'athlete' ? 'locker' : to) });
+const ORDER: Place[] = ['start', 'home', 'plan', 'done', 'talk', 'sports', 'study', 'any', 'progress', 'locker', 'pods', 'lesson', 'framing', 'play', 'replay', 'result'];
+const TAB: Partial<Record<Place, Page>> = { home: 'learn', plan: 'learn', done: 'learn', talk: 'learn', lesson: 'learn', result: 'learn', sports: 'sports', study: 'sports', any: 'sports', progress: 'progress', locker: 'athlete', pods: 'pods' };
+const bar = topBar(document.body, { go: (to) => (to === 'learn' ? learn() : visit(to === 'athlete' ? 'locker' : to)) });
 
 /** Where the player wears the AirPod. */
 const SPOT = 'somatic-air-spot', WORN: Record<Spot, string> = { ears: 'in your ears', wrist: 'on your wrist', waist: 'at your waist', foot: 'on your foot', pocket: 'in your pocket' };
@@ -322,7 +360,7 @@ if (!(spot in WORN)) spot = 'foot';
 function train(way: Way | null, has: Exercise[] = []) {
   usePath(way);
   over = null;
-  const { currentLesson: now } = play.session, l = now && (!has.length || has.includes(now.spec.exercise)) ? now : way?.lessons[0];
+  const { currentLesson: now } = play.session, l = upNext()?.lesson ?? (now && (!has.length || has.includes(now.spec.exercise)) ? now : way?.lessons[0]);
   if (l) choose(l.id); else draw();
 }
 const LOOKS: Record<SportId, Exercise> = { jump: 'broadjump', pushups: 'pushup', squats: 'squat', pickleball: 'dink', boxing: 'punch', coach: 'squat', form: 'highjump' };
@@ -379,7 +417,17 @@ function started(a: Answers) {
     const own = a.camera === 'mac' && camera.state.cameras.find((c) => !/iphone|continuity/i.test(c.label));
     if (own && camera.state.current?.id !== own.id) void camera.choose(own.id);
   });
-  train(begun);
+  arrive(begun);
+}
+
+/** Today's plan when the last game began. When that game finished the day, he jumps on to tomorrow before home comes. */
+let before: Today | null = null, ended: { plan: DayPlan; from: number } | null = null, planPage: ReturnType<typeof planScreen> | null = null, ending: ReturnType<typeof dayDone> | null = null;
+function dayEnds() {
+  const plan = before && days(), was = before;
+  before = null;
+  if (!plan || !was || was.finished || !plan.today.finished || plan.today.day?.n !== was.day?.n) return;
+  ended = { plan, from: was.streak };
+  over = 'done';
 }
 
 
@@ -402,13 +450,33 @@ const game: Shown = {
 const overWords = (usual: number) => { const top = host.querySelector('.sp-foot')?.getBoundingClientRect().top; return top ? innerHeight - top + 16 : usual; };
 const places: Record<Place, Shown> = {
   home: {
-    view: () => trail,
+    view: () => (days() ? world : trail),
     draw() {
-      const s = play.session.state;
+      const s = play.session.state, plan = days();
+      if (court && at === 'home') stage.show(places.home.view!());
       homeScreen(host, {
-        units: path ? [path] : HOME, progress: s.progress, now: new Date(), busy: !!planning || (s.phase === 'home' && s.busy), error: s.message ?? (path && [path.why, path.note].filter(Boolean).join(' ')),
+        units: path ? [path] : HOME, progress: s.progress, now: new Date(), busy: !!planning || (s.phase === 'home' && s.busy), error: s.message ?? (plan ? path!.note : path && [path.why, path.note].filter(Boolean).join(' ')),
         trail: court ? trail : null, onGoal: (g) => void onGoal(g), onLesson: choose, onTalk: () => go('talk'), climb: jumped(path?.exercise ?? 'broadjump'),
+        plan, world: court ? world : null, onStep: take, onPlan: () => go('plan'),
       });
+    },
+  },
+  plan: {
+    view: () => world, leave() { planPage?.leave(); planPage = null; },
+    draw() {
+      const plan = days(), on = { world: court ? world : null, onBack: () => go(null), onStart: (step: Step) => (step.lesson ? take(step) : go(null)) };
+      if (!plan) throw new Error('There is no plan to show');
+      planPage ??= planScreen(host, plan, on);
+      planPage.draw(plan, on);
+    },
+  },
+  done: {
+    once: () => true, view: () => world, leave() { ending?.leave(); ending = null; },
+    draw() {
+      const { plan, from } = ended!;
+      // He can only jump while the runway is there.
+      if (court) stage.show(world);
+      ending = dayDone(host, { plan, day: plan.today.day!.n, streak: { from, to: plan.today.streak }, world: court ? world : null, onDone: () => go(null) });
     },
   },
   start: {
@@ -494,12 +562,13 @@ const places: Record<Place, Shown> = {
       const s = play.session.state, { session } = play;
       if (play.loop && (play.loop.step === 'weakest' || play.loop.step === 'result')) return loopScreen(host, play.loop, { onGo() { play.go(); follow(); }, onStop: () => session.back(), onNext: ahead });
       if (s.phase !== 'result') return;
-      const next = s.source === 'lesson' ? session.currentLesson : null;
+      // On a plan the days say what comes next. After the last lesson of today that is home.
+      const lesson = s.source === 'lesson', plan = lesson && !!days(), next = lesson ? session.currentLesson : null, up = plan ? upNext() : null;
       resultScreen(host, s.lesson.spec, s.game, s.reps, {
-        saved: s.saved, earned: s.earned, path: s.source === 'lesson' ? { lessons: path?.lessons ?? ALL, progress: s.progress, id: s.lesson.id } : undefined, onAgain: begin, onNew: () => session.back(),
-        nothing: s.nothing, madeUp: s.madeUp, astra: auto.state, onNext: ahead,
+        saved: s.saved, earned: s.earned, path: lesson && !plan ? { lessons: path?.lessons ?? ALL, progress: s.progress, id: s.lesson.id } : undefined, onAgain: begin, onNew: () => session.back(),
+        nothing: s.nothing, madeUp: s.madeUp, astra: auto.state, next: up, onNext: plan && !up ? undefined : ahead,
         // Home, where the athlete jumps to the next plate.
-        onContinue: next && next.id !== s.lesson.id ? () => session.back() : undefined,
+        onContinue: plan || (next && next.id !== s.lesson.id) ? () => session.back() : undefined,
       });
     },
   },
@@ -513,11 +582,13 @@ let deep = false;
 addEventListener('popstate', () => { if (deep) { deep = false; if (at !== 'home') visit(null); } });
 
 function draw() {
+  if (still) return;
   const s = play.session.state;
   safe('Astra', () => { auto.phase(s, madeUp()); advise(); });
   camera.hold = isActive(s) && at !== 'framing';
   if ('game' in s && s !== told) { told = s; last = { spec: s.lesson.spec, facts: nowOf(s, play.missed) }; }
   if (!only) {
+    if (s.phase === 'home' && !over) dayEnds();
     const to = where(), place = places[to], key = place.once?.(), moved = to !== at;
     if (moved && at) safe(`${at} leaving`, () => places[at!].leave?.());
     if (moved || !place.once || key !== built) {
@@ -599,12 +670,13 @@ function body(f: PoseFrame, figure = f) {
   bodies++;
   upright.see(figure);
   if (playing() && !sample()) coach.frame(f, seenAt);
-  if (at === 'any') anyPage?.frame(figure);
+  if (at === 'any') { anyPage?.frame(figure); if (!practice) auto.keeper.body(f); }
   play.body(f, undefined, figure);
 }
 const camera = new Camera(video, (t) => {
   film.saw(t);
   auto.saw(video, t);
+  if (at === 'any' && !practice) auto.keeper.saw(video, t);
   // The film study reads its own film: two at once are slow.
   if (at !== 'study') read?.(video, t);
 }, (c) => {
@@ -617,14 +689,14 @@ const camera = new Camera(video, (t) => {
 addEventListener('keydown', (e) => {
   if (only || e.metaKey || e.ctrlKey || e.altKey || e.repeat || (e.target as Element).closest?.('input, select, textarea')) return;
   const key = e.key.toLowerCase();
-  if (key === 'h') visit(null);
+  if (key === 'h') learn();
   else if (key === 'r') { whole = true; play.again(); whole = false; }
   else if (key === 'f') void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
 });
 
-// Also out of the boxes that keep their keys to themselves. The sports page and the first visit have their own Esc.
+// Also out of the boxes that keep their keys to themselves. Some pages have their own Esc.
 addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || only || at === 'sports' || at === 'any' || at === 'start' || document.querySelector('.cp-panel:not([hidden]), .locker.ready')) return;
+  if (e.key !== 'Escape' || only || ['sports', 'any', 'start', 'plan', 'done'].includes(at ?? '') || document.querySelector('.cp-panel:not([hidden]), .locker.ready')) return;
   // The film study closes one jump first, and then itself.
   if (at === 'study') setTimeout(() => { if (!e.defaultPrevented && at === 'study') go('sports'); });
   else if (at === 'home') (document.activeElement as HTMLElement | null)?.blur?.();
@@ -640,10 +712,10 @@ const pick = practice || only ? null : safe('camera choice', () => cameraPick(do
 
 // Nothing saved: this is the first visit. ?start shows it again.
 if (params.has('start') || (!practice && !only && !course.path && !course.marks.length && !tall() && !loadProgress().xp)) over = 'start';
-play.open(practice ? newProgress() : loadProgress(), path?.lessons ?? ALL);
+usePath(path, practice ? someone?.progress ?? newProgress() : loadProgress());
 if (first && !first.opened) {
   safe('first path', () => sessionStorage.setItem(FIRST, JSON.stringify({ ...first, opened: true } satisfies First)));
-  train(path);
+  arrive(path);
 }
 feel.prepare();
 press();
