@@ -1,0 +1,44 @@
+import type { PoseFrame } from '../../web/src/types';
+
+/**
+ * How the parts of the iPhone app talk to each other. Only the lead changes this file.
+ * Game types (GameSpec, GameState, Rep, HeadSample) come from web/src/contract.ts and are shared with the web app.
+ */
+
+/** From modules/body-pose, once per tracked camera frame. */
+export interface BodyEvent {
+  /** 33 joints in the same order, units and directions as web/src/types.ts. t is Date.now()-style milliseconds. */
+  frame: PoseFrame;
+  /** 0 to 1. Below 0.3 the app says it cannot see you. */
+  confidence: number;
+  /** Which of the 33 joints Apple's tracker really saw. The rest are worked out from their neighbours. */
+  seen: number[];
+}
+
+/** From modules/airpods-motion. Same JSON as the Mac bridge, so web/src/head.ts reads both. */
+export type AirPodsEvent = { json: string };
+
+/** The 3D page runs in a web view behind the native screens. These are the only messages it takes. */
+export type ToStage =
+  /** What the grains are doing. balls: Apple's sports models, one after another. body: the human. score: grains fall into a number. */
+  | { k: 'scene'; name: 'balls' | 'body' | 'score'; text?: string }
+  /** A real tracked frame. Beats `move` while frames keep coming. */
+  | { k: 'pose'; f: PoseFrame }
+  /** Show this movement with a made-up athlete, when no real person is tracked. */
+  | { k: 'move'; name: 'pushup' | 'squat' | null }
+  /** 0 to 1 from GameState.form. 1 holds together, 0 comes apart. */
+  | { k: 'form'; v: number }
+  /** A rep just ended. good sends one clean ripple through the floor, otherwise a dull one. */
+  | { k: 'rep'; good: boolean }
+  /** Where native screens cover the page, in points, so the athlete is framed in what is left. */
+  | { k: 'inset'; top: number; bottom: number };
+
+export type FromStage = { k: 'ready' } | { k: 'fps'; v: number } | { k: 'error'; text: string };
+
+/** What modules/goal-ai gives back. source says who really wrote the game, and the screen must show it. */
+export interface PlannedGame<Spec> {
+  spec: Spec;
+  source: 'on-device-ai' | 'saved';
+  /** Why the saved game was used, in plain words. */
+  note?: string;
+}

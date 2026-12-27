@@ -4,7 +4,7 @@ Read this whole file before you change anything. "Somatic" is only a working nam
 
 **What we are building.** You type a goal, like "improve my pushups". The AI turns it into a short game with rules the app can really measure. You play it with AirPods in and the laptop camera watching. A 3D body made of particles copies you: it holds together when your form is good and scatters when it slips. At the end you see your score and your measured numbers.
 
-**Where it runs.** A web app on one Mac, opened from `localhost`. Not Expo or React Native: browsers cannot read AirPods motion, so a small Mac app in `bridge/` reads it and sends it to the page. It is in the repo and it compiles, but nobody has tested it with real AirPods yet. An iPhone app would need its own native build and signing, and would slow down the 3D.
+**Where it runs.** Changed at 11:45: the main demo is now an **iPhone app** in `mobile/`, built with Expo and React Native. On the phone, Apple gives us everything directly: AirPods motion (Core Motion), body tracking from the camera (Vision), and an AI on the phone itself (Foundation Models), so it needs no API key and no wifi. The web app in `web/` stays working too, because the event page describes a sports web app and because it is our backup. Both use the same game code.
 
 **What we start from.** Aadi's app in `web/`: camera body tracking, a 3D scene, AirPod timing and tests. Keep it working. The basketball shot stays as its own mode. Push-ups are the main demo, squats come second.
 
@@ -67,6 +67,26 @@ Two agents share this job in one folder: Claude takes the particle body, Codex t
 How it should look: made for a laptop screen seen from two metres away, so big numbers and few words. No small all-capitals labels.
 
 This work runs on Rishith's Mac, so use other ports: `npx vite --port 5174 --strictPort`. Run only one AirPods bridge on the Mac. Both pages can listen to it.
+
+## The iPhone app
+
+Rishith's agents build `mobile/`. Nobody else edits it yet. Your own job above does not change, because the phone runs your code:
+
+- **Aadi:** `reps.ts` runs on the phone. Keep it plain TypeScript: no `document`, `window` or MediaPipe imports in it. Joints the tracker did not see can be off, so do not trust hands and feet. Push a first version as early as you can.
+- **Mario:** `game/engine.ts` runs on the phone, so the same rule applies. The phone writes its own games with Apple's on-device AI, so your server planner is only for the web app: do the engine first. You also have the Apple Developer account. Bring a cable, and be ready to put the app on phones.
+- **Suhas:** the web screens and body stay as planned. Your look is the reference for the phone screens. After your first push at 1:00 you move to polishing the phone screens.
+
+| Part of `mobile/` | What it does |
+|---|---|
+| `modules/airpods-motion/` | AirPods readings, native Swift |
+| `modules/body-pose/` | Front camera and Apple's body tracking, as the same 33 joints as the web app |
+| `modules/goal-ai/` | Goal text to `GameSpec` with Apple's on-device AI, and a saved game when it is not available |
+| `src/screens/` | Goal, get ready, play, result |
+| `src/feel/` | Taps you can feel, recorded sounds, spoken cues in your AirPods |
+| `src/stage/` | The 3D view. It shows the page built from `web/src/cloud/` |
+| `src/link.ts` | The messages between all of these |
+
+We work in rounds: v1 first, then critics look at it, then we fix what they found, and again.
 
 ## Sharing code
 
