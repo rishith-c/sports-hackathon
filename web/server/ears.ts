@@ -1,7 +1,8 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import type { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
-import type { IncomingMessage, Server } from 'node:http';
+import type { IncomingMessage } from 'node:http';
 import { createRequire } from 'node:module';
 import type { Duplex } from 'node:stream';
 import { createInterface } from 'node:readline';
@@ -44,8 +45,9 @@ export function buildEars(): Promise<string> {
   })().catch((e) => { built = undefined; throw e; });
 }
 
-/** Adds the ears to a server. Gives back a function that stops them all. */
-export function listenOn(server: Pick<Server, 'on' | 'off'>, open: () => Promise<string> = buildEars): () => void {
+/** Adds the ears to a web server, for as long as it runs. `open` gives the program to run. */
+export function listenOn(server: EventEmitter | null, open: () => Promise<string> = buildEars): void {
+  if (!server) return;
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
   const programs = new Set<ChildProcess>();
   let pages = 0;
@@ -85,9 +87,7 @@ export function listenOn(server: Pick<Server, 'on' | 'off'>, open: () => Promise
     });
   };
 
-  const stopAll = () => { server.off('upgrade', upgrade); for (const p of programs) p.kill('SIGKILL'); };
   server.on('upgrade', upgrade);
-  server.on('close', stopAll);
-  // A server that is cut off must not leave a program behind. It would also stop by itself, because its stdin closes.
-  return stopAll;
+  // A server that is cut off instead of closed leaves nothing behind either: the program ends when its stdin does.
+  server.on('close', () => { for (const p of programs) p.kill('SIGKILL'); });
 }
