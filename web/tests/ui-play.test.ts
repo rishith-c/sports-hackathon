@@ -90,7 +90,8 @@ describe('the result', () => {
 
   it('shows the best jump, the stars, the XP and nothing to fix when all was good', () => {
     const v = finish([jump(1), jump(2, { distanceCm: 203 }), jump(3)]);
-    expect(v).toMatchObject({ big: { value: '203', unit: 'cm' }, stars: 3, fix: null });
+    expect(v).toMatchObject({ big: { name: `${spec.title}, best of 3`, value: '203', unit: 'cm' }, stars: 3, fix: null });
+    expect(finish([jump(1), jump(2, { distanceCm: null }), jump(3)]).big.name).toBe(`${spec.title}, best of 2`);
     expect(v.facts).toEqual([['+20', 'XP'], ['100%', 'good form'], ['1', 'day streak']]);
   });
 
@@ -132,7 +133,7 @@ describe('the result', () => {
 
   it('shows the score when no lesson paid XP, and form for a movement that is not a jump', () => {
     const state = after([FAKE_REPS[0]], PUSHUP_GAME), v = resultView(PUSHUP_GAME, state, [FAKE_REPS[0]]);
-    expect(v).toMatchObject({ big: { name: 'Good form', value: '100', unit: '%' }, facts: [['100', 'points']] });
+    expect(v).toMatchObject({ big: { name: `${PUSHUP_GAME.title}, good form`, value: '100', unit: '%' }, facts: [['100', 'points']] });
   });
 });
 
