@@ -124,6 +124,14 @@ export function depth(a: Cloud, b: Cloud, skip = 0): number {
       if (d < near) { near = d; at = j; }
     }
     if (at < 0) continue;
+    // Along the open edge of a shoe or a sleeve, the outside and the lining are at the same spot. Then the side that faces this point counts.
+    const edge = (Math.sqrt(near) + 0.001) ** 2;
+    let faces = false;
+    for (let dx = -1; dx < 2; dx++) for (let dy = -1; dy < 2; dy++) for (let dz = -1; dz < 2; dz++) for (const j of grid.get(key(c(x) + dx, c(y) + dy, c(z) + dz)) ?? []) {
+      const u = x - b.at[j], v = y - b.at[j + 1], w = z - b.at[j + 2];
+      if (u * u + v * v + w * w <= edge && u * b.out[j] + v * b.out[j + 1] + w * b.out[j + 2] > 0) faces = true;
+    }
+    if (faces) continue;
     const behind = (b.at[at] - x) * b.out[at] + (b.at[at + 1] - y) * b.out[at + 1] + (b.at[at + 2] - z) * b.out[at + 2];
     // Nearly straight behind the surface. Sideways points belong to an open edge, such as a sleeve.
     if (behind > 0.6 * Math.sqrt(near)) inside.push(behind);

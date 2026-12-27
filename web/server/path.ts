@@ -8,7 +8,7 @@ import { chooseWithCodex, warmCodex } from './goal/codex';
 import { buildPath, careFor, type GoalPath, hintFor, type RawPath } from './goal/path';
 import { movementHint, newId, NOTES, savedPath, tidyGoal, type Why } from './goal/saved';
 
-/** A goal in, a path of lessons out. Astra chooses the lessons, and Apple's on-device model does when Astra cannot. api.ts serves it as POST /api/path. */
+/** POST /api/path runs Astra and a local planner (Apple or Ollama) concurrently. */
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -31,9 +31,9 @@ function build(): Promise<string | null> {
 }
 
 async function start(): Promise<ChildProcess | null> {
-  const program = await build();
-  if (!program) return null;
-  const child = spawn(program, { stdio: ['pipe', 'pipe', 'ignore'] });
+  // SOMATIC_MODEL names a model in Ollama, so a Mac without Apple Intelligence can use that too.
+  const program = process.platform === 'darwin' && !process.env.SOMATIC_MODEL ? await build() : null;
+  const child = program ? spawn(program, { stdio: ['pipe', 'pipe', 'ignore'] }) : spawn(process.execPath, [here('./goal/local.mjs')], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
   child.on('error', () => {});
   child.stdin!.on('error', () => {});
   return child;

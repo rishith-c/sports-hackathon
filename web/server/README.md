@@ -8,6 +8,10 @@
 | `POST /api/path` | A goal | A path of lessons, line by line while it is written |
 | `GET /api/health` | | If Astra is ready, and if not, why |
 
+The local planner runs alongside Astra. On a Mac with Apple Intelligence, Apple's own model writes the path. On any other computer, or with
+`SOMATIC_MODEL=<name>`, a model in [Ollama](https://ollama.com) does (`goal/local.mjs`): install Ollama, then `ollama pull qwen3-vl:4b-instruct` (3.3 GB).
+Without any planner, the page shows a saved path and says so.
+
 From the page, use `ask()` for a jump, `askTry()` with `ofRep()` for everything else, and `astraReady()`, all in `src/coach.ts`, and `src/goal.ts` for paths.
 
 ## What Astra needs
