@@ -72,7 +72,7 @@ interface Recipe { look: THREE.MeshPhysicalMaterialParameters; tile?: 'pits' | '
 
 const RECIPES: Record<Exclude<Part, 'light'>, Recipe> = {
   shell: {
-    look: { color: '#d2c0aa', metalness: 1, roughness: 0.4, envMapIntensity: 1 }, tile: 'pits',
+    look: { color: '#cebfad', metalness: 1, roughness: 0.4, envMapIntensity: 1 }, tile: 'pits',
     surface: `vec4 pit = fLay(.02);
       normal = fTilt(normal, pit.xyz * .035);
       roughnessFactor = clamp(roughnessFactor + (pit.w - .5) * .08, .05, 1.);`,
@@ -86,7 +86,7 @@ const RECIPES: Record<Exclude<Part, 'light'>, Recipe> = {
     tone: `diffuseColor.rgb *= 1. + 1.6 * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 3.);`,
   },
   joint: {
-    look: { color: '#17181b', metalness: 0, roughness: 0.82, envMapIntensity: 0.8 }, tile: 'yarn',
+    look: { color: '#1b1c20', metalness: 0, roughness: 0.82, envMapIntensity: 0.8 }, tile: 'yarn',
     surface: `vec4 knit = fLay(.0135); normal = fTilt(normal, knit.xyz * .85); roughnessFactor = .92 - .22 * knit.w;`,
     tone: `diffuseColor.rgb *= .35 + 1.5 * knit.w + 1.1 * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 3.);`,
   },
@@ -97,11 +97,17 @@ const RECIPES: Record<Exclude<Part, 'light'>, Recipe> = {
     surface: `vec3 mid = fHinge[0]; for (int i = 1; i < ${HINGES.length}; i++) if (distance(vfAt, fHinge[i]) < distance(vfAt, mid)) mid = fHinge[i];
       vec3 arm = vfAt - mid, out1 = normalize(vfOut), face = abs(out1.x) > .7 ? vec3(1., 0., 0.) : vec3(0., 1., 0.);
       vec3 round1 = cross(face, arm); round1 = length(round1) > 1e-5 ? normalize(round1) : vec3(0., 0., 1.);
-      float r = length(arm - face * dot(arm, face)), wave = r * 5200., clear = 1. - smoothstep(.6, 2.6, fwidth(wave));
-      normal = fTilt(normal, normalize(cross(round1, face) + 1e-5) * sin(wave) * .10 * clear * step(.7, abs(dot(out1, face))));
+      float r = length(arm - face * dot(arm, face)), wave = r * 13000., clear = 1. - smoothstep(.6, 2.6, fwidth(wave));
+      normal = fTilt(normal, normalize(cross(round1, face) + 1e-5) * sin(wave) * .06 * clear * step(.7, abs(dot(out1, face))));
       vec3 along = normalize(vfTurn * round1); along = normalize(along - normal * dot(along, normal)); tbn = mat3(along, cross(normal, along), normal);`,
   },
-  glass: { look: { color: '#040507', metalness: 0, roughness: 0.32, ior: 1.5, envMapIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.025 } },
+  glass: {
+    look: { color: '#040507', metalness: 0, roughness: 0.3, ior: 1.5, envMapIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.02 }, tile: 'pits',
+    // Under the clear coat lies a dark layer, seen a little shifted, so the glass has a thickness and no face behind it.
+    tone: `vec3 look1 = normalize(vViewPosition); float facing = saturate(dot(normal, look1));
+      vec3 in1 = normalize(vfTurn[1]); float lift = dot(refract(-look1, normal, .66), in1);
+      diffuseColor.rgb += vec3(.010, .013, .020) * smoothstep(-.1, .75, lift + .35 * facing) * facing;`,
+  },
   accent: {
     look: { color: ORANGE, metalness: 0, roughness: 0.42, envMapIntensity: 0.8 }, tile: 'pits',
     surface: `vec4 pit = fLay(.026); normal = fTilt(normal, pit.xyz * .06);`,
@@ -113,14 +119,14 @@ const RECIPES: Record<Exclude<Part, 'light'>, Recipe> = {
  * `ghost` is for the still copies in a replay: 0 is the player, 1 is the faintest copy.
  */
 export function finish(part: Part, ghost = 0): THREE.Material {
-  const dim = { value: 1 - 0.72 * ghost };
+  const dim = { value: 1 - 0.8 * ghost };
   if (part === 'light') {
     const m = new THREE.MeshBasicMaterial({ color: '#ffffff' });
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, { fDim: dim, fTalk: ghost ? { value: 0 } : signal.talk, fWrong: ghost ? { value: 0 } : signal.wrong });
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float fDim, fTalk, fWrong;')
         // Just under what the bloom picks up, so it reads as lit but does not flare. A loud word takes it a little over.
-        .replace('#include <opaque_fragment>', 'outgoingLight = mix(vec3(.94, .97, 1.), vec3(1., .235, .02), fWrong) * (2.5 + 1.5 * fTalk) * fDim * fDim;\n#include <opaque_fragment>');
+        .replace('#include <opaque_fragment>', 'outgoingLight = mix(vec3(2.35, 2.42, 2.5), vec3(1.55, .13, .002), fWrong) * (1. + .6 * fTalk) * fDim * fDim;\n#include <opaque_fragment>');
     };
     m.customProgramCacheKey = () => 'finish-light';
     return m;
@@ -165,7 +171,7 @@ export function reflections(renderer: THREE.WebGLRenderer): THREE.Texture {
   };
   // Walls: a little light low down, darker toward the ceiling.
   const sky = new THREE.SphereGeometry(20, 48, 24), tint = new Float32Array(sky.attributes.position.count * 3), c = new THREE.Color();
-  for (let i = 0; i < tint.length / 3; i++) { const y = sky.attributes.position.getY(i) / 20; c.set(y < -0.04 ? '#2a2623' : '#5d6068').multiplyScalar(y < -0.04 ? 0.9 : 1.15 - 0.5 * y).toArray(tint, i * 3); }
+  for (let i = 0; i < tint.length / 3; i++) { const y = sky.attributes.position.getY(i) / 20; c.set(y < -0.04 ? '#232427' : '#5d6068').multiplyScalar(y < -0.04 ? 0.9 : 1.15 - 0.5 * y).toArray(tint, i * 3); }
   sky.setAttribute('color', new THREE.BufferAttribute(tint, 3));
   (add(sky, '#ffffff', 1).material as THREE.MeshBasicMaterial).vertexColors = true;
   box(9, 5, [1.5, 7.5, 1], '#fff8ef', 4, 0.6);        // overhead soft box
@@ -173,7 +179,7 @@ export function reflections(renderer: THREE.WebGLRenderer): THREE.Texture {
   box(4, 6, [-6, 2.8, 5.5], '#e4ebff', 1.9, 0.7);        // cool side fill
   box(1.2, 6, [-5.5, 3, -6], '#ffe6cb', 5, 0.6);           // warm rim from behind
   for (const [x, z] of [[-8, 1.6], [-8, -2.6], [-3, -8], [2.4, -8], [7.8, -8], [9, 1]] as const) box(0.3, 5.2, [x, 2.7, z], '#ffffff', 16, 0.35);
-  const wood = add(new THREE.PlaneGeometry(6, 4.4), '#b09a80', 0.3, 0.8); wood.rotation.x = -Math.PI / 2; wood.position.set(1, -0.9, 0);
+  const wood = add(new THREE.PlaneGeometry(6, 4.4), '#b8aa9a', 0.2, 0.8); wood.rotation.x = -Math.PI / 2; wood.position.set(1, -0.9, 0);
   const pmrem = new THREE.PMREMGenerator(renderer), map = pmrem.fromScene(room, 0, 0.1, 60, { size: 512, position: new THREE.Vector3(0, 1, 0) }).texture;
   pmrem.dispose(); for (const d of made) d.dispose();
   return map;
