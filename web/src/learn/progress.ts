@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { GameSpec, GameState, Rep, Rule } from '../contract';
+import { type GameSpec, type GameState, isHit, isJump, type Rep, type Rule } from '../contract';
 import { LESSONS, type Lesson } from './lessons';
 
 /** XP to earn in a day. */
@@ -105,17 +105,17 @@ export function currentLesson(p: Progress, lessons: Lesson[] = LESSONS): Lesson 
 
 const met = (rule: Rule, value: number) => (rule.is === 'atMost' ? value <= rule.value : value >= rule.value);
 
-/** Adds up the points won and the points that could be measured. A value no sensor saw counts in neither. */
+/**
+ * Adds up the points won and the points that could be measured. A value no sensor saw counts in neither. A jump or a hit wins the points
+ * of each rule it keeps. Every other repetition counts as done, and wins its points only when it was clean: every rule kept.
+ */
 export function judge(spec: GameSpec, reps: Rep[]): Judged {
   let won = 0, seen = 0;
-  const planned = spec.sets * spec.repsPerSet * spec.rules.reduce((a, r) => a + r.points, 0);
+  const parts = isJump(spec.exercise) || isHit(spec.exercise), planned = spec.sets * spec.repsPerSet * spec.rules.reduce((a, r) => a + r.points, 0);
   for (const rep of reps.slice(0, spec.sets * spec.repsPerSet)) {
-    for (const rule of spec.rules) {
-      const value = rep[rule.metric];
-      if (value == null || !Number.isFinite(value)) continue;
-      seen += rule.points;
-      if (met(rule, value)) won += rule.points;
-    }
+    const read = spec.rules.filter((r) => Number.isFinite(rep[r.metric] ?? NaN)), kept = read.filter((r) => met(r, rep[r.metric]!)), sum = (rules: Rule[]) => rules.reduce((a, r) => a + r.points, 0);
+    seen += sum(read);
+    if (parts || kept.length === read.length) won += sum(kept);
   }
   return score(won, seen, planned);
 }

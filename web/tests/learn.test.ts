@@ -5,6 +5,7 @@ import {
   currentLesson, DAILY_GOAL, dayOf, finishLesson, finishOwnGoal, judge, LESSONS, lessonById, levelOf, newProgress, PRACTICE_XP, readProgress,
   starsFor, statusOf, streakOn, todayOn, UNITS, type Lesson, type Progress,
 } from '../src/learn';
+import { Game } from '../src/app/game';
 import { loadProgress, saveProgress } from '../src/learn/storage';
 
 const DONE: GameState = { phase: 'done', set: 1, rep: 5, score: 500, streak: 5, form: 1, cue: null, last: null };
@@ -89,6 +90,15 @@ describe('stars', () => {
   it.each([[0, 3], [1, 2], [2, 1], [3, 0], [5, 0]])('%i bad reps out of 5 gives %i stars', (bad, stars) => {
     expect(play(newProgress(), first, at(3, 1), bad).earned.stars).toBe(stars);
   });
+  it('finishes by the number done, and gives stars for the clean ones only', () => {
+    // Eight squats: five clean, three that were slow enough but not deep. Half marks for those would hide it.
+    const spec: GameSpec = { ...PUSHUP_GAME, exercise: 'squat', sets: 1, repsPerSet: 8, rules: PUSHUP_GAME.rules.filter((r) => r.metric !== 'lineOff') }, rep = FAKE_REPS[0];
+    const reps = Array.from({ length: 8 }, (_, i) => ({ ...rep, n: i + 1, end: (i + 1) * 3000, lowAngle: i < 5 ? 88 : 125 })), game = new Game(spec);
+    game.tick(0);
+    reps.forEach((r) => game.onRep(r));
+    expect(game.state).toMatchObject({ phase: 'done', rep: 8 });
+    expect(judge(spec, reps)).toMatchObject({ quality: 5 / 8, stars: 1 });
+  });
   it('keeps the best result when a later try is worse', () => {
     let p = play(newProgress(), first, at(3, 1), 0, { ...DONE, score: 500 }).progress;
     p = play(p, first, at(3, 1), 4, { ...DONE, score: 100 }).progress;
@@ -118,11 +128,11 @@ describe('stars', () => {
     expect(r.progress).toEqual(newProgress());
   });
   it('judges the sample push-ups by hand-checked numbers', () => {
-    // 5 of 10 planned reps. Won: 100 + 50 + 70 + 80 + 20 = 320. Measured: 4 x 100 + 20 = 420. Planned: 1000.
+    // 5 of 10 planned reps, 2 of them clean. Won: 100 + 20 = 120. Measured: 4 x 100 + 20 = 420. Planned: 1000.
     const r = judge(PUSHUP_GAME, FAKE_REPS);
-    expect(r.quality).toBeCloseTo(320 / 420);
-    expect(r.share).toBeCloseTo(0.32);
-    expect(r.stars).toBe(1);
+    expect(r.quality).toBeCloseTo(120 / 420);
+    expect(r.share).toBeCloseTo(0.12);
+    expect(r.stars).toBe(0);
   });
 });
 

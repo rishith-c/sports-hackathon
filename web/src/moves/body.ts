@@ -76,12 +76,22 @@ export function forwardLean(f: PoseFrame): number | null {
   return Math.atan2((p.trunk[0] * p.chest[0] + p.trunk[2] * p.chest[2]) / flat, p.trunk[1]) * DEGREES;
 }
 
+/**
+ * On two feet, also deep in a crouch or bent so far forward that the back is level: the feet are under the hips, and hips and shoulders
+ * are well above them. In a push-up the feet are far behind, lying on the back the shoulders are down, and on all fours the hands are.
+ */
+function onFeet(f: PoseFrame): boolean {
+  const mid = (a: number, b: number) => middle(at(f, a), at(f, b)), hip = mid(J.leftHip, J.rightHip), foot = mid(J.leftAnkle, J.rightAnkle), shoulder = mid(J.leftShoulder, J.rightShoulder);
+  const hands = Math.max(at(f, J.leftWrist)[1], at(f, J.rightWrist)[1]) - foot[1];
+  return hip[1] - foot[1] > 0.25 && shoulder[1] - foot[1] > 0.35 && Math.hypot(hip[0] - foot[0], hip[2] - foot[2]) < 0.55 && !(hands < 0.15);
+}
+
 /** True when the body is in this position. Null when the tracker does not see enough to tell. */
 export function inPosition(f: PoseFrame, position: Position): boolean | null {
   const p = posture(f);
   if (!p) return null;
   const upright = p.upright > 0.5, level = Math.abs(p.upright) < 0.65;
-  if (position === 'standing') return upright;
+  if (position === 'standing') return upright || onFeet(f);
   if (position === 'sitting') {
     const hips = (['left', 'right'] as const).map((s) => jointAngle(f, 'hip', s)).filter((a) => a !== null);
     return hips.length ? upright && Math.min(...hips) < 135 : null;
@@ -104,5 +114,7 @@ const ASK: Record<Position, string> = {
 export function notReady(f: PoseFrame, move: Move): string | null {
   const placed = inPosition(f, move.position), sides = ['left', 'right'] as const;
   if (placed === null || sides.every((s) => jointAngle(f, move.joint, s) === null)) return 'Step back until the camera sees your whole body.';
-  return placed ? null : ASK[move.position];
+  // A set starts from standing straight, not from a crouch.
+  const straight = move.position !== 'standing' || (posture(f)?.upright ?? 0) > 0.5;
+  return placed && straight ? null : ASK[move.position];
 }
