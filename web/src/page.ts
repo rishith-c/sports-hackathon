@@ -54,7 +54,7 @@ const TURN = 'Turn side on to the camera.';
 
 document.title = 'Somatic';
 $('sheet').remove();
-document.querySelector('main')!.style.display = 'block';
+document.querySelector('main')!.style.cssText = 'display: block; height: 100%';
 $('stage').style.height = '100%';
 $('prompt').textContent = '';
 const video = $<HTMLVideoElement>('video'), host = $('screens');

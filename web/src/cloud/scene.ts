@@ -86,6 +86,8 @@ export class CourtStage {
   private eased: number[] | null = null;
   private play: { r: Ready; t: number; said: Set<Moment>; done: number; shown: number } | null = null;
   private inset = { top: 0, bottom: 0, left: 0, right: 0 };
+  /** The same, on its way there, so that a change of page does not push the picture sideways. */
+  private free = { top: 0, bottom: 0, left: 0, right: 0 };
   private shot: Shot = { at: new THREE.Vector3(0.2, 0.9, 0), yaw: 0.5, rise: 0.14, tall: 2.5, wide: 1.5 };
   private cut = true;
   private heat: Heat = { ...COLD };
@@ -147,8 +149,10 @@ export class CourtStage {
   /** Hands the athlete and the camera to a view, or takes them back with null. Call it after load(). */
   show(v: View | null) {
     if (v === this.view) return;
-    this.view?.leave?.(this.cast(0));
-    this.clear(); this.view = v; this.strip.group.visible = !v;
+    // From page to page the camera glides, in step with the words. Into and out of a replay it cuts, like a film.
+    const old = this.view, cut = !old || !v || old.mood === 'replay' || v.mood === 'replay';
+    old?.leave?.(this.cast(0));
+    this.clear(); this.view = v; this.cut = cut; this.strip.group.visible = !v;
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity(); this.hero.group.visible = true;
     mood(v ? v.mood ?? 'home' : LIGHT[this.name]);
     v?.enter?.(this.cast(0));
@@ -196,7 +200,7 @@ export class CourtStage {
   }
 
   private clear() {
-    this.play = null; this.strip?.roll(0); this.pole.visible = false; this.cut = true;
+    this.play = null; this.strip?.roll(0); this.pole.visible = false; if (!this.view) this.cut = true;
     for (const s of this.stills) s.group.visible = false;
   }
 
@@ -290,7 +294,8 @@ export class CourtStage {
     const s = this.shot, k = this.cut || this.frozen !== null ? 1 : 1 - Math.exp(-dt * 7);
     s.at.lerp(want.at, k);
     for (const key of ['yaw', 'rise', 'tall', 'wide'] as const) s[key] += (want[key] - s[key]) * k;
-    const w = this.host.clientWidth, h = this.host.clientHeight, i = this.inset;
+    const w = this.host.clientWidth, h = this.host.clientHeight, i = this.free;
+    for (const e of ['top', 'bottom', 'left', 'right'] as const) i[e] += (this.inset[e] - i[e]) * k;
     const freeH = Math.max(0.25, (h - i.top - i.bottom) / h), freeW = Math.max(0.25, (w - i.left - i.right) / w), tan = Math.tan((FOV * Math.PI) / 360);
     const far = Math.max(s.tall / freeH / 2 / tan, s.wide / freeW / 2 / tan / (w / h));
     // Behind the gym's walls the picture is black. The camera stays inside, and the lens opens up instead.
