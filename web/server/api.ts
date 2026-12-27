@@ -1,4 +1,4 @@
-// Our own server, inside `npm run dev` and `npm run preview`: a jump film in, Astra's note out, and a goal in, a path out.
+// Our own server, inside `npm run dev` and `npm run preview`: a film of one try in, Astra's note out, and a goal in, a path out.
 // Nothing is kept. A film, its pictures and its answer are gone as soon as the answer is sent.
 import { readdirSync, rmSync, statSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -6,8 +6,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
-import type { CoachNote } from '../src/contract';
-import { askAstra, astraState, check, MEASURED, type AstraState, type Job } from './astra';
+import type { AstraNote } from '../src/coach';
+import { EXERCISES } from '../src/contract';
+import { askAstra, astraState, check, KINDS, MEASURED, shotsFor, warmAstra, type AstraState, type Job } from './astra';
 import { readMoments, twin, warmBody } from './body';
 import { cutFilm } from './cut';
 import { listenOn } from './ears';
@@ -55,16 +56,17 @@ export function fromOurPage(req: Pick<IncomingMessage, 'method' | 'headers'> & {
 export function readJob(header: unknown): Job {
   let j: Record<string, unknown> | null = null;
   try { if (typeof header === 'string' && header.length < 6000) j = JSON.parse(header); } catch { /* said below */ }
-  if (!j || typeof j !== 'object' || (j.exercise !== 'broadjump' && j.exercise !== 'highjump')) throw new No('bad-request');
+  const exercise = EXERCISES.find((e) => e === j?.exercise);
+  if (!j || !exercise) throw new No('bad-request');
   const pick = <K extends string>(from: unknown, keys: readonly K[]) => Object.fromEntries(keys.flatMap((k) => {
     const v = (from as Record<string, unknown> | null)?.[k];
     return typeof v === 'number' && Number.isFinite(v) ? [[k, v]] : [];
   })) as Partial<Record<K, number>>;
+  // Angle brackets go, so the words cannot close their own marks in the prompt.
+  const plain = (s: unknown) => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]+/g, ' ').trim().slice(0, 200);
   return {
-    exercise: j.exercise,
-    // Angle brackets go, so the goal cannot close its own marks in the prompt.
-    goal: String(j.goal ?? '').replace(/[\u0000-\u001f\u007f<>]+/g, ' ').trim().slice(0, 200) || 'jump better',
-    times: pick(j.times, ['bottom', 'takeoff', 'top', 'land'] as const),
+    exercise, kind: KINDS.find((k) => k === j.kind), goal: plain(j.goal) || 'get better at this', teaches: plain(j.teaches),
+    times: pick(j.times, ['start', 'bottom', 'takeoff', 'top', 'land', 'end'] as const),
     numbers: pick(j.numbers, MEASURED),
   };
 }
@@ -84,15 +86,15 @@ function readBody(req: IncomingMessage, max: number): Promise<Buffer> {
 const folders = new Set<string>();
 
 /** Real work for one film, in its own empty folder. */
-async function coach(film: Buffer, job: Job, signal: AbortSignal): Promise<CoachNote> {
+async function coach(film: Buffer, job: Job, signal: AbortSignal, onFix: (fix: string) => void): Promise<AstraNote> {
   const dir = await mkdtemp(join(tmpdir(), TEMP));
   folders.add(dir);
   try {
     await writeFile(join(dir, 'clip.mp4'), film);
-    const cut = await cutFilm(dir, job.times, signal).catch((e) => { throw signal.aborted ? e : new No('bad-request'); });
+    const cut = await cutFilm(dir, (ms) => shotsFor(job, ms), signal).catch((e) => { throw signal.aborted ? e : new No('bad-request'); });
     for (let left = 2; ; left--) {
       // A second try only when Astra's words broke a rule, never when the time is up.
-      try { return check(await askAstra(dir, job, cut, signal), cut); } catch (e) { if (left === 1 || signal.aborted || e instanceof StoppedError) throw e; }
+      try { return check(await askAstra(job, cut, left === 2 ? onFix : () => {}, signal), cut); } catch (e) { if (left === 1 || signal.aborted || e instanceof StoppedError) throw e; }
     }
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -121,7 +123,7 @@ function line(waiting: number, ms: number) {
 
 /** The parts that ask an AI. Tests put stand-ins here. */
 export interface Parts {
-  work?: (film: Buffer, job: Job, signal: AbortSignal) => Promise<CoachNote>;
+  work?: (film: Buffer, job: Job, signal: AbortSignal, onFix: (fix: string) => void) => Promise<AstraNote>;
   state?: () => Promise<AstraState>;
   path?: typeof writePath;
   log?: (text: string) => void;
@@ -150,12 +152,15 @@ export function api({ work = coach, state = astraState, path: write = writePath,
           return send(200, { ready: is === 'ready', astra: is });
         }
         case 'POST /api/note': {
-          const job = readJob(req.headers['x-jump']);
+          const job = readJob(req.headers['x-try']);
           const film = await readBody(req, MAX_FILM);
           if (film.length < 1000 || film.toString('latin1', 4, 8) !== 'ftyp') throw new No('bad-request');
           if (await astra() !== 'ready') throw new No('astra-off');
-          const note = await notes.take(gone.signal, (signal) => work(film, job, signal));
-          send(200, { note });
+          // The fix goes out as soon as it is there, on a line of its own. The last line is the note, or why there is none.
+          const say = (o: unknown) => { if (res.destroyed) return; head(200, 'application/x-ndjson'); res.write(`${JSON.stringify(o)}\n`); };
+          const note = await notes.take(gone.signal, (signal) => work(film, job, signal, (fix) => say({ fix })));
+          say({ note });
+          res.end();
           return log(`Astra: ${job.exercise}, ${took()}${note.clear ? '' : ', film not clear enough'}`);
         }
         case 'POST /api/path': {
@@ -221,6 +226,7 @@ export function somatic(): Plugin {
     server.httpServer?.once('close', () => { clean(); process.off('exit', clean).off('SIGINT', quit).off('SIGHUP', quit); });
     warmPath();
     warmTalk();
+    warmAstra();
     void warmBody().catch((e) => console.warn(e.message));
     server.middlewares.use(api());
     listenOn(server.httpServer);

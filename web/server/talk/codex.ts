@@ -117,8 +117,8 @@ export class Codex {
     return this.spare = made;
   }
 
-  /** One question. onText gets all of the answer so far. */
-  async ask(text: string, schema: unknown, onText: (text: string) => void, signal: AbortSignal): Promise<string> {
+  /** One question, with the paths of pictures to look at. onText gets all of the answer so far. */
+  async ask(text: string, schema: unknown, onText: (text: string) => void, signal: AbortSignal, pictures: string[] = []): Promise<string> {
     const thread = await (this.spare ?? this.next());
     this.next();
     signal.throwIfAborted();
@@ -132,7 +132,7 @@ export class Codex {
       } };
       this.turns.set(thread, turn);
       signal.addEventListener('abort', stop, { once: true });
-      this.call('turn/start', { threadId: thread, input: [{ type: 'text', text, text_elements: [] }], effort: 'low', serviceTier: 'fast', outputSchema: schema }).catch((e: Error) => turn.end(e));
+      this.call('turn/start', { threadId: thread, input: [{ type: 'text', text, text_elements: [] }, ...pictures.map((path) => ({ type: 'localImage', path, detail: 'original' }))], effort: 'low', serviceTier: 'fast', outputSchema: schema }).catch((e: Error) => turn.end(e));
     });
   }
 }

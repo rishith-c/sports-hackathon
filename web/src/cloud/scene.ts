@@ -16,6 +16,9 @@ import { gym, mood, type Mood, Strip } from './gym';
 import { madeUpJump, move } from './moves';
 import { Pace } from './pace';
 
+/** The bright studio, or the dark gym with ?dark. index.html decides before anything is drawn. */
+const WHITE = globalThis.document?.documentElement.dataset.look !== 'dark';
+
 /** How far the camera can go in Mario's gym, in metres. His walls are at about 8.5 and 7.5. */
 const WALL = { x: 7.8, z: 7 };
 const FOV = 30;
@@ -107,10 +110,11 @@ export class CourtStage {
 
   constructor(private host: HTMLElement, private say: (m: FromStage) => void) {
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
+    // The white studio is paper: its colours are worked out for this curve. The gym is a film.
+    r.toneMapping = WHITE ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping; r.toneMappingExposure = WHITE ? 1 : 1.05;
     r.shadowMap.enabled = true;
-    host.appendChild(r.domElement); r.domElement.style.background = '#0d0e10';
-    this.scene.background = new THREE.Color('#0d0e10');
+    host.appendChild(r.domElement); r.domElement.style.background = WHITE ? '#f3f1ed' : '#0d0e10';
+    this.scene.background = new THREE.Color(WHITE ? '#f3f1ed' : '#0d0e10');
     const s = this.sun;
     s.castShadow = true; s.shadow.mapSize.set(2048, 2048); s.shadow.radius = 5; s.shadow.bias = -0.0004; s.shadow.normalBias = 0.012;
     Object.assign(s.shadow.camera, { left: -2.6, right: 2.6, top: 2.6, bottom: -2.4, near: 1, far: 11 });
@@ -129,7 +133,7 @@ export class CourtStage {
   }
 
   async load() {
-    [this.hero] = await Promise.all([Figure.load(), gym(this.renderer, this.scene)]);
+    [this.hero] = await Promise.all([Figure.load(), WHITE ? import('./studio').then((m) => m.studio(this.renderer, this.scene)) : gym(this.renderer, this.scene)]);
     this.dress();
     this.feet.set(this.hero, new Ground(this.hero));
     this.strip = new Strip(this.renderer.capabilities.getMaxAnisotropy());
@@ -254,7 +258,7 @@ export class CourtStage {
   private dress() {
     const l = this.pace.look; this.floor ??= this.scene.children.find((o) => (o as { isReflector?: boolean }).isReflector) ?? null;
     if (this.floor) this.floor.visible = l.mirror;
-    this.glow.enabled = l.glow; document.documentElement.classList.toggle('so-light', !l.glass);
+    this.glow.enabled = l.glow && !WHITE; document.documentElement.classList.toggle('so-light', !l.glass);
     const ratio = Math.min(devicePixelRatio, l.ratio);
     if (ratio !== this.ratio) { this.ratio = ratio; this.resize(); }
   }
