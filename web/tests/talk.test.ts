@@ -1,8 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MOVES } from '../src/moves';
-import { talk } from '../src/talk';
+import type { Feel } from '../src/feel';
+import { savedPath } from '../src/goal';
+import { newProgress } from '../src/learn';
+import { MadeUp } from '../src/madeup';
+import { Play } from '../src/play';
+import { nowOf, talk } from '../src/talk';
 import { answer, apple, type Ask, astra, warmTalk, writeTalk } from '../server/talk';
-import { answerFrom, atOnce, clean, factsOf, hurting, type Message, named, type Now, question, readAsk, settled } from '../server/talk/coach';
+import { answerFrom, atOnce, clean, factsOf, hurting, type Message, named, type Now, opener, question, readAsk, settled } from '../server/talk/coach';
 import { Codex } from '../server/talk/codex';
 import type { RepMetrics } from '../src/contract';
 
@@ -118,7 +123,8 @@ describe('what the AI wants to do', () => {
   });
   it('shows words early only when nothing can change them', () => {
     const early = (t: string, now: Now = {}, before: Message[] = []) => settled(t, [...before, ...says('x')], now);
-    expect(early('{"act":"none","say":"Nice wor')).toBe('Nice');
+    expect(early('{"act":"none","say":"Nice wor')).toBe('');
+    expect(early('{"act":"none","say":"Nice work. Now go dee')).toBe('Nice work.');
     expect(early('{"act":"none","say":"Nice work.","mo')).toBe('Nice work.');
     expect(early('{"act":"none","say":"It was 37 ')).toBe('');
     expect(early('{"act":"new","say":"Pistol squats it is.",')).toBe('');
@@ -130,10 +136,9 @@ describe('what the AI wants to do', () => {
 describe('answer', () => {
   it('streams and returns what Astra said', async () => {
     const heard: string[] = [];
-    const a = await answer(says('was that ok?'), {}, (s) => heard.push(s), never, { astra: gives(form({ say: 'I have not seen you move yet. Show me one squat.' })), apple: off });
+    const a = await answer(says('hey coach'), {}, (s) => heard.push(s), never, { astra: gives(form({ say: 'I have not seen you move yet. Show me one squat.' })), apple: off });
     expect(a).toEqual({ say: 'I have not seen you move yet. Show me one squat.', act: null, source: 'astra' });
-    expect(heard.length).toBeGreaterThan(2);
-    expect(a.say.startsWith(heard[0])).toBe(true);
+    expect(heard).toEqual(['I have not seen you move yet.', 'I have not seen you move yet. Show me one squat.']);
   });
   it('lets the small model choose when Astra is off, in our words', async () => {
     const a = await answer(says('overhead rope pulls for triceps'), {}, () => {}, never, { astra: off, apple: gives({ act: 'ready', ready: 'dip', say: 'You are doing great' }) });
@@ -143,13 +148,105 @@ describe('answer', () => {
     const none = { astra: off, apple: off }, ask = (t: string, now: Now = {}) => answer(says(t), now, () => {}, never, none);
     expect(await ask('make it harder', squat)).toMatchObject({ act: { kind: 'harder' }, source: 'saved' });
     expect(await ask('this is way too hard', squat)).toMatchObject({ act: { kind: 'easier' } });
-    expect((await ask('why did I lose a star?', squat)).say).toBe('The last one missed this: sit deeper. Go again.');
+    expect((await ask('why did I lose a star?', squat)).say).toBe('Sit deeper. That was 121 degrees, and we want 110 or less.');
     expect((await ask('diamond push ups')).act).toMatchObject({ move: { name: 'Push-up' } });
     expect((await ask('leg curl')).act).toBeNull();
-    expect((await ask('blah blah')).say).toMatch(/^You lost me/);
+    expect((await ask('blah blah')).say).toMatch(/^Sorry, I did not get that/);
   });
   it('does not use an answer that is not a form', async () => {
     for (const bad of ['no json', '[]', '{"act":"rm -rf","say":"x"}', '{"act":"ready","ready":"__proto__","say":"x"}']) expect((await answer(says('hm?'), {}, () => {}, never, { astra: gives(bad), apple: off })).source).toBe('saved');
+  });
+});
+
+describe('right after a jump', () => {
+  const rules: Now['rules'] = [
+    { metric: 'lowAngle', is: 'atMost', value: 105, cue: 'Dip a little deeper', points: 35 }, { metric: 'extendAngle', is: 'atLeast', value: 165, cue: 'Push until your legs are straight', points: 35 },
+    { metric: 'landAngle', is: 'atMost', value: 125, cue: 'Land softer, bend your knees', points: 30 },
+  ];
+  const last: RepMetrics = { ...none, lowAngle: 98, downMs: 620, heightCm: 34, flightMs: 527, extendAngle: 151, armSwing: 58, landAngle: 152 };
+  const now: Now = { lesson: 'Straight up', exercise: 'highjump', rules, last, jumps: [38, 34], error: 3.7, left: 4, streak: { days: 3, doneToday: false } };
+  // As it comes in from the page, so that nothing is lost on the way.
+  const ask = (text: string, more: Partial<Now> = {}) => { const a = readAsk({ messages: says(text), now: { ...now, ...more } }); return atOnce(a.messages, a.now)?.say ?? null; };
+  const first = (text: string, more: Partial<Now> = {}) => { const a = readAsk({ messages: says(text), now: { ...now, ...more } }); return opener(a.messages, a.now); };
+
+  it('says the numbers without any AI', () => {
+    expect(ask('how high was that')).toBe('34 centimetres, give or take 4.');
+    expect(ask('how high was that', { jumps: [31, 38] })).toBe('38 centimetres, give or take 4. Your best this game.');
+    expect(ask('was that my best?')).toBe('Your best this game is 38 centimetres. That one was 34.');
+    expect(ask('and the one before')).toBe('The one before was 38 centimetres.');
+    expect(ask("why'd I lose a star")).toBe('Push until your legs are straight. That was 151 degrees, and we want 165 or more.');
+    expect(ask('what\'s my streak')).toBe('3 days in a row. Finish a lesson today to keep it.');
+    expect(ask('how many more')).toBe('4 more, and you are done.');
+    expect(ask('how long was i in the air')).toBe('You were in the air for 0.5 seconds.');
+  });
+  it('calls two jumps the same when the camera cannot tell them apart', () => {
+    expect(ask('was that better', { jumps: [35, 38] })).toMatch(/^About the same/);
+    expect(ask('was that better', { jumps: [30, 38] })).toMatch(/^Yes, better/);
+    expect(ask('was that better', { jumps: [38] })).toMatch(/first one/);
+  });
+  it('compares nobody with anybody else', () => {
+    for (const t of ['am i above average', 'is my little brother better than me', 'whats the world record']) expect(ask(t)).toMatch(/^I only compare you with you/);
+  });
+  it('never gives the numbers of an older jump for one that did not count', () => {
+    const missed = 'That jump did not count: the camera lost you. Jump again.';
+    for (const t of ['how high was that', 'was that good', 'was that better', 'did that count', 'how was my landing']) expect(ask(t, { missed })).toBe(missed);
+  });
+  it('never gives a height for a distance', () => {
+    const far: Partial<Now> = { exercise: 'broadjump', jumps: [171, null], last: { ...last, heightCm: 21, distanceCm: null }, error: undefined };
+    for (const t of ['how far was that', 'was that better', 'whats that in feet']) expect(ask(t, far)).toMatch(/^I did not get the distance/);
+    expect(ask('how far did i go', { ...far, jumps: [171, 187] })).toBe('187 centimetres. Your best this game.');
+    expect(ask('whats that in feet', { ...far, jumps: [187] })).toBe('About 6 feet 2, or 187 centimetres.');
+  });
+  it('says so when it has seen nothing', () => {
+    expect(ask('how high was that', { last: undefined, jumps: [] })).toMatch(/^I have not seen a jump yet/);
+    expect(ask('how was my landing', { last: { ...last, landAngle: null } })).toMatch(/^I did not get a clear look/);
+    expect(ask('was that good', { last: { ...last, extendAngle: 170, landAngle: null } })).toBe('About 34 centimetres. What I could see looked good.');
+  });
+  it('sees a miss that has no number to say', () => {
+    expect(ask('was that good', { rules: [{ metric: 'shake', is: 'atMost', value: 0.08, cue: 'Try not to wobble', points: 100 }], last: { ...last, shake: 0.2 } })).toBe('About 34 centimetres. Next time, try not to wobble.');
+  });
+  it('leaves other sports and movements to the others', () => {
+    for (const t of ['how do i swim faster', 'can i dunk', 'teach me pistol squats']) expect(first(t).fact).toBe(false);
+    expect(ask('squats')).toMatch(/^Squat it is/);
+  });
+  it('does not send a hurt ankle back to jumping', () => {
+    const a = atOnce([...says('my ankle hurts'), ...says('how do i jump higher')], now);
+    expect(a).toMatchObject({ act: { move: { name: 'Lateral raise' } } });
+    expect(a?.say).toMatch(/doctor/);
+  });
+  it('keeps the other facts when one is wrong', () => {
+    expect(ask('how high was that', { error: null, streak: 'three', left: -1 } as unknown as Partial<Now>)).toBe('34 centimetres.');
+  });
+
+  it('speaks at once, and never changes what was heard', async () => {
+    const all = async (text: string, ai: { astra: Ask; apple: Ask }, before: Message[] = []) => { const heard: string[] = []; const a = await answer([...before, ...says(text)], now, (s) => heard.push(s), never, ai); return { a, heard }; };
+    const cue = 'Push until your legs are straight.';
+    const good = await all('what do i fix', { astra: gives(form({ say: 'Press the floor away with your toes. Then a second one.' })), apple: off });
+    expect(good.heard).toEqual([cue, `${cue} Press the floor away with your toes.`]);
+    expect(good.a).toEqual({ say: good.heard[1], act: null, source: 'astra' });
+    // No Astra, or one that makes up a number: what was said stands.
+    for (const astra of [off, gives(form({ say: 'Aim for 90 centimetres.' })), gives('nonsense')]) expect((await all('what do i fix', { astra, apple: off })).a.say).toBe(cue);
+    // It breaks off in the middle.
+    const half: Ask = async (_q, onText) => { onText('{"act":"none","say":"Toes last. And th'); throw new Error('gone'); };
+    expect((await all('what do i fix', { astra: half, apple: off })).a.say).toBe(`${cue} Toes last.`);
+    // They heard the cue already.
+    expect((await all('how do i fix that', { astra: off, apple: off }, [{ who: 'coach', text: cue }])).a.say).toBe('Your legs got to 151 degrees, and we want 165 or more.');
+  });
+
+  it('gets it all from a real session', async () => {
+    const lesson = savedPath('jump higher').lessons.find((l) => l.spec.exercise === 'highjump' && l.needs === 'camera')!, progress = { ...newProgress(), streak: 4, lastDay: '2026-12-26' };
+    let t = 10_000, end = Infinity;
+    const play = new Play({ stage: (m) => { if (m.k === 'replay') end = t + 3000; }, sound: new Proxy({}, { get: () => () => {} }) as unknown as Feel, height: () => 178, save: () => true, draw() {} });
+    const player = new MadeUp((f) => play.body(f)), today = new Date(2026, 11, 27, 12), reps = () => ('reps' in play.session.state ? play.session.state.reps : []);
+    play.open(progress, [lesson]);
+    expect(nowOf(play.session.state, null, today)).toEqual({ streak: { days: 4, doneToday: false } });
+    play.session.choose(lesson.id);
+    play.session.start();
+    for (; t < 200_000 && reps().length < 2; t += 20) { if (t >= end) { end = Infinity; play.moment('end'); } player.step(t, play.session.state, !!play.replay); play.tick(t); }
+    const told = nowOf(play.session.state, play.missed, today), [a, b] = reps().map((r) => Math.round(r.heightCm!)), heard = readAsk({ messages: says('how high was that'), now: JSON.parse(JSON.stringify(told)) });
+    expect(told).toMatchObject({ lesson: lesson.title, exercise: 'highjump', left: lesson.spec.sets * lesson.spec.repsPerSet - 2, streak: { days: 4, doneToday: false } });
+    expect(heard.now.jumps?.map((v) => Math.round(v!))).toEqual([a, b]);
+    expect(atOnce(heard.messages, heard.now)?.say).toMatch(new RegExp(`^${b} centimetres, give or take \\d+\\.`));
   });
 });
 
