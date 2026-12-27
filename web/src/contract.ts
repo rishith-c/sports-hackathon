@@ -149,6 +149,8 @@ export interface JumpClip {
   distanceErrorCm?: number | null;
   /** A foot moved on right after the landing: a step back, forwards or to the side. The jump counts, and the screen says so. */
   stepped?: boolean;
+  /** He landed outside the picture, so there is no distance. */
+  cut?: boolean;
   /** The film on the phone. null for practice jumps. */
   video: string | null;
   /** True for a sample by the made-up player. The screen must say so, and it never enters the best numbers. */

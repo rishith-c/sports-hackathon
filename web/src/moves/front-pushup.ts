@@ -27,10 +27,17 @@ export interface FrontRep extends Rep { flaw: string | null; front: FrontNumbers
 const FULL = 0.52;
 /** Shoulders above the hands and above the elbows with straight arms, in shoulder widths, for hands or elbows nobody saw. */
 const ARM = 1.5, UPPER = 0.8;
-/** From this share of the full depth a repetition is real: a quarter, as the smoothing takes a little off. From the other one it is deep enough. */
-export const COUNTS = 0.23, DEEP = 0.7;
+/** From this share of the full depth a repetition is real: a quarter, which reads a little less from close by. From the other one it is deep enough. */
+export const COUNTS = 0.19, DEEP = 0.7;
+/** It also has to be this far under the known top, and this long under half of its own depth in ms, or only the picture trembled. */
+const UNDER = 0.15, WIDE = 200;
 /** Down begins here, and a repetition is over with this much of the way back done. */
 const BEGINS = 0.1, OVER = 0.85;
+/**
+ * How fast the known top follows, as a time constant in ms: up at once, down only slowly, or it would go down along with the player.
+ * And how much the highest point before a repetition may sink in a second. Nobody does a push-up that slowly.
+ */
+const FOLLOWS_UP = 200, FOLLOWS_DOWN = 3000, SINKS = 0.05;
 /** Smoothing, and how far behind the newest picture the depth is read. */
 const SIGMA = 45, LAG = 45;
 /** Longer at the bottom is lying down for a rest, longer without shoulders is gone. */
@@ -205,7 +212,8 @@ export class FrontPushup {
     if (this.low) return;
     const recent = this.looks.filter((q) => q.t > l.t - 400), spread = (Math.max(...recent.map((q) => q.shoulder)) - Math.min(...recent.map((q) => q.shoulder))) / top.width;
     if (recent.length < 5 || spread > 0.12 || !recent.every(onArms)) return;
-    const now = topOf(recent), mix = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : a + (b - a) * 0.15);
+    const share = 1 - Math.exp(-(l.t - this.looks[this.looks.length - 2].t) / (d < 0 ? FOLLOWS_UP : FOLLOWS_DOWN));
+    const now = topOf(recent), mix = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : a + (b - a) * share);
     // Arms that stay bent between two repetitions are not a new top.
     if ((now.shoulder - top.shoulder) / top.width > 0.2 && now.elbows.some((e, s) => e !== null && top.elbows[s] !== null && e / now.width < 0.85 * (top.elbows[s]! / top.width))) return;
     this.top = {
@@ -221,7 +229,7 @@ export class FrontPushup {
     newest.d = d;
     if (!this.high) { this.high = { t: at, d }; return null; }
     if (!this.low) {
-      if (d <= this.high.d + 0.02 || at - this.high.t > 4000) this.high = { t: at, d: Math.min(d, this.high.d + 0.02) };
+      if (d <= this.high.d + 0.02 || at - this.high.t > 4000) this.high = { t: at, d: Math.min(d, this.high.d + (SINKS * Math.max(0, at - this.high.t)) / 1000) };
       else if (d > this.high.d + BEGINS) { this.low = { t: at, d }; this.fastest = 0; this.cut = false; }
       return null;
     }
@@ -244,13 +252,14 @@ export class FrontPushup {
     const from = this.high!, low = this.low!, size = low.d - from.d, ts = this.points.map((p) => p.t), ds = this.points.map((p) => p.raw);
     const cut = this.cut;
     this.cut = false;
-    if (size < COUNTS && !(cut && low.d > BEGINS)) return null;
+    if (cut ? low.d <= BEGINS : size < COUNTS || low.d < UNDER) return null;
     const during = this.points.filter((p) => p.t >= from.t && p.t <= end), bottom = during.filter((p) => p.d > low.d - 0.15 * size);
     // A hand that comes off the floor, somebody who only comes nearer, or a turn: no push-up.
     if (during.filter((p) => p.lifted).length > during.length * 0.3 || (middle(bottom.map((p) => p.width)) > 2.4 * this.top!.width && !bottom.some((p) => p.arms.some((a) => a !== null)))) return null;
     const value = (t: number) => fitAt(ts, ds, t, SIGMA).value;
     /** When the depth passes a share of the way, looking from the bottom outwards. */
     const cross = (level: number, dir: 1 | -1, base: number) => { let t = low.t; while (t > from.t - 200 && t < end + 60 && value(t) > base + level * (low.d - base)) t += dir * 10; return t; };
+    if (!cut && cross(0.5, 1, from.d) - cross(0.5, -1, from.d) < WIDE) return null;
     // From 15 to 85 percent takes half of the time of a soft start and stop.
     const downMs = Math.max(120, (cross(0.85, -1, from.d) - cross(0.15, -1, from.d)) / 0.5), upMs = Math.max(120, (cross(0.15, 1, up ? Math.min(from.d, d) : d) - cross(0.85, 1, up ? Math.min(from.d, d) : d)) / 0.5);
     const arm = (s: number) => { const v = bottom.map((p) => p.arms[s]).filter((a) => a !== null); return v.length * 2 > bottom.length ? middle(v) : null; };

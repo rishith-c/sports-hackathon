@@ -66,3 +66,11 @@ it('reads the size out of the picture, also behind other parts', () => {
   expect(sizeOf(Buffer.from(jpeg(320, 200), 'base64'))).toEqual({ w: 320, h: 200 });
   expect(() => readSheets('x')).toThrow('bad-request');
 });
+
+it('lets a set take minutes, and fast punches overlap', () => {
+  const two = (a: number, b: number) => [{ jpeg: jpeg(), pictures: [{ t: a }, { t: b }, { t: 170_000 }] }];
+  expect(readSheets(two(300, 200), true)[0].pictures[1].t).toBe(200);
+  expect(() => readSheets(two(300, 200))).toThrow('bad-request');
+  expect(() => readSheets(two(200, 300))).toThrow('bad-request');
+  expect(() => readSheets(two(-5, 300), true)).toThrow('bad-request');
+});

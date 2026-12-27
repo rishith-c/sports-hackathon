@@ -23,6 +23,11 @@ describe('the list of sports', () => {
     expect(sportsView({ progress: newProgress(), lessons }, { study: true, any: true }).slice(0, 2)).toMatchObject([{ id: 'study', count: '' }, { id: 'any', trains: 'Any move you like: it gets a name and its numbers', count: '' }]);
   });
 
+  it('has the match with the bot only at boxing, and only when it can be opened', () => {
+    const at = (has: Parameters<typeof sportsView>[1]) => sportsView({ progress: newProgress(), lessons }, has).filter((r) => r.fight).map((r) => r.id);
+    expect(at({ ball: true, study: true, any: true, fight: true })).toEqual(['boxing']); expect(at({ ball: true, study: true, any: true })).toEqual([]);
+  });
+
   it('counts only the lessons of that sport, once each and without the optional one', () => {
     const boxing = SPORTS.find(u => u.id === 'boxing')!.lessons.map(l => l.id);
     expect(SPORTS.some(u => u.id === 'pickleball' || u.lessons.some(l => l.spec.exercise === 'dink'))).toBe(false);

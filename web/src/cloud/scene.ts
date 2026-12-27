@@ -319,10 +319,10 @@ export class CourtStage {
   private loop(): Shot {
     const real = this.real();
     const name = this.sample, at = this.frozen !== null ? this.frozen * 1000 : this.clock, dink = name === 'dink' && this.pickle?.PICKLEBALL.dink;
-    const f = real ?? (dink ? dink.pose(at) : name && move(name, at));
-    this.hero.group.visible = !!f;
+    const f = real ? this.ease(real, dt) : dink ? dink.pose(at) : move(name ?? 'punch', at); // Without a movement of its own he stands.
+    if (!real) this.eased = null;
+    this.hero.group.visible = true;
     this.strip.group.visible = name !== 'squat' && name !== 'pushup';
-    if (!f) return { at: new THREE.Vector3(1.1, 0.7, 0), yaw: 0.5, rise: 0.2, tall: 2.6, wide: 1.8 };
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity();
     this.pose(this.hero, f, real ? this.heat : COLD);
     if (dink) this.held?.set(real ? null : dink.ball(at));

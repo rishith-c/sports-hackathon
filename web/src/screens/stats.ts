@@ -1,12 +1,15 @@
 import type { Exercise, GameSpec, GameState, Rep, RepMetrics, Rule } from '../contract';
 import { isHit, isJump } from '../contract';
 
+import { faults } from '../learn/clear';
+
 type Metric = keyof RepMetrics;
 
-/** Missing rules neither award points nor count as misses. */
+/** Missing rules neither award points nor count as misses. `cue` is for a clear fault, `next` for what could be better still. */
 export function assess(rules: Rule[], rep: Rep) {
+  const wrong = faults(rules, rep);
   let points = 0, seen = 0, passed = 0;
-  let cue: string | null = null;
+  let next: string | null = null;
   for (const rule of rules) {
     const value = rep[rule.metric];
     if (value == null || !Number.isFinite(value)) continue;
@@ -15,12 +18,12 @@ export function assess(rules: Rule[], rep: Rep) {
       points += rule.points;
       passed++;
     } else {
-      cue ??= rule.cue;
+      next ??= rule.cue;
     }
   }
   // Push-ups say themselves what was wrong with them, also when no rule could be measured. `cue` is always the cue of a rule.
-  const outcome = rep.flaw ? 'retry' : seen === 0 && rep.flaw === undefined ? 'unseen' : passed === seen ? 'good' : 'retry';
-  return { outcome, points, cue, flaw: rep.flaw ?? null, seen, passed } as const;
+  const outcome = rep.flaw || wrong.length ? 'retry' : seen === 0 && rep.flaw === undefined ? 'unseen' : 'good';
+  return { outcome, points, cue: wrong[0]?.cue ?? null, next, flaw: rep.flaw ?? null, seen, passed } as const;
 }
 
 export function bestStreak(spec: GameSpec, reps: Rep[]) {

@@ -23,6 +23,8 @@ const TALKING = new Set(['userMessage', 'agentMessage', 'reasoning']);
 type Json = Record<string, any>;
 interface Turn { thread: string; id?: string; text: Map<string, string>; onText(text: string): void; end(e: Error | null, text?: string): void }
 
+/** How long Astra thinks before she answers. */
+export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export class Codex {
   private readonly child: ChildProcess;
   private readonly calls = new Map<number, { ok(r: Json): void; no(e: Error): void }>();
@@ -117,8 +119,8 @@ export class Codex {
     return this.spare = made;
   }
 
-  /** One question, with the paths of pictures to look at. onText gets all of the answer so far. */
-  async ask(text: string, schema: unknown, onText: (text: string) => void, signal: AbortSignal, pictures: string[] = []): Promise<string> {
+  /** One question, with the paths of pictures to look at. onText gets all of the answer so far. More effort takes longer. */
+  async ask(text: string, schema: unknown, onText: (text: string) => void, signal: AbortSignal, pictures: string[] = [], effort: Effort = 'low'): Promise<string> {
     // Taken before anything else happens, so that two questions at once never get the same conversation.
     const mine = this.spare ?? this.next();
     this.next();
@@ -134,7 +136,7 @@ export class Codex {
       } };
       this.turns.set(thread, turn);
       signal.addEventListener('abort', stop, { once: true });
-      this.call('turn/start', { threadId: thread, input: [{ type: 'text', text, text_elements: [] }, ...pictures.map((path) => ({ type: 'localImage', path, detail: 'original' }))], effort: 'low', serviceTier: 'fast', outputSchema: schema }).catch((e: Error) => turn.end(e));
+      this.call('turn/start', { threadId: thread, input: [{ type: 'text', text, text_elements: [] }, ...pictures.map((path) => ({ type: 'localImage', path, detail: 'original' }))], effort, serviceTier: 'fast', outputSchema: schema }).catch((e: Error) => turn.end(e));
     });
   }
 }

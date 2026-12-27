@@ -211,9 +211,10 @@ export class Fight {
       return this.tell({ k: 'dodged', who: whom });
     }
     const blocked = o.act === 'guard', timed = blocked && whom === 'you' && o.since <= TIMED_MS && !special, s = b.strength;
-    b.run = this.t - b.runAt < COMBO_MS ? b.run + 1 : 1;
-    b.runAt = this.t;
-    const damage = Math.round((special ? 20 : 3 + 5.5 * s) * Math.min(1.6, 1 + 0.12 * (b.run - 1)) * (timed ? 0 : blocked ? 0.4 : 1));
+    // A blocked hit neither adds to the run nor ends it.
+    if (this.t - b.runAt >= COMBO_MS) b.run = 0;
+    if (!blocked) { b.run++; b.runAt = this.t; }
+    const damage = Math.round((special ? 20 : 3 + 5.5 * s) * Math.min(1.6, 1 + 0.12 * Math.max(0, b.run - 1)) * (timed ? 0 : blocked ? 0.4 : 1));
     o.percent = Math.min(999, o.percent + damage);
     const v = (special ? 4.4 : 0.8 + 1.8 * s) * (1 + o.percent / 60) * (timed ? 0.25 : blocked ? 0.45 : 1) / (whom === 'bot' ? LEVELS[this.level].weight : 1);
     const hit: Hit = { id: ++this.ids, t: this.t, by: who, punch: b.punch, hand: b.hand, size: special ? 'big' : sizeOf(s), strength: s, blocked, special, damage, combo: b.run, x: o.x - b.facing * 0.16, y: o.y + (b.punch === 'jab' || special ? 1.5 : b.punch === 'hook' ? 1.46 : 1.2) };
@@ -228,7 +229,7 @@ export class Fight {
     if (v >= LIFT) { o.vy = Math.min(6.5, v * 0.5); o.y = Math.max(o.y, 0.01); o.big = false; this.act(o, 'fly'); return; }
     // An attack that he already began goes on through a weak hit, so that hitting fast is not all it takes.
     const holds = whom === 'bot' && o.act === 'windup' && s < LEVELS[this.level].stands;
-    if (!blocked && !holds && o.act !== 'fly') { if (whom === 'you' && o.act === 'punch' && !o.hitDone) return; o.big = false; this.act(o, 'hurt', (200 + 200 * s) / (1 + 0.35 * (b.run - 1))); }
+    if (!blocked && !holds && o.act !== 'fly') { if (whom === 'you' && o.act === 'punch' && !o.hitDone) return; o.big = false; this.act(o, 'hurt', (200 + 200 * s) / (1 + 0.35 * Math.max(0, b.run - 1))); }
   }
 
   private fills(b: Body, who: Who, part: number) {

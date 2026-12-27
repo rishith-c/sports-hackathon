@@ -21,7 +21,7 @@ it.skipIf(!FILM)('asks once, sends nothing before a yes, says the advice, and st
     const now = () => page.evaluate('(() => { const s = somatic.play.session.state; return { phase: s.phase, reps: s.reps ? s.reps.length : 0, words: document.querySelector(".sp-game")?.innerText ?? "" }; })()') as Promise<{ phase: string; reps: number; words: string }>;
     await page.goto(PAGE);
     await page.click('.home-start', { timeout: 30_000 });
-    await page.waitForSelector('text=Let Astra watch your jumps?');
+    await page.waitForSelector('text=Let Astra watch your tries?');
     await picture(page, 'question');
     await page.click('.sp-let >> text=Yes');
     expect(asked).toEqual([]);
@@ -38,15 +38,15 @@ it.skipIf(!FILM)('asks once, sends nothing before a yes, says the advice, and st
       if (!advised && /at the wall|far wall/.test(n.words)) { advised = n.words; await picture(page, 'advice'); }
       await page.waitForTimeout(60);
     }
-    await page.waitForFunction('somatic.said.some((t) => t.includes("far wall as you leave"))', null, { timeout: 8000 });
+    await page.waitForFunction('somatic.said.some((t) => t.includes("Throw your hands at the wall"))', null, { timeout: 8000 });
     const said = await page.evaluate('somatic.said');
     console.log('#', JSON.stringify({ waited, advised, asked, said }));
-    await page.waitForSelector('text=Astra watches your jumps. Pictures go to OpenAI.');
+    await page.waitForSelector('text=Astra watches your tries. Pictures go to OpenAI.');
     await page.click('#controls >> text=Turn off');
     const sent = asked.length;
     await page.waitForTimeout(9000);
     await picture(page, 'off');
     expect([!!waited, !!advised, asked.length, errors]).toEqual([true, true, sent, []]);
-    expect(await page.locator('text=Astra watches your jumps').isVisible()).toBe(false);
+    expect(await page.locator('text=Astra watches your tries').isVisible()).toBe(false);
   } finally { await chrome.close(); }
 }, 110_000);

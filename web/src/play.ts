@@ -1,11 +1,11 @@
 import type { FromStage, ToStage } from '../../mobile/src/link';
-import { type FootCue, footCue, type FootJump, FootJumps } from './air/foot';
+import { type FootCue, footCounts, footCue, type FootJump, FootJumps } from './air/foot';
 import { Session, type SessionState, type Unseen } from './app';
 import { type GameSpec, isHit, isJump, type JumpClip, type Place, type Rep } from './contract';
 import type { Feel } from './feel';
 import type { AirSample } from './head';
 import type { HitOptions } from './hits';
-import { JumpWatcher, legSeen, SIDE_ON, wholeSeen } from './jump';
+import { JumpWatcher, legSeen, TOO_FAR_TURNED, wholeSeen } from './jump';
 import type { Lesson, Progress } from './learn';
 import { Loop, type LoopKind, type LoopState, type Try } from './loop';
 import { MadeUp } from './madeup';
@@ -51,6 +51,8 @@ export interface Stuck {
   ms: number;
   /** Where the last body was in the picture, as in PoseFrame. */
   picture: number[] | null;
+  /** The AirPod on the foot counted this game, and then it stopped sending. */
+  gone?: true;
 }
 
 export const isActive = (s: SessionState) => s.phase === 'getReady' || s.phase === 'playing' || s.phase === 'rest';
@@ -98,6 +100,10 @@ export class Play {
   private bodyAt = -Infinity;
   private pictureAt = -Infinity;
   private airAt = -Infinity;
+  /** The last reading had a direction. Without one no jump can be measured from the foot, and the camera has to. */
+  private aimed = false;
+  /** When this game began. */
+  private began = 0;
   private waitsFrom = 0;
   private picture_: number[] | null = null;
   /** The made-up player, while a sample runs. */
@@ -118,7 +124,7 @@ export class Play {
     this.was = null;
     this.session = new Session({ progress, lessons, save: this.o.save, planGame: async () => this.wanted,
       // A hit is answered the moment it lands. Whether it was a good one follows with the count.
-      onHit: (h) => { this.o.sound.tap(); this.o.onHit?.(h); }, onCall: (c) => this.o.onCall?.(c), unseen: () => this.unseen, foot: () => this.wearing === 'foot' });
+      onHit: (h) => { this.o.sound.tap(); this.o.onHit?.(h); }, onCall: (c) => this.o.onCall?.(c), unseen: () => this.unseen, foot: () => this.wearing === 'foot' && this.aimed });
     this.off = this.session.subscribe((s) => this.changed(s));
   }
 
@@ -146,7 +152,7 @@ export class Play {
     const { unseen } = this;
     // Something else than the arms is missing: the session says what, in the same place.
     if (ms < WAIT_MS || (unseen === 'arms' && s.message !== NO_ARMS)) return null;
-    return { why: unseen, ms, picture: unseen === 'feet' || unseen === 'arms' ? this.picture_ : null };
+    return { why: unseen, ms, picture: unseen === 'feet' || unseen === 'arms' ? this.picture_ : null, ...(this.feels(s.lesson.spec) && this.airAt > this.began && { gone: true as const }) };
   }
 
   private get unseen(): Unseen { const s = this.session.state; return this.now - this.bodyAt < FRESH_MS ? ('move' in s && isPushup(s.move) ? 'arms' : 'feet') : this.now - this.pictureAt < FRESH_MS ? 'nobody' : 'camera'; }
@@ -163,8 +169,14 @@ export class Play {
   /** The game runs on the AirPod in the hand alone, so nothing has to be said about the camera. */
   get handOnly(): boolean { const s = this.session.state; return 'game' in s && this.byHand(s.lesson.spec) && this.now - this.seenAt > FRESH_MS; }
 
+  /** The AirPod on the foot counts this game, so the coach does not ask anybody to step back for the camera. */
+  get byFoot(): boolean { const s = this.session.state; return 'game' in s && this.feels(s.lesson.spec) && this.byHand(s.lesson.spec); }
+
+  /** The foot can count this game, as long as its AirPod sends. */
+  private feels(spec: GameSpec) { return this.wearing === 'foot' && this.aimed && footCounts(spec); }
+
   /** The AirPod counts alone, with nobody in the picture: hits in the hand, broad jumps on the foot. */
-  private byHand(spec: GameSpec) { return (isHit(spec.exercise) || (spec.exercise === 'broadjump' && this.wearing === 'foot')) && this.now - this.airAt < FRESH_MS; }
+  private byHand(spec: GameSpec) { return (isHit(spec.exercise) || this.feels(spec)) && this.now - this.airAt < FRESH_MS; }
 
   /** The one thing to work on after a jump that the foot felt, with what was measured. Null without one. */
   get footCue(): FootCue | null { return footCue(this.foot); }
@@ -184,7 +196,7 @@ export class Play {
    * the camera did not measure counts by the foot alone.
    */
   private onFoot(s: AirSample) {
-    const was = this.feet.state, jump = this.feet.push(s), { state } = this.session;
+    const jump = this.feet.push(s), { walked } = this.feet, { state } = this.session;
     // The foot's news of the last jump comes when the game is over already.
     if (!('game' in state) || state.lesson.spec.exercise !== 'broadjump') return;
     if (jump) {
@@ -195,7 +207,8 @@ export class Play {
         n: 1, start: heelUp, bottom: Math.min(heelUp, takeoff), end: still, seenBy: 'airpods', flightMs: airMs?.value ?? null, distanceCm: distanceCm?.value ?? null,
         lowAngle: null, lineOff: null, downMs: null, upMs: null, shake: null, headTilt: null,
       });
-    } else if (was === 'landed' && this.feet.state === 'stand still' && state.phase === 'playing' && !this.replay) this.missed = STEPPED;
+    // The camera counts a jump with steps after it.
+    } else if (walked !== null && this.feels(state.lesson.spec) && state.phase === 'playing' && !this.replay && !(Math.abs((this.lastClip()?.land ?? -Infinity) - walked) < SAME_JUMP_MS)) this.missed = STEPPED;
     else return;
     this.o.draw();
   }
@@ -289,18 +302,19 @@ export class Play {
     const before = this.lastClip();
     this.session.jump(clip);
     if (this.lastClip() !== before || (phase !== 'getReady' && phase !== 'playing')) return;
-    this.missed = this.session.state.phase === 'getReady' ? 'That jump did not count: the camera lost you. Jump again.' : 'That jump did not count: it was not seen from start to landing.';
+    this.missed = this.session.state.phase === 'getReady' ? 'Stand still for a moment, then jump.' : 'Stand still for a moment, then jump. I need to see you from head to feet.';
     this.o.draw();
   }
 
-  /** Seen from the front there are no knees or arms to measure, and no distance. Better said before the jump. */
+  /** From the front a broad jump has no distance, which is worth one line before the first jump. Everything else works from any side. */
   get facing(): boolean {
-    const { phase } = this.session.state;
-    return (phase === 'getReady' || phase === 'playing') && !this.replay && (this.watcher?.turned ?? 0) > SIDE_ON;
+    const s = this.session.state;
+    return s.phase === 'getReady' && s.lesson.spec.exercise === 'broadjump' && !s.reps.length && !this.replay && (this.watcher?.turned ?? 0) > TOO_FAR_TURNED;
   }
 
   air(s: AirSample) {
     this.airAt = s.t;
+    this.aimed = !!s.q;
     if (this.player) return;
     this.session.head(s);
     if (this.wearing === 'foot') this.onFoot(s); else this.watcher?.air(s);
@@ -321,7 +335,8 @@ export class Play {
     if (s.phase !== 'getReady' || s.paused || this.replay || this.player || this.byHand(s.lesson.spec)) return;
     const { unseen } = this, gone = now - Math.max(this.seenAt, this.waitsFrom);
     if (gone > FRESH_MS && unseen !== 'camera' && unseen !== 'arms') this.session.frame(null, { tooClose: unseen === 'feet' });
-    if (gone > GONE_MS) { if (unseen === 'feet') this.o.sound.cantSeeYou(true); else this.o.sound.cantSeeYou(); }
+    // Before the first picture the camera or the tracking is only starting: nobody is missing yet.
+    if (gone > GONE_MS && this.pictureAt > -Infinity) { if (unseen === 'feet') this.o.sound.cantSeeYou(true); else this.o.sound.cantSeeYou(); }
   }
 
   /** What the 3D court says back while it plays a jump. */
@@ -374,6 +389,7 @@ export class Play {
         this.replay = null;
         this.missed = null;
         this.foot = [];
+        this.began = this.now;
         this.watcher = isJump(spec.exercise) ? new JumpWatcher({ exercise: spec.exercise as JumpClip['exercise'], bodyHeightCm: s.madeUp ? SAMPLE_HEIGHT : this.o.height(), place: spec.airpods }) : null;
       }
       const before = was && 'reps' in was ? was.reps.length : 0, rep = s.reps.at(-1);

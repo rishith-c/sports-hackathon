@@ -1,4 +1,4 @@
-import type { Box, FromSheets, ToSheets } from './sheets-worker';
+import type { Box, Cut, FromSheets, Named, ToSheets } from './sheets-worker';
 import { closer, type Shot } from './shots';
 import { J, type PoseFrame } from './types';
 
@@ -7,6 +7,8 @@ export interface CutSheets {
   /** On the page clock. Every `t` below counts from here. */
   start: number;
   sheets: { /** Base64. */ jpeg: string; pictures: { t: number }[] }[];
+  /** Only for a set: the repetitions on the sheets, two pictures each. */
+  reps?: number[];
 }
 
 const KEEP_MS = 7000;
@@ -37,7 +39,8 @@ export class SheetKeeper {
   private busy = 0;
   private last = -Infinity;
   private n = 0;
-  private readonly asks = new Map<number, (sheets: { jpeg: Uint8Array; pictures: { t: number }[] }[] | null) => void>();
+  private readonly asks = new Map<number, (sheets: Cut[] | null) => void>();
+  private holding: Promise<unknown> = Promise.resolve();
   private bodies: { t: number; x0: number; y0: number; x1: number; y1: number }[] = [];
   private aspect = 16 / 9;
 
@@ -70,19 +73,41 @@ export class SheetKeeper {
   async cut(from: number, to: number, shots?: Shot[]): Promise<CutSheets | null> {
     if (!this.worker || this.dead) return null;
     const named = shots ?? closer({ measured: false, shots: Array.from({ length: 14 }, (_, i) => ({ t: from + (i + 0.5) * (to - from) / 14, what: '' })) }).shots;
-    const at = named.map((s) => s.t), id = ++this.n, end = Math.max(...at), until = performance.now() + 2000;
-    // The last moments may not have been filmed yet.
-    while (this.last < end && performance.now() < until) await new Promise((r) => setTimeout(r, 30));
-    if (!this.worker) return null;
+    const at = named.map((s) => s.t), end = Math.max(...at);
+    await this.filmed(end);
     // Without `shots` nothing was measured, so the tracked body may be wrong too: then the part where something moves is shown.
-    const cut = await new Promise<Parameters<Parameters<typeof this.asks.set>[1]>[0]>((done) => {
+    return this.sheets((id) => ({ k: 'cut', id, at, box: shots ? this.box(Math.min(...at), end) : null }));
+  }
+
+  /** A repetition has counted. Two pictures of it stay until cutSet, each with its name on it: a set takes longer than seven seconds. */
+  hold(n: number, first: Named, second: Named) {
+    this.holding = this.holding.then(() => this.filmed(second.t)).then(() => this.worker?.postMessage({ k: 'hold', n, first, second } satisfies ToSheets));
+  }
+  /** A new set begins, and nobody asked about the last one. */
+  forget() { this.holding = this.holding.then(() => this.worker?.postMessage({ k: 'forget' } satisfies ToSheets)); }
+  /** The set is over: all that hold() kept, on up to two sheets. Null when there is none. */
+  async cutSet(): Promise<CutSheets | null> {
+    await this.holding;
+    return this.sheets((id) => ({ k: 'set', id }));
+  }
+
+  /** The last moments may not have been filmed yet. */
+  private async filmed(t: number) {
+    const until = performance.now() + 2000;
+    while (this.last < t && performance.now() < until) await new Promise((r) => setTimeout(r, 30));
+  }
+
+  private async sheets(ask: (id: number) => ToSheets): Promise<CutSheets | null> {
+    if (!this.worker) return null;
+    const id = ++this.n, cut = await new Promise<Cut[] | null>((done) => {
       const late = setTimeout(() => { this.asks.delete(id); done(null); }, 5000);
       this.asks.set(id, (s) => { clearTimeout(late); done(s); });
-      this.worker!.postMessage({ k: 'cut', id, at, box: shots ? this.box(Math.min(...at), end) : null } satisfies ToSheets);
+      this.worker!.postMessage(ask(id));
     });
     const start = cut?.[0]?.pictures[0].t;
     if (!cut || start === undefined) return null;
-    return { start, sheets: cut.map((s) => ({ jpeg: base64(s.jpeg), pictures: s.pictures.map((p) => ({ t: Math.round(p.t - start) })) })) };
+    const reps = [...new Set(cut.flatMap((s) => s.pictures.flatMap((p) => p.n ?? [])))];
+    return { start, sheets: cut.map((s) => ({ jpeg: base64(s.jpeg), pictures: s.pictures.map((p) => ({ t: Math.round(p.t - start) })) })), ...(reps.length && { reps }) };
   }
 
   /** When the camera goes away. The pictures are gone too. */

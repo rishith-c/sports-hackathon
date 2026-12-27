@@ -179,7 +179,7 @@ class Follower {
     return {
       // The middle of the time it was at the far end, which is steadier than the single furthest reading.
       start, peak: (away.to + back.from) / 2, end, size, awayMs: away.ms, backMs: back.ms,
-      angle: this.turning(this.peak.t, clamp(0.12 * (end - start), 100, 250)), line: lines.length ? Math.max(...lines) : null, rest: last.u,
+      angle: this.turning(this.peak.t, clamp(0.12 * (end - start), 100, 250)), line: lines.length ? lines.sort((a, b) => a - b)[Math.floor((lines.length - 1) * 0.75)] : null, rest: last.u,
     };
   }
 

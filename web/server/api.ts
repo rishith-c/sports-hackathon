@@ -15,6 +15,7 @@ import { readMoments, twin, warmBody } from './body';
 import { cutFilm } from './cut';
 import { listenOn } from './ears';
 import { astraOnSheets, MAX_LOOK, readSheets, type SheetIn } from './look';
+import { astraOnSet, readReps } from './set';
 import { astraOnStudy, MAX_STUDY, readStudy } from './study';
 import { warmPath, writePath } from './path';
 import { StoppedError, stopAll } from './run';
@@ -133,6 +134,8 @@ export interface Parts {
   work?: (film: Buffer, job: Job, signal: AbortSignal, onFix: (fix: string) => void) => Promise<AstraNote>;
   /** The same for a try that the page has cut into sheets itself. */
   look?: (job: Job, sheets: SheetIn[], onFix: (fix: string) => void, signal: AbortSignal) => Promise<AstraNote>;
+  /** A whole set of push-ups or squats, with a verdict for each repetition. */
+  set?: typeof astraOnSet;
   /** Names any movement from its sheets. */
   any?: typeof nameIt;
   /** All jumps of one film, compared. */
@@ -148,7 +151,7 @@ export interface Parts {
 }
 
 /** Answers /api/ and leaves everything else to Vite. */
-export function api({ work = coach, any = nameIt, look = astraOnSheets, study = astraOnStudy, state = astraState, path: write = writePath, talk = writeTalk, voice = { here: hasVoice, warm: warmVoice, say: sayLine }, bridge = openBridge, log = console.log }: Parts = {}) {
+export function api({ work = coach, any = nameIt, look = astraOnSheets, set = astraOnSet, study = astraOnStudy, state = astraState, path: write = writePath, talk = writeTalk, voice = { here: hasVoice, warm: warmVoice, say: sayLine }, bridge = openBridge, log = console.log }: Parts = {}) {
   const notes = line(WAITING, NOTE_MS), names = line(WAITING, NOTE_MS), paths = line(WAITING, PATH_MS), talks = line(WAITING, TALK_MS), bodies = line(0, BODY_MS);
   let known: { at: number; is: Promise<AstraState> } | null = null;
   const astra = () => { if (!known || Date.now() - known.at > 15_000) known = { at: Date.now(), is: state() }; return known.is; };
@@ -212,6 +215,17 @@ export function api({ work = coach, any = nameIt, look = astraOnSheets, study = 
           say({ note });
           res.end();
           return log(`Astra: ${job.exercise}, ${took()}${note.clear ? '' : ', pictures not clear enough'}`);
+        }
+        case 'POST /api/set': {
+          let ask: { job?: { reps?: unknown }; sheets?: unknown } | null;
+          try { ask = JSON.parse(String(await readBody(req, MAX_LOOK))); } catch (e) { throw e instanceof SyntaxError ? new No('bad-request') : e; }
+          const sheets = readSheets(ask?.sheets, true), job = { ...readJob(JSON.stringify(ask?.job)), reps: readReps(ask?.job?.reps, sheets) };
+          if (!['ready', 'no-ffmpeg'].includes(await astra())) throw new No('astra-off');
+          const say = (o: unknown) => { if (res.destroyed) return; head(200, 'application/x-ndjson'); res.write(`${JSON.stringify(o)}\n`); };
+          const note = await notes.take(gone.signal, (signal) => set(job, sheets, (fix) => say({ fix }), signal));
+          say({ note });
+          res.end();
+          return log(`Astra: a set of ${job.reps.length} (${job.exercise}), ${took()}${note.clear ? '' : ', pictures not clear enough'}`);
         }
         case 'POST /api/anymove': {
           let ask: unknown;

@@ -192,6 +192,18 @@ describe('JumpWatcher, on made-up jumps through the page\'s own tracking', () =>
     }
   }, 60_000);
 
+  it('measures a jump right after the player walked there from the camera', () => {
+    for (let i = 0; i < 6; i++) {
+      const d = dice(1200 + i), a = new Athlete('broadjump', 0).to(null, 3600).jump(randomPlan('broadjump', d)).to(null, 1200), t = a.jumps[0], cm = truthOf(a, t).distanceCm;
+      // From 2 m away to 3.8 m, upright all the time, and there 1.3 seconds before the take-off.
+      const far = (at: number) => 2 + 1.8 * Math.min(1, Math.max(0, (at - (t.takeoff - 3400)) / 2100)), w = new JumpWatcher({ exercise: 'broadjump', bodyHeightCm: HEIGHT });
+      w.begin(200);
+      const clips = webFilm(a, a.end, { ...camera(30), far }, d).flatMap((f) => w.push(f) ?? []);
+      expect(clips).toHaveLength(1);
+      expect(Math.abs(clips[0].rep.distanceCm! - cm)).toBeLessThanOrEqual(clips[0].distanceErrorCm!);
+    }
+  }, 60_000);
+
   it('counts a jump with a step after the landing too, and marks it', () => {
     for (const [by, wait] of [[0, 0], [-0.35, 100], [-0.6, 250], [0.4, 100]]) for (let i = 0; i < 8; i++) {
       const d = dice(900 + i), a = new Athlete('broadjump', 0).to(null, 2200).jump(randomPlan('broadjump', d)).to(null, 1200), t = a.jumps[0], cm = truthOf(a, t).distanceCm, real = a.body.bind(a);

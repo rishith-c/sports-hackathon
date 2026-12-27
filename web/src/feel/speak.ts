@@ -1,7 +1,7 @@
 import { GAP } from './lane';
 import { cueKey, lane, onVoice, player, quietly, sound, voiceOff, voiceOn } from './out';
 import type { Uttered } from './player';
-import { has, type Made, placeOf, studioMakes, studioStops } from './studio';
+import { has, type Made, placeOf, studioMakes, studioStops, studioWakes } from './studio';
 
 /** Hears when the voice starts, with its length in milliseconds or null while that is not known, and 0 when it ends or is cut off. */
 export { onVoice };
@@ -134,6 +134,7 @@ function wait() {
 }
 
 function start(text: string, at?: number): number {
+  studioWakes();
   const l: Line = line = { text, todo: parts(text), out: [], caption: blank(), at, ends: 0, pending: false };
   const ms = l.todo.reduce((all, { text: t, made }) => all + BREATH + (made && 'place' in made ? made.place[1] : guess(t)), -BREATH);
   run(l);

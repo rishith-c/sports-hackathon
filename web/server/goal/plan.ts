@@ -1,8 +1,10 @@
-import { type Exercise, type Rule } from '../../src/contract';
+import { type Exercise, isJump, type Rule } from '../../src/contract';
 import { studyFor } from '../know/find';
+import { barFor, drillOf, isDrill, moveOf, passDrill } from './drills';
 import { careFor, type GoalPath, minutesFor, passFor, type PathLesson, ruleFor } from './path';
 import { aim, faultIn, known, type Note, rank, show, shortfall } from './saw';
 import { skillOf, TAUGHT, type SkillId } from './skills';
+import { isStrike, passStrike, strikeOf, strikeRules } from './strikes';
 import { WORDS } from './words';
 
 /** Looks at the plan again after each lesson. Pure and at once: no network, and the plan that comes in is not changed. */
@@ -26,23 +28,32 @@ const isTest = (plan: GoalPath, l: PathLesson) => l === plan.lessons.at(-1);
 
 /** The same lesson, a lower bar and other words. The id stays, so its stars and the lessons behind it keep working. */
 function easier(l: PathLesson): PathLesson {
-  if (!known(l.skill)) {
-    // Another movement: fewer of it. A hold says how long it is, five seconds for each rep.
-    const repsPerSet = Math.max(2, Math.ceil(l.spec.repsPerSet * 0.6)), spec = { ...l.spec, repsPerSet };
-    return { ...l, teaches: l.teaches.replace(/\d+ seconds$/, `${repsPerSet * 5} seconds`), spec, tries: spec.sets * repsPerSet, easier: (l.easier ?? 0) + 1, minutes: minutesFor(spec) };
+  if (isStrike(l.skill)) {
+    const s = strikeOf(l.skill), times = (l.easier ?? 0) + 1, first = times === 1, title = first ? s.names[2] : s.names[0];
+    const spec = { ...l.spec, title, rules: strikeRules(l.skill, -times), repsPerSet: Math.min(l.spec.repsPerSet, 6) }, tries = spec.sets * spec.repsPerSet;
+    return { ...l, title, how: first ? s.easy : s.how, spec, tries, easier: times, pass: passStrike(l.skill, tries), minutes: minutesFor(spec, l.warmUp) };
   }
+  if (isDrill(l.skill)) {
+    const d = drillOf(l.skill), times = (l.easier ?? 0) + 1, first = times === 1, title = first ? d.names[2] : d.names[0], reps = l.spec.move?.kind === 'hold' ? 2 : Math.ceil(d.tries / 2);
+    const spec = { ...l.spec, title, rules: barFor(l.skill, -times), repsPerSet: Math.min(l.spec.repsPerSet, reps) }, tries = spec.sets * spec.repsPerSet;
+    return { ...l, title, how: first ? d.easy : moveOf(l.skill).how, spec, tries, easier: times, pass: passDrill(l.skill, tries), minutes: minutesFor(spec, l.warmUp) };
+  }
+  if (!known(l.skill)) return l;
   const s = skillOf(l.skill), w = WORDS[l.skill], times = (l.easier ?? 0) + 1, rule = l.spec.rules[0]!, fine = l.skill === 'squatSteady';
   const value = rule.value - (s.hard - s.easy) / 4, title = times === 1 ? w.names[2] : w.names[0], how = times === 1 ? w.easy : s.how;
   const rules: Rule[] = [{ ...rule, value: fine ? Math.round(value * 100) / 100 : Math.round(value) }];
   const spec = { ...l.spec, title, rules, repsPerSet: Math.min(l.spec.repsPerSet, 3) }, tries = spec.sets * spec.repsPerSet;
   const { warmUp: _, ...rest } = l;
-  return { ...rest, title, how, spec, tries, easier: times, pass: passFor(l.skill, spec.exercise, tries), ...(w.warmUp ? { warmUp: w.warmUp } : {}), minutes: minutesFor(spec, w.warmUp) };
+  // The sentence from the first look names the bar, so it goes down with it.
+  const because = l.because?.replace(`${rule.value}°`, `${rules[0]!.value}°`);
+  return { ...rest, ...(because ? { because } : {}), title, how, spec, tries, easier: times, pass: passFor(l.skill, spec.exercise, tries), ...(w.warmUp ? { warmUp: w.warmUp } : {}), minutes: minutesFor(spec, w.warmUp) };
 }
 
 /** A lesson for something that Astra saw only now. */
 function fresh(plan: GoalPath, skill: SkillId, because: string): PathLesson {
-  const s = skillOf(skill), w = WORDS[skill], like = plan.lessons.find((l) => l.spec.exercise === plan.exercise && l !== plan.lessons.at(-1)) ?? plan.lessons[0]!;
-  const spec = { ...like.spec, title: w.names[0], exercise: plan.exercise, sets: 1, rules: [ruleFor(skill, 0, 100)], why: s.why, airpods: s.airpods.place }, study = studyFor(plan.exercise, skill, plan.evidence);
+  const s = skillOf(skill), w = WORDS[skill], like = plan.lessons.find((l) => l.spec.exercise === plan.exercise && !l.spec.move && l !== plan.lessons.at(-1)) ?? plan.lessons.find((l) => !l.spec.move) ?? plan.lessons[0]!;
+  const { move: _, ...same } = like.spec, jump = isJump(plan.exercise);
+  const spec = { ...same, title: w.names[0], exercise: plan.exercise, sets: 1, repsPerSet: jump ? Math.min(5, same.repsPerSet) : same.repsPerSet, rules: [ruleFor(skill, 0, 100)], why: s.why, airpods: s.airpods.place }, study = studyFor(plan.exercise, skill, plan.evidence);
   let n = plan.lessons.length + 1;
   while (plan.lessons.some((l) => l.id === `${plan.id}-${n}`)) n++;
   return {
@@ -82,15 +93,15 @@ export function next(plan: GoalPath, r: Result): Step {
     const old = lessons.findIndex((l, i) => l.skill === fault && !done.has(l.id) && i < lessons.length - 1);
     const l = old >= 0 ? { ...lessons.splice(old, 1)[0]!, because } : fresh(plan, fault, because);
     // Full: the last thing that was still planned makes room. A second round of something goes before anything new.
-    const most = Math.max(MOST, plan.lessons.length), out = lessons.length >= most ? lessons.slice(0, -1).filter((x) => !done.has(x.id) && x.id !== now.id).at(-1) : null;
+    const out = lessons.length >= MOST ? lessons.slice(0, -1).filter((x) => !done.has(x.id) && x.id !== now.id).at(-1) : null;
     if (out) lessons.splice(lessons.indexOf(out), 1);
-    if (lessons.length < most) {
+    if (lessons.length < MOST) {
       lessons.splice(lessons.indexOf(left()!), 0, l);
       apart(plan, lessons, done);
       return step(l, because);
     }
   }
-  if (passed) { apart(plan, lessons, done, now.skill); const l = left(); return step(l, `Passed. ${why(l)}`.trim()); }
+  if (passed) { apart(plan, lessons, done, now); const l = left(); return step(l, `Passed. ${why(l)}`.trim()); }
   if (test) {
     const missed = start && r.cm ? `${show(r.cm, e)}${r.cm > start ? ` is too close to your ${show(start, e)} to call` : `, and you started at ${show(start, e)}`}.` : 'Not yet.';
     return step(now, `${missed} Rest, then once more.`);
@@ -100,7 +111,7 @@ export function next(plan: GoalPath, r: Result): Step {
     // A coach does not try the same thing for ever: something else first, and this again before the last jump.
     const later = lessons.splice(at, 1)[0]!;
     lessons.splice(lessons.length - 1, 0, { ...later, easier: 0, because: 'This one did not work earlier, so it gets a second chance.' });
-    apart(plan, lessons, done, now.skill);
+    apart(plan, lessons, done, now);
     const l = left()!;
     return step(l, isTest({ ...plan, lessons }, l) ? 'Enough of that one for today. Now show what you have.' : `Enough of that one for now. ${why(l)}`.trim());
   }
@@ -108,14 +119,15 @@ export function next(plan: GoalPath, r: Result): Step {
   return step(l, `${said ? `Not yet: ${said}.` : 'Not yet.'} Now the same thing in smaller steps.`);
 }
 
-/** Never the same thing twice in a row, among the lessons that are left. `before` is what was just passed. */
-function apart(plan: GoalPath, lessons: PathLesson[], done: Set<string>, before?: string): void {
+/** Never the same thing twice in a row, among the lessons that are left. `before` is what was just passed. In a sport two kinds of push-up are the same thing. */
+function apart(plan: GoalPath, lessons: PathLesson[], done: Set<string>, before?: PathLesson): void {
+  const mixed = lessons.some((l) => l.spec.move), thing = (l: PathLesson | undefined) => l && (mixed && !isStrike(l.skill) ? l.spec.move?.name ?? l.spec.exercise : l.skill);
   const left = lessons.slice(0, -1).filter((l) => !done.has(l.id)), kept: PathLesson[] = [];
   while (left.length) {
-    const last = kept.at(-1)?.skill ?? before, i = left.findIndex((l) => l.skill !== last);
+    const last = thing(kept.at(-1) ?? before), i = left.findIndex((l) => thing(l) !== last);
     if (i >= 0) { kept.push(left.splice(i, 1)[0]!); continue; }
     // Only the same thing is left: something new in between, or that round goes.
-    const used = [...lessons, ...kept].map((l) => l.skill), other = TAUGHT[plan.exercise].find((s) => !used.includes(s) && !skillOf(s).needsAirpods && rank(plan.exercise, s) < 99);
+    const used = [...lessons, ...kept].map((l) => l.skill), other = mixed ? null : TAUGHT[plan.exercise].find((s) => !used.includes(s) && !skillOf(s).needsAirpods && rank(plan.exercise, s) < 99);
     if (!other) { left.shift(); continue; }
     kept.push(fresh({ ...plan, lessons: [...lessons, ...kept] }, other, skillOf(other).why)); left.length = Math.min(left.length, lessons.length < MOST ? 1 : 0);
   }

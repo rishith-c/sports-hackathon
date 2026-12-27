@@ -6,6 +6,7 @@
 |---|---|---|
 | `POST /api/note` | A film of one try at any movement we measure, with its times and numbers and what the lesson teaches | Two lines of JSON: first the fix, as soon as it is ready, then Astra's whole note: the fix, why, a drill, one good thing, and when they show |
 | `POST /api/look` | The same as JSON, with up to three sheets of small pictures that the page has cut itself. For browsers that cannot record an MP4, and it needs no ffmpeg | The same two lines |
+| `POST /api/set` | A whole set of push-ups, squats or punches: up to two sheets with two pictures of each one, and what we measured | The same two lines. The note also says for each one if it was real, if it was clean and why not, or that the pictures do not show it |
 | `POST /api/path` | A goal | A path of lessons, line by line while it is written |
 | `GET /api/health` | | If Astra is ready, and if not, why |
 

@@ -78,8 +78,10 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
   // ---- 1. The film goes in.
   function start(trouble = '') {
     stop(); go('start'); jumps = []; study = null; view.set([], loadAvatar());
+    // The camera often opens a moment after this page.
+    const live = press('study-more', 'Record', () => void record()), look = () => { live.hidden = !o.open && !o.stream(); }, every = setInterval(() => { if (at === 'start' && live.isConnected) look(); else clearInterval(every); }, 500); look();
     put(el('h1', '', 'Drop in a film of your jumps'), el('p', 'study-say', trouble || 'Filmed from the side, with your feet in the picture. Somatic finds every jump, and you see them all at once.'),
-      row(press('study-main', 'Choose a film', () => pick.click()), o.stream() || o.open ? press('study-more', 'Record', () => void record()) : null),
+      row(press('study-main', 'Choose a film', () => pick.click()), live),
       yes && !AWAY ? el('p', 'study-note', 'The film stays on this Mac. Small pictures of each jump go to Astra at OpenAI. ', press('study-off', 'Turn off', () => { yes = false; o.onAstra?.(false); start(); })) : note(AWAY ? 'The film never leaves this page.' : 'The film stays on this Mac.'));
   }
   /** The jumps are measured while they happen, so nobody waits when the recording stops. */

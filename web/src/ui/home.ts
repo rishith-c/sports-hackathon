@@ -6,7 +6,7 @@ import { GOES } from '../goal';
 import { pathData } from '../screens/learning';
 import { formDoors } from '../form/door';
 import { arrive } from './motion';
-import { daysOnTrack } from './plan';
+import { daysOnTrack, isOver } from './plan';
 import type { PlanWorld } from './plan-world';
 import './tokens.css';
 import './home.css';
@@ -20,6 +20,10 @@ export interface PathView {
 }
 export interface HomeOptions {
   units: Unit[]; progress: Progress; now: Date; busy: boolean; error?: string | null;
+  /** While Astra writes: his own words, and the lessons that are there already. */
+  writing?: { goal: string; lessons: string[] } | null;
+  /** Who wrote the plan, and for which words. Small, under the title. */
+  by?: string | null;
   onGoal(goal: string): void; onLesson(id: string): void;
   trail?: PathView | null;
   /** How far the player has come with the jump of this path, once one was measured. */
@@ -32,7 +36,7 @@ export interface HomeOptions {
   onPlan?(): void;
   /** Now in the top bar. */
   onAvatar?(): void;
-  /** Say it out loud instead of typing. */
+  /** The page to write with the coach. It does not listen, so the button is no microphone. */
   onTalk?(): void;
 }
 
@@ -45,7 +49,7 @@ const ICONS = {
   arrow: '<path d="M4 12h15.500M13 5.500l6.500 6.500-6.500 6.500" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round"/>',
   left: '<path d="m14.500 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"/>',
   right: '<path d="m9.500 5 7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" stroke-linejoin="round"/>',
-  mic: '<rect x="8.700" y="2.500" width="6.600" height="12" rx="3.300" fill="currentColor"/><path d="M5 11.500a7 7 0 0 0 14 0M12 18.500v3" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round"/>',
+  chat: '<path d="M4 5h16v11.500h-8L7.500 20.500v-4H4Z" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linejoin="round"/>',
   visor: '<path d="M12 2.200c5 0 7.800 3.600 7.800 8.600 0 6-3.600 11-7.800 11s-7.800-5-7.800-11c0-5 2.800-8.600 7.800-8.600Z" fill="none" stroke="currentColor" stroke-width="2.100"/><path d="M12 6.300c3 0 4.500 1.700 4.500 4.600 0 3.500-2 6.300-4.500 6.300s-4.500-2.800-4.500-6.300c0-2.900 1.500-4.600 4.500-4.600Z" fill="currentColor"/>',
 };
 
@@ -68,10 +72,10 @@ function build(host: HTMLElement, first: HomeOptions) {
   // One dock at the bottom: say or type a goal. The ideas come up while you are in it.
   const input = el('input'); Object.assign(input, { type: 'text', required: true, autocomplete: 'off', maxLength: 200, placeholder: ASK });
   input.setAttribute('aria-label', 'Your training goal'); input.onkeydown = (e) => e.stopPropagation();
-  const talk = press('home-talk', () => opts.onTalk?.(), icon('mic')); talk.setAttribute('aria-label', 'Say your goal');
+  const talk = press('home-talk', () => opts.onTalk?.(), icon('chat')); talk.setAttribute('aria-label', talk.title = 'Ask your coach');
   const go = el('button', 'home-send', icon('arrow')); go.type = 'submit'; go.setAttribute('aria-label', 'Build my path');
   const form = el('form', 'home-goal', talk, input, go);
-  form.onsubmit = (e) => { e.preventDefault(); const g = input.value.trim(); if (g && !opts.busy) { input.blur(); opts.onGoal(g); } };
+  form.onsubmit = (e) => { e.preventDefault(); const g = input.value.trim(); if (!g) { input.value = ''; form.reportValidity(); } else if (!opts.busy) { input.blur(); opts.onGoal(g); } };
   const ideas = el('div', 'home-ideas', ...IDEAS.map((t) => press('', () => { if (opts.busy) return; input.value = t; input.blur(); opts.onGoal(t); }, t)), el('small', '', GOES));
   // A click on an idea must not close them before it counts.
   ideas.onpointerdown = (e) => e.preventDefault();
@@ -84,8 +88,11 @@ function build(host: HTMLElement, first: HomeOptions) {
   back.setAttribute('aria-label', 'Unit before'); next.setAttribute('aria-label', 'Next unit');
   const caption = el('div', 'home-caption', lesson, teaches, far), unit = el('div', 'home-unit', back, el('div', '', title, count), next), row = el('div', 'home-row', start, plan, unit);
 
+  const said = el('h1'), wrote = el('ol'), doing = el('p', '', 'Astra is writing your lessons'), making = el('div', 'home-making', said, doing, wrote);
+  doing.setAttribute('role', 'status');
+
   const names = el('ol', 'home-names');
-  const column = el('div', 'home-foot', caption, row, el('div', 'home-dock', ideas, form, status));
+  const column = el('div', 'home-foot', caption, row, making, el('div', 'home-dock', ideas, form, status));
   view.append(names, column, formDoors());
 
   const spots = new Map<string, HTMLElement>();
@@ -94,7 +101,14 @@ function build(host: HTMLElement, first: HomeOptions) {
   function update(o: HomeOptions) {
     opts = o;
     view.classList.toggle('busy', o.busy); form.setAttribute('aria-busy', String(o.busy)); input.readOnly = go.disabled = o.busy;
-    write(status, o.busy ? 'Astra is writing your lessons' : o.error ?? '');
+    view.classList.toggle('writing', !!o.writing); making.hidden = !o.writing;
+    if (o.writing) {
+      write(said, `“${o.writing.goal}”`);
+      // Each lesson comes in once, when it is written.
+      o.writing.lessons.forEach((t, i) => { const li = wrote.children[i]; if (li) write(li, t); else wrote.append(el('li', '', t)); });
+      while (wrote.children.length > o.writing.lessons.length) wrote.lastElementChild!.remove();
+    }
+    write(status, o.writing ? '' : o.busy ? 'Astra is writing your lessons' : o.error ?? '');
     talk.hidden = !o.onTalk; plan.hidden = !o.onPlan || !o.plan; unit.hidden = names.hidden = !!o.plan;
     if (o.plan) return today(o.plan);
     const data = pathData(o.units, o.progress, o.now), ids = o.units.map((u) => u.id).join();
@@ -137,9 +151,9 @@ function build(host: HTMLElement, first: HomeOptions) {
   function today(p: DayPlan) {
     const { day, step, line, finished } = p.today, warm = step && !step.lesson;
     if (opts.world) { opts.world.wide = false; daysOnTrack(p, opts.world); opts.world.show(warm ? step.exercise : null); }
-    write(lesson, !day ? `${p.days.length} days done` : finished ? `Day ${day.n} is done` : `Day ${day.n}. ${step ? step.name : day.name}`);
+    write(lesson, !day ? (isOver(p) ? `${p.days.length} days done` : p.title) : finished ? `Day ${day.n} is done` : `Day ${day.n}. ${step ? step.name : day.name}`);
     write(teaches, warm && step.how.length ? step.how.map((h) => (/[.!?]$/.test(h) ? h : `${h}.`)).join(' ') : line);
-    far.hidden = true; start.hidden = !step && !opts.onPlan; plan.hidden ||= !step; key = '';
+    write(far, opts.by ?? ''); far.hidden = !opts.by; start.hidden = !step && !opts.onPlan; plan.hidden ||= !step; key = '';
     write(start, !step ? 'Your plan' : warm ? 'Done' : 'Start');
   }
 

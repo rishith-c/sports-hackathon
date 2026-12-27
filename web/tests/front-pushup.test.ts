@@ -1,30 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import { FrontPushup, type FrontRep } from '../src/moves/front-pushup';
-import { Steady } from '../src/steady';
 import { J } from '../src/types';
 import { filmed, type Now, type One, type Scene, set } from './front-body';
 
-/** Made-up players only. No real person was filmed from the front for these. `steady` sends the pictures the way the page does. */
-function count(at: (t: number) => Now, ms: number, scene: Scene = {}, steady = true) {
-  const c = new FrontPushup(), s = new Steady(), reps: FrontRep[] = [], times: number[] = [];
+/** Made-up players only. No real person was filmed from the front for these. */
+function count(at: (t: number) => Now, ms: number, scene: Scene = {}) {
+  const c = new FrontPushup(), reps: FrontRep[] = [], times: number[] = [];
   for (const { t, f } of filmed(at, ms, scene)) {
-    const g = steady ? s.push(f, t + 30) : f, r = g && c.push(g);
+    const r = f && c.push(f);
     if (r) { reps.push(r); times.push(t); }
   }
   return { reps, times, c };
 }
-const play = (reps: One[], scene: Scene = {}, steady = true) => { const { at, ms } = set(reps); return count(at, ms, scene, steady); };
+const play = (reps: One[], scene: Scene = {}) => { const { at, ms } = set(reps); return count(at, ms, scene); };
 const times = (n: number, r: One = {}) => Array.from({ length: n }, () => r);
 
 describe('counts push-ups right in front of the laptop', () => {
-  for (const steady of [false, true]) for (const fps of [25, 60]) for (const knees of [false, true]) for (const far of [0.5, 0.8, 1.5])
-    it(`${far} m away, on ${knees ? 'knees' : 'toes'}, ${fps} pictures a second${steady ? ', through the steady tracker' : ''}`, () => {
+  for (const fps of [25, 60]) for (const knees of [false, true]) for (const far of [0.5, 0.8, 1.5])
+    it(`${far} m away, on ${knees ? 'knees' : 'toes'}, ${fps} pictures a second`, () => {
       for (const seed of [1, 2, 3]) {
-        const { reps } = play(times(6), { fps, knees, far, seed, tilt: far < 0.6 ? 26 : 14 }, steady);
+        const { reps } = play(times(6), { fps, knees, far, seed, tilt: far < 0.6 ? 26 : 14 });
         expect(reps).toHaveLength(6);
         for (const r of reps) { expect(r.flaw).toBeNull(); expect(r.lineOff).toBeNull(); expect(r.front.sag).toBeNull(); }
       }
     });
+  // A tracker can be calmer than these made-up pictures. Trembling must not be what makes a slow one count.
+  for (const noise of [0.05, 1]) for (const [name, n, one] of [['three seconds down', 3, { down: 3000, up: 2000 }], ['five seconds down', 2, { down: 5000, up: 2500 }], ['a third of the way, slowly', 3, { depth: 0.35, down: 2500, up: 2000 }], ['a third of the way', 5, { depth: 0.35 }]] as [string, number, One][])
+    it(`${name}, in a ${noise < 1 ? 'calm' : 'trembling'} picture`, () => { for (const [far, tilt, fps, seed] of [[0.6, 24, 60, 1], [0.8, 14, 30, 2], [1.2, 12, 30, 3]]) expect(play(times(n, one), { far, tilt, fps, seed, noise }).reps, `${far} m`).toHaveLength(n); });
   it('with the screen leaned back so far that the hands are never in the picture', () => { for (const tilt of [20, 28]) expect(play(times(5), { tilt, far: 0.7 }).reps, `${tilt}`).toHaveLength(5); });
   it('with a wrist that gets lost, and both', () => {
     for (const joints of [[J.leftWrist], [J.leftWrist, J.rightWrist], [J.rightElbow], [J.nose, J.leftEar, J.rightEar]]) expect(play(times(5), { lost: [{ joints, from: 3000, to: 8000 }] }).reps, joints.join()).toHaveLength(5);
@@ -87,7 +89,7 @@ describe('numbers', () => {
 describe('counts nothing for', () => {
   const still = (more: (t: number) => Partial<Now>) => (t: number): Now => ({ left: 0, right: 0, ...more(t) });
   const wave = (t: number, ms: number) => (1 - Math.cos((2 * Math.PI * Math.max(0, t - 1500)) / ms)) / 2;
-  const none = (name: string, at: (t: number) => Now, scene: Scene = {}) => it(name, () => { for (const seed of [1, 2, 3]) for (const steady of [false, true]) expect(count(at, 12_000, { ...scene, seed }, steady).reps).toHaveLength(0); });
+  const none = (name: string, at: (t: number) => Now, scene: Scene = {}) => it(name, () => { for (const seed of [1, 2, 3]) expect(count(at, 12_000, { ...scene, seed }).reps).toHaveLength(0); });
   none('holding still at the top', still(() => ({})), { noise: 1.5 });
   none('nodding', still((t) => ({ nod: wave(t, 1200) })));
   none('nodding with the hands out of the picture', still((t) => ({ nod: wave(t, 1200) })), { tilt: 24 });

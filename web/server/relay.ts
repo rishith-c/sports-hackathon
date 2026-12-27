@@ -28,15 +28,20 @@ import { hasVoice, readLine, sayLine, stopVoice, warmVoice } from './voice';
 const PORT = Number(process.env.SOMATIC_RELAY_PORT) || 5199;
 /** A goal can bring the first jumps with it: numbers, and what Astra said about them. */
 const MAX_BODY: Record<string, number> = { path: 12 * 1024, talk: 4 * 1024, look: MAX_LOOK, say: 4 * 1024 }, MAX_GOAL = 200, MAX_LINE = 200;
-/** Questions waiting behind the one that is being answered, both kinds in one line. */
+/** So many questions are answered at a time. Each has a conversation of its own in Codex. */
+const SIDE = 3;
+/** Questions waiting behind those that are being answered, both kinds in one line. */
 const WAITING = 4;
-const HOUR = 60, MINUTE = 6;
+/** A visitor is an address, so everybody in one room is one visitor: enough for ten people. The hour protects the ChatGPT plan behind it. */
+const HOUR = 300, MINUTE = 40;
 /** Pictures have a line and a count of their own, so nobody waits for them with a goal. */
-const LOOKS_WAITING = 2, LOOKS_HOUR = 20, LOOKS_MINUTE = 3;
+const LOOKS_WAITING = 6, LOOKS_HOUR = 200, LOOKS_MINUTE = 20;
 /** New sentences for the voice: in all, and for one visitor. */
 const LINES_HOUR = 300, LINES_EACH = 60, LINES_MINUTE = 12;
-/** So many visitors at once can wait for a sentence. Each has one being made at a time, which takes about 1.5 s. */
-const LISTENERS = 6;
+/** So many visitors at once can wait for a sentence: each has one being made at a time, one takes about 3 s, and the page waits 9 s. */
+const LISTENERS = 3;
+/** The rest of an answer can wait longer, while its beginning is being said. A sentence older than this has nobody left who waits for it. */
+const LINE_MS = 20_000;
 /** Sentences that stay in memory, about 20 KB each. */
 const KEPT = 300;
 /** From the moment a question is here, waiting in line included. */
@@ -88,22 +93,21 @@ const words = z.string().max(200), Note = z.object({
   moments: z.array(z.object({ t: z.number(), text: z.string().max(100) })).max(2), clear: z.boolean(),
 }) satisfies z.ZodType<AstraNote>;
 
-/** One question at a time. */
-function line(waiting = WAITING) {
-  let last: Promise<unknown> = Promise.resolve(), here = 0;
+/** `side` questions at a time, and the others one after the other behind them. */
+function line(waiting = WAITING, side = 1) {
+  const next: (() => void)[] = [];
+  let here = 0;
   return {
-    full: () => here > waiting,
+    full: () => here >= side + waiting,
     empty: () => !here,
     async take<T>(gone: AbortSignal, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-      here++;
       const late = AbortSignal.timeout(LIMIT_MS);
-      const mine = last.then(async () => {
+      if (here++ >= side) await new Promise<void>((go) => next.push(go));
+      try {
         gone.throwIfAborted();
         if (late.aborted) throw new No('too-slow');
         try { return await work(AbortSignal.any([gone, late])); } catch (e) { throw late.aborted ? new No('too-slow') : e; }
-      });
-      last = mine.catch(() => {});
-      try { return await mine; } finally { here--; }
+      } finally { here--; next.shift()?.(); }
     },
   };
 }
@@ -120,16 +124,16 @@ async function toAac(wav: Buffer): Promise<Sound> {
 }
 
 /** Sentences for the voice. One visitor has one of them made at a time, so nobody fills the line for the others. */
-function speaker(make: (text: string, signal: AbortSignal) => Promise<Sound>, now?: () => number) {
+function speaker(make: (text: string, signal: AbortSignal) => Promise<Sound>, now = Date.now) {
   const kept = new Map<string, Promise<Sound>>(), lines = new Map<string, ReturnType<typeof line>>(), allowed = gate(now, LINES_HOUR, LINES_MINUTE, LINES_EACH);
   return async (visitor: string, text: string, gone: AbortSignal): Promise<{ sound: Sound; from: 'made' | 'kept' }> => {
     // Also one that is being made right now. When whoever asked for it left, it is made again.
     const had = await kept.get(text)?.catch(() => null);
     if (had) return { sound: had, from: 'kept' };
     if ((!lines.has(visitor) && lines.size >= LISTENERS) || !allowed(visitor)) throw new No('busy');
-    const mine = lines.get(visitor) ?? line();
+    const mine = lines.get(visitor) ?? line(), asked = now();
     lines.set(visitor, mine);
-    const made = mine.take(gone, (signal) => make(text, signal));
+    const made = mine.take(gone, async (signal) => { if (now() - asked > LINE_MS) throw new No('too-slow'); return make(text, signal); });
     kept.set(text, made);
     if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
     try { return { sound: await made, from: 'made' }; } catch (e) { if (kept.get(text) === made) kept.delete(text); throw e; } finally { if (mine.empty()) lines.delete(visitor); }
@@ -141,7 +145,7 @@ export interface Parts { path?: typeof writePath; talk?: typeof writeTalk; look?
 
 export function relay(secret: string, { path: write = writePath, talk = writeTalk, look = astraOnSheets, voice = { here: hasVoice, warm: warmVoice, say: sayLine }, small = toAac, ready = astraUp, log = print, now }: Parts = {}): Server {
   if (secret.length < 32) throw new Error('The secret is missing or too short.');
-  const questions = { work: line(), allowed: gate(now) }, looks = { work: line(LOOKS_WAITING), allowed: gate(now, LOOKS_HOUR, LOOKS_MINUTE) };
+  const questions = { work: line(WAITING, SIDE), allowed: gate(now) }, looks = { work: line(LOOKS_WAITING, SIDE), allowed: gate(now, LOOKS_HOUR, LOOKS_MINUTE) };
   const speak = speaker(async (text, signal) => small(await voice.say(text, signal)), now);
   let known: { at: number; is: Promise<boolean> } | null = null;
 

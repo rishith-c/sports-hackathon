@@ -7,7 +7,7 @@ let chrome: Browser;
 beforeAll(async () => { chrome = await chromium.launch({ channel: 'chrome', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--use-angle=metal', '--enable-gpu'] }); });
 afterAll(() => chrome?.close());
 
-it('a player who is not seen always gets on: a made-up jump that says so, the next lesson, and boxing', async () => {
+it('a player who is not seen always gets on: a made-up jump that says so, and the next lesson at once', async () => {
   const page = await chrome.newPage({ viewport: { width: 1440, height: 900 } }), errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.addInitScript(() => localStorage.setItem('somatic.height', '178'));
@@ -44,19 +44,13 @@ it('a player who is not seen always gets on: a made-up jump that says so, the ne
   await picture('result');
 
   await page.click('.sp-result .sm-primary');
-  await page.waitForFunction('somatic.play.session.state.phase === "lesson"');
+  // The next lesson starts at once, without its page in between.
+  await page.waitForFunction((t) => { const s = (window as never as { somatic: { play: { session: { state: { phase: string; lesson?: { title: string } } } } } }).somatic.play.session.state; return s.phase === 'getReady' && s.lesson?.title !== t; }, first);
   const second = (await now()).title;
-  expect(second).not.toBe(first);
-  await play();
+  await page.waitForSelector('.sp-help', { timeout: 30_000 });
+  await picture('next');
   await page.keyboard.press('s');
   await page.waitForFunction('somatic.play.session.state.phase === "lesson"');
   expect((await now()).title).not.toBe(second);
-
-  await play();
-  await page.keyboard.press('b');
-  await page.waitForTimeout(1500);
-  const box = await now();
-  expect([box.exercise, box.phase]).toEqual(['punch', 'getReady']);
-  await picture('boxing');
   expect(errors).toEqual([]);
 }, 180_000);

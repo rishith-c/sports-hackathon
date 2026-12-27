@@ -127,7 +127,7 @@ export function look(points: Picture | null, aspect: number, light: number | nul
     const seen = best(L.elbow) > sure;
     if (edge(mid(X, L.shoulder))) return { seen, word: middle };
     const hand = [L.wrist, L.wrist + 1].some((i) => points[i * 3 + 2] > sure && !edge(X(i)) && Y(i) > 0 && Y(i) < 1);
-    return { seen, word: seen && hand ? null : 'Show me your hands, step back a little' };
+    return { seen, word: seen && hand ? null : "I can't see your hands" };
   }
   if (best(L.hip) < sure && best(L.shoulder) < sure) return away;
   const torso = Math.hypot(mid(X, L.shoulder) - mid(X, L.hip), mid(Y, L.shoulder) - mid(Y, L.hip)), low = Math.max(...[L.heel, L.heel + 1, L.toe, L.toe + 1].map(Y)), high = Math.min(Y(J.nose), Y(L.ear), Y(L.ear + 1));
@@ -179,8 +179,8 @@ export class Lens {
   fix: Part | null = null;
   /** Grow, and move in on this part of the body. */
   closer: Part | null = null;
-  /** Ask the player to stand side on. Turn it off for a movement that is filmed from the front. */
-  sideOn = true;
+  /** Ask the player to stand side on. Off: movements are followed from any side. */
+  sideOn = false;
   /** What the sport of now needs to see. */
   need: Need = 'body';
   /** Where to stand while nobody is there: a share of the picture from its left edge and from its top. */

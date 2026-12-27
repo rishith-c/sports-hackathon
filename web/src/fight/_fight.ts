@@ -25,7 +25,6 @@ let progress = newProgress();
 const stage = flat ? null : new CourtStage(document.getElementById('stage')!, () => {});
 const page = fightScreen(document.getElementById('screens')!, {
   practice: params.has('practice'), sound: feel, progress: () => progress, keep: (p) => { progress = p; log.push(`xp ${p.xp}`); }, air: () => (params.has('air') ? 'moving' : 'no-bridge'), camera: () => 'live', onBack: () => log.push('back'),
-  avatar: loadAvatar(), stage: stage ?? { warm: async () => {}, show: () => {} },
-  load: async () => { if (flat) return boxes(); await stage!.load(); const at = './stage'; return (await import(/* @vite-ignore */ `${at}.ts`)).FightView.load(); },
+  avatar: loadAvatar(), stage: stage?.load().then(() => stage), load: flat ? async () => boxes() : undefined,
 });
 Object.assign(window, { lab: { page, log, waits, get progress() { return progress; } } });

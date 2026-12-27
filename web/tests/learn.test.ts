@@ -16,7 +16,7 @@ function repsFor(l: Lesson, bad = 0): Rep[] {
   const n = l.spec.sets * l.spec.repsPerSet;
   return Array.from({ length: n }, (_, i) => {
     const rep = { ...blank, n: i + 1 }, good = i < n - bad;
-    for (const r of l.spec.rules) rep[r.metric] = (r.is === 'atMost') === good ? r.value * 0.8 : r.value * 1.2;
+    for (const r of l.spec.rules) rep[r.metric] = (r.is === 'atMost') === good ? r.value * 0.8 : r.value * 2;
     return rep;
   });
 }
@@ -145,11 +145,11 @@ describe('stars', () => {
     expect(r.progress).toEqual(newProgress());
   });
   it('judges the sample push-ups by hand-checked numbers', () => {
-    // 5 of 10 planned reps, 2 of them clean. Won: 100 + 20 = 120. Measured: 4 x 100 + 20 = 420. Planned: 1000.
+    // 5 of 10 planned reps, only the shallow one has a clear fault. Won: 100 + 100 + 80 + 20 = 300. Measured: 4 x 100 + 20 = 420. Planned: 1000.
     const r = judge(PUSHUP_GAME, FAKE_REPS);
-    expect(r.quality).toBeCloseTo(120 / 420);
-    expect(r.share).toBeCloseTo(0.12);
-    expect(r.stars).toBe(0);
+    expect(r.quality).toBeCloseTo(300 / 420);
+    expect(r.share).toBeCloseTo(0.3);
+    expect(r.stars).toBe(1);
   });
 });
 

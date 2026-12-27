@@ -5,8 +5,11 @@
 
 export interface CameraInfo { id: string; label: string }
 
-/** Why there is no good picture. system: macOS itself blocks the browser. dismissed: the question was closed without an answer. */
-export type CameraTrouble = 'refused' | 'dismissed' | 'system' | 'insecure' | 'none' | 'busy' | 'black' | 'frozen';
+/**
+ * Why there is no good picture. asking: the browser's question is open, and nobody has answered it. system: macOS itself blocks the
+ * browser. dismissed: the question was closed without an answer.
+ */
+export type CameraTrouble = 'asking' | 'refused' | 'dismissed' | 'system' | 'insecure' | 'none' | 'busy' | 'black' | 'frozen';
 
 export interface CameraState {
   /** lost: it was working and stopped. It keeps trying, also with the other cameras. blocked: the player or the browser said no. */
@@ -39,6 +42,10 @@ const MUTED_MS = 1500, SILENT_MS = 2500, START_MS = 4000;
 const BEAT_MS = 250, BLACK_MS = 900, FROZEN_MS = 1900, OPEN_MS = 6000, NOTE_MS = 4000;
 /** A camera has to be there this long before the picture moves to it, and a failed one waits longer each time. */
 const STEADY_MS = 700, AGAIN_MS = 2000, AGAIN_MAX_MS = 60_000;
+/** A question of the browser that nobody has answered for this long gets a word on the page. A camera alone starts sooner. */
+const ASK_MS = 2000;
+/** Firefox asks before it opens another camera. The one that just stopped gets this long to come back without a question. */
+const BACK_MS = 8000;
 
 /** The iPhone also offers a "Desk View" of the table in front of it. It cannot see a player. */
 const usable = (c: CameraInfo) => !/desk ?view/i.test(c.label);
@@ -83,6 +90,7 @@ export const browser = (ua = navigator.userAgent): Browser => (/firefox|fxios/i.
 
 /** What the player can do about it, in the words of this browser. */
 export function cameraHelp(why: CameraTrouble, b: Browser = browser(), where = 'this page'): string {
+  if (why === 'asking') return `${b} asks for the camera${b === 'Safari' ? '' : ', at the top left of the window'}. Press Allow there. If the question is gone, press Try again.`;
   if (why === 'refused') return b === 'Chrome' ? 'Click the icon left of the address, switch Camera on, then try again.'
     : b === 'Firefox' ? 'Click the crossed-out camera left of the address, take the block away, then try again.'
     : `Open the Safari menu, choose Settings for ${where}, set Camera to Allow, then try again.`;
@@ -233,10 +241,12 @@ export class Camera {
   private shown: MediaStream[] = [];
   private showing = 0;
   private last = -Infinity;
-  private at = { beat: 0, drawn: 0, listed: 0, looked: 0, tried: -Infinity, live: 0, black: 0, same: 0, note: 0 };
+  private at = { beat: 0, drawn: 0, listed: 0, looked: 0, tried: -Infinity, live: 0, black: 0, same: 0, note: 0, lost: -Infinity };
   /** What the player was looking at before a change, for the quiet line. */
   private was: CameraInfo | null = null;
   private mayOpen = true;
+  /** The better camera that the player was told about, because the browser would ask before opening it. */
+  private offered = '';
 
   /** onFrame gets the time the frame was filmed. onChange is called when anything in `state` changes. */
   constructor(private video: HTMLVideoElement, private onFrame: (t: number) => void, private onChange: (s: CameraState) => void) {}
@@ -266,7 +276,7 @@ export class Camera {
   private set(s: Partial<CameraState>) {
     const n = { ...this.state, ...s };
     const name = upper(cameraName(n.current));
-    n.text = s.text ?? (n.phase === 'starting' ? (n.current ? `Starting ${cameraName(n.current)}` : 'Allow the camera to start')
+    n.text = s.text ?? (n.phase === 'starting' ? (n.why === 'asking' ? 'Press Allow in the browser’s question' : n.current ? `Starting ${cameraName(n.current)}` : 'Allow the camera to start')
       : n.phase === 'lost' ? `${name} stopped. Looking for a picture.`
       : n.phase === 'blocked' || n.phase === 'none' ? `${n.phase === 'blocked' ? 'Camera blocked' : 'No camera'}. ${cameraHelp(n.why ?? (n.phase === 'blocked' ? 'refused' : 'none'))}`
       : n.phase === 'live' ? (n.why ? cameraHelp(n.why) : `${n.current?.label || 'Camera'}, ${n.arriving === null ? 'measuring the frame rate' : `${n.arriving} frames a second${n.read !== null && n.read < n.arriving * 0.85 ? `, ${n.read} used` : ''}`}, ${n.width} × ${n.height}`)
@@ -285,8 +295,11 @@ export class Camera {
       return { id: d.deviceId, label: d.label || (this.names.get(d.deviceId) ?? '') };
     }).filter(usable);
     for (const id of this.seen.keys()) if (!cameras.some((c) => c.id === id)) this.seen.delete(id);
-    for (const c of cameras) if (!this.seen.has(c.id)) { this.seen.set(c.id, now); this.failed.forget(c.id); }
+    let back = false;
+    for (const c of cameras) if (!this.seen.has(c.id)) { this.seen.set(c.id, now); this.failed.forget(c.id); back ||= c.id === this.was?.id; if (c.id === this.offered) this.offered = ''; }
     if (JSON.stringify(cameras) !== JSON.stringify(this.state.cameras)) this.set({ cameras });
+    // The camera that stopped is here again while the browser still asks about another one: no answer is needed any more.
+    if (back && this.state.why === 'asking') { this.run++; this.working = false; this.set({ why: null }); void this.find(); }
     return cameras;
   }
 
@@ -364,6 +377,12 @@ export class Camera {
         if (now - this.at.tried < AGAIN_MS) return;
         c = pickCamera(cameras, this.mine);
       }
+      const { was } = this, again = !this.mayOpen && !!was && now - this.at.lost < BACK_MS;
+      if (again && c?.id !== was.id) {
+        c = cameras.find((x) => x.id === was.id) ?? null;
+        if (this.state.why !== 'frozen') this.set({ phase: 'lost', why: 'frozen' });
+        if (!c || now - this.at.tried < AGAIN_MS) return;
+      }
       this.at.tried = now;
       const asks = !named || !(this.mayOpen = await this.quietly());
       if (run !== this.run) return;
@@ -390,7 +409,10 @@ export class Camera {
       end(this.stream);
       this.stream = null;
       // Before the first yes the browser decides, or the player in Firefox's own list. That picture stays.
-      const stream = await (asks ? ask(named ? c : null, this.mine?.id) : within(ask(c), OPEN_MS));
+      const open = asks && !again;
+      let waits = open;
+      if (open) void Promise.all([this.permission(), wait(ASK_MS)]).then(([p]) => { if (waits && run === this.run && p?.state !== 'granted') this.set({ phase: 'starting', why: 'asking' }); });
+      const stream = await (open ? ask(named ? c : null, this.mine?.id) : within(ask(c), OPEN_MS)).finally(() => { waits = false; });
       if (run !== this.run) { end(stream); return; }
       if (asks) this.mayOpen = await this.quietly();
       if (run !== this.run) { end(stream); return; }
@@ -519,7 +541,9 @@ export class Camera {
     }
     if (this.working) return;
     const best = nextCamera(cameras.filter((c) => now - (this.seen.get(c.id) ?? now) > STEADY_MS), { saved: this.mine, current, hold: this.hold, failed: this.failed, now });
-    if (best && best.id !== current.id && this.mayOpen) void this.move(best);
+    if (!best || best.id === current.id) return;
+    if (this.mayOpen) void this.move(best);
+    else if (best.id !== this.offered) { this.offered = best.id; this.tell(`${upper(cameraName(best))} is here. Open Camera to use it.`); }
   }
 
   private lose() {
@@ -528,6 +552,7 @@ export class Camera {
     if (phase === 'lost' || (this.working && phase !== 'live')) return;
     if (current) this.failed.add(current.id, performance.now());
     this.was ??= current;
+    this.at.lost = performance.now();
     this.set({ phase: 'lost', arriving: null, read: null, delay: null, why: null });
     void this.find();
   }

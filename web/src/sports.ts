@@ -20,7 +20,7 @@ export const SPORTS: Unit[] = [
     lessons: [
       lesson({
         id: 'boxing-jab', title: 'Straight jab', teaches: 'Reach all the way out', exercise: 'punch', reps: 8,
-        how: ['Stand side on, with nobody and nothing in reach.', WEAR, 'Hands by your chin. Punch straight ahead until your arm is long.'],
+        how: ['Face the laptop, sitting or standing, with nothing in reach.', WEAR, 'Hands by your chin. Punch straight ahead until your arm is long.'],
         // Half of the points come from the hand alone, so a game with one AirPod and no camera has a result too.
         rules: [{ metric: 'handSpeed', is: 'atLeast', value: 400, cue: 'Snap it', points: 50 }, { metric: 'elbowAngle', is: 'atLeast', value: 150, cue: 'Reach further', points: 50 }],
         why: 'A straight arm gives the jab its full reach.',

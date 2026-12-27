@@ -3,11 +3,11 @@ import { CourtStage } from '../cloud/scene';
 import { FightView, still } from './stage';
 import type { Act, Fighter, FightEvent, FightState, Hit, PunchKind, Who } from './types';
 // Lab for the picture of the fight: a written fight that always goes the same way. Nobody plays here. ?look={"shell":"cobalt"}
-const q = new URLSearchParams(location.search);
+const q = new URLSearchParams(location.search); let level = Number(q.get('level') ?? 1);
 class Script {
   s: FightState = still(); private id = 0; private wall = 0; private todo: [number, () => void][] = [];
   constructor() {
-    const { you, bot } = this.s; this.s.phase = 'fight'; const P = (at: number, f: () => void) => this.todo.push([at, f]);
+    const { you, bot } = this.s; this.s.phase = 'fight'; this.s.level = level; const P = (at: number, f: () => void) => this.todo.push([at, f]);
     you.x = -1.2; bot.x = 1.2;
     P(300, () => { this.act(you, 'walk'); you.vx = 1.1; this.act(bot, 'walk'); bot.vx = -0.7; }); P(1050, () => { this.act(you, 'stand'); you.vx = 0; this.act(bot, 'stand'); bot.vx = 0; });
     P(1200, () => this.punch('you', 'jab', 'left', 'weak')); P(1650, () => this.punch('you', 'cross', 'right', 'solid')); P(2300, () => this.punch('you', 'hook', 'left', 'solid'));
@@ -52,7 +52,9 @@ if (q.has('look')) stage.wear(look); view.wear(look); await stage.warm([view]); 
 const S = stage as any, frame = S.frame.bind(S) as (t: number) => void;
 let last = 0; const feed = (now: number) => { const d = Math.min(50, now - last || 16); last = now; clock += d; if (clock > 14000 && !q.has('once')) again(); view.take(script.step(d), null); };
 const again = () => { script = new Script(); clock = 0; stage.show(null); stage.show(view); };
-S.renderer.setAnimationLoop((t: number) => { feed(t); frame(t); });
+const times: [at: number, gap: number, work: number][] = []; let was = 0;
+const loop = (t: number) => { const a = performance.now(); feed(t); frame(t); times.push([clock, t - was, performance.now() - a]); was = t; if (times.length > 5000) times.length = 0; };
+S.renderer.setAnimationLoop(loop);
 if (q.has('still')) import.meta.hot?.on('vite:beforeFullReload', () => { throw new Error('skip reload'); });
 // Pictures at given moments (ms of the wall's clock from the start), drawn into one sheet.
 const strip = (times: number[], cols = 4, w = 720, notes: string[] = [], zoom = 1) => {
@@ -61,4 +63,4 @@ const strip = (times: number[], cols = 4, w = 720, notes: string[] = [], zoom = 
   document.getElementById('sheet')?.remove(); cv.id = 'sheet'; cv.style.cssText = 'position:fixed;left:0;top:0;z-index:9;width:100vw;background:#fff'; document.body.append(cv); return cv;
 };
 const bench = async (sec: number) => { const g: number[] = [], js: number[] = []; let l = 0; const t0 = performance.now(); while (performance.now() - t0 < sec * 1000) { const t = await new Promise<number>((r) => requestAnimationFrame(r)); if (l) g.push(t - l); l = t; } void js; g.sort((a, b) => a - b); return JSON.stringify({ fps: Math.round(1000 * g.length / g.reduce((a, b) => a + b, 0)), mid: g[g.length >> 1], p95: g[Math.floor(g.length * 0.95)], p99: g[Math.floor(g.length * 0.99)], worst: g.at(-1), ratio: S.ratio, own: fps }); };
-Object.assign(window, { stage, view, strip, bench, again, ready: true, STRIP: [1130, 1310, 3440, 5390, 5560, 6000, 7150, 11300] });
+Object.assign(window, { loop, times, against: (n: number) => { level = n; }, stage, view, strip, bench, again, ready: true, STRIP: [1130, 1310, 3440, 5390, 5560, 6000, 7150, 11300] });

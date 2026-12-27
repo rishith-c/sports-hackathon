@@ -120,21 +120,23 @@ export function currentLesson(p: Progress, lessons: Lesson[] = LESSONS): Lesson 
   return lessons.find((l) => !l.optional && !passed(p, l.id)) ?? lessons.find((l) => !l.optional && starsFor(p, l.id) === 0) ?? null;
 }
 
+import { faults, kept as near } from './clear';
+
 const met = (rule: Rule, value: number) => (rule.is === 'atMost' ? value <= rule.value : value >= rule.value);
 
 /**
  * Adds up the points won and the points that could be measured. A value no sensor saw counts in neither. A jump or a hit wins the points
- * of each rule it keeps. Every other repetition counts as done, and wins its points only when it was clean: every rule kept, and no flaw
+ * of each rule it keeps. Every other repetition counts as done, and wins its points only when it was clean: no clear fault, and no flaw
  * that its counter saw. A counter that sees no angle, as from the front, judges the whole repetition itself: `flaw` is null for a clean one.
  */
 export function judge(spec: GameSpec, reps: Rep[]): Judged {
   let won = 0, seen = 0;
   const parts = isJump(spec.exercise) || isHit(spec.exercise), planned = spec.sets * spec.repsPerSet * spec.rules.reduce((a, r) => a + r.points, 0);
   for (const rep of reps.slice(0, spec.sets * spec.repsPerSet)) {
-    const read = spec.rules.filter((r) => Number.isFinite(rep[r.metric] ?? NaN)), kept = read.filter((r) => met(r, rep[r.metric]!)), sum = (rules: Rule[]) => rules.reduce((a, r) => a + r.points, 0);
+    const read = spec.rules.filter((r) => Number.isFinite(rep[r.metric] ?? NaN)), kept = read.filter((r) => (parts ? met : near)(r, rep[r.metric]!)), sum = (rules: Rule[]) => rules.reduce((a, r) => a + r.points, 0);
     if (rep.flaw !== undefined && !read.length) { seen += sum(spec.rules); if (rep.flaw === null) won += sum(spec.rules); continue; }
     seen += sum(read);
-    if (parts || (kept.length === read.length && !rep.flaw)) won += sum(kept);
+    if (parts || (!rep.flaw && !faults(spec.rules, rep).length)) won += sum(kept);
   }
   const judged = score(won, seen, planned);
   // "Jump at all" is no form: such a game gives its XP and keeps the streak, and wins no stars.

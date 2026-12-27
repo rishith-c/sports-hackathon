@@ -20,10 +20,12 @@ export interface SportsOptions {
   study?(): void;
   /** Opens the page that names and measures any movement. It comes after the film study, and only with this. */
   any?(): void;
+  /** Opens the boxing match. While Boxing is chosen, a second and quiet button beside Start does this, and only with this. */
+  fight?(): void;
 }
 /** Rows that are there only when the page can open them. */
 type Extra = 'ball' | 'study' | 'any';
-type Has = Partial<Record<Extra, unknown>>;
+type Has = Partial<Record<Extra | 'fight', unknown>>;
 interface Sport { id: SportId | BallSkill | 'study' | 'any'; name: string; trains: string; exercises?: Exercise[]; needs?: Extra }
 
 /** What each one trains, as far as the code measures it today. */
@@ -45,11 +47,11 @@ const LIST: Sport[] = [
 export const sportsRoom = () => ({ left: 320, right: Math.min(320, Math.max(24, innerWidth - 1120)), top: 92, bottom: 168 });
 
 const shown = (has: Has) => LIST.filter((s) => !s.needs || has[s.needs]);
-/** The words of each sport. One without lessons has no count. */
+/** The words of each sport, and whether it has the second button. One without lessons has no count. */
 export function sportsView({ progress, lessons }: SportsState, has: Has = {}) {
   return shown(has).map((s) => {
     const ids = [...new Set(lessons.filter((l) => !l.optional && s.exercises?.includes(l.spec.exercise)).map((l) => l.id))], done = ids.filter((id) => starsFor(progress, id) > 0).length;
-    return { id: s.id, name: s.name, trains: s.trains, count: ids.length ? `${done} of ${ids.length} ${ids.length === 1 ? 'lesson' : 'lessons'}` : '' };
+    return { id: s.id, name: s.name, trains: s.trains, fight: s.id === 'boxing' && !!has.fight, count: ids.length ? `${done} of ${ids.length} ${ids.length === 1 ? 'lesson' : 'lessons'}` : '' };
   });
 }
 
@@ -77,15 +79,16 @@ export function sportsScreen(host: HTMLElement, on: SportsOptions) {
     row.onfocus = () => see(s);
     return row;
   });
-  const trains = el('p', 'sports-trains'), start = el('button', 'sports-start', 'Start'), count = el('span', 'sports-count');
+  const trains = el('p', 'sports-trains'), start = el('button', 'sports-start', 'Start'), count = el('span', 'sports-count'), fight = el('button', 'so-quiet sports-fight', 'Fight the bot');
+  fight.type = 'button'; fight.hidden = true; fight.onclick = () => on.fight!();
   start.type = 'button'; start.onclick = () => { if (now) tell('open', now); };
-  const view = el('section', 'so sports', el('div', 'sports-list', ...rows), el('div', 'sports-foot', trains, el('div', 'sports-do', start, count)));
+  const view = el('section', 'so sports', el('div', 'sports-list', ...rows), el('div', 'sports-foot', trains, el('div', 'sports-do', fight, start, count)));
   view.setAttribute('aria-label', 'Sports');
 
   let now: Sport | null = null, timer = 0, words: ReturnType<typeof sportsView> = [];
   function write() {
     const w = words.find((v) => v.id === now?.id);
-    trains.textContent = now!.trains; count.textContent = w?.count ?? ''; start.setAttribute('aria-label', `Start ${now!.name}`);
+    trains.textContent = now!.trains; count.textContent = w?.count ?? ''; fight.hidden = !w?.fight; start.setAttribute('aria-label', `Start ${now!.name}`);
   }
   function see(s: Sport) {
     clearTimeout(timer);
@@ -94,7 +97,7 @@ export function sportsScreen(host: HTMLElement, on: SportsOptions) {
     now = s; last = s.id;
     rows.forEach((r, i) => { if (i === to) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current'); });
     write();
-    if (from >= 0) arrive([trains, count], to > from ? 1 : -1);
+    if (from >= 0) arrive([trains, count, fight], to > from ? 1 : -1);
     tell('look', s);
   }
   function keys(e: KeyboardEvent) {

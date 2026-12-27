@@ -17,9 +17,9 @@ export function flat(hex: string, top = 0.88): THREE.Color {
 }
 
 export interface Colours { main: THREE.Color; second: THREE.Color; third: THREE.Color; /** For the gloves, which stand in the light. */ leather: string }
-const set = (hex: string, second: string, third: string, leather: string): Colours => ({ leather, main: flat(hex), second: flat(second), third: flat(third) });
-export const ORANGE = set('#ff5a1f', '#ffc51f', '#e3123f', '#ff3a00'), BLUE = set('#1746ff', '#17b8ff', '#101a4a', '#0a2cff'), RED = set('#f0142f', '#ff8f1f', '#5a0718', '#e8001c');
-export const PARTY = ['#ff5a1f', '#ffc51f', '#1746ff', '#17b8ff', '#00b877', '#f0142f'].map(flat);
+export const colours = (hex: string, second: string, third: string, leather: string): Colours => ({ leather, main: flat(hex), second: flat(second), third: flat(third) });
+export const ORANGE = colours('#ff5a1f', '#ffc51f', '#e3123f', '#ff3a00'), BLUE = colours('#1746ff', '#17b8ff', '#101a4a', '#0a2cff'), RED = colours('#f0142f', '#ff8f1f', '#5a0718', '#e8001c');
+export const PARTY = ['#ff5a1f', '#ffc51f', '#1746ff', '#17b8ff', '#00b877', '#f0142f'].map((h) => flat(h));
 export const PAPER = flat('#ffffff');
 
 export const DISC = 0, TRIANGLE = 1, STREAK = 2, RING = 3, STAR = 4, RIBBON = 5, SHARD = 6;
@@ -119,10 +119,10 @@ export class Bits {
   dust(at: THREE.Vector3, size: number, color: THREE.Color) {
     for (let i = 0; i < 8; i++) { const s = i % 2 ? 1 : -1; this.add({ shape: DISC, at: at.clone().add(new THREE.Vector3(s * 0.12, 0.05, 0.1 + Math.random() * 0.3)), color, life: 0.26 + Math.random() * 0.16, w: (0.1 + 0.12 * Math.random()) * size, h: (0.1 + 0.12 * Math.random()) * size, v: [s * (1 + Math.random() * 2.2) * size, 0.3 + Math.random() * 0.8, 0], drag: 5 }); }
   }
-  streamers(x: number, y: number, n = 170) {
+  streamers(x: number, y: number, n = 190, party = PARTY) {
     for (let i = 0; i < n; i++) {
       const s = i % 2 ? 1 : -1, long = i % 3 === 0;
-      this.add({ shape: RIBBON, at: new THREE.Vector3(x + s * (1.9 + Math.random() * 0.5), y - 0.2, -0.9 + Math.random() * 1.8), color: PARTY[i % PARTY.length], life: 2.6 + Math.random() * 1.6, w: long ? 0.17 : 0.085, h: long ? 0.62 : 0.12, v: [-s * (0.6 + Math.random() * 4.6), 5.5 + Math.random() * 5, (Math.random() - 0.5) * 0.8], drag: 1.5, fall: 1.5, turn: Math.random() * 6, spin: (Math.random() - 0.5) * 6, grow: 2, wait: Math.random() * 0.5 });
+      this.add({ shape: RIBBON, at: new THREE.Vector3(x + s * (1.9 + Math.random() * 0.5), y - 0.2, -0.9 + Math.random() * 1.8), color: party[i % party.length], life: 2.6 + Math.random() * 1.6, w: long ? 0.17 : 0.085, h: long ? 0.62 : 0.12, v: [-s * (0.6 + Math.random() * 4.6), 5.5 + Math.random() * 5, (Math.random() - 0.5) * 0.8], drag: 1.5, fall: 1.5, turn: Math.random() * 6, spin: (Math.random() - 0.5) * 6, grow: 2, wait: Math.random() * 0.5 });
     }
   }
 }
@@ -130,14 +130,15 @@ export class Bits {
 /** A flat band of colour behind something that moves: one, two or three stripes. */
 export class Band {
   readonly mesh: THREE.Mesh;
-  private past: { x: number; y: number; z: number; t: number }[] = []; private pos: Float32Array; private t = 0; private n: number; private attr: THREE.BufferAttribute;
-  constructor(colours: THREE.Color[], private wide: number, private keep: number, private steps = 30) {
-    this.n = colours.length; this.pos = new Float32Array(steps * this.n * 6);
+  private past: { x: number; y: number; z: number; t: number }[] = []; private pos: Float32Array; private t = 0; private attr: THREE.BufferAttribute; private hue: THREE.BufferAttribute;
+  constructor(private n: number, private wide: number, private keep: number, private steps = 30) {
+    this.pos = new Float32Array(steps * this.n * 6);
     const tint = new Float32Array(this.pos.length), at: number[] = [];
-    for (let k = 0; k < this.n; k++) for (let i = 0; i < steps; i++) { const o = (k * steps + i) * 2; for (let e = 0; e < 2; e++) colours[k].toArray(tint, (o + e) * 3); if (i) at.push(o - 2, o - 1, o, o - 1, o + 1, o); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', this.attr = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('color', new THREE.BufferAttribute(tint, 3)); g.setIndex(at);
+    for (let k = 0; k < this.n; k++) for (let i = 0; i < steps; i++) { const o = (k * steps + i) * 2; if (i) at.push(o - 2, o - 1, o, o - 1, o + 1, o); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', this.attr = new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('color', this.hue = new THREE.BufferAttribute(tint, 3)); g.setIndex(at);
     this.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })); this.mesh.frustumCulled = false; this.mesh.visible = false;
   }
+  tint(colours: THREE.Color[]) { for (let i = 0; i < this.hue.count; i++) { const c = colours[Math.floor(i / (this.steps * 2))]; this.hue.setXYZ(i, c.r, c.g, c.b); } this.hue.needsUpdate = true; }
   /** `on` adds a point here. When it is off the band runs out by itself. */
   tick(dt: number, on: boolean, x: number, y: number, z: number, size = 1) {
     this.t += dt; if (on && dt > 0) this.past.unshift({ x, y, z, t: this.t });

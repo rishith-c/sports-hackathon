@@ -26,7 +26,7 @@ const CSS = `
 .so .talk-form input { flex: 1; min-width: 0; height: 64px; padding: 0 24px; border-radius: 32px; background: var(--lift); font-size: 20px; }
 .talk-note { margin-top: 14px; color: var(--soft); font-size: 17px; text-wrap: balance; }
 `;
-const FROM = { astra: 'Astra', 'on-device': 'The model on this Mac', saved: 'Saved answer, no AI' };
+export const FROM = { astra: 'Astra', 'on-device': AWAY ? 'A model on our own computer' : 'The model on this Mac', saved: 'Saved answer, no AI' };
 
 /** The conversation, until the page is loaded again. It is kept nowhere else. */
 const said: (Message & { answer?: TalkAnswer })[] = [];

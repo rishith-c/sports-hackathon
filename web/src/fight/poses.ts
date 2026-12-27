@@ -100,11 +100,11 @@ export function mirrored(j: number[]): number[] {
 /** Where a fist that lands is: this far ahead of the feet's middle, at this height. */
 const strike = (p: Pose, side: 'lead' | 'rear', at: V, pole: V): Pose => { const c = chestOf(p); return { ...p, [side]: [at[0] - c[0], at[1] - c[1], at[2] - c[2], ...pole] }; };
 
-export interface Blow { kind: 'jab' | 'cross' | 'hook'; lead: boolean; big: boolean; /** How far the fist may go, so that it ends on the other body and not in it. */ gap: number; strength: number }
+export interface Blow { kind: 'jab' | 'cross' | 'hook'; lead: boolean; big: boolean; /** How far the fist may go, so that it ends on the other body and not in it. */ gap: number; /** How high the other's head is. */ high: number; strength: number }
 
 /** The moment the fist arrives. */
 export function lands(b: Blow): Pose {
-  const far1 = Math.min(1.08, Math.max(0.5, b.gap)), hard = 0.5 + 0.5 * b.strength, y = 1.47;
+  const far1 = Math.min(1.08, Math.max(0.5, b.gap)), hard = 0.5 + 0.5 * b.strength, y = b.high;
   if (b.kind === 'hook') {
     if (b.lead) return strike(like({ hip: [0.13, 0.79, 0.02], turn: 1.05, chest: 1.3 + 0.35 * hard, lean: 0.2, tip: 0.04, look: 0.1, nod: 0.14, front: [0.3, -0.1, 0.9, 0, 0.55], back: [-0.25, 0.14, 1, 0, 0.2], rear: [0.17, 0.09, 0.16, -0.2, -1, 0.45] }), 'lead', [Math.min(far1, 0.92), y, 0.1], [0.05, 0.12, -1]);
     return strike(like({ hip: [0.12, 0.78, -0.02], turn: 0.25, chest: 1.25 - 1.9 * hard, lean: 0.18, look: 0.12, nod: 0.16, back: [-0.2, 0.15, 0.15, 0, 0.75], lead: [0.26, 0.1, -0.05, -0.1, -1, -0.3] }), 'rear', [Math.min(far1, 0.86), y, -0.02], [0.1, 0.35, 1]);

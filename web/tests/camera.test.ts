@@ -198,3 +198,100 @@ describe('one camera per recording', () => {
     expect(cam.state.cameras).toEqual([]);
   });
 });
+
+/** Firefox without "Remember this decision": every camera that the player has not allowed yet opens a question, and it stays open until somebody answers. */
+describe('Firefox asks for each camera', () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  let state = 'prompt';
+  function firefox(...here: { id: string; label: string }[]) {
+    state = 'prompt';
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance'] });
+    const cams = [...here], allowed = new Set<string>(), asked: string[] = [], questions: { id: string; allow(): void }[] = [];
+    let n = 0, frame: ((now: number, meta: object) => void) | null = null;
+    const streamOf = (c: { id: string; label: string }) => {
+      const on = new Map<string, () => void>(), track = { label: c.label, id: c.id, readyState: 'live', muted: false, stop() { this.readyState = 'ended'; }, getSettings: () => ({ deviceId: c.id }), addEventListener: (k: string, f: () => void) => on.set(k, f), drop() { this.readyState = 'ended'; on.get('ended')?.(); } };
+      return { getTracks: () => [track], getVideoTracks: () => [track] };
+    };
+    const mediaDevices = {
+      addEventListener() {},
+      enumerateDevices: async () => cams.map((c) => ({ kind: 'videoinput', deviceId: c.id, label: allowed.size ? c.label : '' })),
+      getUserMedia: ({ video }: { video: { deviceId?: { exact?: string } } }) => new Promise((ok, no) => {
+        const id = video.deviceId?.exact, c = id ? cams.find((x) => x.id === id) : cams[0];
+        if (!c) return no(Object.assign(new Error(), { name: 'OverconstrainedError' }));
+        asked.push(c.id);
+        const allow = () => { allowed.add(c.id); ok(streamOf(c)); };
+        if (allowed.has(c.id)) allow(); else questions.push({ id: c.id, allow });
+      }),
+    };
+    vi.stubGlobal('navigator', { userAgent: 'Gecko/20100101 Firefox/162.0', mediaDevices, permissions: { query: async () => ({ state, addEventListener() {} }) } });
+    vi.stubGlobal('window', globalThis);
+    vi.stubGlobal('requestAnimationFrame', (run: (now: number) => void) => setTimeout(() => run(performance.now()), 16));
+    vi.stubGlobal('document', { hidden: false, addEventListener() {}, createElement: () => ({ getContext: () => ({ drawImage() {}, getImageData: () => ({ data: [90 + (n++ % 9), 90, 90, 255] }) }) }) });
+    const video = { srcObject: null as ReturnType<typeof streamOf> | null, play: async () => {}, requestVideoFrameCallback(run: typeof frame) { frame = run; } };
+    setInterval(() => { const run = frame; if (run && video.srcObject?.getTracks()[0].readyState === 'live') { frame = null; run(performance.now(), { width: 1280, height: 720, mediaTime: performance.now() / 1000, presentedFrames: ++n }); } }, 33);
+    const notes: string[] = [], camera = new Camera(video as unknown as HTMLVideoElement, () => {}, (s) => { if (s.note && s.note !== notes.at(-1)) notes.push(s.note); });
+    return { camera, cams, asked, questions, notes, run: (ms: number) => vi.advanceTimersByTimeAsync(ms), drop() { const id = camera.state.current!.id; cams.splice(cams.findIndex((c) => c.id === id), 1); video.srcObject!.getTracks()[0].drop(); } };
+  }
+
+  it('says to press Allow while the question is open, and nothing more once there is a picture', async () => {
+    const f = firefox(mac);
+    void f.camera.start();
+    await f.run(500);
+    expect(f.camera.state.why).toBeNull();
+    await f.run(60_000);
+    expect(f.camera.state).toMatchObject({ phase: 'starting', why: 'asking', text: expect.stringMatching(/^Press Allow/) });
+    f.questions[0].allow();
+    await f.run(200);
+    expect(f.camera.state).toMatchObject({ phase: 'live', why: null });
+  });
+  it('does not speak of a question when the camera is allowed and only slow', async () => {
+    const f = firefox(mac);
+    state = 'granted';
+    void f.camera.start();
+    await f.run(5000);
+    expect(f.camera.state).toMatchObject({ phase: 'starting', why: null });
+  });
+  it('waits for an iPhone that drops out for a moment, without a question about the laptop', async () => {
+    const f = firefox(phone, mac);
+    void f.camera.start();
+    await f.run(100);
+    f.questions[0].allow();
+    await f.run(3000);
+    expect(f.camera.state.current?.id).toBe('p');
+    f.drop();
+    await f.run(4000);
+    expect(f.camera.state).toMatchObject({ phase: 'lost', why: 'frozen' });
+    f.cams.push(phone);
+    await f.run(3000);
+    expect(f.camera.state).toMatchObject({ phase: 'live', current: { id: 'p' } });
+    expect(f.asked).not.toContain('m');
+  });
+  it('asks for the laptop when the iPhone stays away, and goes back to the iPhone when it comes before the answer', async () => {
+    const f = firefox(phone, mac);
+    void f.camera.start();
+    await f.run(100);
+    f.questions[0].allow();
+    await f.run(3000);
+    f.drop();
+    await f.run(12_000);
+    expect([f.asked.at(-1), f.camera.state.why]).toEqual(['m', 'asking']);
+    f.cams.push(phone);
+    await f.run(3000);
+    expect(f.camera.state).toMatchObject({ phase: 'live', why: null, current: { id: 'p' } });
+    // Whoever answers the old question now changes nothing.
+    f.questions.at(-1)!.allow();
+    await f.run(1000);
+    expect(f.camera.state.current?.id).toBe('p');
+  });
+  it('says once that the iPhone is here when it may not open it by itself', async () => {
+    const f = firefox(mac);
+    void f.camera.start();
+    await f.run(100);
+    f.questions[0].allow();
+    await f.run(2000);
+    f.cams.push(phone);
+    await f.run(20_000);
+    expect(f.notes).toEqual(['Your iPhone is here. Open Camera to use it.']);
+    expect(f.camera.state).toMatchObject({ phase: 'live', current: { id: 'm' } });
+  });
+});

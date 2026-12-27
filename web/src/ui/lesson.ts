@@ -1,8 +1,8 @@
-import { isJump, type GameSpec } from '../contract';
+import { type GameSpec } from '../contract';
 import { feel } from '../feel';
-import type { Card, PathLesson } from '../goal';
+import { type Card, type PathLesson, PICTURES } from '../goal';
 import type { Lesson } from '../learn';
-import { button, drawing, el, mount } from './game';
+import { button, counts, drawing, el, mount } from './game';
 import { arrive } from './motion';
 import { fromFeet, readCm, toFeet } from './start';
 
@@ -93,15 +93,19 @@ export function steps(how: readonly string[]) {
   return view;
 }
 
-/** How many, and what counts as passed: "3 jumps. 2 with both hands well behind you pass." */
-export function amount({ sets, repsPerSet, exercise }: Pick<GameSpec, 'sets' | 'repsPerSet' | 'exercise'>, pass?: string) {
-  const many = `${sets > 1 ? `${sets} × ` : ''}${repsPerSet} ${isJump(exercise) ? 'jumps' : 'reps'}`, [, n, how] = /^(\d+) of \d+ \S+ (with .+)$/.exec(pass ?? '') ?? [];
-  return !pass ? many : `${many}. ${n ? `${n} ${how} ${n === '1' ? 'passes' : 'pass'}` : `To pass: ${pass[0].toLowerCase()}${pass.slice(1)}`}.`;
+/** How many, and what counts as passed: "3 jumps. To pass: 2 with both hands well behind you." The path knows the best word: "10 of 20 jumping jacks with ...". */
+export function amount(spec: Pick<GameSpec, 'sets' | 'repsPerSet' | 'exercise'>, pass?: string) {
+  const [name, each] = counts(spec), { sets } = spec, [, ok, all, unit, how] = /^(\d+) of (\d+) (.+?) with (.+)$/.exec(pass ?? '') ?? [];
+  const many = `${sets > 1 ? `${sets} × ` : ''}${all ? +all / sets : spec.repsPerSet * each} ${unit ?? `${name.toLowerCase()}s`}`;
+  return pass ? `${many}. To pass: ${ok ? `${ok} with ${how}` : pass[0].toLowerCase() + pass.slice(1)}.` : many;
 }
+
+/** The question stands on every lesson that Astra can look at until somebody says yes. "Not now" is for this one, and the next person at the laptop may want it. */
+export const asksAstra = (astra: { on: boolean | null } | null | undefined) => !!astra && astra.on !== true;
 
 /** Yes and no weigh the same. The lesson starts without an answer too. It stands apart, so the caption keeps its height. */
 function askAstra(set: (on: boolean) => void) {
-  const row = el('div', 'sp-let', el('p', '', 'Let Astra watch your jumps? Pictures go to OpenAI.'));
+  const row = el('div', 'sp-let', el('p', '', `Let Astra watch your tries? ${PICTURES}`));
   // After a yes the page itself says that Astra watches, with a way to turn it off.
   const say = (on: boolean) => { set(on); row.parentElement?.querySelector<HTMLElement>('.sm-primary')?.focus(); row.remove(); };
   row.append(button('Yes', 'sp-plain', () => say(true)), button('Not now', 'sp-plain', () => say(false)));
@@ -109,8 +113,9 @@ function askAstra(set: (on: boolean) => void) {
 }
 
 export function lessonScreen(host: HTMLElement, lesson: Lesson, opts: LessonOptions): void {
-  const { spec } = lesson, { card, pass } = lesson as Partial<PathLesson>, needs = lesson.needs === 'airpods', punch = spec.exercise === 'punch';
-  const caption = el('div', 'sp-foot', el('h1', '', lesson.title), steps(lesson.how));
+  const { spec } = lesson, { card, pass, because } = lesson as Partial<PathLesson>, needs = lesson.needs === 'airpods', punch = spec.exercise === 'punch';
+  // Why this lesson is on his path, in the words of whoever wrote it.
+  const caption = el('div', 'sp-foot', el('h1', '', lesson.title), ...(because ? [el('p', 'sp-because', because)] : []), steps(lesson.how));
   if (spec.exercise === 'broadjump' && opts.onHeight && !opts.height) caption.append(askHeight((cm) => opts.onHeight!(cm)));
   // The page checks find Start by sm-primary.
   caption.append(button('Start', 'so-go sm-primary', () => {
@@ -123,5 +128,5 @@ export function lessonScreen(host: HTMLElement, lesson: Lesson, opts: LessonOpti
   // One line under Start. AirPods that only help are named when there is nothing to pass.
   const airpods = needs || (spec.airpods && !pass) ? `${pass ? '' : '.'} ${punch ? 'One AirPod in your punching hand' : `AirPods ${WORN[spec.airpods ?? 'ears']}`}${needs ? '. This lesson needs them' : punch ? ', if you have one' : ', if you have them'}` : '';
   caption.append(el('p', 'sp-note', amount(spec, pass) + airpods));
-  mount(host, el('section', 'so sp-page sp-lesson', button('Back', 'sp-corner sp-top sp-back', () => opts.onBack()), caption, ...(opts.astra?.on === null && isJump(spec.exercise) ? [askAstra((on) => opts.astra!.set(on))] : [])));
+  mount(host, el('section', 'so sp-page sp-lesson', button('Back', 'sp-corner sp-top sp-back', () => opts.onBack()), caption, ...(asksAstra(opts.astra) ? [askAstra((on) => opts.astra!.set(on))] : [])));
 }
