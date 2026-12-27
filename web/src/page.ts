@@ -19,7 +19,7 @@ import { LiveCoach } from './coach-live';
 import { controls } from './controls';
 import { climb, type Course, loadCourse, newCourse, saveCourse, withJump } from './course';
 import { feel } from './feel';
-import { level, speak } from './feel/speak';
+import { level, say, speak } from './feel/speak';
 import { FilmKeeper, type JumpFilm } from './film';
 import { FAKE_JUMPS } from './fixtures';
 import { plan, savedPath, type GoalPath } from './goal';
@@ -178,7 +178,7 @@ const words = (): AutoState => ({ ...auto.state, fix: auto.state.note?.cue || au
 function advise() {
   const now = play.session.state;
   if (!playing() || !('lesson' in now)) advised = null;
-  const a = auto.state, w = advised, mine = !!w && a.clip === w.clip, tell = (note: NonNullable<AutoState['note']>) => { spokenOf = note; said.push(note.say); speak(note.say); };
+  const a = auto.state, w = advised, mine = !!w && a.clip === w.clip, tell = (note: NonNullable<AutoState['note']>) => { spokenOf = note; said.push(note.say); say(note.say); };
   coach.eyes = a.on === true && !madeUp();
   if (w && w.over !== 'astra' && mine && a.note?.clear) { w.over = 'astra'; tell(a.note); }
   else if (w?.over === null && 'lesson' in now && !advice(now.lesson.spec, w.clip, a, performance.now()).waits && !(mine && a.fix)) { w.over = 'own'; coach.own(); }
