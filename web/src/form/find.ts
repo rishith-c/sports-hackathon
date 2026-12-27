@@ -241,24 +241,60 @@ function still(frames: PoseFrame[], ms: number): PoseFrame[] {
 /** A hold shorter than this is getting into place. */
 const SHORTEST_HOLD = 3000;
 
+/** Feed the same movement counter for both live coaching and film review.
+ * Only flush at the real end of a film: a pause mid-rep is not a return. */
+export function repReader(move: Move, skill: string) {
+  const counter = new MoveCounter(move), frames: PoseFrame[] = [];
+  const read = (f: Picture): Attempt | null => {
+    // Do not count the tracker's extrapolation of an arm outside the picture.
+    if (f.hidden?.length && move.joint === 'elbow') {
+      const joints = f.joints.slice();
+      for (const side of SIDES) {
+        const j = sideJoints(side);
+        if (seenAngle(f, 'elbow', side) === null) joints[j.elbow * 3] = NaN;
+        if (f.hidden.includes(j.ankle) || f.hidden.includes(j.hip)) joints[j.ankle * 3] = NaN;
+      }
+      f = { ...f, joints };
+    }
+    const r = counter.push(f), end = frames.at(-1)!.t;
+    if (!r || r.bottom > end || frames.length < 8) return null;
+    const part = frames.filter(x => x.t >= r.start - 150 && x.t <= r.end + 150);
+    if (part.length < 2) return null;
+    const near = mean(part.map((x) => nearness(x, 'left') - nearness(x, 'right')));
+    const unseen = move.view === 'side' && fromFront(part);
+    const far = move.kind === 'cycle' ? 'Knee up' : move.first === 'down' ? 'Lowest' : 'Top';
+    return {
+      skill, side: counter.side ?? (near >= 0 ? 'left' : 'right'), frames: part,
+      moments: [{ label: 'Start', t: Math.max(r.start, frames[0].t) }, { label: far, t: r.bottom }, { label: 'End', t: Math.min(r.end, end) }],
+      values: { range: unseen && move.joint !== 'elbow' ? null : r.lowAngle, line: unseen ? null : r.lineOff, tempo: r.downMs === null ? null : r.downMs / 1000 },
+    };
+  };
+  return {
+    push(frame: PoseFrame) {
+      if (!Number.isFinite(frame.t) || frame.t <= (frames.at(-1)?.t ?? -Infinity)) return null;
+      frames.push(frame);
+      if (frames.length === 1) for (const f of still(frames, -900)) read(f);
+      return read(frame);
+    },
+    finish() {
+      if (!frames.length) return [];
+      return still(frames, 1300).map(read).filter((a): a is Attempt => a !== null);
+    },
+  };
+}
+
 export function findReps(frames: PoseFrame[], move: Move, skill: string): Attempt[] {
   if (frames.length < 8) return [];
   if (move.kind === 'hold') return findHolds(frames, move, skill);
-  const counter = new MoveCounter(move), end = frames[frames.length - 1].t, film = new Film(frames), reps: Attempt[] = [];
-  // Clips are often cut right where the first repetition starts and the last one ends.
-  for (const f of [...still(frames, -900), ...frames, ...still(frames, 1300)]) {
-    const r = counter.push(f);
-    if (!r || r.bottom > end) continue;
-    const part = film.cut(r.start - 150, Math.min(r.end + 150, end)), near = mean(part.map((x) => nearness(x, 'left') - nearness(x, 'right')));
-    const unseen = move.view === 'side' && fromFront(part);
-    const far = move.kind === 'cycle' ? 'Knee up' : move.first === 'down' ? 'Lowest' : 'Top';
-    reps.push({
-      skill, side: counter.side ?? (near >= 0 ? 'left' : 'right'), frames: part,
-      moments: [{ label: 'Start', t: Math.max(r.start, film.from) }, { label: far, t: r.bottom }, { label: 'End', t: Math.min(r.end, end) }],
-      values: { range: unseen && move.joint !== 'elbow' ? null : r.lowAngle, line: unseen ? null : r.lineOff, tempo: r.downMs === null ? null : r.downMs / 1000 },
-    });
+  const reader = repReader(move, skill), reps: Attempt[] = [];
+  for (const f of frames) {
+    const rep = reader.push(f);
+    if (rep) reps.push(rep);
   }
-  return withoutSetup(reps);
+  reps.push(...reader.finish());
+  // A fast, shallow first or last push-up is a coaching opportunity. Its
+  // different duration and depth alone do not make it a setup movement.
+  return skill === 'pushup' ? reps : withoutSetup(reps);
 }
 
 /** Getting into place can look like a repetition: picking up a weight, lying down. It is the first or last one and unlike all others. */

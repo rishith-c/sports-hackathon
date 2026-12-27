@@ -128,6 +128,8 @@ export type FormState =
   | Common & { phase: 'lesson'; skill: SkillInfo; lesson: FormLesson }
   /** The camera is open in `video`. countdown runs 3, 2, 1. seconds counts while it records. Both are null before the player presses Record. */
   | Common & { phase: 'record'; skill: SkillInfo; lesson: FormLesson; video: HTMLVideoElement | null; camera: 'starting' | 'on' | 'blocked'; countdown: number | null; seconds: number | null; /** A whole body is in the picture. */ inView: boolean; found: number;
+    /** Counted attempts stay distinct from those that passed the form checks. */
+    clean?: number; unverified?: number; correction?: string | null;
     /** Cameras to choose from, the iPhone first, and the one in use. */
     cameras?: CameraChoice[]; cameraId?: string | null;
     /** One line that helps to stand right, such as "Step back, your feet are cut off". */
@@ -138,6 +140,8 @@ export type FormState =
     phase: 'result'; skill: SkillInfo; lesson: FormLesson;
     /** Empty when no attempt was found in the film. `message` says what to try. */
     attempts: Graded[];
+    /** Whole-movement checks, independent of lesson points. */
+    clean?: number; unverified?: number; corrections?: (string | null)[];
     /** Form score of the whole set, 0 to 100. */
     score: number | null;
     earned: Earned; rows: StatRow[]; fix: Fix | null;

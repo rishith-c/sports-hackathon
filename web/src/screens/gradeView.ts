@@ -118,7 +118,12 @@ function feedback(panel: HTMLElement, s: Result) {
     awards.append(stars(earned.stars),el('strong','','+' + earned.xp + ' XP'));
     badge.append(awards);
   }
-  panel.append(el('p','kicker', 'Form grade · ' + quantity(s.attempts.length,s.skill)),badge);
+  const recap = s.clean === undefined ? quantity(s.attempts.length,s.skill)
+    : s.attempts.length + ' done' + (s.unverified === s.attempts.length ? '' : ' · ' + s.clean + ' clean');
+  panel.append(el('p','kicker', 'Form grade · ' + recap),badge);
+  if (s.clean !== undefined && s.unverified) {
+    panel.append(el('p','muted', 'The camera only saw part of your form on ' + quantity(s.unverified, s.skill) + '.'));
+  }
   if (!earned.measured || score === null) {
     panel.append(el('p','guide','The video didn’t show enough to grade your form. ' + s.skill.setup));
     return;
@@ -167,6 +172,9 @@ export function resultPanel(root: HTMLElement, panel: HTMLElement, s: Result, a:
   }
   actions.append(button('Try again',()=>a.again(),s.next ? 'button' : 'primary','retry'));
   panel.append(actions);
+  const selectedCue = el('p','attempt-cue');
+  selectedCue.setAttribute('role', 'status');
+  panel.append(selectedCue);
   const stats = report(s);
   panel.append(stats.section);
 
@@ -211,6 +219,9 @@ export function resultPanel(root: HTMLElement, panel: HTMLElement, s: Result, a:
   }
   function select(show = true) {
     const choice = choices[beside.selectedIndex] ?? choices[0];
+    const cue = s.corrections?.[index] ?? s.attempts[index].cue;
+    selectedCue.hidden = !cue || (s.attempts.length === 1 && cue === s.fix?.cue);
+    selectedCue.textContent = cue ? name + ' ' + (index + 1) + ' · ' + cue : '';
     stats.select(index,choice);
     if (show) {
       court.show({attempt:s.attempts[index].attempt,beside:choice.beside});
