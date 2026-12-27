@@ -21,8 +21,8 @@ const SUN = new THREE.Vector3(0.42, -0.8, -0.43).normalize(), BACK = new THREE.V
 const f = (v: number) => v.toFixed(4);
 
 /** Paper has to come out of the camera curve as the colour that was meant, so the curve is undone first. Made for NeutralToneMapping at exposure 1. */
-const meant = (c: number) => { const l = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; return l < 0.76 ? l + 0.04 : 0.56 + 0.0576 / (1 - l); };
-const MEANT = /* glsl */ `vec3 meant(vec3 c) { c = pow((c + .055) / 1.055, vec3(2.4)); float m = max(c.r, max(c.g, c.b)); return c * (m < .76 ? 1. : (.52 + .0576 / (1. - m)) / m) + .04; }`;
+export const meant = (c: number) => { const l = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; return l < 0.76 ? l + 0.04 : 0.56 + 0.0576 / (1 - l); };
+export const MEANT = /* glsl */ `vec3 meant(vec3 c) { c = pow((c + .055) / 1.055, vec3(2.4)); float m = max(c.r, max(c.g, c.b)); return c * (m < .76 ? 1. : (.52 + .0576 / (1. - m)) / m) + .04; }`;
 /** The colour at the horizon, for the page and for what no wall covers. */
 export const PAPER = '#f6f6f5';
 
@@ -87,7 +87,7 @@ function paper(anisotropy: number, now: Record<keyof Paper, THREE.IUniform<numbe
 }
 
 /** A short soft reflection of what stands on the satin floor. Only people and things are in its picture, on nothing. */
-function gloss(renderer: THREE.WebGLRenderer, room: THREE.Object3D) {
+export function gloss(renderer: THREE.WebGLRenderer, room: THREE.Object3D) {
   const mirror = new Reflector(new THREE.PlaneGeometry(14, 13), {
     textureWidth: 640, textureHeight: 640, multisample: 0, clipBias: 0.002,
     shader: {

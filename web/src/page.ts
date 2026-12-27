@@ -14,6 +14,7 @@ import { madeUpJump } from './cloud/moves';
 import { sweepFirst } from './cloud/sweep-first';
 import { Trail } from './cloud/trail';
 import { standing } from './cloud/trail-body';
+import { world } from './cloud/world-now';
 import { astraReady } from './coach';
 import { LiveCoach } from './coach-live';
 import { controls } from './controls';
@@ -500,6 +501,7 @@ addEventListener('popstate', () => { if (deep) { deep = false; if (at !== 'home'
 
 function draw() {
   const s = play.session.state;
+  world(at === 'sports' ? looks : 'lesson' in s && s.lesson ? s.lesson.spec.exercise : path?.exercise, at);
   safe('Astra', () => { auto.phase(s, madeUp()); advise(); });
   camera.hold = isActive(s) && at !== 'framing';
   if ('game' in s && s !== told) { told = s; last = { spec: s.lesson.spec, facts: nowOf(s, play.missed) }; }
