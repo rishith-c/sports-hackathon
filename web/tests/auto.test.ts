@@ -296,3 +296,12 @@ it('names the moments of a jump on the page clock', () => {
   expect(shots.find((s) => s.what === 'landing')!.t).toBeCloseTo(2300, -1);
   expect(shots.at(-1)!.t).toBeLessThanOrEqual(2300 + 640);
 });
+
+it('keeps about 30 pictures a second, also from a camera that gives 60', () => {
+  const keeper = { saw: vi.fn(), body: vi.fn(), stop: vi.fn(), moved: [], forget: vi.fn(), cut: vi.fn(async () => null) }, auto = new Auto(() => {}, vi.fn(), keeper), video = {} as HTMLVideoElement;
+  auto.want = true;
+  for (let i = 0; i < 60; i++) auto.saw(video, 1000 + (i * 1000) / 60);
+  expect(keeper.saw).toHaveBeenCalledTimes(30);
+  for (let i = 0; i < 30; i++) auto.saw(video, 3000 + (i * 1000) / 30 + (i % 3) * 4);
+  expect(keeper.saw).toHaveBeenCalledTimes(60);
+});
