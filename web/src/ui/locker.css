@@ -36,7 +36,8 @@
 /* Swatches use the material colours without loading a second renderer. */
 .as-ball, .as-cloth { --d: min(38px, 8.4cqw); }
 .locker-page :is(.as-ball, .as-cloth) .locker-list { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; margin-top: 12px; padding-bottom: 24px; }
-.locker-page :is(.as-ball, .as-cloth) .locker-choice:has(:focus-visible) { outline-offset: 4px; border-radius: 14px; }
+.locker-page :is(.as-ball, .as-cloth) .locker-choice:has(:focus-visible) { outline: none; }
+.locker-page .locker-choice:has(:focus-visible) :is(.locker-swatch, .locker-face)::before, .locker-page .locker-choice:has(:focus-visible) .locker-swatch { outline-width: 4px; }
 /* All colours of a group stand in one row. The name shows under the chosen one, or under the one the mouse is on. */
 .locker-page :is(.as-ball, .as-cloth) .locker-face span:not(.locker-swatch) { position: absolute; top: calc(var(--d) + 7px); left: 50%; margin: 0; translate: -50% 0; opacity: 0; font-size: 14px; line-height: 17px; white-space: nowrap; pointer-events: none; transition: opacity .14s; }
 .locker-page :is(.as-ball, .as-cloth) .locker-choice:last-child .locker-face span:not(.locker-swatch) { left: auto; right: 0; translate: none; }
