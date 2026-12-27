@@ -1,6 +1,7 @@
 import { type AskState, askSheets, type AstraNote, ofJump, type RepVerdict, type Try } from './coach';
 import type { SessionState } from './app';
-import { type Exercise, isJump, type JumpClip, type Rep } from './contract';
+import { type Exercise, type GameSpec, isJump, type JumpClip, type Rep } from './contract';
+import { type Earned, judge, type Stars } from './learn';
 import { MOVES } from './moves';
 import { type CutSheets, SheetKeeper } from './sheets';
 import type { Named } from './sheets-worker';
@@ -152,6 +153,13 @@ export class Auto {
     const left = reps.filter((r) => this.verdict(r.n)?.real !== false), out = reps.length - left.length;
     const [one, many] = exercise === 'squat' ? ['squat', 'squats'] : exercise === 'punch' ? ['punch', 'punches'] : ['push-up', 'push-ups'];
     return { reps: left, line: out ? `I took out ${out} that ${out === 1 ? `was no ${one}` : `were no ${many}`}.` : null };
+  }
+  /** What the game won, for the result page. What was none wins no stars. It is never more than what was saved, and the same as before when nothing was taken out. */
+  won<E extends Earned | undefined>(spec: GameSpec, reps: readonly Rep[], earned: E): E {
+    const { reps: left, line } = this.counted(reps, spec.exercise);
+    if (!earned || !line) return earned;
+    const { quality, stars } = judge(spec, left);
+    return { ...earned, quality, stars: Math.min(earned.stars, stars) as Stars, measured: earned.measured && left.length > 0 };
   }
 
   private get open() { return this.active || this.want || performance.now() < this.until; }

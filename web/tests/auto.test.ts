@@ -2,8 +2,11 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { SessionState } from '../src/app';
 import { Auto, busiest, shotsOf } from '../src/auto';
 import type { AskState, AstraNote } from '../src/coach';
-import type { JumpClip, Rep } from '../src/contract';
+import type { GameState, JumpClip, Rep } from '../src/contract';
+import { type Earned, judge } from '../src/learn';
+import { SPORTS } from '../src/sports';
 import type { PoseFrame } from '../src/types';
+import { nextStep, resultView } from '../src/ui/result';
 
 const NOTE: AstraNote = { good: 'g', fix: 'f', why: 'w', drill: 'd', cue: 'c', say: 's', better: 'first', moments: [], clear: true };
 const clip = (over: Partial<JumpClip> = {}) => ({ exercise: 'broadjump', rep: { n: 1, start: 1000, bottom: 1500, end: 2900 }, takeoff: 1800, top: 2050, land: 2300, frames: [], ...over }) as unknown as JumpClip;
@@ -394,6 +397,30 @@ it('looks at punches as they leave and at the furthest reach, but not at one tha
   expect(sent.map((x) => x.one.reps.map((r: Rep) => r.n))).toEqual([[1, 3]]);
   sent[0].on({ k: 'answered', note: { ...NOTE, reps: [1, 3].map((n) => ({ n, real: false, clean: null, reason: 'you sat still' })) } });
   expect(auto.counted([punch(1), punch(2, 'airpods'), punch(3, 'both')], 'punch')).toMatchObject({ reps: [{ n: 2 }], line: 'I took out 2 that were no punches.' });
+});
+
+it('takes the stars back when none of the punches was one', async () => {
+  const { spec } = SPORTS.flatMap((u) => u.lessons).find((l) => l.id === 'boxing-jab')!, reps = [1, 2, 3, 4].map((n) => ({ ...punch(n), handSpeed: 500, elbowAngle: 160 }));
+  const { quality, stars } = judge(spec, reps), earned: Earned = { finished: true, measured: true, quality, stars, newBest: true, xp: 10, level: 1, leveledUp: false, streak: 1, streakGrew: true, dailyGoalReached: false, unlocked: null };
+  const boxing = (phase: string) => game(phase, { reps, lesson: { id: 'jab', spec, teaches: 'reach' } });
+  // What the result page says, with the verdict that Astra gives to each of the four.
+  const page = async (real: (n: number) => boolean) => {
+    const { auto } = make();
+    auto.sets = true;
+    auto.set(true);
+    auto.phase(boxing('playing'), false);
+    auto.phase(boxing('result'), false);
+    expect(auto.won(spec, reps, earned)).toBe(earned);
+    await wait();
+    sent.at(-1)!.on({ k: 'answered', note: { ...NOTE, reps: reps.map(({ n }) => ({ n, real: real(n), clean: real(n) || null, reason: '' })) } });
+    const won = auto.won(spec, reps, earned), v = resultView(spec, { score: 40 } as GameState, auto.counted(reps, 'punch').reps, won);
+    return [v.big.value, v.stars, v.facts.length, nextStep(spec.title, v).go, won.xp];
+  };
+  expect(stars).toBe(3);
+  expect(await page(() => true)).toEqual(['4', 3, 2, 'next', 10]);
+  // Three of the eight that were planned are too few for more than one star.
+  expect(await page((n) => n !== 2)).toEqual(['3', 1, 2, 'next', 10]);
+  expect(await page(() => false)).toEqual(['Nothing measured', 0, 0, 'again', 10]);
 });
 
 it('says where the line and the off switch belong', () => {
