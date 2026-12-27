@@ -29,6 +29,7 @@ async function open(chrome: Awaited<ReturnType<typeof chromium.launch>>, calm = 
         const glass = [...(root?.querySelectorAll('.so-glass') ?? [])].filter((e) => e.getClientRects().length);
         glass.forEach((g, i) => { add(`${side} ${i}`, g); [...g.children].filter((c) => c.getClientRects().length).forEach((c, k) => add(`${side} ${i}.${k}`, c)); });
       }
+      for (const [side, css] of [['old', '.mo-exit .home-names'], ['new', '#screens .home-names']]) { const e = document.querySelector(css); if (e) add(`${side} names`, e); }
       add('stage', document.querySelector('#stage canvas')!);
       const bar = document.querySelector('header.bar'); if (bar) add('bar', bar);
       return rows;
@@ -68,6 +69,9 @@ it('changes the page without a jump', async () => {
       if (side === 'old' && !who.includes('.')) expect(t.at(-1)!.o).toBeLessThan(0.001);
       if (who === 'stage' || who === 'bar') expect(Math.max(...t.map((r) => Math.abs(r.x - t[0].x) + Math.abs(r.y - t[0].y)))).toBe(0);
     }
+    // After .2 s no word of the old page is left, also not the names on the path.
+    for (const r of all[13]) if (/^old (\d+|names)$/.test(r.who)) expect(r.o, `${r.who} after 217 ms`).toBeLessThan(0.001);
+    expect(all[0].some((r) => r.who === 'old names'), 'the names on the path are looked at').toBe(true);
     const o0 = track(all, 'old 0'), n0 = track(all, 'new 0');
     say(`steps with the old panel half gone: ${seen}; biggest step ${worstX.toFixed(1)} px and ${worstO.toFixed(2)} opacity in one frame`);
     say(`old panel: ${o0.slice(0, 14).map((r) => r.o.toFixed(2)).join(' ')}`);
