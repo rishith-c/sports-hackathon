@@ -122,6 +122,7 @@ function gloss(renderer: THREE.WebGLRenderer, room: THREE.Object3D) {
 export async function studio(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   const start = performance.now(), shown = await shine(mirrorUrl), now = Object.fromEntries(Object.entries(LOOKS[wanted.name]).map(([k, v]) => [k, { value: v }])) as Record<keyof Paper, THREE.IUniform<number>>;
   const room = new THREE.Mesh(sheet(), paper(Math.min(8, renderer.capabilities.getMaxAnisotropy()), now)); room.receiveShadow = true; room.frustumCulled = false;
+  room.scale.set(1.5, 1, 1.5); // the camera may stand in the corners of the old gym, which lie outside a smaller round sheet: then nothing but its back was seen
   const rgb = new THREE.Color(PAPER).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
   scene.background = new THREE.Color().setRGB(meant(rgb.r), meant(rgb.g), meant(rgb.b), THREE.LinearSRGBColorSpace);
   scene.add(room, gloss(renderer, room)); scene.environment = shown;

@@ -111,9 +111,8 @@ export class Court implements CourtView {
     this.renderer.setAnimationLoop((now) => this.frame(now));
   }
 
-  /** The studio's sheet, made wide enough for the hoop, with thin lines on it. */
+  /** Thin lines on the studio's sheet. */
   private paper() {
-    for (const o of this.scene.children) if (o instanceof THREE.Mesh && o.geometry instanceof THREE.LatheGeometry) o.scale.set(1.5, 1, 1.5);
     this.lines = floorLines(Math.min(8, this.renderer.capabilities.getMaxAnisotropy())); this.scene.add(this.lines.court, ...this.lines.lanes); this.floor();
   }
 
