@@ -398,15 +398,15 @@ export class LiveCoach {
   private misplaced(f: PoseFrame, box: Box | null): keyof typeof WAYS | null {
     // Push-ups work from the side and right in front of the laptop: nobody has to turn or step back, only the arms have to be seen.
     if (isPushup(this.move) && f.picture) return !pushupSeen(f) ? 'noArms' : (frontOn(f) ? !onHands(f) : !!notReady(f, this.move)) ? 'position' : null;
+    const { view, move } = this;
     if (box) {
       // The nose is not the top of the head, so there has to be a little room above it.
       if (box.bottom > 0.99 || box.top < 0.05) return 'close';
       if (box.left < 0.01 || box.right > EDGE - 0.01) return 'middle';
-      // The tracker wants the body at half of the picture's height. At a third it sees nobody.
-      if (box.bottom - box.top < 0.44 && !this.lying) return 'far';
+      // The tracker wants the body at half of the picture's height. At a third it sees nobody. A jumper who dips is only small, not far.
+      if (box.bottom - box.top < 0.44 && !this.lying && (move || this.at('knee').v >= 145)) return 'far';
     }
-    const { view, move } = this;
-    if (move ? notReady(f, move) : inPosition(f, 'standing') === false || this.at('knee').v < 145) return !move || move.position === 'standing' ? 'stand' : 'position';
+    if (move ? notReady(f, move) : !onFeet(f, view?.side ?? 'left')) return !move || move.position === 'standing' ? 'stand' : 'position';
     if (box && this.lesson.exercise === 'broadjump' && view?.facing) {
       // A jump of one body height and a third still has to land in the picture.
       const ahead = view.facing > 0 ? EDGE - box.right : box.left;
@@ -616,4 +616,11 @@ export class LiveCoach {
     this.say({ text: '', urgent: true, at: this.now, why: 'about to leave the floor', seen: this.now });
     this.until = this.now;
   }
+}
+
+/** On their feet, however low: the knee well above the ankle, the hip not under the knee and the shoulder not under the hip. */
+export function onFeet(f: PoseFrame, side: Side): boolean {
+  const s = sideJoints(side), at = (i: number, k: number) => f.joints[i * 3 + k], long = (a: number, b: number) => Math.hypot(...[0, 1, 2].map((k) => at(a, k) - at(b, k)));
+  const leg = long(s.hip, s.knee) + long(s.knee, s.ankle);
+  return at(s.knee, 1) > at(s.ankle, 1) + 0.15 * leg && at(s.hip, 1) > at(s.knee, 1) - 0.05 * leg && at(s.shoulder, 1) > at(s.hip, 1) - 0.05 * leg;
 }
