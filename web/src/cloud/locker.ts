@@ -7,6 +7,7 @@ import { finish, reflections, signal } from './finish';
 import { canBeHuman, Edge, Lines, link, Morph, Pieces, tell, touched, type Stand } from './locker-look';
 import { feel } from '../feel';
 import { Contact } from './ground';
+import { mood } from './gym';
 import type { Cast, Shot, View } from './scene';
 
 export type AvatarPart = keyof Avatar;
@@ -111,6 +112,16 @@ export const ACTS = {
     lean: [[0, 0], [0.5, 4], [2.1, 3], [2.8, 0]], ...both('swing', [[0, 0], [0.62, 22], [2.05, 23], [2.75, -5], [3.05, 0]]), ...both('bend', [[0, 0], [0.62, 76], [1.4, 82], [2.05, 74], [2.7, -4], [3.05, 0]]),
     ...both('turn', [[0, 0], [0.62, 6], [2.05, 8], [2.7, 0]]), ...both('out', [[0, 0], [0.6, -3], [2.1, -2], [2.7, 3], [3.05, 0]]), ...both('palm', [[0, 0], [0.35, 10], [0.85, 112], [1.25, 108], [1.75, -62], [2.1, -58], [2.7, 0]], 0.12), ...both('wrist', [[0, 0], [0.8, -14], [1.4, 4], [2.1, -8], [2.7, 0]]),
   } },
+  /** Lifts one hand, turns it over and looks at both sides. */
+  hand: { len: 2.7, hold: 1, keys: {
+    own: [[0, 0], [0.25, 1], [1.95, 1], [2.5, 0]], headPitch: [[0, 0], [0.45, 26], [1.85, 24], [2.4, 0]], headYaw: [[0, 0], [0.45, -17], [1.85, -15], [2.4, 0]], headRoll: [[0, 0], [0.8, -5], [1.4, 4], [2.2, 0]], lean: [[0, 0], [0.5, 2], [2.3, 0]],
+    swingR: [[0, 0], [0.55, 30], [1.8, 31], [2.4, -5], [2.65, 0]], bendR: [[0, 0], [0.55, 88], [1.25, 94], [1.8, 86], [2.4, -4], [2.65, 0]], turnR: [[0, 0], [0.55, 10], [1.8, 12], [2.3, 0]], palmR: [[0, 0], [0.35, 10], [0.85, 116], [1.2, 112], [1.6, -58], [1.85, -54], [2.35, 0]], wristR: [[0, 0], [0.8, -14], [1.25, 5], [1.7, -8], [2.3, 0]], shrugR: [[0, 0], [0.5, 0.012], [1.9, 0.01], [2.4, 0]],
+  } },
+  /** For the last picture: takes a breath, pulls the shoulders back, lifts the chin and stays. */
+  proud: { len: 1e6, hold: 0, keys: {
+    own: [[0, 0], [0.5, 0.35]], ...both('shrug', [[0, 0], [0.45, 0.02], [0.9, -0.004]], 0.05), ...both('roll', [[0, 0], [0.4, 0.01], [0.95, -0.036]], 0.05), ...both('out', [[0, 0], [0.5, 4], [1.0, 9]], 0.05), ...both('swing', [[0, 0], [0.5, 3], [1.0, -6]], 0.05), ...both('bend', [[0, 0], [1, 6]], 0.05),
+    lean: [[0, 0], [0.45, 2], [1.0, -5]], headPitch: [[0, 0], [0.4, 6], [1.0, -7]], drop: [[0, 0], [0.4, 0.014], [0.95, -0.006]],
+  } },
   /** Rolls its shoulders back, then stands tall. */
   shoulders: { len: 2.5, hold: 1.1, keys: {
     own: [[0, 0], [0.2, 0.5], [1.7, 0.5], [2.3, 0]], ...both('shrug', [[0, 0], [0.3, 0.014], [0.55, 0.034], [0.85, 0.01], [1.1, -0.006], [1.8, 0]], 0.1), ...both('roll', [[0, 0], [0.26, 0.028], [0.6, 0], [0.88, -0.034], [1.4, -0.024], [2.1, 0]], 0.1),
@@ -147,7 +158,7 @@ export const ACTS = {
 } satisfies Record<string, Act>;
 export type ActName = keyof typeof ACTS;
 
-const REACT: Record<AvatarPart, ActName> = { shell: 'hands', base: 'hands', accent: 'hands', light: 'mirror', visor: 'mirror', head: 'touch', build: 'shoulders', shoes: 'shoes', number: 'chest', body: 'whole', jersey: 'chest', skin: 'hands', hair: 'touch', hairColor: 'touch' };
+const REACT: Record<AvatarPart, ActName> = { shell: 'hands', base: 'hands', accent: 'hand', light: 'mirror', visor: 'mirror', head: 'touch', build: 'shoulders', shoes: 'shoes', number: 'chest', body: 'whole', jersey: 'chest', skin: 'hands', hair: 'touch', hairColor: 'touch' };
 /** What it does after a change from one look to the next, or null when nothing changed. */
 export function reaction(from: Avatar, to: Avatar): ActName | null {
   const changed = (Object.keys(REACT) as AvatarPart[]).filter((k) => from[k] !== to[k]);
@@ -252,6 +263,8 @@ export class Locker implements View {
   private human = false; private turn: number | null = null; private man: Cast['hero']['human'] | null = null;
   /** When this view was last left. The finer athlete comes in with a leave and an enter at once, and nothing may jump then. */
   private left0 = -Infinity;
+  /** The choosing is over: he faces the camera in a brighter light. */
+  private final = false; private cast: Cast | null = null;
   /** The edge light: what the pointer is over, on the body or in the panel, and a short flash for a part just opened. */
   private edge: Edge | null = null; private point: { x: number; y: number } | null = null; private over: AvatarPart | null = null; private asked: AvatarPart | null = null; private flash = 0;
   private pieces: Pieces | null = null; private morph: Morph | null = null; private kick = { x: 0, v: 0 };
@@ -294,8 +307,27 @@ export class Locker implements View {
     for (const c of CHANNELS) { const d = from[c] - to[c], old = this.left.get(c); if (Math.abs(d) > 1e-4 || old) this.left.set(c, { x: d + (old?.x ?? 0), v: (this.speed[c] ?? 0) }); }
   }
 
+  /** He turns to the camera, a ring of light goes up once and the gym gets brighter. */
+  private finish(on: boolean) {
+    this.final = on; this.zoom = 1; this.reach = 0; this.tip = 0; this.part = null; mood(on ? 'win' : 'locker', 1.4);
+    this.table.to(this.home(), 0, 2.6); if (on) { this.play('proud'); this.rise = 0; this.restAt = Infinity; } else { this.play('bounce'); this.rise = null; }
+  }
+  private rise: number | null = null;
+  /** One still picture of him, upright, for a file on this Mac. */
+  private async picture(): Promise<Blob | null> {
+    const c = this.cast; if (!c) return null;
+    const { renderer: r, composer: k } = c, was = r.getPixelRatio(), fine = Math.max(was, 2);
+    this.edge!.group.visible = false; for (const h of this.halos) h.visible = false;
+    r.setPixelRatio(fine); k.setPixelRatio(fine); k.render();
+    const from = r.domElement, h = from.height, w = Math.round(h * 0.8), to = document.createElement('canvas'), g = to.getContext('2d')!, mid = (tip.set(SPOT.x, 1, SPOT.z).project(c.camera).x * 0.5 + 0.5) * from.width;
+    to.width = w; to.height = h; g.drawImage(from, clamp(mid - w / 2, 0, from.width - w), 0, w, h, 0, 0, w, h);
+    r.setPixelRatio(was); k.setPixelRatio(was); k.render();
+    g.fillStyle = '#f4f1ec'; g.font = `650 ${Math.round(h * 0.024)}px -apple-system, "SF Pro Display", sans-serif`; g.fillText('Somatic', w * 0.055, h * 0.955);
+    return new Promise((done) => to.toBlob(done, 'image/png'));
+  }
+
   /** The angle that shows the current part best. */
-  private home() { return SPOT.yaw - Math.PI / 2 - FRAMING[placeOf(this.part)].face; }
+  private home() { return SPOT.yaw - Math.PI / 2 - (this.final ? 0.06 : FRAMING[placeOf(this.part)].face); }
   private acting(): Body {
     const b = Object.fromEntries(CHANNELS.map((c) => [c, 0])) as Body;
     if (this.act) for (const [c, k] of Object.entries(ACTS[this.act.name].keys)) b[c as Channel] = through(k as Keys, this.act.t);
@@ -310,6 +342,7 @@ export class Locker implements View {
     const man = this.man = c.hero.human, loaded = () => { if (this.man === man) canBeHuman(man.touch.size > 0); };
     canBeHuman(man.touch.size > 0 && man.on); man.prepare(this.avatar ?? readAvatar({})).then(loaded, (e) => { console.error('No human yet', e); canBeHuman(false); }); this.human = man.on; this.turn = null;
     this.pieces = new Pieces(c.hero.group); this.morph = new Morph(c.hero.group);
+    const done = (e: Event) => this.finish((e as CustomEvent<boolean>).detail); link.addEventListener('finish', done); link.picture = () => this.picture(); this.off.push(() => { link.removeEventListener('finish', done); link.picture = null; });
     this.edge = new Edge(c.hero.group); c.scene.add(this.edge.group);
     this.halos = [halo(), halo(), halo()]; for (const h of this.halos) { h.visible = false; c.scene.add(h); }
     // The line is where the front of the ring is, as the camera sees it.
@@ -340,7 +373,7 @@ export class Locker implements View {
     this.off.push(() => { h.style.cursor = css.cursor; h.style.touchAction = css.touch; });
   }
   leave(c: Cast) {
-    this.left0 = performance.now(); this.man = null;
+    this.left0 = performance.now(); this.man = null; this.final = false; this.rise = null;
     for (const f of this.off.splice(0)) f();
     if (this.stand) { c.scene.remove(this.stand.group); this.stand.dispose(); } if (this.contact) { c.scene.remove(this.contact.mesh); this.contact.mesh.geometry.dispose(); (this.contact.mesh.material as THREE.Material).dispose(); }
     if (this.dim) { c.scene.remove(this.dim, this.lamp); this.dim.geometry.dispose(); (this.dim.material as THREE.Material).dispose(); }
@@ -352,7 +385,7 @@ export class Locker implements View {
   }
 
   frame(dt: number, c: Cast): Shot {
-    this.time += dt;
+    this.time += dt; this.cast = c;
     const push = this.table.step(dt), t = this.time, f = FRAMING[placeOf(this.part)], cam = this.cam;
     // A slow drift, calmer when it is close.
     const near = clamp(f.tall * this.zoom / 2.3, 0.25, 1), w = 4.6;
@@ -382,7 +415,7 @@ export class Locker implements View {
     const sx = Math.sin(cam.yaw.x), cz = Math.cos(cam.yaw.x);
     this.dim!.position.set(SPOT.x - sx * 1.5, 0, SPOT.z - cz * 1.5); this.dim!.rotation.y = cam.yaw.x;
     // The part under the pointer lights up along its edge.
-    const free = this.turn === null && !this.table.busy && !runs0(this.lines!);
+    const free = this.turn === null && !this.final && !this.table.busy && !runs0(this.lines!);
     this.over = this.point && free ? touched(sight(this.point, c), frame, this.human) : null;
     if (!this.table.held) c.host.style.cursor = this.over ? 'pointer' : 'grab';
     this.flash = Math.max(0, this.flash - dt); const lit = this.over ?? this.asked ?? (this.flash > 0 ? this.part : null);
@@ -391,7 +424,8 @@ export class Locker implements View {
     // A new look runs up the body behind a ring of light that leaves the platform. Close up it only crosses what can be seen.
     const half = cam.tall.x * 0.56, low = Math.max(TALL - 0.02, cam.y.x - half), high = Math.min(TALL + 1.92, cam.y.x + half);
     if (ring !== null) this.lines!.skip(); else this.lines!.step(dt, low, Math.max(high, low + 0.3));
-    const runs = ring !== null ? [{ y: ring, u: this.turn! / TURN }] : this.lines!.lines;
+    if (this.rise !== null && (this.rise += dt / 1.5) >= 1) this.rise = null;
+    const runs = ring !== null ? [{ y: ring, u: this.turn! / TURN }] : this.rise !== null ? [{ y: TALL + 2.1 * step(this.rise, 0, 1), u: this.rise }] : this.lines!.lines;
     this.halos.forEach((h, i) => { const l = runs[i]; h.visible = !!l; if (!l) return; h.position.set(SPOT.x, l.y, SPOT.z); h.material.uniforms.color.value.copy(s.glow.color.value); h.material.uniforms.power.value = Math.min(1, l.u * 9, (1 - l.u) * 7); });
     this.lit += ((runs.length ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 14)); s.glow.power.value *= 1 - 0.55 * this.lit;
     this.lamp.color.copy(s.glow.color.value); this.lamp.intensity = 0.22 * s.glow.power.value + 0.9 * this.lit;

@@ -94,3 +94,15 @@
 
 /* A very low window: the choices scroll instead of running over the buttons. */
 @media (max-height: 690px) { .locker-pages { overflow: hidden auto; margin-inline: -8px; padding-inline: 8px; scrollbar-width: thin; } .locker-page { height: auto; gap: 22px; padding-block: 6px; } }
+
+/* Ready: the panel leaves, and a small card with the picture and the way on comes in. */
+.locker-panel { transition: transform .6s var(--out), opacity .4s; } .locker.ready .locker-panel { transform: translateX(40px); opacity: 0; pointer-events: none; }
+.locker-card { position: absolute; right: 28px; bottom: 28px; width: 500px; padding: 28px; transform: translateY(24px); opacity: 0; pointer-events: none; transition: transform .7s .5s var(--out), opacity .5s .5s; }
+.locker.ready .locker-card { transform: none; opacity: 1; pointer-events: auto; } .locker:not(.ready) .locker-card { transition-delay: 0s; transition-duration: .25s; }
+.so.locker .locker-card h2 { margin-bottom: 24px; font-size: 40px; font-weight: 720; line-height: 1; letter-spacing: -.04em; }
+.so .locker-back { position: absolute; right: 24px; top: 30px; padding: 6px 8px; border-radius: 12px; color: var(--soft); font-size: 17px; font-weight: 550; } .so .locker-back:hover { color: var(--text); }
+
+/* A quiet field for words, under the platform. It waits until the first note is gone. */
+.locker-words { position: absolute; left: 0; right: 528px; bottom: 1.1vh; width: 420px; margin: 0 auto; border-radius: 22px; pointer-events: auto; transition: opacity .5s; } .locker.ready .locker-words, .locker:has(.locker-hint:not(.gone)) .locker-words { opacity: 0; pointer-events: none; }
+.so .locker-words input { width: 100%; height: 44px; padding: 0 20px; border: 0; border-radius: 22px; background: none; color: var(--text); font: inherit; font-size: 17px; text-align: center; } .so .locker-words input::placeholder { color: var(--soft); }
+.locker-words.no { animation: locker-no .4s; } @keyframes locker-no { 25% { transform: translateX(-7px); } 60% { transform: translateX(5px); } }
