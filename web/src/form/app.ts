@@ -1,4 +1,5 @@
 import { Court } from '../arena/court';
+import { newProgress } from '../learn';
 import { loadProgress, saveProgress } from '../learn/storage';
 import { drawForm } from '../screens/form';
 import { film } from './film';
@@ -11,7 +12,15 @@ const court = new Court(document.getElementById('gym')!), host = document.getEle
 const HEIGHT = 'somatic.height';
 const kept = () => { try { return Number(localStorage.getItem(HEIGHT)) || null; } catch { return null; } };
 const keep = (cm: number | null) => { try { if (cm) localStorage.setItem(HEIGHT, String(cm)); else localStorage.removeItem(HEIGHT); } catch { /* Then it is only for now. */ } };
-const session = new FormSession({ progress: loadProgress(), save: saveProgress, tools: film, skill: new URLSearchParams(location.search).get('skill') ?? undefined, height: kept(), saveHeight: keep });
+const asked = new URLSearchParams(location.search);
+/** In development only: app.html?skill=shot&clip=https://... tries the whole round with a film from the web. Nothing of it is saved. */
+const sample = import.meta.env.DEV ? asked.get('clip') : null;
+// app.html?fresh starts at zero, for tests and before a demo.
+if (import.meta.env.DEV && asked.has('fresh')) saveProgress(newProgress());
+const session = new FormSession({
+  progress: sample ? undefined : loadProgress(), save: sample ? () => true : saveProgress,
+  tools: film, skill: asked.get('skill') ?? undefined, height: kept(), saveHeight: keep,
+});
 session.onLive((f) => court.live(f));
 
 /** What the gym shows for a state. The result screen may change it when the player picks another attempt. */
@@ -32,9 +41,5 @@ session.subscribe((s) => {
   court.inset(drawForm(host, s, session, court));
 });
 void court.load();
-if (import.meta.env.DEV) {
-  Object.assign(window, { session, court });
-  // Tries the whole round with a film from the web: app.html?skill=shot&clip=https://...
-  const clip = new URLSearchParams(location.search).get('clip');
-  if (clip) void fetch(clip).then((r) => r.blob()).then((b) => { session.check(); return session.clip(new File([b], 'clip', { type: b.type })); });
-}
+if (import.meta.env.DEV) Object.assign(window, { session, court });
+if (sample) void fetch(sample).then((r) => r.blob()).then((b) => { session.check(); return session.clip(new File([b], 'clip', { type: b.type })); });
