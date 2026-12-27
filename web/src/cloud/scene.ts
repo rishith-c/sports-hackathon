@@ -66,8 +66,8 @@ function prepare(clip: JumpClip): Ready {
 /** Dots of the picture for one dot of the page. Smoothed four times as well, so more is not seen, only slower. */
 const PACE = 'somatic.pace';
 
-/** The look that was smooth here last time, but one step richer, so that it can also find its way up. */
-function kept(): number { try { return Math.max(0, Number(localStorage.getItem(PACE) ?? 0) - 1); } catch { return 0; } }
+/** Begin at one rendered pixel per CSS pixel, then raise quality after sustained smooth frames. */
+function kept(): number { try { return Number(localStorage.getItem(PACE) ?? 2); } catch { return 2; } }
 
 export class CourtStage {
   private renderer: THREE.WebGLRenderer;
@@ -84,6 +84,7 @@ export class CourtStage {
   private strip!: Strip;
   private hero!: Figure;
   private stills: Figure[] = [];
+  private preparingCopies = false;
   private feet = new Map<Figure, Ground>();
   private contact = new Contact();
   /** What is on the floor in this picture, for the soft shadows under it. */
@@ -142,11 +143,13 @@ export class CourtStage {
     this.scene.add(this.contact.mesh, this.strip.group, this.hero.group);
     await ready(this.renderer, this.scene, this.camera, this.composer);
     this.renderer.setAnimationLoop((t) => this.frame(t));
-    setTimeout(() => void this.copies(), 2500);
+    // Five extra rigs belong to a replay. Keep them off the home and camera startup paths.
   }
 
   /** The still copies a replay leaves behind. Nobody needs them before the first jump, so they come after the first picture. */
   private async copies() {
+    if (this.preparingCopies || this.stills.length) return;
+    this.preparingCopies = true;
     const n = 5, made = await Promise.all(Array.from({ length: n }, (_, i) => Figure.load(1 - i / n)));
     for (const s of made) { s.group.visible = false; if (this.worn && this.view?.mood !== 'locker') s.wear(this.worn); this.feet.set(s, new Ground(s)); this.scene.add(s.group); }
     this.stills = made;
@@ -163,7 +166,7 @@ export class CourtStage {
     if (v === this.view) return;
     // The athlete stands somewhere else on the next page, so the camera cuts, and the last picture melts into the new one.
     const old = this.view;
-    if (old && v && old.mood !== 'replay' && v.mood !== 'replay') this.melt();
+    if (this.pace.level < 3 && old && v && old.mood !== 'replay' && v.mood !== 'replay') this.melt();
     old?.leave?.(this.cast(0));
     this.clear(); this.view = v; this.cut = true; this.strip.group.visible = !v;
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity(); this.hero.group.visible = true;
@@ -216,7 +219,7 @@ export class CourtStage {
     if (m.k === 'scene') { if (m.name !== this.name) { this.name = m.name; if (!this.view) mood(LIGHT[m.name]); if (m.name === 'plan' || m.name === 'ready') this.clear(); } }
     else if (m.k === 'pose') this.live = { f: m.f, at: performance.now() };
     else if (m.k === 'move') { this.sample = m.name; this.clock = 0; this.clear(); }
-    else if (m.k === 'replay') { this.clear(); this.name = 'replay'; mood('replay'); this.play = { r: prepare(m.jump), t: m.jump.frames[0].t, said: new Set(), done: 0, shown: 0 }; this.cut = true; }
+    else if (m.k === 'replay') { void this.copies().catch(() => { this.preparingCopies = false; }); this.clear(); this.name = 'replay'; mood('replay'); this.play = { r: prepare(m.jump), t: m.jump.frames[0].t, said: new Set(), done: 0, shown: 0 }; this.cut = true; }
     else if (m.k === 'form') { const h = (1 - m.v) * 0.9; this.heat = { knee: h, hip: h, elbow: 0, hand: 0 }; }
     else if (m.k === 'inset') this.inset = { top: m.top, bottom: m.bottom, left: m.left ?? 0, right: m.right ?? 0 };
   }

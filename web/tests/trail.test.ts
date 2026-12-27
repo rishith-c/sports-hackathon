@@ -6,6 +6,10 @@ import { hop, standing, times } from '../src/cloud/trail-body';
 import { layout, lens, names, picture, solve, STEP, TOP } from '../src/cloud/trail-shot';
 import { J, type PoseFrame } from '../src/types';
 
+// The theme is read when Trail loads. These checks exercise the raised plates
+// in the dark gym. The default studio has its own flat runway and camera.
+vi.hoisted(() => { vi.stubGlobal('document', { documentElement: { dataset: { look: 'dark' } } }); });
+
 const W = 1440, H = 900, free = { left: 652, right: 24, top: 96, bottom: 24 };
 const steps = (n: number, cur: number, id = 's'): TrailStep[] => Array.from({ length: n }, (_, i) => ({ id: `${id}${i}`, status: i < cur ? 'done' : i === cur ? 'open' : 'locked', stars: i < cur ? 3 : 0, current: i === cur, test: i === n - 1 }));
 const joint = (j: number[], i: number) => new THREE.Vector3(j[i * 3], j[i * 3 + 1], j[i * 3 + 2]);
@@ -52,7 +56,7 @@ describe('the jump', () => {
   });
 });
 
-describe('the path on the stage', () => {
+describe('the path on the dark gym stage', () => {
   let heard: Record<string, (e: unknown) => void>, posed: PoseFrame | null, cast: Cast;
   beforeEach(() => {
     heard = {}; posed = null;

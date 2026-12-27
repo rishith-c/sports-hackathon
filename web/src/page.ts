@@ -10,7 +10,6 @@ import { Locker } from './cloud/locker';
 import { wear } from './cloud/look-words';
 import { Marks } from './cloud/marks';
 import { CourtStage, type View } from './cloud/scene';
-import { madeUpJump } from './cloud/moves';
 import { sweepFirst } from './cloud/sweep-first';
 import { Trail } from './cloud/trail';
 import { standing } from './cloud/trail-body';
@@ -21,7 +20,6 @@ import { climb, type Course, loadCourse, newCourse, saveCourse, withJump } from 
 import { feel } from './feel';
 import { level, speak } from './feel/speak';
 import { FilmKeeper, type JumpFilm } from './film';
-import { FAKE_JUMPS } from './fixtures';
 import { plan, savedPath, type GoalPath } from './goal';
 import { AirLink, type Spot } from './head';
 import { newProgress, UNITS, type Unit } from './learn';
@@ -52,13 +50,12 @@ import { change, press } from './ui/motion';
 import { podsScreen } from './ui/pods';
 import { progressScreen } from './ui/progress';
 import { resultScreen } from './ui/result';
-import { type SportId, sportsScreen } from './ui/sports';
+import { type SportId, type BallSkill, sportsRoom, sportsScreen } from './ui/sports';
 import { type Answers, forPlan, startScreen } from './ui/start';
 
 /** The Somatic page: ?practice runs it with a made-up player and no camera, ?camera shows only the camera and the 3D body. */
-// A static Topaz deployment has no Mac-local coach server.
+// Topaz relays text plans and chat. Film and voice coaching remain local.
 const staticSite = import.meta.env.PROD && location.hostname.endsWith('.vercel.app');
-const makePlan: typeof plan = staticSite ? async goal => savedPath(goal) : plan;
 const params = new URLSearchParams(location.search), practice = params.has('practice'), only = params.has('camera');
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const HEIGHT = 'somatic.height', MADE_UP_HEIGHT = 178;
@@ -130,19 +127,20 @@ const company = athlete(2.5), player = athlete(2.45), boxing = boxer();
 const trail = new Trail({ pick: (id) => choose(id) });
 let locker = new Locker();
 $('stage').style.opacity = '0'; // the page's own paper (or the dark) until the world is ready
-void stage.load().then(async () => {
+void stage.load().then(() => {
   stage.wear(loadAvatar());
-  // Build every kind of picture now, side by side and without drawing them, so that none of them stops the game later.
-  await Marks.warm();
-  const made = (['broadjump', 'highjump'] as const).map((kind) => new Marks(madeUpJump(kind, FAKE_JUMPS[0])));
-  made[0].fix = { metric: 'lowAngle', is: 118, want: 92 };
-  await stage.warm([player, locker, ...made, trail]);
+  // Show the current view immediately. Preparing every replay and outfit first
+  // delayed the home screen on slower connections and occupied the GPU at startup.
   court = true;
   waiting.forEach((m) => stage.take(m));
-  if (at) stage.show(places[at].view?.() ?? null);
+  if (at) { stage.show(places[at].view?.() ?? null); if (at === 'sports') look(looks); }
   draw();
   $('stage').style.opacity = '';
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('stage').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 900, easing: 'cubic-bezier(.25, .1, .25, 1)' });
+  if (typeof requestIdleCallback !== 'undefined') requestIdleCallback(() => void Marks.warm().catch(() => {}));
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('stage').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 350, easing: 'cubic-bezier(.25, .1, .25, 1)' });
+}).catch(() => {
+  $('stage').style.opacity = '';
+  $('prompt').textContent = 'The 3D athlete could not load. You can still choose a lesson.';
 });
 
 // The film of the last jump. It stays in this page until the player asks Astra about it.
@@ -214,7 +212,7 @@ async function onGoal(goal: string) {
   planning?.abort();
   const mine = (planning = new AbortController());
   draw();
-  const answer = await makePlan(goal, undefined, mine.signal);
+  const answer = await plan(goal, undefined, mine.signal);
   if (planning !== mine) return;
   planning = null;
   keep({ ...course, path: answer });
@@ -251,6 +249,7 @@ function follow() {
 const bridge = 'ws://127.0.0.1:8765';
 const linkAir = (url: string | null) => new AirLink(url, (sample) => {
   const s = play.session.state;
+  if (document.hidden) return;
   // A wrist pulse is not a head reading. Keep mismatched sensors out of the grade.
   if (!practice && s.phase !== 'home' && (s.lesson.spec.airpods ?? 'ears') === spot) play.air(sample);
 });
@@ -298,11 +297,23 @@ function train(way: Way | null, has: Exercise[] = []) {
   if (l) choose(l.id); else draw();
 }
 const LOOKS: Record<SportId, Exercise> = { jump: 'broadjump', pushups: 'pushup', squats: 'squat', pickleball: 'dink', boxing: 'punch', coach: 'squat', form: 'highjump' };
-let looks: Exercise = 'broadjump', sports: ReturnType<typeof sportsScreen> | null = null, progressPage: ReturnType<typeof progressScreen> | null = null, starting: ReturnType<typeof startScreen> | null = null;
-function look(kind: Exercise) {
+let looks: Exercise | BallSkill = 'broadjump', sports: ReturnType<typeof sportsScreen> | null = null, progressPage: ReturnType<typeof progressScreen> | null = null, starting: ReturnType<typeof startScreen> | null = null;
+const ballPreviews = new Map<BallSkill, View>();
+function look(kind: Exercise | BallSkill) {
   looks = kind;
   if (!court || at !== 'sports') return;
   show({ k: 'scene', name: 'plan' });
+  if (kind === 'shot' || kind === 'pound' || kind === 'throw') {
+    show({ k: 'move', name: null });
+    // Keep 3D sport previews off the critical path for the home and camera pages.
+    void import('./cloud/ball-view').then(({ ballView }) => {
+      if (at !== 'sports' || looks !== kind) return;
+      let preview = ballPreviews.get(kind);
+      if (!preview) { preview = ballView(kind); ballPreviews.set(kind, preview); }
+      stage.show(preview);
+    }).catch(() => { if (at === 'sports' && looks === kind) stage.show(null); });
+    return;
+  }
   show({ k: 'move', name: kind === 'punch' ? null : kind });
   stage.show(kind === 'punch' ? boxing : null);
 }
@@ -325,7 +336,7 @@ async function write(a: Answers) {
   begun = sportOf(a.goal) ?? null;
   if (begun) return starting?.draw({ title: begun.title, lessons: begun.lessons, building: false });
   starting?.draw({ lessons: [], building: true });
-  const made = await makePlan(forPlan(a), (part) => { if (writing === mine) starting?.draw({ title: part.title, lessons: part.lessons, building: true }); }, mine.signal);
+  const made = await plan(forPlan(a), (part) => { if (writing === mine) starting?.draw({ title: part.title, lessons: part.lessons, building: true }); }, mine.signal);
   if (writing !== mine) return;
   begun = made;
   course = { ...course, path: made };
@@ -380,9 +391,12 @@ const places: Record<Place, Shown> = {
     draw() { starting = startScreen(host, { build: (a) => void write(a), done: started }); starting.draw({ lessons: [], building: false }); },
   },
   sports: {
-    view: () => (looks === 'punch' ? boxing : null), inset: () => ({ left: innerWidth * 0.5, right: 24 }), leave() { sports?.leave(); sports = null; },
+    view: () => (looks === 'punch' ? boxing : null), inset: sportsRoom, leave() { sports?.leave(); sports = null; },
     draw() {
-      sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, back: () => go(null) });
+      sports ??= sportsScreen(host, {
+        look: id => look(LOOKS[id]), open: openSport, back: () => go(null),
+        ball: { look, open: id => openForm('app.html?skill=' + id) },
+      });
       sports.draw({ progress: play.session.state.progress, lessons: ALL });
     },
   },
@@ -521,6 +535,7 @@ function corner(s: typeof play.session.state) {
 }
 
 // The camera, and the body in it.
+let acceptAfter = 0;
 let read: Awaited<ReturnType<typeof createPoseWatcher>> | null = null, seenAt = 0, lookedAt = -Infinity, bodies = 0;
 function body(f: PoseFrame) {
   seenAt = lookedAt = performance.now();
@@ -529,14 +544,51 @@ function body(f: PoseFrame) {
   if (playing() && !sample()) coach.frame(f, seenAt);
   play.body(f);
 }
+// Starting a lesson can require tens of megabytes of model data. Do not
+// compete with the first render, onboarding or practice for that bandwidth.
+let loadingTracker = false;
+function beginTracking() {
+  if (practice || read || loadingTracker) return;
+  loadingTracker = true;
+  void createPoseWatcher(params.get('model') === 'lite' ? 'lite' : 'full', (f) => {
+    if (document.hidden || camera.state.phase !== 'live' || (f && f.t < acceptAfter)) return;
+    lookedAt = performance.now();
+    play.picture(lookedAt);
+    lens?.draw(f, lookedAt);
+    if (f) body(f);
+  }).then((r) => { read = r; }, (e) => { loadingTracker = false; $('prompt').textContent = `Body tracking did not load: ${e}`; });
+}
+
 const camera = new Camera(video, (t) => {
   film.saw(t);
   read?.(video, t);
 }, (c) => {
-  if (c.phase !== 'live') { if (c.phase !== 'starting') play.session.cameraLost(); film.stop(); filmed = null; }
+  if (c.phase === 'starting') beginTracking();
+  if (c.phase !== 'live') { acceptAfter = performance.now(); if (c.phase !== 'starting') play.session.cameraLost(); film.stop(); filmed = null; }
   else if (camera.stream && camera.stream !== filmed && film.start(camera.stream)) filmed = camera.stream;
   $('camera-status').textContent = c.text;
   draw();
+});
+
+// A worker can finish an old camera picture while the page is hidden or coming back.
+document.addEventListener('visibilitychange', () => {
+  acceptAfter = performance.now();
+  if (document.hidden) play.session.pause();
+  else play.session.resume();
+});
+let restoreCamera = false;
+addEventListener('pagehide', () => {
+  restoreCamera = !practice && ['starting', 'lost', 'live'].includes(camera.state.phase);
+  play.session.pause();
+  camera.stop();
+  air.stop();
+});
+addEventListener('pageshow', (event) => {
+  if (!event.persisted) return;
+  acceptAfter = performance.now();
+  if (air.url) air = linkAir(air.url);
+  if (restoreCamera) void camera.start();
+  play.session.resume();
 });
 
 addEventListener('keydown', (e) => {
@@ -575,9 +627,8 @@ host.addEventListener('click', (e) => { if ((e.target as Element).closest('butto
 if (practice) {
   $('camera').hidden = true;
   const player = new MadeUp(body);
-  setInterval(() => player.step(performance.now(), play.session.state, !!play.replay), 33);
+  setInterval(() => { if (!document.hidden) player.step(performance.now(), play.session.state, !!play.replay); }, 33);
 } else {
-  void createPoseWatcher(params.get('model') === 'lite' ? 'lite' : 'full', (f) => { lookedAt = performance.now(); play.picture(lookedAt); lens?.draw(f, lookedAt); if (f) body(f); }).then((r) => { read = r; }, (e) => { $('prompt').textContent = `Body tracking did not load: ${e}`; });
   const from = params.get('video');
   // The first visit asks for the camera only when the player starts.
   if (from) void camera.film(from); else if (over !== 'start') void camera.start();
@@ -585,13 +636,14 @@ if (practice) {
   if (!staticSite) { look(); setInterval(look, 30_000); }
 }
 setInterval(() => {
+  if (document.hidden) return;
   const now = performance.now();
   play.tick(now);
   // Without new pictures nobody knows whether the player is there, so the coach does not ask.
   if (playing() && !sample() && (practice || now - lookedAt < 700)) coach.tick(now);
   draw();
 }, 100);
-setInterval(() => { if (sample()) play.tick(performance.now()); }, 33);
+setInterval(() => { if (!document.hidden && sample()) play.tick(performance.now()); }, 33);
 const visor = () => { signal.talk.value = level(); requestAnimationFrame(visor); };
 visor();
 
