@@ -16,7 +16,7 @@ function repsFor(l: Lesson, bad = 0): Rep[] {
   const n = l.spec.sets * l.spec.repsPerSet;
   return Array.from({ length: n }, (_, i) => {
     const rep = { ...blank, n: i + 1 }, good = i < n - bad;
-    for (const r of l.spec.rules) rep[r.metric] = (r.is === 'atMost') === good ? r.value * 0.8 : r.value * 1.2;
+    for (const r of l.spec.rules) rep[r.metric] = (r.is === 'atMost') === good ? r.value * 0.8 : r.value * 2;
     return rep;
   });
 }
