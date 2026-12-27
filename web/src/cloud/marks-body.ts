@@ -74,6 +74,22 @@ export function centre(f: PoseFrame): Point {
   return [out[0] / all, out[1] / all, out[2] / all];
 }
 
+/**
+ * The way the body's centre went from take-off to landing, 0 to 1. In the air nothing but gravity moves it, so it is a throw:
+ * the one that fits every tracked frame best. Arms and legs that tremble in the tracking do not bend it.
+ */
+export function flight(frames: PoseFrame[], from: number, to: number): (u: number) => Point {
+  const seen = Array.from({ length: 41 }, (_, i) => centre(sample(frames, from + ((to - from) * i) / 40)));
+  const fit = (c: number, bent: boolean) => {
+    // Least squares on u in -1 to 1, where the three shapes 1, u and u² - mean do not mix.
+    let a = 0, b = 0, d = 0, bb = 0, dd = 0; const n = seen.length, u = (i: number) => (i / (n - 1)) * 2 - 1, mean = seen.reduce((s, _, i) => s + u(i) ** 2, 0) / n;
+    seen.forEach((p, i) => { const x = u(i), q = x * x - mean; a += p[c] / n; b += p[c] * x; bb += x * x; d += p[c] * q; dd += q * q; });
+    return (v: number) => { const x = v * 2 - 1; return a + (b / bb) * x + (bent ? (d / dd) * (x * x - mean) : 0); };
+  };
+  const x = fit(0, false), y = fit(1, true), z = fit(2, false);
+  return (u) => [x(u), y(u), z(u)];
+}
+
 /** The measured angle that can be better. `is` is measured, `want` is what the lesson asks for, both in degrees. */
 export interface Fix { metric: 'lowAngle' | 'armSwing' | 'extendAngle' | 'landAngle'; is: number; want: number }
 
@@ -130,7 +146,7 @@ export function better(f: PoseFrame, fix: Fix, u: number): PoseFrame {
   if (fix.metric === 'extendAngle') return { ...f, joints: j };
   // Hips further back need the chest further forward, or he would fall over.
   const g = { ...f, joints: j }, want = centre(f)[0], o = mid(joint(g, J.leftHip), joint(g, J.rightHip)), up = [...j];
-  let lo = -0.5, hi = 0.5;
+  let lo = -0.5, hi = 0.24;
   const lean = (a: number) => { for (let i = 0; i < J.leftHip; i++) { j[i * 3] = up[i * 3]; j[i * 3 + 1] = up[i * 3 + 1]; spin(i, o, -a); } return centre(g)[0]; };
   for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2; if (lean(m) < want) lo = m; else hi = m; }
   return g;

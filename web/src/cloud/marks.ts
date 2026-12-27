@@ -4,18 +4,17 @@ import type { JumpClip } from '../contract';
 import { COLD } from '../stage';
 import { J, type PoseFrame } from '../types';
 import { Figure } from './figure';
-import { finish } from './finish';
 import { Ground } from './ground';
-import { better, centre, instant, joint, sample, steady, type Fix } from './marks-body';
-import { numeral } from './marks-digits';
+import { better, centre, flight, instant, joint, sample, steady, type Fix } from './marks-body';
+import { machined, numeral } from './marks-digits';
 import { eyes, glide, ramp, score, smooth, type Moment, type Score } from './marks-time';
 import type { Cast, Shot, View } from './scene';
 
 export type { Fix } from './marks-body';
 export type { Moment } from './marks-time';
 
-/** A place for a label. x and y are screen pixels, `s` is how many pixels a metre is there, `on` is 0 hidden to 1 shown. */
-export interface Word { x: number; y: number; s: number; on: number; value?: number }
+/** A place for a label. x and y are screen pixels, `s` is how many pixels a metre is there, `on` is 0 hidden to 1 shown. The words go to the right of the point, both sides of it, or to its left. */
+export interface Word { x: number; y: number; s: number; on: number; align: 'start' | 'middle' | 'end'; value?: number }
 /** unit: after the big number, on its foot line. best: at the mark to beat. angle: beside the orange arc. example: over the glass athlete. */
 export type WordName = 'unit' | 'best' | 'angle' | 'example';
 
@@ -96,7 +95,7 @@ export class Marks implements View {
   fix?: Fix;
   /** Best jump before this one, in centimetres. */
   best?: number;
-  /** How far off the number can be, in centimetres. A high jump brings its own. */
+  /** How far off the number can be, in centimetres, as the clip says. Null shows no ±. */
   error: number | null;
   /** Seconds of show so far. */
   clock = 0;
@@ -117,7 +116,7 @@ export class Marks implements View {
   private c: Cast | null = null;
   private twin: Twin | null = null;
   private built: { dispose(): void }[] = [];
-  private ribbon!: ReturnType<typeof band> & { mesh: THREE.Mesh; from: number; to: number };
+  private ribbon!: { show(u: number): void; mesh: THREE.Mesh; from: number; to: number };
   private line!: THREE.Mesh;
   private ticks: { m: THREE.InstancedMesh; x: number[]; tall: number }[] = [];
   private ends: THREE.Mesh[] = [];
@@ -126,14 +125,14 @@ export class Marks implements View {
   private number: ReturnType<typeof numeral> | null = null;
   private small: ReturnType<typeof numeral> | null = null;
   private bestMark: THREE.Mesh | null = null;
-  private arc: { mesh: THREE.Mesh; fan: THREE.Mesh; key: string } | null = null;
+  private arc: { mesh: THREE.Mesh; fan: THREE.Mesh; was: THREE.Mesh; now: THREE.Mesh; all: THREE.Mesh[]; key: string } | null = null;
   private spots: Partial<Record<WordName, { at: THREE.Vector3; on: number; value?: number }>> = {};
 
   constructor(private clip: JumpClip, private on: { moment?(name: Moment): void } = {}) {
     this.high = clip.exercise === 'highjump';
     const cm = this.high ? clip.rep.heightCm : clip.rep.distanceCm;
     this.far = cm == null ? null : cm / 100;
-    this.error = this.high ? clip.heightError : null;
+    this.error = (this.high ? clip.heightError : clip.distanceErrorCm) ?? null;
     const s = steady(clip, this.far);
     this.frames = s.frames; this.span = this.far ?? s.seen;
     this.replan();
@@ -169,23 +168,25 @@ export class Marks implements View {
   private keep<T extends { dispose(): void }>(x: T): T { this.built.push(x); return x; }
 
   private build() {
-    const metal = this.keep(finish('shell')), light = this.keep(lit(WARM, 2.1)), faint = this.keep(lit(WARM, 0.75)), { takeoff, land, top } = this.clip, D = this.span;
-    // The path of the body's centre.
-    const from = takeoff - 190, to = this.high ? top : land + 60, line = Array.from({ length: 161 }, (_, i) => new V(...centre(sample(this.frames, from + ((to - from) * i) / 160))));
-    const b = band(line, (u) => 0.044 * smooth(u / 0.14), 0.006), path = this.keep(lit(WARM, 2.0));
-    this.keep(b.g);
-    this.ribbon = { ...b, mesh: this.add(new THREE.Mesh(b.g, path)), from, to };
+    const metal = this.keep(machined()), light = this.keep(lit(WARM, 2.1)), faint = this.keep(lit(WARM, 0.75)), { takeoff, land, top } = this.clip, D = this.span;
+    // The path of the body's centre: a light inside a clear body, wider where he was faster.
+    const from = takeoff, to = this.high ? top : land, way = flight(this.frames, takeoff, land), part = (to - from) / (land - takeoff), line = Array.from({ length: 161 }, (_, i) => new V(...way((i / 160) * part)));
+    const pace = line.map((p, i) => p.distanceTo(line[Math.max(0, i - 1)])), most = Math.max(...pace), wide = (u: number) => (0.35 + 0.65 * (pace[Math.max(1, Math.round(u * 160))] / most) ** 2) * (0.25 + 0.75 * smooth(u / 0.1));
+    const core = band(line, (u) => 0.011 * wide(u), 0.005), skin = band(line, (u) => 0.042 * wide(u), 0.018), whole = { value: 1 };
+    this.keep(core.g); this.keep(skin.g);
+    const clear = this.add(new THREE.Mesh(skin.g, this.keep(glass(whole, false)))); clear.renderOrder = 1;
+    this.ribbon = { show: (u) => { core.show(u); skin.show(u); }, mesh: this.add(new THREE.Mesh(core.g, this.keep(lit(WARM, 2.6)))), from, to };
 
     const box = (x: number, y: number, z: number, r: number, m: THREE.Material) => { const o = new THREE.Mesh(this.keep(solid(new RoundedBoxGeometry(x, y, z, 2, r))), m); return this.add(o); };
     this.mast = this.bar = this.bestMark = null; this.number = this.small = null; this.arc = null;
     if (this.high) this.buildUp(box, metal, light, faint); else this.buildAlong(box, metal, light, faint);
     if (this.far !== null) {
-      const text = String(Math.round(this.far * 100)), tall = this.high ? 0.42 : Math.min(0.46, D * 0.26);
+      const text = String(Math.round(this.far * 100)), tall = this.high ? 0.5 : Math.min(0.6, D * 0.29);
       this.number = numeral(text, tall, metal); this.add(this.number.group);
       const off = this.error;
       this.small = off === null ? null : numeral(`±${off < 9.95 ? String(Math.round(off * 10) / 10) : Math.round(off)}`, tall * 0.3, metal);
       const w = this.number.wide + (this.small ? 0.07 + this.small.wide : 0);
-      if (this.high) this.number.group.position.set(0.78, 0, -0.34); else this.number.group.position.set(D / 2 - w / 2 + 0.04, 0, -0.44);
+      if (this.high) this.number.group.position.set(0.78, 0, -0.4); else this.number.group.position.set(D / 2 - w / 2 - 0.02, 0, -0.55);
       if (this.small) { this.add(this.small.group); this.small.group.position.copy(this.number.group.position).add(new V(this.number.wide + 0.07, 0, 0.04)); }
     }
   }
@@ -203,7 +204,7 @@ export class Marks implements View {
       const m = new THREE.InstancedMesh(this.keep(solid(new RoundedBoxGeometry(0.009, tall, deep, 2, 0.0022))), metal, x.length);
       m.castShadow = m.receiveShadow = true; this.add(m); this.keep(m); this.ticks.push({ m, x, tall });
     }
-    if (this.best) { this.bestMark = box(0.007, 0.004, 1.3, 0.0018, faint); this.bestMark.position.set(this.best / 100, 0.009, 0); }
+    if (this.best) { this.bestMark = box(0.007, 0.004, 0.8, 0.0018, faint); this.bestMark.position.set(this.best / 100, 0.009, 0); }
   }
 
   private buildUp(box: (x: number, y: number, z: number, r: number, m: THREE.Material) => THREE.Mesh, metal: THREE.Material, light: THREE.Material, faint: THREE.Material) {
@@ -215,7 +216,7 @@ export class Marks implements View {
     const m = new THREE.InstancedMesh(this.keep(solid(new RoundedBoxGeometry(0.075, 0.007, 0.03, 2, 0.002))), metal, all.length);
     m.castShadow = true; this.add(m); this.keep(m); this.ticks.push({ m, x: all.map((i) => i / 10), tall: 0.075 });
     this.bar = box(1, 0.009, 0.02, 0.003, light); this.bar.geometry.translate(-0.5, 0, 0); this.bar.position.set(X, D, Z);
-    if (this.best) { this.bestMark = box(0.95, 0.005, 0.01, 0.002, faint); this.bestMark.position.set(X - 0.475, this.best / 100, Z - 0.02); }
+    if (this.best) { this.bestMark = box(1.2, 0.005, 0.01, 0.002, faint); this.bestMark.position.set(X - 0.6, this.best / 100, Z - 0.02); }
   }
 
   frame(dt: number, c: Cast): Shot {
@@ -254,7 +255,7 @@ export class Marks implements View {
       this.line.scale.x = Math.max(0.001, flown); this.line.visible = cold || flown > 0.001;
       this.ends[0].visible = cold || (again && reach > takeoff - 60); this.ends[1].visible = cold || (again && reach >= land - 5);
       this.ends[0].scale.z = cold ? 1 : Math.max(0.001, smooth((reach - takeoff + 60) / 110)); this.ends[1].scale.z = cold ? 1 : Math.max(0.001, smooth((reach - land + 5) / 60));
-      for (const k of this.ticks) { k.x.forEach((at, i) => { const up = reach === Infinity || (again && t > land) ? 1 : again && reach > takeoff ? smooth((x - at + 0.05) / 0.3) : 0; k.m.setMatrixAt(i, m.makeTranslation(at, cold ? 0 : k.tall * (up - 0.52), 0)); }); k.m.instanceMatrix.needsUpdate = true; }
+      for (const k of this.ticks) { k.x.forEach((at, i) => { const up = reach === Infinity || (again && t > land) ? 1 : again && reach > takeoff ? smooth((x - at + 0.05) / 0.3) : 0; k.m.setMatrixAt(i, m.makeTranslation(at, cold ? 0 : k.tall * (up - 0.5) - (1 - up) * 0.06, 0)); }); k.m.instanceMatrix.needsUpdate = true; }
     } else if (this.mast) {
       const feet = Math.min(...[J.leftFoot, J.rightFoot, J.leftHeel, J.rightHeel].map((i) => f.joints[i * 3 + 1])), high = s > beat.top! ? 9 : again && t > takeoff ? feet : -1;
       const tall = (this.mast.geometry as RoundedBoxGeometry).parameters.height, up = again ? ramp(s, beat.slow!, 0.9) : 0;
@@ -269,9 +270,9 @@ export class Marks implements View {
     if (this.number) {
       const stand = (d: THREE.Mesh, i: number) => { const up = smooth((s - n0 - i * 0.09) / 0.75); d.position.y = cold ? 0 : (up - 1) * d.scale.y * 1.04; d.visible = cold || up > 0; };
       this.number.digits.forEach(stand); this.small?.digits.forEach((d, i) => stand(d, i + this.number!.digits.length));
-      const p = this.number.group.position; this.spots.unit = { at: new V(p.x + this.number.wide + 0.05, this.small ? this.small.digits[0].scale.y * 1.35 : 0, p.z + 0.05), on: ramp(s, n0 + 0.55, 0.4) };
+      const p = this.number.group.position; this.spots.unit = { at: new V(p.x + this.number.wide + 0.045 + (this.small ? this.small.wide + 0.07 : 0), 0, p.z + 0.06), on: ramp(s, n0 + 0.55, 0.4) };
     }
-    if (this.bestMark && this.best) this.spots.best = { at: this.high ? new V(-0.43, this.best / 100, -0.36) : new V(this.best / 100, 0.01, 0.65), on: ramp(s, beat.real! + 0.1, 0.5) };
+    if (this.bestMark && this.best) this.spots.best = { at: this.high ? new V(-0.72, this.best / 100, -0.36) : new V(this.best / 100, 0.01, 0.42), on: ramp(s, beat.real! + 0.1, 0.5) };
     this.drawFix(s, cold);
   }
 
@@ -281,27 +282,29 @@ export class Marks implements View {
       g.group.visible = cold || go > 0; g.show.value = Math.min(1, go * 3);
       if (cold || go > 0) { const f = sample(this.frames, this.fixAt); g.feet.pose(go > 0 ? better(f, this.fix!, go) : f, COLD); }
     }
-    if (!this.fix) { if (this.arc) this.arc.mesh.visible = this.arc.fan.visible = false; return; }
+    if (!this.fix) { for (const o of this.arc?.all ?? []) o.visible = false; return; }
     const f = sample(this.frames, this.fixAt), best = better(f, this.fix, 1), arm = this.fix.metric === 'armSwing', p = this.pivot(f), left = p.z === joint(f, arm ? J.leftShoulder : J.leftKnee)[2];
     const key = `${this.fixAt} ${this.fix.metric} ${this.fix.is} ${this.fix.want}`;
     const limb = (q: PoseFrame) => { const a = joint(q, arm ? (left ? J.leftShoulder : J.rightShoulder) : left ? J.leftKnee : J.rightKnee), e = joint(q, arm ? (left ? J.leftElbow : J.rightElbow) : left ? J.leftHip : J.rightHip); return Math.atan2(e[1] - a[1], e[0] - a[0]); };
     const from = limb(f); let turn = limb(best) - from; if (turn > Math.PI) turn -= 2 * Math.PI; if (turn < -Math.PI) turn += 2 * Math.PI;
-    const R = arm ? 0.4 : 0.34, z = p.z + 0.13, on = (r: number, u: number) => new V(p.x + Math.cos(from + turn * u) * r, p.y + Math.sin(from + turn * u) * r, z);
+    const R = arm ? 0.66 : 0.6, z = p.z + 0.13, on = (r: number, u: number) => new V(p.x + Math.cos(from + turn * u) * r, p.y + Math.sin(from + turn * u) * r, z);
     if (this.arc?.key !== key) {
-      if (this.arc) { this.arc.mesh.removeFromParent(); this.arc.fan.removeFromParent(); }
-      const hot = this.keep(lit(new THREE.Color(ORANGE.r, ORANGE.g * 0.62, ORANGE.b * 0.25), 2.0)), pale = this.keep(lit(new THREE.Color(ORANGE.r, ORANGE.g * 0.62, ORANGE.b * 0.25), 0.5, 0.2)); pale.side = THREE.DoubleSide;
-      const a = band(Array.from({ length: 81 }, (_, i) => on(R, i / 80)), () => 0.016, 0.009);
+      for (const o of this.arc?.all ?? []) o.removeFromParent();
+      const deep = new THREE.Color(ORANGE.r, ORANGE.g * 0.62, ORANGE.b * 0.25), hot = this.keep(lit(deep, 2.0)), pale = this.keep(lit(deep, 0.6, 0.16)); pale.side = THREE.DoubleSide;
+      const a = band(Array.from({ length: 81 }, (_, i) => on(R, i / 80)), () => 0.012, 0.011), side = () => { const l = band([0.05, 0.3, R + 0.05].map((r) => new V(r, 0, 0)), () => 0.007, 0.006); this.keep(l.g); const o = this.add(new THREE.Mesh(l.g, hot)); o.position.set(p.x, p.y, z); return o; };
       const at: number[] = [], tri: number[] = []; for (let i = 0; i <= 80; i++) { const o = on(R - 0.004, i / 80); at.push(p.x, p.y, z, o.x, o.y, z); if (i) tri.push(i * 2 - 2, i * 2 - 1, i * 2 + 1); }
       const g2 = solid(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3))); g2.setIndex(tri); g2.computeVertexNormals();
       this.keep(a.g); this.keep(g2);
-      const mesh = this.add(new THREE.Mesh(a.g, hot)), fan = this.add(new THREE.Mesh(g2, pale)); mesh.renderOrder = 5; fan.renderOrder = 4;
-      this.arc = { mesh, fan, key };
+      const mesh = this.add(new THREE.Mesh(a.g, hot)), fan = this.add(new THREE.Mesh(g2, pale)), was = side(), now = side();
+      this.arc = { mesh, fan, was, now, all: [mesh, fan, was, now], key };
+      for (const o of this.arc.all) o.renderOrder = 5; fan.renderOrder = 4;
     }
-    const n = Math.round(go * 80);
-    this.arc.mesh.geometry.setDrawRange(0, cold ? Infinity : n * 72); this.arc.fan.geometry.setDrawRange(0, cold ? Infinity : n * 3);
-    this.arc.mesh.visible = this.arc.fan.visible = cold || n > 0;
-    this.spots.angle = { at: on(R + 0.1, go / 2), on: Math.min(1, go * 2), value: Math.round(Math.abs(this.fix.want - this.fix.is) * go) };
-    const head = joint(better(f, this.fix, go), J.nose); this.spots.example = { at: new V(head[0], head[1] + 0.24, head[2]), on: ramp(s, b.fix ?? Infinity, 0.6) };
+    const n = Math.round(go * 80), a = this.arc, out = smooth(go * 3);
+    a.mesh.geometry.setDrawRange(0, cold ? Infinity : n * 72); a.fan.geometry.setDrawRange(0, cold ? Infinity : n * 3);
+    for (const o of a.all) o.visible = cold || n > 0;
+    a.was.rotation.z = from; a.now.rotation.z = from + turn * go; a.was.scale.x = a.now.scale.x = Math.max(0.01, out);
+    this.spots.angle = { at: on(R + 0.15, go / 2), on: Math.min(1, go * 2), value: Math.round(Math.abs(this.fix.want - this.fix.is) * go) };
+    const head = joint(better(f, this.fix, go), J.nose); this.spots.example = { at: new V(head[0] + 0.2, head[1] + 0.12, head[2]), on: ramp(s, b.fix ?? Infinity, 0.6) };
   }
 
   /** Where the labels go in the picture on screen now, in pixels of the stage. */
@@ -312,7 +315,7 @@ export class Marks implements View {
     const w = c.host.clientWidth, h = c.host.clientHeight;
     for (const [name, p] of Object.entries(this.spots) as [WordName, { at: THREE.Vector3; on: number; value?: number }][]) {
       const v = p.at.clone().applyMatrix4(c.camera.matrixWorldInverse), far = -v.z, q = v.applyMatrix4(c.camera.projectionMatrix);
-      out[name] = { x: ((q.x + 1) / 2) * w, y: ((1 - q.y) / 2) * h, s: h / 2 / Math.tan((c.camera.fov * Math.PI) / 360) / far, on: far > 0 ? p.on : 0, value: p.value };
+      out[name] = { x: ((q.x + 1) / 2) * w, y: ((1 - q.y) / 2) * h, s: h / 2 / Math.tan((c.camera.fov * Math.PI) / 360) / far, align: name === 'unit' || name === 'example' ? 'start' : name === 'best' && this.high ? 'end' : 'middle', on: far > 0 ? p.on : 0, value: p.value };
     }
     return out;
   }

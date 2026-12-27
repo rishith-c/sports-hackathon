@@ -59,7 +59,8 @@ export function score(c: Times, from = 0): Score {
     const stop = Math.min(c.last, c.land + 200), slowing = Math.min(stop - 40, c.land + 50);
     run(slowing, speed); mark('landing', c.land);
     brake(stop, speed(slowing));
-    if (!c.high) { beat.number = now() - 0.2; hold(0.8); }
+    // He stands up beside his number, as far as the film goes.
+    if (!c.high) { beat.number = now() - 0.2; slide(Math.max(stop, Math.min(c.last, c.land + 930)), 1.2); hold(0.15); }
   }
 
   if (c.fix !== null) {
@@ -115,10 +116,14 @@ export function eyes(b: Score['beat'], v: Scene): Eye[] {
     if (b.close && v.fix) out.push(k(b.fix! + 0.1, v.fix.x + 0.18, v.fix.y + 0.05, 0.3, 0.02, 1.4, 1.3), k(b.wide!, v.fix.x + 0.2, v.fix.y + 0.05, 0.2, 0.02, 1.36, 1.3), poster(b.done! + 0.1));
     return out;
   }
-  const poster = (s: number) => k(s, D * 0.5 - 0.06, 0.74, 0.3, 0.075, 2.15, D + 1.75);
-  out.push(k(0, D * 0.5, 0.92, 0, 0.03, 2.5, D + 1.9), k(b.rewind!, D * 0.5, 0.9, 0.05, 0.03, 2.4, D + 1.8));
-  out.push(k(b.slow!, -0.05, 0.62, -0.72, -0.1, 1.75, 1.4), k(b.takeoff!, 0.22, 0.72, -0.5, -0.13, 1.85, 1.5));
-  out.push(k(b.top!, D * 0.5, 0.82, 0.12, -0.1, 2.05, 1.7), k(b.landing!, D - 0.2, 0.62, 0.72, -0.07, 1.8, 1.5), poster(b.number! + 1.05));
-  if (b.close && v.fix) out.push(k(b.fix! + 0.1, v.fix.x + 0.16, v.fix.y + 0.08, 0.26, 0.02, 1.45, 1.4), k(b.wide!, v.fix.x + 0.18, v.fix.y + 0.08, 0.16, 0.02, 1.4, 1.4), poster(b.done! + 0.1));
+  const poster = (s: number) => k(s, D * 0.5 + 0.02, 0.88, 0.26, 0.05, 2.4, D + 1.75);
+  out.push(k(0, D * 0.5, 1.12, 0, 0.02, 2.8, D + 1.9), k(b.rewind!, D * 0.5, 1.1, 0.05, 0.02, 2.75, D + 1.8));
+  out.push(k(b.slow!, 0.02, 0.72, 0.98, -0.12, 1.9, 1.5), k(b.takeoff!, 0.32, 0.98, 0.9, -0.17, 2.3, 1.6));
+  out.push(k(b.top!, D * 0.5 + 0.05, 1.12, 0.74, -0.15, 2.5, 1.8), k(b.landing!, D - 0.22, 0.74, 0.62, -0.08, 2.0, 1.6), poster(b.number! + 1.1));
+  if (b.close && v.fix) {
+    // Close on the limb, with the number still whole in the picture.
+    const x = v.fix.x + (v.fix.x > D / 2 ? -0.42 : 0.42), near = (s: number, yaw: number) => k(s, x, 0.72, yaw, 0.03, 1.72, 2.75);
+    out.push(near(b.fix! + 0.1, 0.24), near(b.wide!, 0.14), poster(b.done! + 0.1));
+  }
   return out;
 }

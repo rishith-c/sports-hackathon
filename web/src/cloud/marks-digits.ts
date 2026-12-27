@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { finish } from './finish';
 
 /** Our own numerals: strokes of one weight, cut deep, with a bevel. A digit is 1 high, and stands on y = 0. */
 
 type P = [number, number];
 const W = 0.165, H = W / 2, R = 0.215, L = H, M = L + 2 * R, X = L + R;
-const arc = (x: number, y: number, r: number, from: number, to: number, n = 28): P[] => Array.from({ length: n + 1 }, (_, i) => { const a = ((from + ((to - from) * i) / n) * Math.PI) / 180; return [x + Math.cos(a) * r, y + Math.sin(a) * r]; });
+const arc = (x: number, y: number, r: number, from: number, to: number, n = 48): P[] => Array.from({ length: n + 1 }, (_, i) => { const a = ((from + ((to - from) * i) / n) * Math.PI) / 180; return [x + Math.cos(a) * r, y + Math.sin(a) * r]; });
 
 /** The outline of a stroke along a line, with square ends. It never goes under the foot line or left of the edge. */
 function stroke(line: P[]): THREE.Shape {
@@ -43,15 +44,15 @@ const GLYPHS: Record<string, { wide: number; shapes: () => THREE.Shape[] }> = {
   '±': { wide: 0.5, shapes: () => [bar(0.18, 0.34, 0.32, 0.84), bar(0, 0.52, 0.5, 0.66), bar(0, 0.06, 0.5, 0.2)] },
   '.': { wide: 0.17, shapes: () => [bar(0, 0, 0.17, 0.17)] },
 };
-const GAP = 0.085, BEVEL = 0.02;
+const GAP = 0.085, BEVEL = 0.022;
 const made = new Map<string, THREE.BufferGeometry>();
 
 function glyph(c: string) {
   let g = made.get(c);
   if (!g) {
-    const raw = new THREE.ExtrudeGeometry(GLYPHS[c].shapes(), { depth: 0.26, curveSegments: 1, bevelEnabled: true, bevelSize: BEVEL, bevelOffset: -BEVEL, bevelThickness: BEVEL, bevelSegments: 3 });
+    const raw = new THREE.ExtrudeGeometry(GLYPHS[c].shapes(), { depth: 0.26, curveSegments: 1, bevelEnabled: true, bevelSize: BEVEL, bevelOffset: -BEVEL, bevelThickness: BEVEL, bevelSegments: 1 });
     raw.deleteAttribute('uv'); raw.translate(0, 0, -0.13);
-    g = toCreasedNormals(raw, 0.5); raw.dispose();
+    g = toCreasedNormals(raw, 0.3); raw.dispose();
     // finish.ts reads how open a spot is. Near the floor there is less light.
     const p = g.getAttribute('position'), open = new Float32Array(p.count);
     for (let i = 0; i < open.length; i++) open[i] = 0.35 + 0.65 * Math.min(1, p.getY(i) / 0.16);
@@ -59,6 +60,28 @@ function glyph(c: string) {
     made.set(c, g);
   }
   return g;
+}
+
+const TITANIUM = { value: new THREE.Color('#d2bfa6') }, FEEL = { value: new THREE.Vector3(0.25, 1, 0.25) }, NONE = { value: 0 };
+/** Titanium as it comes off a machine: a polished front, one clean bevel that catches the light, and dark brushed sides. */
+export function machined(): THREE.Material {
+  const m = finish('shell'), first = m.onBeforeCompile.bind(m);
+  m.onBeforeCompile = (s, r) => {
+    first(s, r);
+    // Always titanium, whatever the athlete wears, and no shirt number cut into it.
+    Object.assign(s.uniforms, { fColor: TITANIUM, fFeel: FEEL, fHas: NONE });
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+        float mLine(float y) { float i = floor(y), f = fract(y); f = f * f * (3. - 2. * f); return mix(fract(sin(i * 12.9898) * 43758.5453), fract(sin((i + 1.) * 12.9898) * 43758.5453), f); }`)
+      .replace('#include <lights_physical_fragment>', `float flat1 = smoothstep(.9, .97, abs(vfOut.z)), side1 = 1. - smoothstep(.2, .5, abs(vfOut.z));
+        float wave = vfAt.z * 260., clear = 1. - smoothstep(.35, 1.2, fwidth(wave));
+        // A polished plate is never quite flat. That is what lets the room's light run across it.
+        vec3 bend = vec3((vfAt.x - .33) * .22, (vfAt.y - .42) * .62, 0.) * flat1 + vec3(0., 0., (mLine(wave) - .5) * .3 * clear) * side1;
+        normal = normalize(normal + vfTurn * bend);
+        diffuseColor.rgb *= mix(mix(1.12, .82, flat1), .34, side1); roughnessFactor = mix(mix(.2, .17, flat1), .36, side1);
+        #include <lights_physical_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'marks-machined';
+  return m;
 }
 
 /** A number as a row of solid digits, `high` metres tall, starting at x = 0. Its children stand up one after the other. */
