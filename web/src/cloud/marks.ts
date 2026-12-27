@@ -5,7 +5,7 @@ import { COLD } from '../stage';
 import { J, type PoseFrame } from '../types';
 import { Figure } from './figure';
 import { Ground } from './ground';
-import { better, centre, flight, instant, joint, sample, steady, type Fix } from './marks-body';
+import { better, centre, flight, instant, joint, look, sample, SENSE, steady, type Fix } from './marks-body';
 import { machined, numeral } from './marks-digits';
 import { eyes, glide, ramp, score, smooth, type Moment, type Score } from './marks-time';
 import type { Cast, Shot, View } from './scene';
@@ -14,7 +14,7 @@ export type { Fix } from './marks-body';
 export type { Moment } from './marks-time';
 
 /** A place for a label. x and y are screen pixels, `s` is how many pixels a metre is there, `on` is 0 hidden to 1 shown. The words go to the right of the point, both sides of it, or to its left. */
-export interface Word { x: number; y: number; s: number; on: number; align: 'start' | 'middle' | 'end'; value?: number }
+export interface Word { x: number; y: number; s: number; on: number; align: 'start' | 'middle' | 'end'; value?: number; /** The angle in words, like 26° deeper. */ text?: string }
 /** unit: after the big number, on its foot line. best: at the mark to beat. angle: beside the orange arc. example: over the glass athlete. */
 export type WordName = 'unit' | 'best' | 'angle' | 'example';
 
@@ -33,16 +33,16 @@ function lit(color: THREE.Color, power: number, see = 1) {
   });
 }
 
-/** A band along a line of points, thin one way and wide along z. `along` runs 0 to 1, for showing only the first part of it. */
-function band(line: THREE.Vector3[], wide: (u: number) => number, thick: number) {
+/** A band along a line of points: `high` across the line in its own plane, `deep` along z. `along` runs 0 to 1, for showing only the first part of it. */
+function band(line: THREE.Vector3[], high: (u: number) => number, deep: number) {
   const n = line.length, ring = 12, at: number[] = [], out: number[] = [], along: number[] = [], tri: number[] = [], t = new V(), nor = new V(), z = new V(0, 0, 1);
   for (let i = 0; i < n; i++) {
     t.subVectors(line[Math.min(n - 1, i + 1)], line[Math.max(0, i - 1)]).normalize(); nor.crossVectors(z, t).normalize();
     for (let k = 0; k < ring; k++) {
-      const a = (k / ring) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), w = wide(i / (n - 1)) / 2;
-      // A flat lens in section, so light runs along its two edges.
-      at.push(line[i].x + nor.x * s * thick / 2, line[i].y + nor.y * s * thick / 2, line[i].z + c * w);
-      const q = new V(nor.x * s / thick, nor.y * s / thick, c / Math.max(w * 2, 1e-4)).normalize(); out.push(q.x, q.y, q.z); along.push(i / (n - 1));
+      const a = (k / ring) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), h = Math.max(1e-4, high(i / (n - 1)));
+      // A lens in section, so its faces are nearly flat and its edges catch the light.
+      at.push(line[i].x + (nor.x * s * h) / 2, line[i].y + (nor.y * s * h) / 2, line[i].z + (c * deep) / 2);
+      const q = new V((nor.x * s) / h, (nor.y * s) / h, c / deep).normalize(); out.push(q.x, q.y, q.z); along.push(i / (n - 1));
       if (i) { const p = (i - 1) * ring + k, r = (i - 1) * ring + ((k + 1) % ring); tri.push(p, r, p + ring, r, r + ring, p + ring); }
     }
   }
@@ -54,7 +54,7 @@ function band(line: THREE.Vector3[], wide: (u: number) => number, thick: number)
 const solid = (g: THREE.BufferGeometry) => { const n = g.getAttribute('position').count; g.setAttribute('ao', new THREE.BufferAttribute(new Float32Array(n).fill(1), 1)); g.setAttribute('along', new THREE.BufferAttribute(new Float32Array(n), 1)); return g; };
 
 /** Clear glass over any skinned part. It lies a little deeper than it is, so where both bodies agree only the metal shows. */
-function glass(show: { value: number }, solidFirst: boolean) {
+function glass(show: { value: number }, solidFirst: boolean, rim = 0.55) {
   const m = new THREE.MeshPhysicalMaterial({ color: '#000000', metalness: 0, roughness: 0.09, ior: 1.5, envMapIntensity: 1.1, transparent: true, depthWrite: solidFirst, colorWrite: !solidFirst });
   m.blending = THREE.CustomBlending; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor;
   m.onBeforeCompile = (s) => {
@@ -62,10 +62,10 @@ function glass(show: { value: number }, solidFirst: boolean) {
     s.vertexShader = s.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 deep = projectionMatrix * (mvPosition + vec4(normalize(mvPosition.xyz) * .035, 0.)); gl_Position.z = deep.z / deep.w * gl_Position.w; }');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float show;')
       .replace('#include <opaque_fragment>', `float rim = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.4);
-        outgoingLight = min(outgoingLight, vec3(2.4)) + vec3(.92, .96, 1.) * (.018 + .55 * rim);
+        outgoingLight = min(outgoingLight, vec3(2.4)) + vec3(.92, .96, 1.) * (.018 + ${rim.toFixed(2)} * rim);
         gl_FragColor = vec4(outgoingLight, .16 + .5 * rim) * show;`);
   };
-  m.customProgramCacheKey = () => 'marks-glass';
+  m.customProgramCacheKey = () => `marks-glass-${rim}`;
   return m;
 }
 
@@ -126,7 +126,7 @@ export class Marks implements View {
   private small: ReturnType<typeof numeral> | null = null;
   private bestMark: THREE.Mesh | null = null;
   private arc: { mesh: THREE.Mesh; fan: THREE.Mesh; was: THREE.Mesh; now: THREE.Mesh; all: THREE.Mesh[]; key: string } | null = null;
-  private spots: Partial<Record<WordName, { at: THREE.Vector3; on: number; value?: number }>> = {};
+  private spots: Partial<Record<WordName, { at: THREE.Vector3; on: number; value?: number; left?: boolean }>> = {};
 
   constructor(private clip: JumpClip, private on: { moment?(name: Moment): void } = {}) {
     this.high = clip.exercise === 'highjump';
@@ -172,9 +172,9 @@ export class Marks implements View {
     // The path of the body's centre: a light inside a clear body, wider where he was faster.
     const from = takeoff, to = this.high ? top : land, way = flight(this.frames, takeoff, land), part = (to - from) / (land - takeoff), line = Array.from({ length: 161 }, (_, i) => new V(...way((i / 160) * part)));
     const pace = line.map((p, i) => p.distanceTo(line[Math.max(0, i - 1)])), most = Math.max(...pace), wide = (u: number) => (0.35 + 0.65 * (pace[Math.max(1, Math.round(u * 160))] / most) ** 2) * (0.25 + 0.75 * smooth(u / 0.1));
-    const core = band(line, (u) => 0.011 * wide(u), 0.005), skin = band(line, (u) => 0.042 * wide(u), 0.018), whole = { value: 1 };
+    const core = band(line, (u) => 0.0075 * wide(u), 0.005), skin = band(line, (u) => 0.05 * wide(u), 0.018), whole = { value: 1 };
     this.keep(core.g); this.keep(skin.g);
-    const clear = this.add(new THREE.Mesh(skin.g, this.keep(glass(whole, false)))); clear.renderOrder = 1;
+    const clear = this.add(new THREE.Mesh(skin.g, this.keep(glass(whole, false, 0.34)))); clear.renderOrder = 1;
     this.ribbon = { show: (u) => { core.show(u); skin.show(u); }, mesh: this.add(new THREE.Mesh(core.g, this.keep(lit(WARM, 2.6)))), from, to };
 
     const box = (x: number, y: number, z: number, r: number, m: THREE.Material) => { const o = new THREE.Mesh(this.keep(solid(new RoundedBoxGeometry(x, y, z, 2, r))), m); return this.add(o); };
@@ -184,7 +184,7 @@ export class Marks implements View {
       const text = String(Math.round(this.far * 100)), tall = this.high ? 0.5 : Math.min(0.6, D * 0.29);
       this.number = numeral(text, tall, metal); this.add(this.number.group);
       const off = this.error;
-      this.small = off === null ? null : numeral(`±${off < 9.95 ? String(Math.round(off * 10) / 10) : Math.round(off)}`, tall * 0.3, metal);
+      this.small = off === null ? null : numeral(`±${Math.ceil(off - 0.05)}`, tall * 0.34, metal);
       const w = this.number.wide + (this.small ? 0.07 + this.small.wide : 0);
       if (this.high) this.number.group.position.set(0.78, 0, -0.4); else this.number.group.position.set(D / 2 - w / 2 - 0.02, 0, -0.55);
       if (this.small) { this.add(this.small.group); this.small.group.position.copy(this.number.group.position).add(new V(this.number.wide + 0.07, 0, 0.04)); }
@@ -204,7 +204,7 @@ export class Marks implements View {
       const m = new THREE.InstancedMesh(this.keep(solid(new RoundedBoxGeometry(0.009, tall, deep, 2, 0.0022))), metal, x.length);
       m.castShadow = m.receiveShadow = true; this.add(m); this.keep(m); this.ticks.push({ m, x, tall });
     }
-    if (this.best) { this.bestMark = box(0.007, 0.004, 0.8, 0.0018, faint); this.bestMark.position.set(this.best / 100, 0.009, 0); }
+    if (this.best) { this.bestMark = box(0.007, 0.004, 0.7, 0.0018, faint); this.bestMark.position.set(this.best / 100, 0.009, 0); }
   }
 
   private buildUp(box: (x: number, y: number, z: number, r: number, m: THREE.Material) => THREE.Mesh, metal: THREE.Material, light: THREE.Material, faint: THREE.Material) {
@@ -225,7 +225,7 @@ export class Marks implements View {
     // The first two pictures draw everything once under the floor, so no shader is built in the middle of the shot.
     const cold = this.warmed < 2; if (cold) this.warmed++;
     this.root.position.y = cold ? -4 : 0;
-    const s = this.clock, { beat } = this.plan, t = this.plan.clip(s), f = sample(this.frames, t);
+    const s = this.clock, { beat } = this.plan, t = this.plan.clip(s), f = this.proud(sample(this.frames, t), s);
     c.hero.group.visible = true; c.hero.group.position.set(0, 0, 0); c.hero.group.quaternion.identity();
     c.pose(f);
     this.draw(s, t, f, cold);
@@ -236,6 +236,14 @@ export class Marks implements View {
     const limb = this.fix && this.pivot(sample(this.frames, this.fixAt));
     const e = glide(eyes(beat, { high: this.high, far: this.span, fix: limb ? { x: limb.x, y: limb.y } : null }), s);
     return { at: new V(e.x, e.y, e.z), yaw: e.yaw, rise: e.rise, tall: e.tall, wide: e.wide };
+  }
+
+  /** Once he stands beside his number he turns to it. A film that ends while he is still low leaves him as he is. */
+  private proud(f: PoseFrame, s: number): PoseFrame {
+    const b = this.plan.beat, on = this.high || this.far === null ? 0 : ramp(s, b.number! + 0.45, 0.75) * (1 - ramp(s, b.close ?? Infinity, 0.35));
+    if (on <= 0) return f;
+    const h = joint(f, J.leftHip), c = joint(f, J.leftShoulder), up = (c[1] - h[1]) / Math.hypot(c[0] - h[0], c[1] - h[1], c[2] - h[2]), k = on * smooth((up - 0.8) / 0.15);
+    return k > 0 ? look(f, 26 * k, 62 * k, 16 * k) : f;
   }
 
   /** The joint the better version turns about, on the side nearer to the camera. */
@@ -249,7 +257,8 @@ export class Marks implements View {
     // The furthest the second pass has got. Everything drawn stays, also when the clip goes back for the fix.
     const reach = !again ? -Infinity : beat.close !== undefined && s >= beat.close ? Infinity : t;
     const r = this.ribbon, u = (reach - r.from) / (r.to - r.from), x = centre(f)[0], m = new THREE.Matrix4();
-    r.show(cold ? 1 : u); ((r.mesh.material as THREE.ShaderMaterial).uniforms.tip.value as number) = u < 1 ? Math.max(0, u) : 1 + ramp(s, (over ? beat.landing! : beat.top!), 1.2) * 0.6;
+    // The end stays just inside him while he flies, and comes out behind him when he has landed.
+    r.show(cold ? 1 : u - 0.06 * (1 - (over || reach === Infinity || this.high ? 1 : 0))); ((r.mesh.material as THREE.ShaderMaterial).uniforms.tip.value as number) = u < 1 ? Math.max(0, u) : 1 + ramp(s, (over ? beat.landing! : beat.top!), 1.2) * 0.6;
     if (!this.high) {
       const flown = reach === Infinity ? D : reach < takeoff ? 0 : Math.min(D, Math.max(0.001, D * Math.min(1, (reach - takeoff) / (land - takeoff))));
       this.line.scale.x = Math.max(0.001, flown); this.line.visible = cold || flown > 0.001;
@@ -260,7 +269,7 @@ export class Marks implements View {
       const feet = Math.min(...[J.leftFoot, J.rightFoot, J.leftHeel, J.rightHeel].map((i) => f.joints[i * 3 + 1])), high = s > beat.top! ? 9 : again && t > takeoff ? feet : -1;
       const tall = (this.mast.geometry as RoundedBoxGeometry).parameters.height, up = again ? ramp(s, beat.slow!, 0.9) : 0;
       this.mast.position.y = tall * (cold ? 0.5 : up - 0.5);
-      for (const k of this.ticks) { k.x.forEach((y, i) => { const out = smooth((high - y + 0.06) / 0.1); k.m.setMatrixAt(i, m.makeTranslation(0.52 + 0.038 * out, y, cold || out > 0 ? -0.34 : -0.34).multiply(new THREE.Matrix4().makeScale(Math.max(0.01, out), 1, 1))); }); k.m.instanceMatrix.needsUpdate = true; }
+      for (const k of this.ticks) { k.x.forEach((y, i) => { const out = smooth((high - y + 0.06) / 0.1); k.m.setMatrixAt(i, m.makeTranslation(0.52 + 0.038 * out, cold || out > 0 ? y : -1, -0.34).multiply(new THREE.Matrix4().makeScale(Math.max(0.01, out), 1, 1))); }); k.m.instanceMatrix.needsUpdate = true; }
       const w = ramp(s, beat.top! - 0.1, 0.55); this.bar!.visible = cold || w > 0; this.bar!.scale.x = Math.max(0.001, w * 0.98);
     }
     if (this.bestMark) this.bestMark.visible = true;
@@ -272,7 +281,7 @@ export class Marks implements View {
       this.number.digits.forEach(stand); this.small?.digits.forEach((d, i) => stand(d, i + this.number!.digits.length));
       const p = this.number.group.position; this.spots.unit = { at: new V(p.x + this.number.wide + 0.045 + (this.small ? this.small.wide + 0.07 : 0), 0, p.z + 0.06), on: ramp(s, n0 + 0.55, 0.4) };
     }
-    if (this.bestMark && this.best) this.spots.best = { at: this.high ? new V(-0.72, this.best / 100, -0.36) : new V(this.best / 100, 0.01, 0.42), on: ramp(s, beat.real! + 0.1, 0.5) };
+    if (this.bestMark && this.best) this.spots.best = { at: this.high ? new V(-0.72, this.best / 100, -0.36) : new V(this.best / 100, 0.01, 0.37), on: ramp(s, beat.real! + 0.1, 0.5) * (this.high ? 1 - ramp(s, beat.close ?? Infinity, 0.4) : 1) };
     this.drawFix(s, cold);
   }
 
@@ -291,7 +300,7 @@ export class Marks implements View {
     if (this.arc?.key !== key) {
       for (const o of this.arc?.all ?? []) o.removeFromParent();
       const deep = new THREE.Color(ORANGE.r, ORANGE.g * 0.62, ORANGE.b * 0.25), hot = this.keep(lit(deep, 2.0)), pale = this.keep(lit(deep, 0.6, 0.16)); pale.side = THREE.DoubleSide;
-      const a = band(Array.from({ length: 81 }, (_, i) => on(R, i / 80)), () => 0.012, 0.011), side = () => { const l = band([0.05, 0.3, R + 0.05].map((r) => new V(r, 0, 0)), () => 0.007, 0.006); this.keep(l.g); const o = this.add(new THREE.Mesh(l.g, hot)); o.position.set(p.x, p.y, z); return o; };
+      const a = band(Array.from({ length: 81 }, (_, i) => on(R, i / 80)), () => 0.012, 0.012), side = () => { const l = band([0.05, 0.3, R + 0.05].map((r) => new V(r, 0, 0)), () => 0.007, 0.006); this.keep(l.g); const o = this.add(new THREE.Mesh(l.g, hot)); o.position.set(p.x, p.y, z); return o; };
       const at: number[] = [], tri: number[] = []; for (let i = 0; i <= 80; i++) { const o = on(R - 0.004, i / 80); at.push(p.x, p.y, z, o.x, o.y, z); if (i) tri.push(i * 2 - 2, i * 2 - 1, i * 2 + 1); }
       const g2 = solid(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3))); g2.setIndex(tri); g2.computeVertexNormals();
       this.keep(a.g); this.keep(g2);
@@ -303,8 +312,8 @@ export class Marks implements View {
     a.mesh.geometry.setDrawRange(0, cold ? Infinity : n * 72); a.fan.geometry.setDrawRange(0, cold ? Infinity : n * 3);
     for (const o of a.all) o.visible = cold || n > 0;
     a.was.rotation.z = from; a.now.rotation.z = from + turn * go; a.was.scale.x = a.now.scale.x = Math.max(0.01, out);
-    this.spots.angle = { at: on(R + 0.15, go / 2), on: Math.min(1, go * 2), value: Math.round(Math.abs(this.fix.want - this.fix.is) * go) };
-    const head = joint(better(f, this.fix, go), J.nose); this.spots.example = { at: new V(head[0] + 0.2, head[1] + 0.12, head[2]), on: ramp(s, b.fix ?? Infinity, 0.6) };
+    this.spots.angle = { at: on(R + 0.07, go / 2), left: Math.cos(from + turn / 2) < 0, on: Math.min(1, go * 2), value: Math.round(Math.abs(this.fix.want - this.fix.is) * go) };
+    const head = joint(better(f, this.fix, go), J.nose); this.spots.example = { at: new V(head[0] + 0.08, head[1] + 0.03, head[2]), on: ramp(s, b.fix ?? Infinity, 0.6) };
   }
 
   /** Where the labels go in the picture on screen now, in pixels of the stage. */
@@ -313,9 +322,9 @@ export class Marks implements View {
     if (!c) return out;
     c.camera.updateMatrixWorld();
     const w = c.host.clientWidth, h = c.host.clientHeight;
-    for (const [name, p] of Object.entries(this.spots) as [WordName, { at: THREE.Vector3; on: number; value?: number }][]) {
+    for (const [name, p] of Object.entries(this.spots) as [WordName, { at: THREE.Vector3; on: number; value?: number; left?: boolean }][]) {
       const v = p.at.clone().applyMatrix4(c.camera.matrixWorldInverse), far = -v.z, q = v.applyMatrix4(c.camera.projectionMatrix);
-      out[name] = { x: ((q.x + 1) / 2) * w, y: ((1 - q.y) / 2) * h, s: h / 2 / Math.tan((c.camera.fov * Math.PI) / 360) / far, align: name === 'unit' || name === 'example' ? 'start' : name === 'best' && this.high ? 'end' : 'middle', on: far > 0 ? p.on : 0, value: p.value };
+      out[name] = { x: ((q.x + 1) / 2) * w, y: ((1 - q.y) / 2) * h, s: h / 2 / Math.tan((c.camera.fov * Math.PI) / 360) / far, align: name === 'best' ? (this.high ? 'end' : 'middle') : p.left ? 'end' : 'start', on: far > 0 ? p.on : 0, value: p.value, text: name === 'angle' && this.fix ? `${p.value}° ${SENSE[this.fix.metric]}` : undefined };
     }
     return out;
   }

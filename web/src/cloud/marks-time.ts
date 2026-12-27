@@ -43,7 +43,7 @@ export function score(c: Times, from = 0): Score {
   beat.slow = now();
 
   // Again. Slow where the feet leave the floor and where they come back.
-  const near = (x: number, wide: number) => Math.exp(-((x / wide) ** 2)), FAST = 700, SLOW = 180;
+  const near = (x: number, wide: number) => Math.exp(-((x / wide) ** 2)), FAST = 700, SLOW = 200;
   const speed = (x: number) => FAST + (SLOW - FAST) * Math.max(near(x - c.takeoff, 105), near(x - c.land, 95));
   const go = Math.min(c.takeoff - 40, at() + 90);
   launch(go, speed(go));
@@ -60,7 +60,7 @@ export function score(c: Times, from = 0): Score {
     run(slowing, speed); mark('landing', c.land);
     brake(stop, speed(slowing));
     // He stands up beside his number, as far as the film goes.
-    if (!c.high) { beat.number = now() - 0.2; slide(Math.max(stop, Math.min(c.last, c.land + 930)), 1.2); hold(0.15); }
+    if (!c.high) { beat.number = now() - 0.2; slide(Math.max(stop, Math.min(c.last, c.land + 930)), 1.15); hold(0.1); }
   }
 
   if (c.fix !== null) {
@@ -68,9 +68,9 @@ export function score(c: Times, from = 0): Score {
     beat.close = now();
     slide(c.fix, 0.75);
     beat.fix = now() - 0.1;
-    hold(1.1);
+    hold(1.0);
     beat.wide = now();
-    hold(0.8);
+    hold(0.7);
   }
   beat.done = now();
   return { long: now(), beat, clip: (s) => { const x = Math.min(t.length - 1, Math.max(0, s / STEP)), i = Math.min(t.length - 2, Math.floor(x)); return t[i] + (t[i + 1] - t[i]) * (x - i); } };
@@ -109,21 +109,22 @@ export function eyes(b: Score['beat'], v: Scene): Eye[] {
   const k = (s: number, x: number, y: number, yaw: number, rise: number, tall: number, wide: number, z = 0): Eye => ({ s, x, y, z, yaw, rise, tall, wide });
   const D = v.far, out: Eye[] = [];
   if (v.high) {
-    const top = 1.12 + v.far * 0.5, poster = (s: number) => k(s, 0.5, 0.98 + D * 0.3, 0.34, 0.0, 2.35 + D * 0.7, 2.7);
-    out.push(k(0, 0, 1.1, 0.12, 0.02, 2.75, 1.9), k(b.rewind!, 0, 1.1, 0.16, 0.02, 2.7, 1.9), k(b.slow!, -0.08, 0.62, -0.62, -0.1, 1.75, 1.3), k(b.takeoff!, -0.04, 0.68, -0.4, -0.12, 1.75, 1.3));
-    out.push(k(b.top! + 0.1, 0.12, top - 0.2, 0.3, -0.13, 2.3, 1.7), poster(b.number! + 1.15));
-    if (b.landing) out.push(k(b.landing, 0.3, 0.9, 0.42, 0, 2.3, 2.3));
-    if (b.close && v.fix) out.push(k(b.fix! + 0.1, v.fix.x + 0.18, v.fix.y + 0.05, 0.3, 0.02, 1.4, 1.3), k(b.wide!, v.fix.x + 0.2, v.fix.y + 0.05, 0.2, 0.02, 1.36, 1.3), poster(b.done! + 0.1));
+    // With his arms up he is 2.7 m tall at the top, so the picture is tall and its floor low.
+    out.push(k(0, 0.1, 1.38, 0.1, 0.02, 3.25, 1.9), k(b.rewind!, 0.1, 1.38, 0.14, 0.02, 3.2, 1.9), k(b.slow!, 0.05, 0.86, 0.8, -0.12, 2.15, 1.4), k(b.takeoff!, 0.08, 1.15, 0.72, -0.16, 2.65, 1.5));
+    out.push(k(b.top! + 0.1, 0.35, 1.26 + D * 0.25, 0.46, -0.13, 3.1, 2.2), k(b.number! + 1.05, 0.62, 1.2 + D * 0.25, 0.32, -0.04, 3.05, 3.1));
+    if (b.landing) out.push(k(b.landing, 0.6, 1.05, 0.34, 0.02, 2.75, 3.1));
+    if (b.close && v.fix) out.push(k(b.fix! + 0.1, v.fix.x + 0.62, 0.8, 0.26, 0.03, 1.85, 2.9), k(b.wide!, v.fix.x + 0.62, 0.8, 0.16, 0.03, 1.85, 2.9), k(b.done! + 0.1, 0.62, 0.98, 0.3, 0.04, 2.5, 3.3));
     return out;
   }
-  const poster = (s: number) => k(s, D * 0.5 + 0.02, 0.88, 0.26, 0.05, 2.4, D + 1.75);
+  // With the number he stands at its right and has room in front of him. At the end he is at its left.
+  const poster = (s: number, x: number) => k(s, D * 0.5 + x, 0.86, 0.26, 0.05, 2.5, D + 1.95);
   out.push(k(0, D * 0.5, 1.12, 0, 0.02, 2.8, D + 1.9), k(b.rewind!, D * 0.5, 1.1, 0.05, 0.02, 2.75, D + 1.8));
   out.push(k(b.slow!, 0.02, 0.72, 0.98, -0.12, 1.9, 1.5), k(b.takeoff!, 0.32, 0.98, 0.9, -0.17, 2.3, 1.6));
-  out.push(k(b.top!, D * 0.5 + 0.05, 1.12, 0.74, -0.15, 2.5, 1.8), k(b.landing!, D - 0.22, 0.74, 0.62, -0.08, 2.0, 1.6), poster(b.number! + 1.1));
+  out.push(k(b.top!, D * 0.5 + 0.05, 1.12, 0.74, -0.15, 2.5, 1.8), k(b.landing!, D - 0.22, 0.74, 0.62, -0.08, 2.0, 1.6), poster(b.number! + 1.1, 0.42));
   if (b.close && v.fix) {
     // Close on the limb, with the number still whole in the picture.
-    const x = v.fix.x + (v.fix.x > D / 2 ? -0.42 : 0.42), near = (s: number, yaw: number) => k(s, x, 0.72, yaw, 0.03, 1.72, 2.75);
-    out.push(near(b.fix! + 0.1, 0.24), near(b.wide!, 0.14), poster(b.done! + 0.1));
+    const x = v.fix.x + (v.fix.x > D / 2 ? -0.32 : 0.32), near = (s: number, yaw: number) => k(s, x, 0.72, yaw, 0.03, 1.72, 2.75);
+    out.push(near(b.fix! + 0.1, 0.24), near(b.wide!, 0.14), poster(b.done! + 0.1, -0.08));
   }
   return out;
 }
