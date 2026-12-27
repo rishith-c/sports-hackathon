@@ -1,5 +1,6 @@
 import { mastery } from './mastery';
 import type { Exercise } from '../contract';
+import { DRILLS } from './build/drills';
 import { SKILLS } from './skills';
 import type { FormLesson, Skill, Stat } from './types';
 
@@ -7,7 +8,7 @@ import type { FormLesson, Skill, Stat } from './types';
 const ATTEMPTS: Record<Skill['group'], number> = { Shooting: 5, Handles: 3, Throwing: 5, Jumps: 3, Strength: 5 };
 
 /** Moves the limits of a stat by a share of the good range. Wider is easier. An end that is open stays open. */
-function ease(s: Stat, by: number): Stat {
+export function ease(s: Stat, by: number): Stat {
   const [a, b] = s.good, open = (s.low ? 0 : 1) + (s.high ? 0 : 1);
   const size = open ? Math.max(4, Math.abs((s.low ? a : b)) * 0.08) : (b - a) * 0.15;
   const round = (v: number) => (s.unit === 's' || s.unit === '×' ? Math.round(v * 20) / 20 : Math.round(v));
@@ -15,7 +16,7 @@ function ease(s: Stat, by: number): Stat {
   return { ...s, good: [s.low ? round(a - step * by) : a, s.high ? round(b + step * by) : b] };
 }
 
-function make(skill: Skill, n: number, title: string, teaches: string, how: string[], stats: Stat[], o: { pro?: string; xp?: number } = {}): FormLesson {
+export function make(skill: Skill, n: number, title: string, teaches: string, how: string[], stats: Stat[], o: { pro?: string; xp?: number } = {}): FormLesson {
   const sum = stats.reduce((a, s) => a + s.points, 0) || 1, attempts = skill.stats.length && skill.noun[0] === 'hold' ? 1 : ATTEMPTS[skill.group];
   let left = 100;
   const shared = stats.map((s, i) => { const points = i === stats.length - 1 ? left : Math.round((s.points / sum) * 100); left -= points; return { ...s, points }; });
@@ -40,6 +41,6 @@ function course(skill: Skill): FormLesson[] {
   return [...out, ...mastery(skill, out)];
 }
 
-export const COURSES: Record<string, FormLesson[]> = Object.fromEntries(SKILLS.map((s) => [s.id, course(s)]));
+export const COURSES: Record<string, FormLesson[]> = Object.fromEntries([...SKILLS, ...DRILLS].map((s) => [s.id, course(s)]));
 /** The full grade, outside the path. */
 export const fullCheck = (skill: Skill): FormLesson => ({ ...make(skill, 0, `Grade my ${skill.name.toLowerCase()}`, 'Your form, all of it', [skill.setup], skill.stats.filter((s) => s.points > 0)), id: `${skill.id}-check` });

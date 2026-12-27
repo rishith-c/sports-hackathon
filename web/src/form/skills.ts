@@ -1,7 +1,9 @@
-import { findMove, MOVES, rulesFor, type Move, type MoveId } from '../moves';
+import { findMove, MOVES, type Move, type MoveId } from '../moves';
+import { DRILLS } from './build/drills';
+import { moveStats, setupOf, tip } from './build/measure';
 import { findJumps, findReps, findShots, findThrows } from './find';
 import { HANDLES } from './handles';
-import type { Skill, Stat, Tip } from './types';
+import type { Skill, Stat } from './types';
 
 /**
  * Everything the app can record and grade, and what good form means for it.
@@ -9,7 +11,6 @@ import type { Skill, Stat, Tip } from './types';
  * Shot numbers follow a study of ten professional three-point shooters (PMC9590067: knee 112 ± 7, arm 57 ± 8 degrees above level),
  * made wider because this is for kids. All other limits are chosen by hand from common coaching advice.
  */
-const tip = (cue: string, title: string, ...how: string[]): Tip => ({ cue, title, how });
 
 const SHOT: Stat[] = [
   { id: 'kneeBend', label: 'Knee bend', unit: '°', good: [90, 132], points: 15, pros: { klay: 110, ray: 108 },
@@ -60,19 +61,6 @@ const jumpStats = (broad: boolean): Stat[] => [
   { id: 'height', label: 'Height', unit: 'cm', good: [0, 150], points: 0 },
 ];
 
-/** Good form for a movement from the library, from the same limits the counter was checked with. */
-function moveStats(m: Move): Stat[] {
-  const steps = m.how.length > 1 ? m.how : [...m.how, m.cue];
-  const rules = rulesFor(m), all = rules.reduce((sum, r) => sum + r.points, 0) * (m.kind === 'hold' ? 5 / 3 : 1);
-  const held: Stat[] = m.kind === 'hold' ? [{ id: 'held', label: 'Time held', unit: 's', good: [15, 600], points: 40, low: tip('Hold it a little longer', 'A bit longer', 'Breathe out slowly.', 'Count the seconds out loud.', 'Stop when your body starts to sag.') }] : [];
-  return [...held, ...rules.map((r): Stat => {
-    const points = Math.round((r.points / all) * 100), missed = r.is === 'atMost' ? 'high' : 'low';
-    if (r.metric === 'downMs') return { id: 'tempo', label: m.first === 'up' ? 'Time on the way back' : 'Time on the way down', unit: 's', good: [r.value / 1000, 20], points, low: tip(r.cue, 'Slow is strong', 'Take a full second on the way down.', 'Do not drop.') };
-    if (r.metric === 'lineOff') return { id: 'line', label: 'Body in one line', unit: '°', good: [0, r.value], points, high: tip(r.cue, 'Straight as a plank', 'Squeeze your stomach and legs.', 'Shoulders, hips and heels make one line.') };
-    return { id: 'range', label: `${m.joint[0].toUpperCase()}${m.joint.slice(1)} ${m.kind === 'hold' ? 'in the hold' : m.first === 'down' ? 'at the lowest point' : m.kind === 'cycle' ? 'with the knee up' : 'at the top'}`, unit: '°', good: r.is === 'atMost' ? [0, r.value] : [r.value, 180], points, [missed]: tip(r.cue, 'All the way', ...steps.slice(0, 3)) };
-  })];
-}
-
 const side = 'Stand side on, 3 to 4 metres from the camera, whole body in the picture.';
 const FIRST: MoveId[] = ['pushup', 'squat', 'pullup', 'curlup', 'plank', 'lunge'];
 // A shot and a throw have their own finders and their own checks.
@@ -81,7 +69,7 @@ const strength = [...FIRST, ...rest].map((id): Skill => {
   const m = MOVES[id] as Move;
   return {
     id, name: m.name, group: 'Strength', noun: m.kind === 'hold' ? ['hold', 'holds'] : ['rep', 'reps'],
-    setup: m.view === 'side' ? side.replace('Stand', m.position === 'standing' ? 'Stand' : 'Set up') : 'Face the camera, 3 to 4 metres away, whole body in the picture.',
+    setup: setupOf(m),
     stats: moveStats(m), find: (frames) => findReps(frames, m, id),
   };
 });
@@ -94,7 +82,11 @@ export const SKILLS: Skill[] = [
   { id: 'highjump', name: 'Vertical jump', group: 'Jumps', noun: ['jump', 'jumps'], setup: side, stats: jumpStats(false), find: (f, more) => findJumps(f, 'highjump', more) },
   ...strength,
 ];
-export const skillOf = (id: string): Skill | null => SKILLS.find((s) => s.id === id) ?? null;
+/** Lessons for a goal in someone's own words are built on the go (form/build/index.ts). Their movements are found here as well. */
+let built: (id: string) => Skill | null = () => null;
+export const alsoFind = (find: typeof built) => { built = find; };
+/** Also finds the drills that only built paths use. They have no tab of their own. */
+export const skillOf = (id: string): Skill | null => SKILLS.find((s) => s.id === id) ?? DRILLS.find((s) => s.id === id) ?? built(id);
 
 /** The movement someone asked for in their own words. Null when it is none of these. */
 export function skillFor(text: string): Skill | null {

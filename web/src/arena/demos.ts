@@ -250,6 +250,86 @@ function drill(d: Drill): Demo {
   };
 }
 
+
+// Movements that only built paths use (form/build/drills.ts).
+const joint = (f: PoseFrame, i: number): V => [f.joints[i * 3], f.joints[i * 3 + 1], f.joints[i * 3 + 2]];
+/** Where a ball is that both hands hold. */
+const inHands = (f: PoseFrame): V => mix(mix(joint(f, 15), joint(f, 19), 0.95), mix(joint(f, 16), joint(f, 20), 0.95), 0.5);
+/** A ball that flies in, is held from `take` to `give`, and flies off. Times in seconds, places as seen from the hands. */
+function played(d: Demo, o: { take: number; give: number; from: V; to: V; size: number; last?: number }): Demo {
+  const IN = 0.42, OUT = o.last ?? 0.5, held = (t: number) => (o.take <= o.give ? t >= o.take && t <= o.give : t >= o.take || t <= o.give);
+  const arc = (u: number, high: number): V => [0, 4 * high * u * (1 - u), 0], since = (t: number, at: number) => (((t - at) % d.long) + d.long) % d.long;
+  return {
+    ...d, hold: (t) => (held(t) ? [1, 1] : [0, 0]),
+    ball: (t) => {
+      if (held(t)) return { at: inHands(d.pose(t)), size: o.size };
+      const gone = since(t, o.give) / OUT, left = since(o.take, t) / IN;
+      if (left < 1) { const h = inHands(d.pose(o.take)); return { at: add(add(h, o.from, left), arc(left, 0.12)), size: o.size }; }
+      if (gone < 1) { const h = inHands(d.pose(o.give)); return { at: add(add(h, o.to, gone), arc(gone, 0.15)), size: o.size }; }
+      return null;
+    },
+  };
+}
+/** The right leg leaves the floor by `u` and goes to this thigh and knee. */
+const lifted = (u: number, hips: V, thigh: number, knee: number, point = 0.35): Leg => {
+  const down = foot(z, -0.1, 0, -5), air = freeLeg(add(hips, [-1, 0, 0], z.hip), thigh, knee, point);
+  return { ankle: mix(down.ankle, air.ankle, u), toes: unit(mix(down.toes, air.toes, u)), top: unit(mix(down.top, air.top, u)), knee: AHEAD };
+};
+/** On the left foot, the right leg free. */
+function onLeft(u: number, thigh: number, knee: number, lean: number, more: Partial<Shape> = {}): Shape {
+  const hips: V = [lerp(0, 0.03, u), z.ankle + legHeight(z, 170, 0.03), 0];
+  return { hips, up: leaning(lean), legs: [foot(z, 0.09, 0, 6), lifted(u, hips, thigh, knee)], ...more };
+}
+type Aim = { raise: number; out: number; elbow: number; fold?: V; palm?: V };
+const arm = (s: 1 | -1, up: V, a: Aim) => reach(z, s, up, [1, 0, 0], a), two = (up: V, make: (s: 1 | -1) => Aim) => both((s) => arm(s, up, make(s)));
+const GUARD = (s: 1 | -1): Aim => ({ raise: 34, out: 22, elbow: 52, fold: unit([-s * 0.25, 1, 0.45]), palm: [-s, 0, 0] });
+const still = (pose: (t: number) => Shape, long = 6): Demo => ({ long, pose: (t) => body(t, pose(t)) });
+const BALLS = { football: 0.95, base: 0.33, volley: 0.88, basket: 1 };
+
+const BUILT: Record<string, Demo> = {
+  catch: played(rep(0.45, 0.3, 0.55, 0.6, (u) => { const up = leaning(lerp(12, 7, u)); return { ...stand(lerp(142, 134, u), 0.07, 0.2, lerp(12, 7, u)), arms: two(up, (s) => ({ raise: lerp(78, 26, u), out: lerp(4, 16, u), elbow: lerp(154, 56, u), fold: unit([-s * 0.28, 0.9, 0.55]), palm: [-s * 0.6, 0.2, -0.75] })) }; }), { take: 0.42, give: 1.5, from: [0, 0.35, 3.4], to: [0, -0.2, 2.6], size: 0.75 }),
+  highcatch: played(rep(0.45, 0.42, 0.35, 0.7, (u) => ({ ...stand(lerp(150, 172, u), lerp(0.06, 0, u), 0.17, 4), shrug: u, face: unit([0, lerp(0.15, 0.7, u), 1]), arms: two(leaning(4), (s) => ({ raise: lerp(38, 156, u), out: lerp(16, 8, u), elbow: lerp(98, 160, u), fold: UP, palm: [-s * 0.5, 0, 0.8] })) })), { take: 0.86, give: 1.75, from: [0, 1.0, 3.0], to: [0, -0.5, 2.4], size: 0.75 }),
+  scoop: rep(0.45, 0.6, 0.3, 0.75, (u) => { const l = lerp(14, 58, u), up = leaning(l), s0 = stand(lerp(164, 84, u), lerp(0.04, 0.3, u), 0.36, l, {}, 16); return { ...s0, up, face: unit([0, lerp(-0.1, -0.7, u), 1]), arms: both((s) => (sh: V): Arm => ({ wrist: mix(add(sh, [s * 0.04, -0.42, 0.24]), [s * 0.1, 0.24, s0.hips[2] + 0.62], u), elbow: [s, -0.1, -0.6], fingers: unit([0, -0.75, 0.65]), palm: unit([-s * 0.35, 0.3, 0.9]) })) }; }),
+  ready: still((t) => { const l = 27, up = leaning(l); return { ...stand(121 + breathe(t) * 200, 0.2, 0.34, l, {}, 14), up, face: unit([0, 0.02, 1]), arms: two(up, (s) => ({ raise: 44, out: 24, elbow: 96, fold: unit([-s * 0.2, 0.5, 1]), palm: [-s, 0, 0.2] })) }; }),
+  hitup: rep(0.4, 0.34, 0.14, 0.95, (u) => { const up = leaning(lerp(-6, 9, u)); return { ...stand(lerp(150, 171, u), lerp(-0.02, 0.04, u), 0.18, 0), up, shrug: lerp(0.3, 1, u), face: unit([0, lerp(0.6, 0.35, u), 1]), chestLeft: turned(lerp(-34, 12, u)), arms: [arm(1, up, { raise: lerp(62, 34, u), out: 20, elbow: 120, fold: unit([0, 0.4, 1]) }), arm(-1, up, { raise: lerp(104, 166, u), out: lerp(78, 24, u), elbow: lerp(66, 172, u), fold: unit([0, 1, -0.35]), palm: AHEAD })] }; }),
+  row: rep(0.4, 0.85, 0.25, 1.05, (u) => { const up = leaning(44); return { ...stand(148, 0.17, 0.15, 44), up, face: unit([0, -0.35, 1]), arms: two(up, (s) => ({ raise: lerp(42, 38, u), out: lerp(4, 168, soft(u)), elbow: lerp(168, 74, u), fold: unit([0, -0.15, 1]), palm: [-s, 0, 0] })) }; }, { props: ['dumbbells'] }),
+  punchout: rep(0.3, 0.26, 0.08, 0.42, (u) => { const up = leaning(7); return { ...stand(152, 0.04, 0.2, 7), up, chestLeft: turned(lerp(-14, 26, u)), face: AHEAD, arms: [arm(1, up, GUARD(1)), arm(-1, up, { raise: lerp(34, 88, u), out: lerp(22, 2, u), elbow: lerp(52, 172, u), fold: unit([0.25, 1, 0.45]), palm: u > 0.5 ? DOWN : [1, 0, 0] })] }; }),
+  frontkick: rep(0.4, 0.42, 0.12, 0.6, (u) => { const l = lerp(2, -14, u); return onLeft(soft(Math.min(1, u * 3)), lerp(0, 82, u), 172 - 62 * Math.sin(Math.PI * Math.min(1, u)) ** 1.2, l, { arms: two(leaning(l), GUARD) }); }),
+  strike: rep(0.45, 0.34, 0.1, 0.65, (u) => { const l = lerp(4, 9, u); return onLeft(soft(Math.min(1, u * 3)), lerp(0, 56, u), 172 - 34 * Math.sin(Math.PI * u), l, { chestLeft: turned(lerp(0, -12, u)), arms: [arm(1, leaning(l), { raise: lerp(14, 66, u), out: 50, elbow: 156 }), arm(-1, leaning(l), { raise: lerp(12, 38, u), out: lerp(80, 170, u), elbow: 158 })] }); }),
+  heelback: rep(0.3, 0.3, 0.06, 0.36, (u) => onLeft(soft(Math.min(1, u * 3)), lerp(0, 4, u), lerp(172, 62, u), 5, { arms: [arm(1, leaning(5), { raise: lerp(8, 38, u), out: 4, elbow: 92, fold: [0, 0.4, 1] }), arm(-1, leaning(5), { raise: lerp(8, 30, u), out: 176, elbow: 96, fold: [0, -0.3, 1] })] })),
+  kneedrive: rep(0.32, 0.32, 0.12, 0.42, (u) => onLeft(soft(Math.min(1, u * 3)), lerp(0, 88, u), lerp(172, 78, u), lerp(4, 9, u), { arms: [arm(1, leaning(7), { raise: lerp(12, 48, u), out: 4, elbow: 88, fold: [0, 0.6, 1] }), arm(-1, leaning(7), { raise: lerp(12, 44, u), out: 176, elbow: 92, fold: [0, -0.3, 1] })] })),
+  sidelunge: { long: 3.4, pose: (t) => {
+    // Feet wide the whole time, the weight goes over the right foot and back.
+    const u = there(t, 0.4, 1.2, 0.25, 1.1), wide = 0.46, x = -lerp(0, 0.34, u), l = lerp(4, 30, u), h = z.ankle + legHeight(z, lerp(160, 90, u), Math.hypot(Math.abs(-wide - x + z.hip), lerp(0.02, 0.2, u)));
+    return body(t, { hips: [x, h, -lerp(0.02, 0.2, u)], up: leaning(l), legs: [foot(z, wide, 0, 10), foot(z, -wide, 0, -14)], arms: two(leaning(l), (s) => ({ raise: lerp(24, 74, u), out: 6, elbow: 84, fold: unit([-s * 0.5, 0.7, 0.6]), palm: [-s, 0, 0] })) });
+  } },
+  stork: still((t) => { const hips: V = [0.03, z.ankle + legHeight(z, 172, 0.03) + breathe(t), 0]; return { hips, up: leaning(2), legs: [foot(z, 0.05, 0, 5), freeLeg(add(hips, [-1, 0, 0], z.hip), 84, 84, 0.6)], arms: two(leaning(2), () => ({ raise: 82, out: 84, elbow: 168 })) }; }),
+  armsup: still((t) => ({ ...stand(172, 0, 0.11, 0), shrug: 1, hips: [0, z.ankle + legHeight(z, 172, 0.02) + breathe(t) * 0.5, 0], arms: two(leaning(0), (s) => ({ raise: 174, out: 80, elbow: 172, fold: UP, palm: [-s, 0, 0] })) })),
+  lungehold: still((t) => { const at = 0.34, h = z.ankle + legHeight(z, 98, 0.4) + breathe(t) * 0.6; return { hips: [0, h, at], up: leaning(2), legs: [foot(z, 0.1, at + 0.4, 4), foot(z, -0.12, at - 0.68, -6, 46, 0, [0, -0.25, 1])], shrug: 0.8, arms: two(leaning(2), (s) => ({ raise: 168, out: 60, elbow: 168, fold: UP, palm: [-s, 0, 0] })) }; }),
+  boat: still((t) => {
+    const back = 44, hips: V = [0, LAY + 0.01, 0], up: V = [0, Math.cos(rad(back)), -Math.sin(rad(back))], d: V = [0, Math.sin(rad(42 + breathe(t) * 200)), Math.cos(rad(42 + breathe(t) * 200))];
+    return { hips, up, face: unit([0, 0.25, 1]), legs: both((s) => ({ ankle: add([s * 0.075, LAY + 0.01, 0], d, (z.thigh + z.shin) * 0.985), toes: unit(add([0, 1, 0], d, 0.45)), top: unit(add([0, 0, -1], d, 0.4)), knee: [0, 1, -0.2] })), arms: both((s) => (sh: V): Arm => ({ wrist: add(sh, [s * 0.02, -0.04, 1], (z.upper + z.fore) * 0.97), elbow: [s, -0.3, 0], fingers: AHEAD, palm: [-s, 0, 0] })) };
+  }),
+  plie: rep(0.4, 1.25, 0.25, 1.15, (u) => ({ ...stand(lerp(174, 112, u), 0.01, 0.17, 1, {}, 46), arms: two(leaning(1), (s) => ({ raise: lerp(34, 62, u), out: lerp(30, 56, u), elbow: 146, fold: unit([-s * 0.7, 0, 0.7]), palm: [-s, 0, 0] })) })),
+  armwheel: { long: 2.4, pose: (t) => {
+    const up = leaning(26), wheel = (k: number): Aim => { const p = ((t / 2.4 + k) % 1) * 360, front = p < 180; return { raise: front ? p : 360 - p, out: front ? 172 : 6, elbow: 158, fold: front ? UP : AHEAD }; };
+    // Back and up behind the body, over the top, and down through the water in front.
+    return body(t, { ...stand(158, 0.1, 0.17, 26), up, face: unit([0, -0.35, 1]), chestLeft: turned(14 * Math.sin((t / 2.4) * 2 * Math.PI)), arms: [arm(1, up, { ...wheel(0), out: wheel(0).out === 172 ? 120 : 30 }), arm(-1, up, { ...wheel(0.5), out: wheel(0.5).out === 172 ? 120 : 30 })] });
+  } },
+  chestpass: played(rep(0.42, 0.3, 0.22, 0.75, (u) => { const up = leaning(lerp(6, 14, u)); return { ...stand(lerp(142, 158, u), lerp(0.06, 0.0, u), 0.2, lerp(6, 14, u)), arms: two(up, (s) => ({ raise: lerp(34, 84, u), out: lerp(26, 6, u), elbow: lerp(54, 168, u), fold: unit([-s * 0.22, 0.75, 0.8]), palm: [-s * 0.7, 0, 0.7] })) }; }), { take: 1.6, give: 0.7, from: [0, 0.1, 2.6], to: [0, -0.1, 3.4], size: BALLS.basket }),
+  overheadpush: played(rep(0.42, 0.34, 0.25, 0.8, (u) => ({ ...stand(lerp(138, 172, u), lerp(0.07, 0, u), 0.19, 2), shrug: 1, face: unit([0, 0.7, 1]), arms: two(leaning(2), (s) => ({ raise: lerp(120, 160, u), out: lerp(34, 14, u), elbow: lerp(66, 168, u), fold: unit([-s * 0.15, 1, 0.1]), palm: [-s * 0.4, 0.8, 0.5] })) })), { take: 0.36, give: 0.72, from: [0, 1.1, 1.6], to: [0, 1.0, 2.2], size: BALLS.volley }),
+  forearmpass: rep(0.42, 0.5, 0.14, 0.62, (u) => { const l = lerp(16, 26, u), up = leaning(l); return { ...stand(lerp(164, 112, u), lerp(0.05, 0.22, u), 0.27, l, {}, 12), up, face: unit([0, 0.12, 1]), arms: two(up, (s) => ({ raise: lerp(40, 62, u), out: -20, elbow: 170, palm: [s * 0.3, 1, 0] })) }; }),
+  golfturn: rep(0.45, 1.1, 0.22, 0.95, (u) => {
+    const up = leaning(24), a = 62 * u;
+    return { ...stand(156, 0.13, 0.26, 24), up, face: unit([0, -0.55, 1]), chestLeft: turned(a), arms: both((s) => (sh: V): Arm => ({ wrist: mix([s * -0.02, sh[1] - 0.49, 0.3], [-0.44, sh[1] + 0.06, 0.14], u), elbow: s === 1 ? [0.2, -0.6, 0.5] : [-0.9, -0.6, 0], fingers: unit(mix([0, -1, 0.35], [-0.5, 0.85, 0], u)), palm: [-s, 0, 0.1] })) };
+  }),
+  batswing: rep(0.5, 0.34, 0.14, 0.9, (u) => { const up = leaning(12), l = lerp(140, 146, u); return { ...stand(l, 0.08, 0.3, 12), up, face: AHEAD, chestLeft: turned(lerp(-22, 14, u)), arms: two(up, (s) => ({ raise: lerp(56, 76, u), out: lerp(20, 2, u), elbow: lerp(70, 164, u), fold: unit([-s * 0.5 - 0.3, 0.75, 0.2]), palm: [-s, 0, 0] })) }; }),
+  forehand: rep(0.5, 0.4, 0.16, 0.95, (u) => { const up = leaning(8); return { ...stand(lerp(136, 150, u), 0.07, 0.24, 8), up, face: AHEAD, chestLeft: turned(lerp(-38, 30, u)), arms: [arm(1, up, { raise: 34, out: 40, elbow: 112, fold: unit([-0.6, 0.6, 0.7]) }), arm(-1, up, { raise: lerp(20, 116, u), out: lerp(110, -26, u), elbow: lerp(150, 106, u), fold: unit([0.7, 0.5, 0.4]), palm: AHEAD })] }; }),
+  underhand: rep(0.5, 0.42, 0.18, 0.85, (u) => { const l = lerp(20, 28, u), up = leaning(l); return { ...stand(lerp(150, 128, u), lerp(0.08, 0.2, u), 0.16, l), up, face: AHEAD, arms: [arm(1, up, { raise: 34, out: 80, elbow: 150 }), arm(-1, up, { raise: lerp(6, 92, u), out: 4, elbow: 170, palm: UP })] }; }),
+  toetouch: rep(0.45, 1.5, 0.35, 1.4, (u) => { const l = lerp(2, 112, u), up = leaning(l), s0 = stand(lerp(173, 164, u), lerp(0, 0.17, u), 0.12, l, {}, 5); return { ...s0, up, face: unit(mix(AHEAD, [0, -0.8, 0.1], u)), arms: both((s) => (sh: V): Arm => ({ wrist: mix(add(sh, [s * 0.05, -0.5, 0.05]), [s * 0.13, 0.22, 0.2], soft(u)), elbow: [s, 0, 0.3], fingers: unit([0, -1, 0.3]), palm: [-s, 0, 0] })) }; }),
+  drawbow: rep(0.5, 0.95, 0.4, 0.9, (u) => ({ ...stand(170, 0, 0.2, 0), shrug: 0.2, face: unit([1, 0.03, 0.12]), arms: [arm(1, leaning(0), { raise: 88, out: 88, elbow: 172, palm: DOWN }), (sh: V): Arm => ({ wrist: mix([sh[0] + 0.52, sh[1] - 0.02, 0.13], [sh[0] + 0.17, sh[1] + 0.09, 0.15], u), elbow: [-0.9, lerp(-0.1, 0.12, u), lerp(0.7, 0.1, u)], fingers: [1, 0, 0], palm: [0, -0.2, -1] })] })),
+};
+
 export const DEMOS: Record<string, Demo> = {
   broadjump: leap({ deep: 86, vy: 2.15, vz: 2.75, tilt: 36, land: { knee: 118, lean: 34, feet: 0.42 }, deepest: 82 }), highjump: leap({ deep: 92, vy: 2.95, vz: 0, tilt: 0, land: { knee: 158, lean: 12, feet: 0.02 }, deepest: 104 }),
   throw: throwing,
@@ -318,7 +398,7 @@ export const DEMOS: Record<string, Demo> = {
       arms: both((s) => reach(z, s, up, [1, 0, 0], { raise: 34 * Math.abs(Math.sin(u * 2 * Math.PI)) + 2, out: (s === 1 ? 1 : -1) * Math.sin(u * 2 * Math.PI) > 0 ? 188 : 6, elbow: 88, fold: unit([0, 0.35, 1]), palm: [-s, 0, 0] })),
     });
   } },
-  ...Object.fromEntries(DRILL_IDS.map((id) => [id, drill(DRILLS[id])])),
+  ...Object.fromEntries(DRILL_IDS.map((id) => [id, drill(DRILLS[id])])), ...BUILT,
 };
 /** The dribbling drills in the wrong speed are still the same drill. `beat` is seconds per dribble. */
 export const quicker = (id: string, share: number): Demo => drill({ ...DRILLS[id], beat: DRILLS[id].beat * share });

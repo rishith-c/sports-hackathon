@@ -1,9 +1,11 @@
 import './door.css';
+import { careFor } from '../../server/goal/path';
 import { findMove } from '../moves';
 
 /**
  * The way from Somatic's home to the form coach (app.html on the same site) and back. A goal about shooting, dribbling or
- * throwing, or about a player to learn from, opens the right path there. Everything else stays with the home page.
+ * throwing, or about a player to learn from, opens the right path there. Any other goal gets lessons of its own there. Jumps,
+ * push-ups, squats and boxing stay with the home page.
  */
 const DOORS: [words: RegExp, ask: string][] = [
   [/\bplayers?\b|\bpros?\b|\blearn from\b|\bcopy (a|the)\b/i, '?players'],
@@ -15,6 +17,12 @@ const DOORS: [words: RegExp, ask: string][] = [
   [/\b(kyrie|iverson|harden|chris paul|crawford)\b/i, '?skill=crossover'],
   [/\b(check|grade|rate|film|fix)\b.*\bform\b|\bmy form\b/i, '?check'],
 ];
+/** What home teaches itself: jumps, push-ups, squats and boxing. */
+const HOME = /\bpush ?-?ups?\b|\bpress ?-?ups?\b|\bsquats?\b|\bbox(ing|er)?\b|\bpunch|\bjabs?\b|\blegs?\b|^\W*planks?\W*$|\bjump|\bcoach\b/i;
+/** These have more in them than one movement, so the goal gets a path of its own instead of one course. */
+const OWN = /\bq\.? ?b\b|quarter ?-?back|\bspiral|\bhandling\b|\bcatch|\breceiver|\blay ?-?ups?\b|\brebound|\bdefen[cs]e\b|soft ?-?ball|\bbat(ting|ter)?\b|\bfield(ing|er)\b|soccer|hockey|\bgolf|\bdisc\b|frisbee|volley|tennis|javelin|\bshot ?-?put|\bslap ?-?shot|\bpass(ing|es)?\b|arrow|\bbow\b|foot ?-?ball(?!.*\bfurther\b)/i;
+/** Lessons built for this goal, on the form page. The words go along in the address (form/build/index.ts). */
+export const pathDoor = (goal: string) => `app.html?skill=${encodeURIComponent('go:' + goal.trim().slice(0, 80))}`;
 /** Players that a goal can name. */
 const NAMES: [RegExp, string][] = [
   [/\b(steph|curry)\b/i, 'steph'], [/\bklay\b/i, 'klay'], [/\bray allen\b/i, 'ray'], [/\b(durant|kd)\b/i, 'kd'], [/\bkobe\b/i, 'kobe'], [/\b(lillard|dame)\b/i, 'dame'], [/\bbooker\b/i, 'book'], [/\blarry bird\b/i, 'bird'],
@@ -31,7 +39,10 @@ export function formDoor(goal: string): string | null {
     }
     return null;
   }
-  const free = goal.replace(/free ?-?throw/gi, 'free shot'), door = DOORS.find(([words]) => words.test(free));
+  // Pain, an injury or an older player: home has the careful path for that.
+  if (careFor(goal).hurts) return null;
+  const free = goal.replace(/free ?-?throw/gi, 'free shot'), named = NAMES.some(([words]) => words.test(goal));
+  const door = !named && OWN.test(goal) ? undefined : DOORS.find(([words]) => words.test(free));
   // A request to grade a named exercise must not silently open the default shot.
   const check = /\b(check|grade|rate|film|analy[sz]e)\b|\bmy form\b/i.test(goal);
   if (door?.[1] !== '?players' && check) {
@@ -40,7 +51,7 @@ export function formDoor(goal: string): string | null {
       : found?.as === 'jump' ? found.exercise : found?.as === 'move' ? found.id : null;
     if (skill) return 'app.html?skill=' + skill + '&check';
   }
-  if (!door) return null;
+  if (!door) return !goal.trim() || (HOME.test(goal) && !OWN.test(goal)) ? null : pathDoor(goal);
   const who = NAMES.find(([words]) => words.test(goal))?.[1];
   return `app.html${door[1]}${who && door[1].includes('skill') ? `&player=${who}` : ''}`;
 }

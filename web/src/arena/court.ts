@@ -5,7 +5,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { playerOf } from '../form/players';
-import { SKILLS } from '../form/skills';
+import { realOf } from '../form/build';
+import { skillOf } from '../form/skills';
 import type { Attempt, CourtView, Inset, Showing, View } from '../form/types';
 import type { PoseFrame } from '../types';
 import { Cast, DEMO_LOOKS, type Actor } from './cast';
@@ -119,7 +120,7 @@ export class Court implements CourtView {
   /** Shows the hoop for basketball only, and the measured lane under a broad jump. In the gym the hoop always stands there. */
   private floor() {
     if (!this.lines) return;
-    const hoops = this.bodies.some((b) => b.track?.hoop), ball = hoops || ['Shooting', 'Handles'].includes(SKILLS.find((s) => s.id === this.skill)?.group ?? '');
+    const hoops = this.bodies.some((b) => b.track?.hoop), ball = hoops || ['Shooting', 'Handles'].includes(skillOf(this.skill)?.group ?? '');
     this.lines.court.visible = ball; if (this.ball) this.ball.stand.visible = ball;
     this.lines.lanes.forEach((lane, i) => {
       const b = this.bodies[i], f = this.skill === 'broadjump' && b?.track ? b.track.at(b.track.from).pose.joints : null; lane.visible = !!f; if (!f || !b) return;
@@ -134,16 +135,17 @@ export class Court implements CourtView {
     this.renderer.dispose(); this.renderer.domElement.remove();
   }
 
-  show(what: Showing): void {
+  show(asked: Showing): void {
+    // A lesson of a built path shows its real movement.
+    const what: Showing = 'demo' in asked ? { ...asked, demo: realOf(asked.demo) } : 'pro' in asked && asked.skill ? { ...asked, skill: realOf(asked.skill) } : asked;
     // Asked again for the same thing: it just goes on.
     if (this.asked && Object.keys(what).length === Object.keys(this.asked).length && Object.entries(what).every(([k, v]) => (this.asked as Record<string, unknown>)[k] === v)) { this.playing = true; return; }
     this.asked = what;
     this.skill = 'attempt' in what ? what.attempt.skill : 'demo' in what ? what.demo : 'pro' in what ? what.skill ?? playerOf(what.pro)?.skills[0] ?? 'shot' : this.skill;
     const list: [key: string, name: string, track: Track | null][] = [];
-    const skillOf = (id: string) => SKILLS.find((s) => s.id === id);
     const demo = (id: string): typeof list[number] => {
       const who = DEMO_LOOKS[skillOf(id)?.group ?? 'Strength'] ?? DEMO_LOOKS.Strength, group = Object.keys(DEMO_LOOKS).find((k) => DEMO_LOOKS[k] === who)!;
-      return [`demo:${group}`, '3D demo', demoTrack(id, skillOf(id)) ?? demoTrack('squat', skillOf('squat'))];
+      return [`demo:${group}`, '3D demo', demoTrack(id, skillOf(id) ?? undefined) ?? demoTrack('squat', skillOf('squat')!)];
     };
     const player = (id: string, skill?: string): typeof list[number] => {
       const p = playerOf(id), move = skill ?? p?.skills[0] ?? 'shot';
@@ -151,7 +153,7 @@ export class Court implements CourtView {
       if (!p?.skills.includes(move)) return demo(move === 'shot' ? 'squat' : move);
       if (move === 'shot' && hasShot(id)) return [id === 'klay' || id === 'ray' ? `${id}:shot` : id, p.short, shotTrack(id)];
       const own = playerDemo(id, move);
-      return [id, p.short, demoTrack(move, skillOf(move), own, own ? `${id}:${move}` : move)];
+      return [id, p.short, demoTrack(move, skillOf(move) ?? undefined, own, own ? `${id}:${move}` : move)];
     };
     if ('pro' in what) list.push(player(what.pro, what.skill));
     else if ('demo' in what) list.push(what.demo === 'shot' ? player('klay', 'shot') : demo(what.demo));

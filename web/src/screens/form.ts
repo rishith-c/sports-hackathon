@@ -7,6 +7,7 @@ import { playback } from './playback';
 import { back, lessonPanel, readingPanel, recordPanel } from './capture';
 import { matchingSkills } from './formStats';
 import { resultPanel } from './gradeView';
+import { aboutPath, pathId, realOf } from '../form/build';
 import { playersFor, type Player } from '../form/players';
 import './form.css';
 import { library } from './library';
@@ -67,7 +68,11 @@ function picker(s: Home, actions: FormActions) {
         list.append(opt);
       }
     }
-    if (!matches.length) list.append(el('p','muted','No match. Try another movement.'));
+    const words = input.value.trim();
+    if (words && !grading) {
+      const own = button('Build lessons for “' + words + '”', () => { dialog.close(); actions.pick(pathId(words)); }, 'option');
+      own.append(icon('arrow')); list.append(own);
+    } else if (!matches.length) list.append(el('p','muted','No match. Try another movement.'));
     list.scrollTop = 0;
   }
   input.oninput = filter;
@@ -107,6 +112,8 @@ function home(panel: HTMLElement, s: Home, a: FormActions) {
   const meta = el('div','line');
   meta.append(heading,el('span','muted',s.skill.done + ' of ' + s.skill.total + ' lessons'));
   summary.append(meta);
+  const about = aboutPath(s.skill.id);
+  if (about) summary.append(el('p','cue',about));
   if (s.skill.best !== null) summary.append(el('p','best-form','Best form score ' + s.skill.best + ' / 100'));
   const check = button('Grade my form',() => a.check(),'primary','scan');
   const today = todayOn(s.progress,new Date());
@@ -199,7 +206,7 @@ function build(host: HTMLElement, s: FormState, a: FormActions, court: CourtView
     const label = el('span','demo','3D demo');
     const menu = el('select','select');
     menu.setAttribute('aria-label','Demonstration player');
-    const options = playersFor(s.skill.id);
+    const options = playersFor(realOf(s.skill.id));
     const initial = s.phase === 'lesson' ? s.lesson.pro : s.player;
     menu.add(new Option('Default',''));
     for (const p of options) menu.add(new Option(p.name,p.id));
