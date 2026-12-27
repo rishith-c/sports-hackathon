@@ -33,7 +33,7 @@ import { step } from './levels';
 import { type Exercise, type GameSpec, isHit, isJump, type JumpClip, type Rule } from './contract';
 import { MadeUp } from './madeup';
 import { Hitter } from './madeup-hits';
-import { findMove, MOVES } from './moves';
+import { findMove, isPushup, MOVES } from './moves';
 import { isActive, Play } from './play';
 import { createPoseWatcher } from './pose';
 import { settle, Steady } from './steady';
@@ -443,7 +443,7 @@ const game: Shown = {
     const { spec } = s.lesson, dark = !madeUp() && !play.handOnly && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && !play.handOnly && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
     // The help card says it all by itself.
     gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck && { ...play.stuck, trouble: camera.state.why }, onSample: () => play.sample(), onSkip: () => play.skip(),
-      astra: astraNow(spec), back: play.back, stepped: play.lastClip()?.stepped, says: over3d, drill: play.loop?.step === 'drill' ? play.loop.tries.at(-1) ?? null : null });
+      astra: astraNow(spec), back: play.back, stepped: play.lastClip()?.stepped, says: over3d, jumping: ['loading', 'push', 'air'].includes(coach['body']), drill: play.loop?.step === 'drill' ? play.loop.tries.at(-1) ?? null : null });
   },
 };
 /** The feet stand above the words of this page, however many they are. */
@@ -466,6 +466,7 @@ const places: Record<Place, Shown> = {
     draw() {
       const plan = days(), on = { world: court ? world : null, onBack: () => go(null), onStart: (step: Step) => (step.lesson ? take(step) : go(null)) };
       if (!plan) throw new Error('There is no plan to show');
+      if (!plan.madeUp) plan.why = [plan.why, path!.note].filter(Boolean).join(' ');
       planPage ??= planScreen(host, plan, on);
       planPage.draw(plan, on);
     },
@@ -621,13 +622,17 @@ function draw() {
       onStage = next;
     }
     if (lens) {
-      if ('lesson' in s && s.lesson) lens.need = isHit(s.lesson.spec.exercise) ? 'arms' : 'body';
       const game = !sample() && !play.handOnly && (isActive(s) || to === 'replay');
       if (!game || camera.state.phase !== 'live') lens.state = 'off';
       else if (lens.state === 'off') lens.state = 'looking';
       // The help for a player who is not seen stands where the big film would be, and says the same words.
       lens.size = !game ? 'hidden' : to === 'framing' && !play.stuck ? 'big' : 'small'; lens.say(play.stuck ? '' : null);
-      if ('lesson' in s) { lens.sideOn = !s.move || s.move.view === 'side'; if (s.lesson) lens.need = isHit(s.lesson.spec.exercise) ? 'arms' : 'body'; }
+      if ('lesson' in s && s.lesson) {
+        // Push-ups count in front of the laptop too, where only the arms are in the picture.
+        const front = isPushup(s.move);
+        lens.sideOn = !front && (!s.move || s.move.view === 'side');
+        lens.need = front || isHit(s.lesson.spec.exercise) ? 'arms' : 'body';
+      }
     }
   }
   if (at === 'result') safe('Astra on the result', () => resultAstra(host, auto.state));
