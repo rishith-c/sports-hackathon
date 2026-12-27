@@ -221,7 +221,8 @@ it('asks a new player five questions, shows the path and opens its first lesson'
   await page.keyboard.type('jump 2 m far');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(500);
-  await page.keyboard.type('181');
+  await page.click('#screens .st-unit:has-text("cm")');
+  await page.fill('#screens .st-body input[type=text]:visible', '181');
   for (let i = 0; i < 4; i++) { await page.waitForTimeout(500); if (i) await page.keyboard.press('1'); await page.keyboard.press('Enter'); }
   await page.waitForTimeout(3000);
   await shot('start-path');
