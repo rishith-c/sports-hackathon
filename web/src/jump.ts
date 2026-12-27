@@ -252,7 +252,8 @@ export function airFlight(samples: AirSample[], from = -Infinity, to = Infinity)
     while (k < s.length && s[k].total < EDGE) k++;
     if (k >= s.length) break;
     const cross = (p: AirSample, q: AirSample) => p.t + ((EDGE - p.total) / (q.total - p.total)) * (q.t - p.t);
-    const takeoff = cross(s[i - 1], s[i]), land = cross(s[k - 1], s[k]), inside = s.slice(i, k);
+    // A real AirPod reads 25 times a second. A straight line to the big hit of a landing would cross too early, by 15 ms on made-up jumps.
+    const takeoff = cross(s[i - 1], s[i]), land = s[k].total > 1.5 ? (s[k - 1].t + s[k].t) / 2 : cross(s[k - 1], s[k]), inside = s.slice(i, k);
     const gaps = s.slice(i - 1, k + 1).map((x, n, all) => (n ? x.t - all[n - 1].t : 0)), gap = Math.max(...gaps);
     const impact = Math.max(...s.filter((x) => x.t > land - 10 && x.t < land + 250).map((x) => x.total));
     const length = land - takeoff;
@@ -314,7 +315,9 @@ export function measureJump(input: JumpInput): JumpClip | null {
     start = Math.max(first, dip.at - (dip.at - t) / 0.63);
     sank = high - dip.v;
   }
-  const whole = before && start > first + 20 && sank > 0.05;
+  // Nothing is said about the dip or the arms when the tracker did not have the body then.
+  const had = hadBody(frames, side, takeoff), dipSeen = before && had(dip.at - 160, dip.at + 160);
+  const whole = dipSeen && start > first + 20 && sank > 0.05;
 
   const knee = (t: number, s = 28) => k.angle('hip', 'knee', 'ankle', t, s);
   const low = lowest(dip.at - 160, Math.min(dip.at + 160, takeoff - 40), (t) => knee(t, 35)).v;
@@ -353,7 +356,7 @@ export function measureJump(input: JumpInput): JumpClip | null {
   }
   const distance = askew ? null : seenIn ? stature && seenIn.length * stature * 100 : far && !frames[0].picture && sized && travel && stature && !wasLost(frames, side, takeoff) ? gone * 100 - (TOE_AHEAD + HEEL_BEHIND) * stature * 100 : null;
 
-  const swing = whole && aside ? armSwing(k, start - 150, takeoff - 40, dip.at, travel && gone > 0.3 ? travel : input.facing ? [input.facing, 0, 0] : null) : null;
+  const swing = whole && aside && had(start - 150, takeoff - 40) ? armSwing(k, start - 150, takeoff - 40, dip.at, travel && gone > 0.3 ? travel : input.facing ? [input.facing, 0, 0] : null) : null;
   const felt = air.length ? airFlight(air, takeoff - 500, land + 700) : null;
   // Apple reads one AirPod and an app cannot choose which. With one in the ear and one elsewhere, nobody knows where a hit was
   // felt. Only with both in the ears it is certain. The time in the air is the same for the whole body, so that stays.
@@ -362,7 +365,7 @@ export function measureJump(input: JumpInput): JumpClip | null {
   const rep: Rep = {
     n: input.n, start: whole ? start : Math.max(first, dip.at), bottom: dip.at, end: Math.min(last, Math.max(caught.at + 200, land + 250)),
     seenBy: impact !== null || felt ? 'both' : 'camera',
-    lowAngle: before && aside ? Math.round(low) : null, lineOff: null, downMs: whole ? Math.round(dip.at - start) : null, upMs: Math.round(shown - dip.at), shake: null, headTilt: null,
+    lowAngle: dipSeen && aside ? Math.round(low) : null, lineOff: null, downMs: whole ? Math.round(dip.at - start) : null, upMs: dipSeen || !before ? Math.round(shown - dip.at) : null, shake: null, headTilt: null,
     heightCm: askew ? null : to1(heightFor(flightMs)), distanceCm: distance !== null && distance > 20 ? Math.round(distance) : null, flightMs: askew ? null : Math.round(flightMs),
     extendAngle: aside ? Math.round(straight) : null, armSwing: swing, takeoffAngle, landAngle: landed && aside ? Math.round(caught.v) : null, impact: impact === null ? null : to1(impact),
   };
@@ -453,6 +456,16 @@ function wasLost(frames: PoseFrame[], side: Side | null, takeoff: number) {
   const long = longBones(frames, side), near = long.filter((_, i) => Math.abs(frames[i].t - takeoff) < 250), size = near.length ? middle(near) : 0;
   const before = long.filter((_, i) => frames[i].t > takeoff - 1500 && frames[i].t < takeoff - 100);
   return before.filter((v) => v < size * 0.75).length > before.length / 3;
+}
+
+/**
+ * Asks if the tracker had the body between two moments. Before it finds the player it can hold on to something else: then it
+ * does not see the legs, or the bones are much shorter than at take-off. One real jump read a dip of 50 degrees that way.
+ */
+function hadBody(frames: PoseFrame[], side: Side | null, takeoff: number) {
+  const long = longBones(frames, side), size = middle(long.filter((_, i) => Math.abs(frames[i].t - takeoff) < 250));
+  const lost = frames.filter((f, i) => !legSeen(f) || long[i] < size * 0.75);
+  return (from: number, to: number) => { const between = (f: PoseFrame) => f.t >= from && f.t <= to; return lost.filter(between).length <= frames.filter(between).length / 10; };
 }
 
 function longBones(frames: PoseFrame[], side: Side | null) {

@@ -181,8 +181,8 @@ export function podsScreen(host: HTMLElement, on: { onSpot(s: Spot): void; onDon
     let i = samples.length; while (i && samples[i - 1].t > now - SHOWN) i--;
     const part = samples.slice(i);
     top += (Math.max(180, ...part.map((s) => s.turn)) * 1.08 - top) * 0.12;
-    g.fillStyle = 'rgb(244 241 236 / .12)'; g.fillRect(0, h - 1, w, 1);
-    g.strokeStyle = '#cebfad'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath();
+    g.fillStyle = g.strokeStyle = getComputedStyle(graph).color;
+    g.globalAlpha = 0.25; g.fillRect(0, h - 1, w, 1); g.globalAlpha = 1; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath();
     part.forEach((s, k) => { const x = w - ((now - s.t) / SHOWN) * w, y = h - 2 - (Math.min(s.turn, top) / top) * (h - 6); if (!k || s.t - part[k - 1].t > 300) g.moveTo(x, y); else g.lineTo(x, y); });
     g.stroke();
   }

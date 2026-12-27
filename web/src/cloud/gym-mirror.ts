@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { BACK, KEY } from './gym-light';
 
-/** What the athlete's metal mirrors: the gym itself, and a few tall soft lamps outside the picture that draw his edges. */
-export function mirrorOf(renderer: THREE.WebGLRenderer, room: THREE.Object3D): THREE.Texture {
+/** Used by the tool in gym-bake.ts. What the athlete's metal mirrors: the gym itself, and a few tall soft lamps outside the picture that draw his edges. */
+export function mirrorOf(renderer: THREE.WebGLRenderer, room: THREE.Object3D): THREE.WebGLRenderTarget {
   const scene = new THREE.Scene(), home = room.parent, made: { dispose(): void }[] = [];
   const lamp = (w: number, h: number, at: [number, number, number], color: string, power: number) => {
     const g = new THREE.PlaneGeometry(w, h), m = new THREE.ShaderMaterial({
@@ -16,7 +16,7 @@ export function mirrorOf(renderer: THREE.WebGLRenderer, room: THREE.Object3D): T
   lamp(1.1, 5.5, side(BACK, 5.5, 2.6), '#c3d6e6', 12);
   lamp(0.7, 5, [-6.2, 2.4, -2.2], '#c3d6e6', 7); lamp(0.8, 5, [5.4, 2.4, -4.2], '#c3d6e6', 7);
   scene.add(room);
-  const pmrem = new THREE.PMREMGenerator(renderer), map = pmrem.fromScene(scene, 0, 0.1, 60, { size: 256, position: new THREE.Vector3(0.4, 1.1, 0) }).texture;
+  const pmrem = new THREE.PMREMGenerator(renderer), map = pmrem.fromScene(scene, 0, 0.1, 60, { size: 256, position: new THREE.Vector3(0.4, 1.1, 0) });
   home?.add(room); pmrem.dispose(); for (const d of made) d.dispose();
   return map;
 }
