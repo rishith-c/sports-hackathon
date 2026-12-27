@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 import type { AstraNote } from '../src/coach';
 import { EXERCISES } from '../src/contract';
+import { openBridge } from './airpods';
 import { askAstra, astraState, check, KINDS, MEASURED, shotsFor, warmAstra, type AstraState, type Job } from './astra';
 import { readMoments, twin, warmBody } from './body';
 import { cutFilm } from './cut';
@@ -128,10 +129,12 @@ export interface Parts {
   path?: typeof writePath;
   log?: (text: string) => void;
   talk?: typeof writeTalk;
+  /** Opens the Mac app for the AirPods. */
+  bridge?: () => Promise<void>;
 }
 
 /** Answers /api/ and leaves everything else to Vite. */
-export function api({ work = coach, state = astraState, path: write = writePath, talk = writeTalk, log = console.log }: Parts = {}) {
+export function api({ work = coach, state = astraState, path: write = writePath, talk = writeTalk, bridge = openBridge, log = console.log }: Parts = {}) {
   const notes = line(WAITING, NOTE_MS), paths = line(WAITING, PATH_MS), talks = line(WAITING, TALK_MS), bodies = line(0, BODY_MS);
   let known: { at: number; is: Promise<AstraState> } | null = null;
   const astra = () => { if (!known || Date.now() - known.at > 15_000) known = { at: Date.now(), is: state() }; return known.is; };
@@ -150,6 +153,11 @@ export function api({ work = coach, state = astraState, path: write = writePath,
         case 'GET /api/health': {
           const is = await astra();
           return send(200, { ready: is === 'ready', astra: is });
+        }
+        case 'POST /api/airpods': {
+          await bridge();
+          send(200, { open: true });
+          return log(`AirPods app: ${took()}`);
         }
         case 'POST /api/note': {
           const job = readJob(req.headers['x-try']);
