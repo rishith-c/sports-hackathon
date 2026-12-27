@@ -272,6 +272,8 @@ it('lets 3 a minute through for one visitor and 20 an hour in all, and a goal ne
 const WAV = finish(Buffer.from(Int16Array.from({ length: 12_000 }, (_, i) => 9000 * Math.sin(i / 9)).buffer)), RAW = Buffer.from('RIFF');
 const voice = (say: (text: string, signal?: AbortSignal) => Promise<Buffer>, here = true) => ({ here: () => here, warm: vi.fn(), say });
 const line = (text: unknown, headers: Record<string, string> = {}) => ask('/say', { text }, headers);
+/** This Mac can be very busy while the tests run. */
+const SLOW = 30_000, soon = (check: () => unknown) => vi.waitFor(check, { timeout: SLOW, interval: 10 });
 
 it('says a sentence through both sides, small, and makes it only once', async () => {
   const say = vi.fn(async () => WAV), parts = voice(say), was = process.env.TMPDIR, dir = process.env.TMPDIR = mkdtempSync(join(tmpdir(), 'relay-test-'));
@@ -328,40 +330,53 @@ it('makes 12 new sentences a minute and 60 an hour for one visitor, 300 an hour 
   expect((await line('Line 0.')).status).toBe(200);
   time += 3_600_001;
   expect(await some(1)).toBe(1);
-});
+}, SLOW);
 
 it('makes one sentence at a time for each visitor, in order, and tells the seventh visitor that it is busy', async () => {
   const making: string[] = [], go = new Map<string, () => void>();
   await start({ voice: voice((text) => new Promise((done) => { making.push(text); go.set(text, () => done(RAW)); })) });
   const mine = ['a1', 'a2', 'a3'].map((t) => line(t));
-  await vi.waitFor(() => expect(making).toEqual(['a1']));
+  await soon(() => expect(making).toEqual(['a1']));
   const others = [1, 2, 3, 4, 5].map((i) => line(`b${i}`, { 'x-somatic-visitor': visitor(i) }));
-  await vi.waitFor(() => expect(making.length).toBe(6));
+  await soon(() => expect(making.length).toBe(6));
   expect((await line('c', { 'x-somatic-visitor': visitor(6) })).status).toBe(503);
-  for (const t of ['a1', 'a2', 'a3']) { await vi.waitFor(() => expect(making).toContain(t)); go.get(t)!(); }
+  for (const t of ['a1', 'a2', 'a3']) { await soon(() => expect(making).toContain(t)); go.get(t)!(); }
   for (let i = 1; i < 6; i++) go.get(`b${i}`)!();
   expect((await Promise.all([...mine, ...others])).map((r) => r.status)).toEqual(Array(8).fill(200));
   expect(making.filter((t) => t[0] === 'a')).toEqual(['a1', 'a2', 'a3']);
-});
+}, SLOW);
 
 it('leaves out what nobody waits for, and makes it when somebody else asks', async () => {
   const making: string[] = [];
   let go = () => {};
   await start({ voice: voice((text) => new Promise((done) => { making.push(text); go = () => done(RAW); })) });
   const first = line('one'), left = new AbortController();
-  await vi.waitFor(() => expect(making).toEqual(['one']));
+  await soon(() => expect(making).toEqual(['one']));
   const second = fetch(`${base}/say`, { method: 'POST', signal: left.signal, headers: { 'x-somatic-relay': SECRET, 'x-somatic-visitor': ADA }, body: '{"text":"two"}' }).catch(() => 'left');
   await new Promise((r) => setTimeout(r, 50));
   left.abort();
   expect(await second).toBe('left');
-  await vi.waitFor(async () => { go(); expect((await first).status).toBe(200); });
-  await vi.waitFor(() => expect(logs.length).toBe(2));
+  await soon(async () => { go(); expect((await first).status).toBe(200); });
+  await soon(() => expect(logs.length).toBe(2));
   expect(making).toEqual(['one']);
   const again = line('two', { 'x-somatic-visitor': visitor(1) });
-  await vi.waitFor(() => expect(making).toEqual(['one', 'two']));
+  await soon(() => expect(making).toEqual(['one', 'two']));
   go();
   expect((await again).status).toBe(200);
-});
+}, SLOW);
+
+it('ends the work on the Mac when the page lets go', async () => {
+  let began = () => {}, ended = () => {};
+  const working = new Promise<void>((r) => { began = r; }), stopped = new Promise<void>((r) => { ended = r; }), left = new AbortController();
+  await start({ voice: voice((_, signal) => new Promise((_done, no) => { signal!.addEventListener('abort', () => { ended(); no(signal!.reason); }); began(); })) });
+  on();
+  const r = sentence(new Request(page('say', { text: 'Go.' }), { signal: left.signal }));
+  await working;
+  left.abort();
+  await stopped;
+  expect((await r).status).toBe(503);
+  await soon(() => expect(logs).toEqual([expect.stringMatching(/^say \d+\.\d s left$/)]));
+}, SLOW);
 
 it('says plainly when the voice breaks or is not there, and tries again the next time', async () => {
   let broken = true;

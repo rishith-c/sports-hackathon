@@ -58,7 +58,8 @@ export async function pass(req: Request, kind: keyof typeof FROM_PAGE): Promise<
   const visitor = createHmac('sha256', relay.secret).update(`visitor ${from.trim()}`).digest('hex').slice(0, 32);
   try {
     const r = await fetch(`${relay.url}/${kind}`, {
-      method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(50_000),
+      // Whoever closes the page or talks over the coach ends the work on the Mac too. Vercel tells us only with "supportsCancellation" in vercel.json.
+      method: 'POST', body, redirect: 'error', signal: AbortSignal.any([req.signal, AbortSignal.timeout(50_000)]),
       headers: { 'content-type': 'application/json', 'x-somatic-relay': relay.secret, 'x-somatic-visitor': visitor },
     });
     // The relay always answers in JSON, or with the sound of a sentence. Anything else is the tunnel talking about itself.
