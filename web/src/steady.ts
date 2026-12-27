@@ -22,8 +22,11 @@ const SAME_WAY_MS = 3000;
 /** How long the bones are measured before they keep their length. */
 const LEARN_MS = 700, LEARN = 15;
 
-/** Another stance has to be there this long before it counts, and this long the figure takes to get into it. */
-const STANCE_MS = 500, INTO_MS = 400;
+/**
+ * Legs that go have to stay away this long before it counts. Legs that come back count after three pictures: of somebody far away the
+ * tracker is often unsure until just before the jump, and the figure has to jump with the player. The figure takes INTO_MS to change.
+ */
+const GONE_MS = 500, BACK_MS = 60, INTO_MS = 400;
 
 const LEGS = [[J.leftKnee, J.rightKnee], [J.leftAnkle, J.rightAnkle], [J.leftHeel, J.rightHeel], [J.leftFoot, J.rightFoot]];
 const ARMS = [[J.leftElbow, J.rightElbow], [J.leftWrist, J.rightWrist], [17, 18], [19, 20], [21, 22]];
@@ -133,14 +136,17 @@ export class Steady {
     this.awaySince = 0;
     const g = this.follow(f), is = stance(f, this.size);
     if (is === this.stance) this.other = null;
-    else if (this.other?.is !== is) this.other = { is, since: f.t };
-    if (!this.stance || (this.other && f.t - this.other.since >= STANCE_MS)) { if (!this.stance) { this.made = is === 'whole' ? 0 : 1; this.seat = is === 'sitting' ? 1 : 0; } this.stance = is; this.other = null; }
+    else if (!this.other || (this.other.is === 'whole') !== (is === 'whole')) this.other = { is, since: f.t };
+    else this.other.is = is;
+    if (!this.stance || (this.other && f.t - this.other.since >= (is === 'whole' ? BACK_MS : GONE_MS))) { if (!this.stance) { this.made = is === 'whole' ? 0 : 1; this.seat = is === 'sitting' ? 1 : 0; } this.stance = is; this.other = null; }
     return { ...g, stance: this.stance };
   }
 
   /** With only the upper body in view: hips level and still, both feet on the floor, and everything above goes on as the player moves. */
   private dress(g: SteadyFrame): SteadyFrame {
-    const j = g.joints, dt = this.spot ? Math.max(0, (g.t - this.spot.t) / 1000) : 0, to = (now: number, end: number) => now + Math.max(-1, Math.min(1, (end - now) / Math.max(1e-6, (dt * 1000) / INTO_MS))) * ((dt * 1000) / INTO_MS);
+    const j = g.joints, dt = this.spot ? Math.max(0, (g.t - this.spot.t) / 1000) : 0;
+    // Real legs that come back in the middle of a push-off are taken over at once.
+    const step = ((dt * 1000) / INTO_MS) * (g.stance === 'whole' ? 1 + 8 * Math.max(0, Math.abs(this.known?.rootV[1] ?? 0) - 0.7) : 1), to = (now: number, end: number) => now + Math.max(-step, Math.min(step, end - now));
     this.made = to(this.made, g.stance === 'whole' ? 0 : 1);
     if (g.stance !== 'whole') this.seat = to(this.seat, g.stance === 'sitting' ? 1 : 0);
     const mid = (a: number, c: number) => (j[a * 3 + c] + j[(a + 1) * 3 + c]) / 2, turn = Math.atan2(j[J.leftShoulder * 3 + 2] - j[J.rightShoulder * 3 + 2], j[J.leftShoulder * 3] - j[J.rightShoulder * 3]);
@@ -341,12 +347,13 @@ const LEAN = 0.3;
 /**
  * What one picture shows of the player. `size` is picture heights for one metre. At a desk the tracker gives legs too, under the
  * picture or folded into it, so legs only count when the hips are in view, and when they would not fit, only when they are seen well.
+ * With room for the legs under the hips one knee is enough: that is a deep crouch with the feet hard to see, and nobody at a desk.
  */
 export function stance(f: PoseFrame, size = sizeOf(f) ?? 0.5): Stance {
   const p = f.picture!, y = (i: number) => p[i * 3 + 1], see = (i: number) => p[i * 3 + 2], hip = (y(J.leftHip) + y(J.rightHip)) / 2;
   const legs = Math.max(...[0, 1].map((s) => (y(J.leftAnkle + s) < 1 && y(J.leftKnee + s) < 1 ? Math.min(see(J.leftKnee + s), see(J.leftAnkle + s)) : 0)));
-  if (hip < 1 && legSeen(f) && (hip + 0.8 * size < 1.05 || legs > 0.7)) return 'whole';
   const knee = Math.max(...[0, 1].map((s) => (see(J.leftKnee + s) >= 0.6 && y(J.leftKnee + s) < 1 ? y(J.leftKnee + s) : 0)));
+  if (hip < 1 && (hip + 0.8 * size < 1.05 ? knee || legSeen(f) : legs > 0.7 && legSeen(f))) return 'whole';
   if (hip < 1 && knee) return knee < hip + 0.2 * size ? 'sitting' : 'upper';
   // Taking a laptop on a table, so near that hips and legs are cut off: the head of somebody who stands is at the top of the picture or out of it.
   return y(J.nose) + 0.42 * size > 0.75 && hip > 0.85 ? 'sitting' : 'upper';
