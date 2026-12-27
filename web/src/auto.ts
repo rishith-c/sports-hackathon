@@ -77,6 +77,9 @@ export class Auto {
   private counted = 0;
   /** The last try, for once(). */
   private held: Ask | null = null;
+  /** The last two pieces of advice in this lesson, so that Astra can say if they worked. */
+  private before: { fix: string; cue: string }[] = [];
+  private lesson: string | null = null;
   private job: Omit<Try, 'times' | 'numbers'> | null = null;
 
   constructor(private readonly draw: () => void, private readonly send: typeof askSheets = askSheets, readonly keeper: Pick<SheetKeeper, 'saw' | 'body' | 'cut' | 'stop' | 'moved'> = new SheetKeeper()) {
@@ -88,7 +91,7 @@ export class Auto {
   /** What the player answered. It can be changed at any time. Off drops what waits and stops what is on its way. */
   set(on: boolean) {
     try { sessionStorage.setItem(KEY, on ? 'yes' : 'no'); } catch { /* Then it is only for now. */ }
-    if (!on) this.stop();
+    if (!on) { this.stop(); this.before = []; }
     this.state = { ...(on ? this.state : NOTHING), on, asked: true };
     this.draw();
   }
@@ -130,6 +133,7 @@ export class Auto {
       this.become(NOTHING);
     }
     if ('game' in s && on) {
+      if (s.lesson.id !== this.lesson) { this.lesson = s.lesson.id; this.before = []; }
       this.job = { exercise: s.lesson.spec.exercise, goal: s.lesson.spec.goal, teaches: 'teaches' in s.lesson ? String(s.lesson.teaches) : undefined };
       if (s.phase !== 'rest') this.look(now);
     } else if (this.active) {
@@ -184,7 +188,7 @@ export class Auto {
     const cut = await ask.cut.catch(() => null);
     if (this.running !== ask) return;
     if (!cut) return this.over(ask, { k: 'no', why: 'no-film', text: 'There are no pictures of this one.', again: false });
-    this.cancel = this.send(cut, ask.one, (s) => {
+    this.cancel = this.send(cut, { ...ask.one, before: [...this.before] }, (s) => {
       if (this.running !== ask) return;
       if (s.k === 'watching' && s.fix) this.become({ ...NOTHING, k: 'fix', fix: s.fix, clip: ask.clip, uncounted: !ask.clip });
       if (s.k === 'answered' || s.k === 'no') this.over(ask, s);
@@ -194,6 +198,7 @@ export class Auto {
   private over(ask: Ask, s: Extract<AskState, { k: 'answered' | 'no' }>) {
     this.running = null;
     this.cancel = null;
+    if (s.k === 'answered' && s.note.clear && this.state.on) this.before = [...this.before, { fix: s.note.fix, cue: s.note.cue }].slice(-2);
     const about = { clip: ask.clip, uncounted: !ask.clip };
     // In the middle of a set, "that was no jump" only means that the player walked around.
     if (s.k === 'answered' && (ask.clip || s.note.clear || !this.active)) this.become({ ...NOTHING, ...about, k: 'note', fix: s.note.clear ? s.note.fix : null, note: s.note });

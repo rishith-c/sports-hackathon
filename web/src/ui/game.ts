@@ -1,5 +1,7 @@
 import { isJump, type Exercise, type GameSpec, type GameState, type Rep } from '../contract';
 import { assess, bestJump, feedback, jumpCm, progress } from '../screens/stats';
+import type { CameraTrouble } from '../camera';
+import type { Verdict } from '../loop';
 import { arrive, still } from './motion';
 import './tokens.css';
 import './play.css';
@@ -86,14 +88,28 @@ export function outline() {
 }
 
 /** The game cannot go on: nobody is in the picture, the feet are outside it, or the camera is off. */
-export interface Stuck { why: Why; picture?: ArrayLike<number> | null }
-export interface GameOptions { saved?: boolean; stuck?: Stuck | null; onSample?(): void; onSitting?(): void; onSkip?(): void }
-export const DO_NOW: Record<Why, string> = { nobody: 'Stand in front of the camera', feet: 'Step back until I see your feet', camera: 'Allow the camera in the address bar' };
+export interface Stuck { why: Why; picture?: ArrayLike<number> | null; /** For 'camera': camera.state.why. */ trouble?: CameraTrouble | null }
+export interface GameOptions {
+  saved?: boolean;
+  /** What stands on the court just now, over the number: "Your film", "Your athlete". While it is there the words are white, on the dark film. */
+  says?: string | null;
+  stuck?: Stuck | null; onSample?(): void; onSkip?(): void;
+  /** In a drill of the learning loop, the answer to the last try stands in the place of the number. */
+  drill?: { verdict: Verdict | null; value: number | null } | null;
+  /** Astra looks at pictures of each try. While it does (`waits`) and when it has answered (`fix`), its words stand in the place of ours. */
+  astra?: { waits?: boolean; fix?: string | null } | null;
+}
+const CAMERA: Record<CameraTrouble, string> = {
+  refused: 'Allow the camera in the browser', dismissed: 'Try again, then choose Allow', system: 'Switch the camera on in System Settings', insecure: 'Open this page with https',
+  none: 'Connect a camera', busy: 'Close the app that uses the camera', black: 'Uncover the camera', frozen: 'Connect the camera again',
+};
+/** What to do now, in one line that can be read from three metres. */
+export const doNow = ({ why, trouble }: Stuck) => (why === 'nobody' ? 'Stand in front of the camera' : why === 'feet' ? 'Step back until I see your feet' : trouble ? CAMERA[trouble] : 'I need the camera');
 
-/** What to do now, what the camera sees, and three ways on. It goes by itself when the body is good. */
-function helpLine(jump: boolean, press: (way: 'onSample' | 'onSitting' | 'onSkip') => void, has: GameOptions) {
+/** What to do now, what the camera sees, and two ways on. It goes by itself when the body is good. */
+function helpLine(press: (way: 'onSample' | 'onSkip') => void, has: GameOptions) {
   const line = el('h2'), body = outline(), keys = new AbortController();
-  const ways = ([['onSample', 'Space', jump ? 'Show me a made-up jump' : 'Show me a made-up try'], ['onSitting', 'B', 'Box instead, sitting is fine'], ['onSkip', 'S', 'Skip this lesson']] as const).filter(([way]) => has[way]);
+  const ways = ([['onSample', 'Space', 'Show me how'], ['onSkip', 'S', 'Skip this lesson']] as const).filter(([way]) => has[way]);
   const go = (way: (typeof ways)[number][0]) => { if (!keys.signal.aborted) press(way); };
   const buttons = ways.map(([way, key, text]) => { const b = button(text, way === ways[0][0] ? 'so-go' : 'sp-plain', () => go(way)); b.append(el('kbd', '', key)); return b; });
   line.setAttribute('role', 'status');
@@ -109,20 +125,22 @@ function helpLine(jump: boolean, press: (way: 'onSample' | 'onSitting' | 'onSkip
   let was = '';
   return {
     view,
-    draw({ why, picture }: Stuck) {
-      body.draw(partsSeen(why, picture));
-      if (was === why) return;
-      line.textContent = DO_NOW[why];
+    draw(stuck: Stuck) {
+      const now = doNow(stuck);
+      body.draw(partsSeen(stuck.why, stuck.picture));
+      if (was === now) return;
+      line.textContent = now;
       if (was) arrive([line]);
-      was = why;
+      was = now;
     },
-    /** The last part fills in, and the line is gone. */
-    leave(good: boolean) {
+    /** The last part fills in, and the line melts away. A timer ends it: in a hidden tab an animation never does. */
+    leave(good: boolean, gone: () => void) {
+      const wait = good ? 260 : 0, ms = 300;
       keys.abort();
       view.inert = true;
       if (good) body.draw(Object.keys(PARTS) as Part[]);
-      const a = view.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: still() ? 'none' : 'scale(.97)' }], { duration: 380, delay: good ? 260 : 0, easing: 'ease-in', fill: 'both' });
-      a.onfinish = () => view.remove();
+      view.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: still() ? 'none' : 'scale(.97)' }], { duration: ms, delay: wait, easing: 'ease-in', fill: 'both' });
+      setTimeout(() => { view.remove(); gone(); }, wait + ms);
     },
   };
 }
@@ -148,7 +166,7 @@ export function gameView(spec: GameSpec, state: GameState, reps: Rep[], landed: 
   return {
     ...words, slots, fraction, set: spec.sets > 1 ? `Set ${set} of ${spec.sets}` : '',
     text: wait && told ? words.detail : words.text,
-    detail: wait && told ? words.text : words.tone === 'unseen' ? 'Stand side on, with your whole body in view.'
+    detail: wait && told ? '' : words.tone === 'unseen' ? 'Stand side on'
       : about && landed && reps.length > 1 && cm !== null && cm === best ? 'Your best jump so far' : words.detail,
     number: shut ? '' : !jump ? String(rep) : cm === null ? (words.tone === 'unseen' ? 'Not seen' : spec.exercise === 'broadjump' ? 'No distance' : 'No height') : String(Math.round(cm)),
     unit: shut ? '' : !jump ? `of ${spec.repsPerSet}` : cm === null ? '' : 'cm',
@@ -156,58 +174,71 @@ export function gameView(spec: GameSpec, state: GameState, reps: Rep[], landed: 
   };
 }
 
-const MARKS = {
-  good: '<circle cx="32" cy="32" r="30" fill="var(--titanium)"/><path d="m18 33 10 10 19-21" stroke="var(--on-titanium)" stroke-width="7"/>',
-  retry: '<path d="M52 22A23 23 0 1 0 55 34" stroke="var(--text)" stroke-width="8"/><path d="M56 6v18H38" stroke="var(--text)" stroke-width="8"/>',
-  unseen: '<circle cx="32" cy="32" r="28" stroke="var(--soft)" stroke-width="5" stroke-dasharray="9.6 8"/><path d="m22 22 20 20m0-20L22 42" stroke="var(--soft)" stroke-width="6"/>',
-  rest: '<path d="M22 14v36m20-36v36" stroke="var(--titanium)" stroke-width="11"/>',
-  ready: '',
-};
+/** Better, same or worse than the try before, with what was measured. Never a word without a number. */
+export const drillWords = ({ verdict, value }: NonNullable<GameOptions['drill']>) => (value === null ? ['Not seen', ''] : verdict ? [{ better: 'Better', same: 'Same', worse: 'Worse' }[verdict], `${Math.round(value)}°`] : [String(Math.round(value)), '°']);
+
+/** One line of advice at a time: Astra's, when it looks or has answered, else what was measured. */
+export const cueWords = ({ text, detail }: { text: string; detail: string }, astra: GameOptions['astra']) => (astra?.fix ? [astra.fix] : astra?.waits ? ['Got it. Walk back, I’m looking at it.'] : [text, detail]);
+
+/** A line that keeps its place: the old words fade out in 120 ms, then the new ones come. A timer ends it, also in a hidden tab. */
+function line(node: HTMLElement, put: (words: string[]) => void) {
+  let now = '', fade: Animation | null = null;
+  return (words: string[], quiet = false) => {
+    const next = words.join('\n'), was = now;
+    if (next === was) return;
+    now = next;
+    if (fade) return;
+    const come = () => { put(now.split('\n')); if (now && !quiet) arrive([node]); };
+    if (!was || quiet) return come();
+    fade = node.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' });
+    setTimeout(() => { come(); fade?.cancel(); fade = null; }, 120);
+  };
+}
 
 function createGame() {
   const title = el('h1', 'sp-hide'), set = el('span'), saved = el('span', '', 'Saved game'), slots = el('div', 'sp-slots');
   slots.setAttribute('role', 'progressbar');
   slots.setAttribute('aria-label', 'Game progress');
-  const number = el('strong'), unit = el('span'), value = el('div', '', number, unit), count = el('div', 'sp-number', value);
-  const mark = el('div', 'sp-mark'), text = el('strong'), detail = el('p'), cue = el('div', 'sp-cue', mark, el('div', '', text, detail));
+  const says = el('p', 'sp-over'), number = el('strong'), unit = el('span'), value = el('div', '', number, unit), count = el('div', 'sp-number', value);
+  const text = el('strong'), detail = el('span'), cue = el('p', 'sp-cue', text, ' ', detail);
   cue.setAttribute('role', 'status');
   cue.setAttribute('aria-atomic', 'true');
-  const foot = el('div', 'sp-foot', el('div', 'sp-row', slots, set, saved), el('div', 'sp-say', count, cue));
+  const foot = el('div', 'sp-foot', says, count, cue, el('div', 'sp-row', slots, set, saved));
+  const over = line(says, ([t]) => { says.textContent = t; }), counted = line(count, ([n, u = '']) => { number.textContent = n; unit.textContent = u; }), told = line(cue, ([t, d = '']) => { text.textContent = t; detail.textContent = d; });
   // Also for a player who is seen, but does not get into the position.
-  const skip = button('Skip this lesson', 'sp-corner', () => opts.onSkip?.());
+  const skip = button('Skip this lesson', 'sp-corner sp-top', () => opts.onSkip?.());
   const view = el('section', 'so sp-game', title, foot, skip);
 
-  let spec: GameSpec, state: GameState, reps: Rep[] = [], key: string | null = null, tone = '', place = '';
-  let first = true, landed = true, showing = false, timer: ReturnType<typeof setTimeout>, opts: GameOptions = {}, help: ReturnType<typeof helpLine> | null = null;
+  let spec: GameSpec, state: GameState, reps: Rep[] = [], key: string | null = null;
+  let first = true, begun = false, landed = true, showing = false, timer: ReturnType<typeof setTimeout>, opts: GameOptions = {}, help: ReturnType<typeof helpLine> | null = null, melting = false;
   const write = (node: HTMLElement, value: string) => { if (node.textContent !== value) node.textContent = value; };
 
+  function melt(good: boolean) {
+    melting = true;
+    help?.leave(good, () => { melting = false; if (view.isConnected) draw(); });
+    help = null;
+  }
   function draw() {
-    const v = gameView(spec, state, reps, landed, showing), said = text.textContent, more = detail.textContent;
+    const v = gameView(spec, state, reps, landed, showing);
     write(title, spec.title); write(set, v.set);
-    write(number, v.number); write(unit, v.unit); write(text, v.text); write(detail, v.detail);
+    over([opts.says ?? ''], !begun); counted(opts.drill && v.number ? drillWords(opts.drill) : [v.number, v.unit], !begun); told(cueWords(v, opts.astra), !begun);
+    begun = true;
     view.dataset.tone = v.tone;
-    const counts = !!v.number;
-    view.toggleAttribute('data-number', counts);
+    view.toggleAttribute('data-film', !!opts.says);
     view.toggleAttribute('data-missing', v.missing);
     // While the camera picture is big, the lens says what to do right under it, and this screen steps back.
     const lens = Number(document.querySelector<HTMLElement>('.lens')?.style.getPropertyValue('--big')) > 0.05;
     view.toggleAttribute('data-lens', lens);
-    const { stuck } = opts;
-    view.toggleAttribute('data-stuck', !!stuck);
-    skip.hidden = !!stuck || !opts.onSkip;
-    if (stuck && !help) {
-      help = helpLine(isJump(spec.exercise), (way) => { help?.leave(false); help = null; opts[way]?.(); }, opts);
+    // Until the line is gone, nothing else takes its place.
+    const { stuck } = opts, helps = !!stuck || melting;
+    view.toggleAttribute('data-stuck', helps);
+    skip.hidden = helps || !opts.onSkip;
+    if (stuck && !help && !melting) {
+      help = helpLine((way) => { melt(false); opts[way]?.(); }, opts);
       foot.append(help.view);
       arrive([help.view]);
-    } else if (!stuck && help) { help.leave(true); help = null; }
-    if (stuck) help!.draw(stuck);
-    const mood = `${v.tone} ${key}`, now = `${counts} ${lens} ${!!stuck}`, begun = !!place;
-    // When the number comes or goes, the words get another place, so all of it arrives there. Else only what is new.
-    if (begun && place !== now) arrive(counts ? [count, cue] : [cue]);
-    else if (begun && (tone !== mood || said !== v.text)) arrive([text, detail]);
-    else if (begun && more !== v.detail) arrive([detail]);
-    place = now;
-    if (tone !== mood) { tone = mood; mark.replaceChildren(...(MARKS[v.tone] ? [drawing('0 0 64 64', MARKS[v.tone])] : [])); }
+    } else if (!stuck && help) melt(true);
+    if (stuck) help?.draw(stuck);
     if (slots.children.length !== v.slots.length) slots.replaceChildren(...v.slots.map(() => el('i')));
     v.slots.forEach((is, i) => { (slots.children[i] as HTMLElement).dataset.is = is; });
     slots.setAttribute('aria-valuenow', String(Math.round(v.fraction * 100)));

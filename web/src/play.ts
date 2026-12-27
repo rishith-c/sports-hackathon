@@ -4,7 +4,7 @@ import { type GameSpec, isHit, isJump, type JumpClip, type Rep } from './contrac
 import type { Feel } from './feel';
 import type { AirSample } from './head';
 import type { HitOptions } from './hits';
-import { JumpWatcher, legSeen, SIDE_ON } from './jump';
+import { JumpWatcher, legSeen, SIDE_ON, wholeSeen } from './jump';
 import type { Lesson, Progress } from './learn';
 import { Loop, type LoopKind, type LoopState, type Try } from './loop';
 import { MadeUp } from './madeup';
@@ -24,6 +24,8 @@ const HOLD_ON_MS = 1500, PATIENCE_MS = 500;
 const READ_MS = 2500;
 /** A set that waits this long for a body it can use is stuck, and the player gets a way on. */
 const WAIT_MS = 3000;
+/** Too near for this long, and the player is asked to step back. */
+const CLOSE_MS = 400;
 /** Without a new picture or a new body for this long, it is not there. */
 const FRESH_MS = 1000;
 /** A sample that does not come to its end by itself is ended. */
@@ -32,7 +34,7 @@ const SAMPLE_MS = 25_000, SAMPLE_HEIGHT = 178;
 /** The part of the body a game needs: shoulders for hits of the hand, which work at a desk, and for everything else the legs. */
 function usable(f: PoseFrame, spec: GameSpec): boolean {
   const seen = (i: number) => !f.picture || (f.picture[i * 3 + 2] >= 0.5 && f.picture[i * 3 + 1] <= 1.02);
-  return isHit(spec.exercise) ? seen(J.leftShoulder) || seen(J.rightShoulder) : legSeen(f);
+  return isHit(spec.exercise) ? seen(J.leftShoulder) || seen(J.rightShoulder) : isJump(spec.exercise) ? wholeSeen(f) : legSeen(f);
 }
 
 export interface Stuck {
@@ -132,6 +134,15 @@ export class Play {
   }
 
   private get unseen(): Unseen { return this.now - this.bodyAt < FRESH_MS ? 'feet' : this.now - this.pictureAt < FRESH_MS ? 'nobody' : 'camera'; }
+
+  /**
+   * The player has to step back: a body is there, but not all of it, for longer than a short slip of the tracker. From then on the last
+   * number and its line leave the picture. During the replay he walks back to the start, and nothing is asked.
+   */
+  get back(): boolean {
+    const s = this.session.state;
+    return 'game' in s && isActive(s) && !this.replay && !this.player && !this.byHand(s.lesson.spec) && this.unseen === 'feet' && this.now - this.seenAt > CLOSE_MS;
+  }
 
   /** The game runs on the AirPod in the hand alone, so nothing has to be said about the camera. */
   get handOnly(): boolean { const s = this.session.state; return 'game' in s && this.byHand(s.lesson.spec) && this.now - this.seenAt > FRESH_MS; }
