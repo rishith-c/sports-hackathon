@@ -1,6 +1,5 @@
 import type { CameraState } from './camera';
 import type { AskState } from './coach';
-import type { GoalPath } from './goal';
 
 interface On {
   practice: boolean;
@@ -13,6 +12,7 @@ interface On {
   onAsk(): void;
 }
 interface View {
+  hidden: boolean;
   camera: CameraState;
   fps: number;
   sound: boolean;
@@ -21,7 +21,8 @@ interface View {
   tracking: boolean;
   /** Nobody is in the picture. */
   away: boolean;
-  path: GoalPath | null;
+  /** A path takes the place of the lessons, and there is a way back. */
+  path: boolean;
   lines: (string | null)[];
   astra: { ready: boolean; text: string | null; asked: AskState | null } | null;
 }
@@ -33,7 +34,7 @@ const CSS = `
 #controls div { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; justify-content: end; }
 #controls section div { justify-content: start; }
 #controls section button { justify-self: start; }
-#controls [hidden] { display: none; }
+#controls[hidden], #controls [hidden] { display: none; }
 #controls p { margin: 0; color: #cfcac2; white-space: pre-line; }
 #controls p.strong { color: #ffb27a; font-weight: 600; }
 #controls :is(select, input, button) { font: inherit; font-weight: 600; color: #f4f1ec; background: rgb(255 255 255 / .1); border: 0; border-radius: 8px; padding: 7px 11px; }
@@ -78,16 +79,16 @@ export function controls(on: On) {
   const more = make('section'), notes = make('section'), open = button('Camera', () => { more.hidden = !more.hidden; open.setAttribute('aria-expanded', String(!more.hidden)); });
   more.hidden = true;
   open.setAttribute('aria-expanded', 'false');
-  row.append(stop, open);
   const label = make('p', on.practice ? 'Practice with a made-up player. Nothing here is a real person, and nothing is saved.' : '', 'strong');
   label.hidden = !on.practice;
-  const state = make('p'), warn = make('p', '', 'strong'), why = make('p'), all = button('All lessons', on.onAll);
+  const state = make('p'), warn = make('p', '', 'strong'), all = button('All lessons', on.onAll);
   const astraText = make('p'), askButton = button('Ask Astra about this jump', on.onAsk, 'go');
+  row.append(all, stop, open);
   astraText.setAttribute('role', 'status');
   warn.setAttribute('role', 'status');
   first.hidden = on.practice;
   more.append(first, state, sound);
-  notes.append(label, why, all, warn, astraText, askButton);
+  notes.append(label, warn, astraText, askButton);
   box.append(notes, more, row);
   document.head.append(make('style', CSS));
   document.body.append(box);
@@ -95,6 +96,7 @@ export function controls(on: On) {
   let names = '';
   return {
     update(v: View) {
+      box.hidden = v.hidden;
       const c = v.camera, now = JSON.stringify(c.cameras);
       if (now !== names) { names = now; pick.replaceChildren(...c.cameras.map((x) => new Option(x.label || 'Camera', x.id))); }
       if (c.current && pick.value !== c.current.id) pick.value = c.current.id;
@@ -105,8 +107,7 @@ export function controls(on: On) {
       write(sound, v.sound ? 'Sound on' : 'Sound off');
       stop.hidden = !v.active;
       write(open, on.practice ? 'Sound' : c.phase === 'live' || c.phase === 'starting' ? 'Camera' : 'Camera is off');
-      write(warn, [...v.lines, !on.practice && c.phase !== 'live' && c.phase !== 'starting' ? c.text : null, v.away && !on.practice ? 'Nobody in the picture. Stand side on, head to feet in view.' : null].filter(Boolean).join('\n'));
-      write(why, v.path ? [v.path.why, v.path.note].filter(Boolean).join('\n') : null);
+      write(warn, [...v.lines, !on.practice && c.phase !== 'live' && c.phase !== 'starting' ? c.text : null, v.away && !on.practice ? 'Nobody in the picture. Come closer, until you fill more than half of its height, and stand side on.' : null].filter(Boolean).join('\n'));
       all.hidden = !v.path;
 
       const a = v.astra, s = a?.asked;

@@ -11,12 +11,14 @@ import { askAstra, astraState, check, MEASURED, type AstraState, type Job } from
 import { cutFilm } from './cut';
 import { warmPath, writePath } from './path';
 import { StoppedError, stopAll } from './run';
+import { warmTalk, writeTalk } from './talk';
 
 const MAX_FILM = 20 * 1024 * 1024;
 const MAX_GOAL = 64 * 1024;
 /** From the moment a film or a goal is here, waiting in line included. */
 const NOTE_MS = 50_000;
 const PATH_MS = 60_000;
+const TALK_MS = 30_000;
 /** Films waiting behind the one Astra is looking at. */
 const WAITING = 3;
 const TEMP = 'somatic-coach-';
@@ -120,11 +122,12 @@ export interface Parts {
   state?: () => Promise<AstraState>;
   path?: typeof writePath;
   log?: (text: string) => void;
+  talk?: typeof writeTalk;
 }
 
 /** Answers /api/ and leaves everything else to Vite. */
-export function api({ work = coach, state = astraState, path: write = writePath, log = console.log }: Parts = {}) {
-  const notes = line(WAITING, NOTE_MS), paths = line(WAITING, PATH_MS);
+export function api({ work = coach, state = astraState, path: write = writePath, talk = writeTalk, log = console.log }: Parts = {}) {
+  const notes = line(WAITING, NOTE_MS), paths = line(WAITING, PATH_MS), talks = line(WAITING, TALK_MS);
   let known: { at: number; is: Promise<AstraState> } | null = null;
   const astra = () => { if (!known || Date.now() - known.at > 15_000) known = { at: Date.now(), is: state() }; return known.is; };
 
@@ -162,6 +165,15 @@ export function api({ work = coach, state = astraState, path: write = writePath,
           res.end();
           return log(`Path: ${took()}`);
         }
+        case 'POST /api/talk': {
+          let ask: unknown;
+          try { ask = JSON.parse(String(await readBody(req, MAX_GOAL))); } catch (e) { throw e instanceof SyntaxError ? new No('bad-request') : e; }
+          const say = (o: unknown) => { if (res.destroyed) return; head(200, 'application/x-ndjson'); res.write(`${JSON.stringify(o)}\n`); };
+          const done = await talks.take(gone.signal, (signal) => talk(ask, (words) => say({ say: words }), signal));
+          say({ talk: done });
+          res.end();
+          return log(`Talk: ${took()}, ${done.source}`);
+        }
         default: throw new No('bad-request');
       }
     } catch (e) {
@@ -197,6 +209,7 @@ export function somatic(): Plugin {
     // Vite starts a new server whenever a file of this one is saved.
     server.httpServer?.once('close', () => { clean(); process.off('exit', clean).off('SIGINT', quit).off('SIGHUP', quit); });
     warmPath();
+    warmTalk();
     server.middlewares.use(api());
   };
   // Only this Mac can reach it, and no other page gets to read an answer.

@@ -1,11 +1,11 @@
 import type { FromStage, ToStage } from '../../mobile/src/link';
 import { Session, type SessionState } from './app';
-import { isJump, type JumpClip } from './contract';
+import { type GameSpec, isJump, type JumpClip } from './contract';
 import type { Feel } from './feel';
 import type { AirSample } from './head';
 import { JumpWatcher, SIDE_ON } from './jump';
 import type { Lesson, Progress } from './learn';
-import { MOVES } from './moves';
+import { findMove, type Move, MOVES } from './moves';
 import { assess, bestJump, jumpCm } from './screens/stats';
 import type { PoseFrame } from './types';
 
@@ -44,6 +44,8 @@ export class Play {
   private now = 0;
   private seenAt = 0;
   private until = Infinity;
+  /** What ask() wants played, for the session to check and take. */
+  private wanted: unknown = null;
 
   constructor(private readonly o: Parts) {}
 
@@ -51,8 +53,18 @@ export class Play {
   open(progress: Progress, lessons?: Lesson[]) {
     this.off?.();
     this.was = null;
-    this.session = new Session({ progress, lessons, save: this.o.save });
+    this.session = new Session({ progress, lessons, save: this.o.save, planGame: async () => this.wanted });
     this.off = this.session.subscribe((s) => this.changed(s));
+  }
+
+  /** A game that is no lesson: a movement the coach described, or a game with other numbers. The session checks it first. */
+  async ask(what: Move | GameSpec) {
+    const move = 'joint' in what ? what : null, known = move && findMove(move.name);
+    // Any name the library knows would start the library's movement: "pistol squat" is not its squat.
+    if (known?.as === 'move' && known.move.name === move!.name) return this.session.goal(move!.name);
+    this.wanted = move ? { canMeasure: true, move, why: '' } : { spec: what, saved: false };
+    await this.session.goal('Your coach made this one for you.');
+    this.wanted = null;
   }
 
   /** Every tracked frame with a body in it. Leave out the frames without one: tick() notices when they stop. */

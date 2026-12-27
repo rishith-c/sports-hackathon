@@ -55,7 +55,7 @@ it('keeps its camera when a game starts at once, and looks for the best size onl
   const count = () => { const m = navigator.mediaDevices, get = m.getUserMedia.bind(m); (window as any).opened = 0; m.getUserMedia = (c) => { (window as any).opened++; return get(c); }; };
   await page.addInitScript(count);
   await page.reload();
-  await page.click('#screens .sm-step[aria-current]');
+  await page.click('#screens .home-spot[aria-current]');
   await page.click('#screens .sm-primary');
   await page.waitForTimeout(9000);
   const inGame = await opened();
@@ -93,7 +93,7 @@ it.runIf(process.env.CAMERA)('plays with a filmed person as the camera, and film
     await page.click('#screens form button[type=submit]');
     await page.waitForFunction((kind) => { const { play } = (window as any).somatic; const first = play.session.lessons?.[0]; return first?.spec.exercise === kind && !first.id.startsWith('start-'); }, process.env.GOAL === 'jump higher' ? 'highjump' : 'broadjump', { timeout: 20_000 });
     console.log('goal answered in', Date.now() - asked, 'ms:', await page.textContent('#controls'));
-    await page.click('#screens .sm-step[aria-current]');
+    await page.click('#screens .home-spot[aria-current]');
     await page.click('#screens .sm-primary');
     const seen: string[] = [], end = Date.now() + 80_000;
     console.log('game starts at', await page.evaluate(() => Math.round(performance.now())));
@@ -134,9 +134,9 @@ it('plays a whole jump game with the made-up player, from the goal to the stars'
   await shot('play-home');
   await page.fill('#screens input', 'jump further');
   await page.click('#screens form button[type=submit]');
-  await page.waitForFunction(() => document.querySelector('#controls')!.textContent!.includes('saved'));
+  await page.waitForFunction(() => document.querySelector('.home-status')?.textContent?.includes('saved path'));
   await shot('play-path');
-  await page.click('#screens .sm-step[aria-current]');
+  await page.click('#screens .home-spot[aria-current]');
   await page.waitForTimeout(1200);
   await shot('play-lesson');
   await page.click('#screens .sm-primary');
@@ -158,7 +158,46 @@ it('plays a whole jump game with the made-up player, from the goal to the stars'
   await shot('play-result');
   expect(seen.at(-1)).toMatch(/^result false/);
   expect(darkest).toBeGreaterThan(20);
+  // Home again, where the athlete jumps to the next plate.
+  const first = await page.evaluate(() => (window as any).somatic.play.session.state.lesson.title);
+  await page.click('#screens .sm-primary');
+  await page.waitForSelector('#screens .home-spot[aria-current]');
+  await page.waitForTimeout(1600);
+  await shot('play-next');
+  expect(await page.textContent('#screens .home-spot[aria-current]')).not.toBe(first);
+  expect(await page.getAttribute('#screens .home-spot[data-is=done]', 'aria-label')).toContain(first);
   expect(await page.textContent('#controls')).toContain('made-up player');
   expect(await page.evaluate(() => localStorage.getItem('somatic.progress'))).toBeNull();
   expect(errors).toEqual([]);
 }, 200_000);
+
+it('opens the locker and the talk from the home page, and plays what the coach offers', async () => {
+  const { page, errors, shot } = await open('?practice');
+  // No words go to an AI in a check.
+  let sent: any = null;
+  const move = { name: 'Pistol squat', kind: 'reps', position: 'standing', joint: 'knee', rest: 170, turn: 80, first: 'down', sides: 'left', straight: false, seconds: null, cue: 'Sit lower', how: ['Stand on one leg.'] };
+  await page.route('**/api/talk', (r) => { sent = r.request().postDataJSON(); return r.fulfill({ contentType: 'application/x-ndjson', body: `${JSON.stringify({ talk: { say: 'TEST Try this one.', act: { kind: 'move', move }, source: 'on-device' } })}\n` }); });
+  await page.waitForFunction(() => (window as any).somatic?.stage.view);
+  await page.click('#screens .home-me');
+  await page.waitForTimeout(1500);
+  await page.click('#screens .locker-choice[data-is=cobalt]');
+  await page.waitForTimeout(1500);
+  await shot('locker');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('somatic.avatar')!).shell)).toBe('cobalt');
+  await page.click('#screens .locker-foot .so-go');
+  await page.waitForTimeout(1200);
+  await shot('home-cobalt');
+  await page.click('#screens .home-talk');
+  await page.fill('#screens .talk-form input', 'pistol squats');
+  await page.click('#screens .talk-form button');
+  await page.waitForSelector('#screens .talk-list .so-go');
+  await shot('talk');
+  await page.click('#screens .talk-list .so-go');
+  await page.waitForSelector('#screens .sp-lesson');
+  await page.waitForTimeout(1000);
+  await shot('talk-lesson');
+  expect(sent.messages.at(-1).text).toBe('pistol squats');
+  expect(sent.now).toEqual({});
+  expect(await page.evaluate(() => (window as any).somatic.play.session.state.move.name)).toBe('Pistol squat');
+  expect(errors).toEqual([]);
+});
