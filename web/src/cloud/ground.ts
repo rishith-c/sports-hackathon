@@ -3,13 +3,14 @@ import type { BodyView } from '../contract';
 import type { Heat } from '../stage';
 import rig from '../game/assets/athlete.json';
 import { J, type PoseFrame } from '../types';
+import type { Human, Touch } from './human';
 
 const names = rig.bones.map((b) => b.name);
 const LEFT_PINKY = 17, RIGHT_PINKY = 18;
 const HANDS = [
   { bone: 'hand.L', joints: [J.leftWrist, J.leftIndex, LEFT_PINKY] },
   { bone: 'hand.R', joints: [J.rightWrist, J.rightIndex, RIGHT_PINKY] },
-];
+] as const;
 const FEET = [
   { bone: 'foot.L', joints: [J.leftAnkle, J.leftHeel, J.leftFoot] },
   { bone: 'foot.R', joints: [J.rightAnkle, J.rightHeel, J.rightFoot] },
@@ -22,27 +23,28 @@ const PRESS = 0.05;
  * boards unless the real skin is checked. This moves hands and feet until the skin touches, and presses fingers flat.
  */
 export class Ground {
-  private points = new Map<string, { bone: THREE.Bone; all: Float32Array; palm: Float32Array }>();
+  private points = new Map<string, { all: Touch; palm: Touch }>();
   private press = { value: new THREE.Vector2() };
 
-  constructor(private body: BodyView) {
+  constructor(private body: BodyView & { human?: Human }) {
     for (const { bone } of [...HANDS, ...FEET]) {
-      const i = names.indexOf(bone), all: number[] = [], palm: number[] = [], r = rig.bones[i];
+      const i = names.indexOf(bone), all: Touch = [], palm: Touch = [], r = rig.bones[i];
       const from = new THREE.Vector3(...r.from as [number, number, number]), along = new THREE.Vector3(...r.to as [number, number, number]).sub(from), long = along.lengthSq();
-      let b: THREE.Bone | null = null;
       for (const m of body.group.children) {
         if (!(m instanceof THREE.SkinnedMesh)) continue;
         const p = m.geometry.getAttribute('position'), si = m.geometry.getAttribute('skinIndex'), sw = m.geometry.getAttribute('skinWeight');
-        b ??= m.skeleton.bones[i];
+        const skin: number[] = [], flat: number[] = [];
         for (let v = 0; v < p.count; v++) {
           let w = 0;
           for (let k = 0; k < 4; k++) if (si.getComponent(v, k) === i) w += sw.getComponent(v, k);
           if (w < 0.8) continue;
           const q = new THREE.Vector3().fromBufferAttribute(p, v), u = q.clone().sub(from).dot(along) / long;
-          all.push(q.x, q.y, q.z); if (u < 0.85) palm.push(q.x, q.y, q.z);
+          skin.push(q.x, q.y, q.z); if (u < 0.85) flat.push(q.x, q.y, q.z);
         }
+        if (skin.length) all.push({ mesh: m, bone: m.skeleton.bones[i], at: Float32Array.from(skin) });
+        if (flat.length) palm.push({ mesh: m, bone: m.skeleton.bones[i], at: Float32Array.from(flat) });
       }
-      this.points.set(bone, { bone: b!, all: Float32Array.from(all), palm: Float32Array.from(palm.length ? palm : all) });
+      this.points.set(bone, { all, palm: palm.length ? palm : all });
     }
     const L = names.indexOf('hand.L'), R = names.indexOf('hand.R');
     for (const m of body.group.children) {
@@ -65,31 +67,44 @@ export class Ground {
     }
   }
 
-  private low(points: Float32Array, bone: THREE.Bone) {
-    const e = bone.matrixWorld.elements; let y = Infinity;
-    for (let i = 0; i < points.length; i += 3) y = Math.min(y, e[1] * points[i] + e[5] * points[i + 1] + e[9] * points[i + 2] + e[13]);
+  /** False for a shoe or a body that is not worn now. The whole group is hidden while a copy waits, and that does not count. */
+  private seen(m: THREE.Object3D) { for (let o: THREE.Object3D | null = m; o && o !== this.body.group; o = o.parent) if (!o.visible) return false; return true; }
+
+  /** The height of the lowest point that can be seen. */
+  private low(touch: Touch) {
+    let y = Infinity;
+    for (const { mesh, bone, at } of touch) {
+      if (!this.seen(mesh)) continue;
+      const e = bone.matrixWorld.elements;
+      for (let i = 0; i < at.length; i += 3) y = Math.min(y, e[1] * at[i] + e[5] * at[i + 1] + e[9] * at[i + 2] + e[13]);
+    }
     return y;
   }
 
   /** Poses the body so that nothing goes through the floor. The measured frame itself is left alone. */
   pose(f: PoseFrame, heat: Heat) {
     this.body.pose(f, heat);
-    const j = [...f.joints], push = [0, 0];
+    const human = this.body.human?.on ? this.body.human : null, points = human?.touch ?? this.points;
+    const j = [...f.joints], push = [0, 0], open = [0, 0];
     let moved = false;
-    const lift = (joints: number[], by: number) => { if (Math.abs(by) > 0.0004) { moved = true; for (const i of joints) j[i * 3 + 1] += by; } };
+    const lift = (joints: readonly number[], by: number) => { if (Math.abs(by) > 0.0004 && Number.isFinite(by)) { moved = true; for (const i of joints) j[i * 3 + 1] += by; } };
     FEET.forEach(({ bone, joints }) => {
-      const p = this.points.get(bone)!, y = this.low(p.all, p.bone);
+      const y = this.low(points.get(bone)!.all);
       // Under the floor: always lift. Just above it: the foot is standing, so set it down.
       lift(joints, y < 0 ? -y : -y * (1 - THREE.MathUtils.smoothstep(y, 0.012, 0.045)));
     });
     HANDS.forEach(({ bone, joints }, k) => {
-      const p = this.points.get(bone)!, y = this.low(p.all, p.bone), palm = this.low(p.palm, p.bone);
+      const p = points.get(bone)!, palm = this.low(p.palm), flat = 1 - THREE.MathUtils.smoothstep(palm, 0.015, 0.05);
+      if (flat) { open[k] = flat; human?.lay(bone, flat); }
+      const y = this.low(p.all);
       if (Math.min(y, palm) > 0.05) return;
-      const flat = 1 - THREE.MathUtils.smoothstep(palm, 0.015, 0.05), up = Math.max(-y, 0) * (1 - flat) - palm * flat;
+      const up = Math.max(-y, 0) * (1 - flat) - palm * flat;
       lift(joints, up); push[k] = Math.max(0, -(y + up));
     });
-    this.press.value.set(push[0], push[1]);
-    if (moved) this.body.pose({ ...f, joints: j }, heat);
+    (human?.press ?? this.press).value.set(push[0], push[1]);
+    if (!moved) return;
+    this.body.pose({ ...f, joints: j }, heat);
+    if (human) HANDS.forEach(({ bone }, k) => { if (open[k]) human.lay(bone, open[k]); });
   }
 }
 
