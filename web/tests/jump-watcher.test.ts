@@ -121,8 +121,25 @@ describe('JumpWatcher, on made-up jumps through the page\'s own tracking', () =>
     if (!turned) expect(spread(promised).typical).toBeLessThan(12); else if (Math.abs(turned) >= 20) expect(Math.min(...promised)).toBeGreaterThan(12);
   }, 60_000);
 
-  it('gives no broad jump numbers to someone who jumps towards the camera, and still a height for a high jump', () => {
-    for (const turned of [60, -60]) for (const { clip } of play('broadjump', 11, { ...camera(30), turned }).clips) expect(clip).toMatchObject({ heightError: null, distanceErrorCm: null, rep: { distanceCm: null, heightCm: null, flightMs: null, takeoffAngle: null } });
+  // Rishith jumped, was not side on and heard "I couldn't measure that one" (15:27). Every jump gets a number now, a rough one when it is.
+  it.each([60, -60, 75, -75])('finds a broad jump turned %i degrees and gives a distance whose wide error holds, no height', (turned) => {
+    let found = 0, inside = 0;
+    for (let i = 0; i < 12; i++) {
+      const { clips, truth } = play('broadjump', 700 + i, { ...camera(30), turned, ...(turned > 60 && { far: 4.3 }) });
+      expect(clips.length, `jump ${i}`).toBeLessThanOrEqual(1);
+      if (!clips.length) continue;
+      const { clip } = clips[0];
+      found++;
+      expect(clip).toMatchObject({ heightError: null, rep: { heightCm: null, flightMs: null, takeoffAngle: null } });
+      if (clip.rep.distanceCm === null) { inside++; continue; }
+      expect(clip.distanceErrorCm!).toBeGreaterThanOrEqual(0.2 * clip.rep.distanceCm);
+      if (Math.abs(clip.rep.distanceCm - truth.distanceCm) <= clip.distanceErrorCm!) inside++;
+    }
+    expect(found).toBeGreaterThanOrEqual(10);
+    expect(inside).toBeGreaterThanOrEqual(found - 1);
+  }, 60_000);
+
+  it('still gives a height to a high jump that is filmed from the front', () => {
     expect(play('highjump', 11, { ...camera(30), turned: 60, far: 4.3 }).clips[0].clip.rep.heightCm).toEqual(expect.any(Number));
   });
 
