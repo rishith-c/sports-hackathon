@@ -23,7 +23,7 @@ import { level, speak } from './feel/speak';
 import { FilmKeeper, type JumpFilm } from './film';
 import { FAKE_JUMPS } from './fixtures';
 import { plan, savedPath, type GoalPath } from './goal';
-import { Auto } from './auto';
+import { Auto, type AutoState } from './auto';
 import { AirLink, type Spot } from './head';
 import { newProgress, UNITS, type Unit } from './learn';
 import { loadProgress, saveProgress } from './learn/storage';
@@ -34,7 +34,7 @@ import { Hitter } from './madeup-hits';
 import { findMove, MOVES } from './moves';
 import { isActive, Play } from './play';
 import { createPoseWatcher } from './pose';
-import { Steady } from './steady';
+import { settle, Steady } from './steady';
 import { Replay } from './replay';
 import { assess, jumpCm } from './screens/stats';
 import { nowOf } from './talk';
@@ -53,7 +53,7 @@ import { lockerScreen } from './ui/locker';
 import { change, press } from './ui/motion';
 import { podsScreen } from './ui/pods';
 import { progressScreen } from './ui/progress';
-import { resultScreen } from './ui/result';
+import { resultAstra, resultScreen } from './ui/result';
 import { type SportId, sportsRoom, sportsScreen } from './ui/sports';
 import { type Answers, forPlan, startScreen } from './ui/start';
 
@@ -111,7 +111,7 @@ function replayOf(clip: JumpClip): Replay {
   });
 }
 function heard(m: Parameters<typeof play.moment>[0]) { moments.push(m); play.moment(m); if (m === 'number') numberLands(host); }
-const show = (m: ToStage) => { if (!madeUp()) m = m.k === 'pose' ? { ...m, f: upright.fix(m.f) } : m.k === 'replay' ? { ...m, jump: { ...m.jump, frames: m.jump.frames.map(upright.fix) } } : m; if (court) { if (m.k === 'replay') replay = replayOf(m.jump); else stage.take(m); } else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
+const show = (m: ToStage) => { if (!madeUp()) m = m.k === 'pose' ? { ...m, f: upright.fix(m.f) } : m.k === 'replay' ? { ...m, jump: { ...m.jump, frames: settle(m.jump.frames).map(upright.fix) } } : m; if (court) { if (m.k === 'replay') replay = replayOf(m.jump); else stage.take(m); } else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
 /** The athlete stands there, or moves with the player. For a place with no movement to show, and for a game, where he follows the jump. */
 const athlete = (tall: number): View => ({
   frame(_dt, c) {
@@ -151,6 +151,21 @@ const film = new FilmKeeper();
 let filming: Promise<JumpFilm | null> | null = null, filmed: MediaStream | null = null;
 /** Astra looks at every jump by itself, once the player has said yes. Until then nothing leaves this Mac. */
 const auto = new Auto(() => draw());
+/** The last jump, while its advice comes and after it. over: whose words the player got. */
+let advised: { clip: JumpClip; since: number; over: 'astra' | 'own' | null } | null = null, spokenOf: AutoState['note'] = null;
+/** Longer than this nobody waits for Astra: then our own advice comes. The player can jump earlier at any time. */
+const WAIT_MS = 12_000;
+/** Says Astra's advice as soon as it is here. */
+function advise() {
+  if (!playing()) advised = null;
+  const a = auto.state, w = advised;
+  coach.eyes = a.on === true && !madeUp();
+  if (!a.on && w?.over === null) { w.over = 'own'; return coach.own(); }
+  if (w && w.over === null) {
+    const mine = a.clip === w.clip;
+    if (mine && a.fix) { w.over = 'astra'; speak(a.fix); } else if ((mine && (a.k === 'no' || a.k === 'note')) || performance.now() - w.since > WAIT_MS) { w.over = 'own'; coach.own(); }
+  } else if (a.uncounted && a.note && a.note !== spokenOf && a.fix) { spokenOf = a.note; speak(a.fix); }
+}
 let astra: { ready: boolean; text: string | null } = { ready: false, text: null };
 
 // The coach's voice. He watches every frame, and the visor shows when he speaks.
@@ -178,6 +193,7 @@ const play: Play = new Play({
   onJump(clip) {
     coach.jump(clip);
     const now = play.session.state;
+    advised = auto.state.on ? { clip, since: performance.now(), over: null } : null;
     if ('lesson' in now && !madeUp()) auto.jump(clip, now.lesson.spec.goal, 'teaches' in now.lesson ? String(now.lesson.teaches) : undefined);
     keep(withJump(course, clip, new Date()));
     if (lens) {
@@ -241,6 +257,7 @@ function sitting() { usePath(SPORTS.find((u) => u.id === 'boxing')!); play.sitti
 /** The coach and the small film follow the movement that comes now. */
 function follow() {
   const s = play.session.state;
+  advised = null;
   if (lens) { lens.fix = null; lens.clear(); }
   if ('lesson' in s) coach.begin({ exercise: s.lesson.spec.exercise, rules: s.lesson.spec.rules, move: s.move ?? undefined, repsPerSet: s.lesson.spec.repsPerSet, best: best(s.lesson.spec.exercise) });
 }
@@ -349,7 +366,8 @@ const game: Shown = {
     if (!('game' in s)) return;
     const { spec } = s.lesson, dark = !madeUp() && !play.handOnly && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && !play.handOnly && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
     // The help card says it all by itself.
-    gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck, onSample: () => play.sample(), onSitting: sitting, onSkip: () => play.skip() });
+    gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck, onSample: () => play.sample(), onSitting: sitting, onSkip: () => play.skip(),
+      astra: auto.state.on && !madeUp() ? { waits: advised?.over === null, fix: advised?.over === 'own' ? null : auto.state.note?.cue || auto.state.fix } : null });
   },
 };
 /** The feet stand above the words of this page, however many they are. */
@@ -421,7 +439,7 @@ const places: Record<Place, Shown> = {
     // The court can show jumps, squats, push-ups and pickleball.
     view: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson.spec.exercise === 'punch' ? boxing : s.phase === 'lesson' && s.move && s.move !== MOVES.squat && s.move !== MOVES.pushup ? company : null; },
     draw() { const s = play.session.state; if (court && at === 'lesson') stage.show(places.lesson.view!()); if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back(), height: practice ? MADE_UP_HEIGHT : Number(tall()) || null, onHeight: setHeight, onQuestion: () => { if (court) stage.show(floor); },
-      onWatch: !practice && astra.ready && !auto.state.asked && isJump(s.lesson.spec.exercise) ? (yes) => auto.set(yes) : undefined }); },
+      astra: practice || !astra.ready ? null : { on: auto.state.on, set: (on) => auto.set(on) } }); },
   },
   framing: game, play: game, replay: { ...game, view: () => replay?.view ?? player, inset: () => ({ top: innerHeight * 0.12, bottom: innerHeight * 0.2 }) },
   result: {
@@ -432,7 +450,7 @@ const places: Record<Place, Shown> = {
       const next = s.source === 'lesson' ? session.currentLesson : null;
       resultScreen(host, s.lesson.spec, s.game, s.reps, {
         saved: s.saved, earned: s.earned, path: s.source === 'lesson' ? { lessons: path?.lessons ?? ALL, progress: s.progress, id: s.lesson.id } : undefined, onAgain: begin, onNew: () => session.back(),
-        nothing: s.nothing, madeUp: s.madeUp, onNext: () => play.next(), onSitting: sitting,
+        nothing: s.nothing, madeUp: s.madeUp, astra: auto.state, onNext: () => play.next(), onSitting: sitting,
         // Home, where the athlete jumps to the next plate.
         onContinue: next && next.id !== s.lesson.id ? () => session.back() : undefined,
       });
@@ -447,7 +465,7 @@ addEventListener('popstate', () => { if (deep) { deep = false; if (at !== 'home'
 
 function draw() {
   const s = play.session.state;
-  safe('Astra', () => auto.phase(s, madeUp()));
+  safe('Astra', () => { auto.phase(s, madeUp()); advise(); });
   camera.hold = isActive(s) && at !== 'framing';
   if ('game' in s && s !== told) { told = s; last = { spec: s.lesson.spec, facts: nowOf(s, play.missed) }; }
   if (!only) {
@@ -490,6 +508,7 @@ function draw() {
       if ('lesson' in s) lens.sideOn = !s.move || s.move.view === 'side';
     }
   }
+  if (at === 'result') safe('Astra on the result', () => resultAstra(host, auto.state));
   // The words of the game make room for the long flight.
   host.querySelector('.sp-game')?.toggleAttribute('data-sweep', !!lead);
   if (pick) safe('camera choice', () => pick.draw(camera.state, { needed: at === 'framing' && !play.handOnly }));

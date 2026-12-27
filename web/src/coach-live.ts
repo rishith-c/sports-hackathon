@@ -99,6 +99,8 @@ const WAYS = {
   clean: ['All on target', 'That one was clean', 'Keep that'],
   /** Every rule met, and still less far. */
   push: ['The form was good. Give it more', 'Good form. Now with more power'],
+  /** Astra has the pictures and gives the advice. */
+  looking: ["Got it. Walk back, I'm looking at it"],
   noNumber: ["I couldn't measure that one", 'No number for that one'],
   there: ['There', "That's it", 'Good'],
   slower: ['Slower', 'Slow down', 'Take your time'],
@@ -144,6 +146,11 @@ const broken = (rule: Rule, rep: RepMetrics) => {
 const guess = (text: string) => 220 + text.length * 58;
 
 export class LiveCoach {
+  /** Astra gives the advice: the coach says the number, and that he is looking. */
+  eyes = false;
+  /** Our own advice, kept in case Astra's does not come. */
+  private kept: { text: string; focus: Rule | null; why: string } | null = null;
+
   private lesson: Lesson = { exercise: 'highjump', rules: [] };
   private move: Move | null = null;
   private stage: Phase = 'framing';
@@ -272,13 +279,26 @@ export class LiveCoach {
     }
     // What was asked for last time got done: that is worth more than a comparison.
     const fixed = wasFocus && rep[wasFocus.metric] != null && !broken(wasFocus, rep) ? FIX[`${wasFocus.metric} ${wasFocus.is}`]?.better : null;
-    if (compare && (best || !fixed)) parts.push(compare);
+    if (compare && (best || (!fixed && !this.eyes))) parts.push(compare);
+    const own = parts.length;
     if (fixed) parts.push(fixed);
     if (wrong) parts.push(this.fix(wrong));
     else if (!fixed && cm !== null && this.lesson.rules.some((r) => rep[r.metric] != null)) parts.push(this.way(before !== null && before - cm > off ? 'push' : 'clean'));
-    this.focus = wrong;
     this.last = rep;
-    this.talk(parts.join('. '), `measured ${cm === null ? 'nothing' : `${cm} cm`}${error ? `, up to ${error} off` : ''}${wrong ? `, ${wrong.metric} ${rep[wrong.metric]} and the rule is ${wrong.is} ${wrong.value}` : ''}`, this.now, true);
+    const why = `measured ${cm === null ? 'nothing' : `${cm} cm`}${error ? `, up to ${error} off` : ''}${wrong ? `, ${wrong.metric} ${rep[wrong.metric]} and the rule is ${wrong.is} ${wrong.value}` : ''}`;
+    this.kept = this.eyes ? { text: parts.splice(own).join('. '), focus: wrong, why } : null;
+    this.focus = this.eyes ? null : wrong;
+    if (this.eyes) parts.push(this.way('looking'));
+    this.talk(parts.join('. '), why, this.now, true);
+  }
+
+  /** Astra's advice did not come: our own, about the same jump. Nothing when the player is jumping again. */
+  own() {
+    const { kept } = this;
+    this.kept = null;
+    if (!kept) return;
+    this.focus = kept.focus;
+    if (kept.text && this.free && this.body !== 'loading' && this.body !== 'push' && this.body !== 'air') this.talk(kept.text, kept.why, this.now);
   }
 
   /** A repetition the game counted. It is the truth: the coach's own count follows it. */
