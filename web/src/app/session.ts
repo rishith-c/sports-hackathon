@@ -1,7 +1,7 @@
 import { isHit, METRICS, type GameState, type HeadSample, type JumpClip, type Rep } from '../contract';
 import { currentLesson, finishLesson, finishOwnGoal, type Lesson, LESSONS, levelOf, newProgress, passOver, statusOf, streakOn, type Progress } from '../learn';
 import { HitCounter } from '../hits';
-import { findMove, frontOn, GET_DOWN, isPushup, MoveCounter, NO_PLAYER, onHands, PushupCounter, pushupMissing, type Move, type MoveId } from '../moves';
+import { findMove, frontOn, GET_DOWN, isPushup, MoveCounter, NO_PLAYER, onHands, PushupCounter, pushupMissing, Recogniser, type Move, type MoveId } from '../moves';
 import type { PoseFrame } from '../types';
 import { Game, type GameEngine } from './game';
 import { readPath, type LessonPath } from './path';
@@ -11,7 +11,7 @@ import type { Active, Home, Result, SessionOptions, SessionState } from './types
 
 /** At the bottom of a push-up in front of the laptop the head and shoulders can be under the picture. That long is one slow repetition, not a player who left. */
 const UNDER_MS = 2500;
-const READY_MS = 1000, LOST_MS = 600, AIR_MS = 1000, PLAN_MS = 15_000;
+const READY_MS = 1000, LOST_MS = 600, AIR_MS = 1000, OTHER_MS = 5000, PLAN_MS = 15_000;
 const SAVE_FAILED = 'Progress could not be saved. Your result is still here.';
 /** A punch or a shot needs no legs, and with an AirPod in the hand not even a camera. */
 const words = (lesson: Lesson, message: string, move?: Move | null) =>
@@ -33,6 +33,9 @@ export class Session {
   private current: SessionState;
   private engine: GameEngine | null = null;
   private counter: MoveCounter | PushupCounter | HitCounter | null = null;
+  /** Knows a squat from a jumping jack. The counter only follows one joint. */
+  private looks: Recogniser | null = null;
+  private otherAt = -Infinity;
   private readings = new HeadReadings();
   private readySince: number | null = null;
   private lastFrame = -Infinity;
@@ -180,6 +183,8 @@ export class Session {
   private resetTracking() {
     this.readySince = null;
     this.counter = null;
+    this.looks = null;
+    this.otherAt = -Infinity;
     this.readings = new HeadReadings();
   }
 
@@ -239,15 +244,26 @@ export class Session {
       }
       this.begin(s, frame.t);
       this.counter?.push(frame);
+      this.looks?.push(frame, null);
       return;
     }
     if (!this.counter) return;
     const rep = this.counter.push(frame), now = this.current;
     // A call can have changed what is on screen.
     if (now.phase === 'playing') s = now;
-    if (rep) {
+    const seen = this.looks?.push(frame, rep) ?? null;
+    if (seen && !seen.same) {
+      // Said once, and shown for a while. The same words are not said again with every wrong repetition.
+      const news = s.other?.say !== seen.say;
+      this.otherAt = frame.t;
+      this.publish({ ...s, other: { say: seen.say, cue: seen.cue }, heldMs: this.counter.held });
+      if (news) this.options.onOther?.(seen.say, seen.cue);
+    } else if (rep) {
+      if (s.other) s = { ...s, other: null };
       const ears = (s.lesson.spec.airpods ?? 'ears') === 'ears';
       this.accept(s, ears ? this.readings.addTo(rep) : rep, null);
+    } else if (s.other && frame.t - this.otherAt > OTHER_MS) {
+      this.publish({ ...s, other: null });
     } else if (s.heldMs !== this.counter.held) {
       this.publish({ ...s, heldMs: this.counter.held });
     }
@@ -277,8 +293,10 @@ export class Session {
         this.options.onCall?.(call);
       },
     }) : null;
+    // Push-ups have a counter of their own that knows the position, also when the hips are not in the picture.
+    this.looks = s.move && !s.madeUp && !isPushup(s.move) ? new Recogniser(s.move) : null;
     const game = this.engine!.tick(t);
-    this.publish({ ...s, phase: 'playing', game: { ...game }, message: null });
+    this.publish({ ...s, phase: 'playing', game: { ...game }, message: null, other: null });
   }
 
   /** Hits, and broad jumps with it on the foot, can be counted by the AirPod alone, with nobody in the picture. */

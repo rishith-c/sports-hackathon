@@ -215,6 +215,7 @@ const play: Play = new Play({
   save: (p) => (practice ? true : saveProgress(p)),
   onRep: (rep) => coach.rep(rep),
   onCall: (c) => { said.push(c.words); speak(c.words, { urgent: true }); },
+  onOther: (say, cue) => { const words = say === cue ? `${cue}.` : `${say}. ${cue}.`; said.push(words); speak(words, { urgent: true }); },
   onJump(clip) {
     coach.jump(clip);
     const now = play.session.state;
@@ -426,7 +427,7 @@ const game: Shown = {
     const { spec } = s.lesson, dark = !madeUp() && !play.handOnly && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && !play.handOnly && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
     // The help card says it all by itself.
     gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck && { ...play.stuck, trouble: camera.state.why }, onSample: () => play.sample(), onSkip: () => play.skip(),
-      astra: astraNow(spec), back: play.back, stepped: play.lastClip()?.stepped, says: over3d, drill: play.loop?.step === 'drill' ? play.loop.tries.at(-1) ?? null : null });
+      other: s.phase === 'playing' ? s.other : null, astra: astraNow(spec), back: play.back, stepped: play.lastClip()?.stepped, says: over3d, drill: play.loop?.step === 'drill' ? play.loop.tries.at(-1) ?? null : null });
   },
 };
 /** The feet stand above the words of this page, however many they are. */

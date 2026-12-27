@@ -70,6 +70,8 @@ interface Parts {
   onHit?: HitOptions['onHit'];
   /** A combination to say out loud, such as "jab, cross". The session's message shows it at the same moment, and the time runs from here. */
   onCall?: HitOptions['onCall'];
+  /** The player does another movement than the one of the lesson. It is not counted. */
+  onOther?(say: string, cue: string): void;
   /** A try in a drill, against the one before: for one short word and the number, out loud. */
   onTry?(t: Try, loop: LoopState): void;
 }
@@ -118,7 +120,7 @@ export class Play {
     this.was = null;
     this.session = new Session({ progress, lessons, save: this.o.save, planGame: async () => this.wanted,
       // A hit is answered the moment it lands. Whether it was a good one follows with the count.
-      onHit: (h) => { this.o.sound.tap(); this.o.onHit?.(h); }, onCall: (c) => this.o.onCall?.(c), unseen: () => this.unseen, foot: () => this.wearing === 'foot' });
+      onHit: (h) => { this.o.sound.tap(); this.o.onHit?.(h); }, onCall: (c) => this.o.onCall?.(c), onOther: (say, cue) => this.o.onOther?.(say, cue), unseen: () => this.unseen, foot: () => this.wearing === 'foot' });
     this.off = this.session.subscribe((s) => this.changed(s));
   }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Pace } from '../src/pace';
-import { Chooser } from '../src/tracker-look';
+import { Chooser } from '../src/chooser';
 
 /** Seconds of drawing at a steady rate. Gives how often the picture was changed. */
 function draw(pace: Pace, seconds: number, fps: number, from = 1000) {

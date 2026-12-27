@@ -16,6 +16,8 @@ export interface SessionOptions {
   /** Hits of the hand: the moment one lands, before it is counted, and a combination to say out loud. */
   onHit?: HitOptions['onHit'];
   onCall?: HitOptions['onCall'];
+  /** Another movement than the one of the lesson was seen. It is not counted, and this says which. */
+  onOther?(say: string, cue: string): void;
   /** An AirPod on the foot finds broad jumps alone, with nobody in the picture. */
   foot?(): boolean;
   /** Why the camera has nothing to measure, asked when a game ends without one measured value. */
@@ -40,6 +42,8 @@ interface Attempt extends Common, Plan {
   heldMs: number;
   paused: boolean;
   lastJump: JumpClip | null;
+  /** The player is doing another movement than the one of the lesson. Shown until the right one is seen, or for a few seconds. */
+  other?: { say: string; cue: string } | null;
   /** A sample by the made-up player. It earns nothing, and the screen must say so. */
   madeUp?: true;
 }

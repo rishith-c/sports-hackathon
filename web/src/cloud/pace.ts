@@ -10,8 +10,12 @@ export const LOOKS: Look[] = [
   { ratio: 1, mirror: true, glow: true, glass: true },
   { ratio: 1, mirror: false, glow: true, glass: false },
   { ratio: 0.85, mirror: false, glow: false, glass: false },
+  { ratio: 0.7, mirror: false, glow: false, glass: false },
+  { ratio: 0.5, mirror: false, glow: false, glass: false },
 ];
 const SLOW = 50, STUCK = 34, SMOOTH = 56;
+/** A Mac that saves its battery draws exactly 30 times a second, whatever the picture looks like. */
+const SAVER = 28;
 
 export class Pace {
   private slow = 0; private good = 0; private falls = 0; private wait = 0;
@@ -29,7 +33,8 @@ export class Pace {
       this.slow = 0; this.began ??= { level: this.level, fps };
       if (this.level < LOOKS.length - 1) { this.falls++; this.level += fps < STUCK && this.level < LOOKS.length - 2 ? 2 : 1; this.wait = 1; return true; }
       // The lightest look is no faster, so something else holds it back, like a Mac that saves its battery. Then it may as well look good.
-      if (fps < this.began.fps * 1.12) { this.level = this.began.level; this.began = null; this.wait = 60; return true; }
+      // Below that it really is too slow, and a rich picture would take even more away from the body tracker.
+      if (fps >= SAVER && fps < this.began.fps * 1.12) { this.level = this.began.level; this.began = null; this.wait = 60; return true; }
       return false;
     }
     this.slow = 0; this.good = fps > SMOOTH ? this.good + 1 : 0;

@@ -113,9 +113,9 @@ let opened = 0;
 export async function createReader(model: 'full' | 'lite', setup: ReaderSetup = {}): Promise<Reader> {
   const { base = '.', thread = false, floor = new FloorTracker(), alignToImage = true } = setup;
   const files = await FilesetResolver.forVisionTasks(`${base}/wasm`, thread);
-  // A module runs only once per address, and the tracker uses up what it leaves behind. So every reader in a thread needs an address of its own.
-  if (thread) files.wasmLoaderPath += `?reader=${++opened}`;
-  const create = (delegate: 'CPU' | 'GPU') => PoseLandmarker.createFromOptions(files, {
+  // Module setup is consumed on use. Give even a GPU-to-CPU retry a fresh loader URL.
+  const create = (delegate: 'CPU' | 'GPU') => PoseLandmarker.createFromOptions(
+    thread ? { ...files, wasmLoaderPath: `${files.wasmLoaderPath}?reader=${++opened}` } : files, {
     baseOptions: { modelAssetPath: `${base}/models/pose_landmarker_${model}.task`, delegate },
     runningMode: 'VIDEO',
     numPoses: 1,
@@ -154,8 +154,12 @@ export async function createPoseReader(model: 'full' | 'lite') {
   return Object.assign((video: HTMLVideoElement, t: number): PoseFrame | null => reader.read(video, t)?.frame ?? null, { close: reader.close });
 }
 
-/** How long the model may take to load, and for its first picture. After that, one second without an answer looks broken. */
-const LOAD_MS = 12_000, FIRST_MS = 5000, SILENT_MS = 1000;
+/**
+ * How long the model may take to load, for its first picture, and for any other. A slow laptop was seen to need more than a second when a
+ * lesson starts, and the thread needs some time to change to a faster way. Giving up too early is worse than waiting: a page that reads the
+ * pictures itself drew 9 times a second, for good.
+ */
+const LOAD_MS = 12_000, FIRST_MS = 8000, SILENT_MS = 5000;
 
 /**
  * Like createPoseReader, but the model runs in a thread of its own, so the page keeps drawing while it works. The answer comes later, through `on`.

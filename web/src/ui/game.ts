@@ -93,6 +93,8 @@ export interface GameOptions {
   /** What stands on the court just now, over the number: "Your film", "Your athlete". While it is there the words are white, on the dark film. */
   says?: string | null;
   stuck?: Stuck | null; onSample?(): void; onSkip?(): void;
+  /** The player does another movement. It is not counted, and this takes the place of the cue. */
+  other?: { say: string; cue: string } | null;
   /** In a drill of the learning loop, the answer to the last try stands in the place of the number. */
   drill?: { verdict: Verdict | null; value: number | null } | null;
   /** Astra looks at pictures of each try. While it does (`waits`) and when it has answered (`fix`), its words stand in the place of ours. */
@@ -222,7 +224,7 @@ function createGame() {
     help = null;
   }
   function draw() {
-    const v = gameView(spec, state, reps, landed, showing), { stuck } = opts, last = state.phase === 'done';
+    const v = gameView(spec, state, reps, landed, showing), { stuck, other } = opts, last = state.phase === 'done';
     // First the help comes or goes. Until its line is gone nothing else takes its place, so no line and no button stands here twice.
     if (stuck && !help && !melting) {
       help = helpLine((way) => { melt(false); opts[way]?.(); }, opts);
@@ -239,9 +241,9 @@ function createGame() {
     over([opts.says ?? (opts.stepped && v.number && !gone ? 'Counted, with a step after the landing' : '')], !begun);
     counted(gone ? ['', ''] : opts.drill && v.number ? drillWords(opts.drill) : [v.number, v.unit], !begun);
     // How to stand goes at once when the game begins: from then on the page says it, and it must not be there twice.
-    told(opts.back ? [doNow({ why: 'feet' })] : gone ? ['Let’s go!'] : cueWords(v, opts.astra, last, left), !begun || (phase === 'ready' && state.phase !== 'ready'));
+    told(opts.back ? [doNow({ why: 'feet' })] : other ? [other.say, other.cue === other.say ? '' : other.cue] : gone ? ['Let’s go!'] : cueWords(v, opts.astra, last, left), !begun || (phase === 'ready' && state.phase !== 'ready'));
     begun = true; phase = state.phase;
-    view.dataset.tone = v.tone;
+    view.dataset.tone = other ? 'retry' : v.tone;
     // Only the film itself is dark. The room round the athlete is white.
     view.toggleAttribute('data-film', /film|points/.test(opts.says ?? ''));
     view.toggleAttribute('data-missing', v.missing);
