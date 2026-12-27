@@ -88,25 +88,17 @@ export function recordPanel(root: HTMLElement, panel: HTMLElement, s: Phase<'rec
   label.append(count,unit);
   live.append(cue);
   root.append(bigCount,live);
-  // Use the existing offline System voice on a slow connection. Only load
-  // the recorded sound pack if the browser has no local English voice.
-  const enableVoice = () => {
-    if (!feel.on) return;
-    try {
-      if (!window.speechSynthesis?.getVoices().some(v => v.localService && v.lang.startsWith('en'))) feel.prepare();
-    } catch { /* A camera session can still run with captions only. */ }
-  };
+  const enableVoice = () => { if (feel.on) feel.prepare(); };
   const voice = button('', () => {
     feel.setOn(!feel.on);
     updateVoice();
-    if (feel.on) { enableVoice(); speak('Voice on'); }
+    if (feel.on) { enableVoice(); speak('Ready'); }
   }, 'voice');
   const updateVoice = () => {
     voice.textContent = feel.on ? 'Voice on' : 'Voice off';
     voice.setAttribute('aria-pressed', String(feel.on));
   };
   updateVoice();
-  enableVoice();
   const control = button('Record', () => {
     enableVoice();
     // The first utterance is part of the click so browsers can unlock sound.
@@ -162,7 +154,8 @@ export function recordPanel(root: HTMLElement, panel: HTMLElement, s: Phase<'rec
     counter.textContent = timeLabel(seconds ?? 0);
     guide.hidden = (blocked && !!next.message) || (recording && !next.hint);
     guide.textContent = blocked ? 'Allow camera access in the browser or upload a video.'
-      : next.hint || (!inView ? s.skill.setup : 'Record ' + quantity(s.lesson.attempts,s.skill) + ' with your whole body in view.');
+      : next.hint || (s.lesson.skill === 'pushup' ? 'Keep your shoulders and arms in view.'
+        : !inView ? s.skill.setup : 'Record ' + quantity(s.lesson.attempts,s.skill) + ' with your whole body in view.');
     live.hidden = !recording;
     count.textContent = String(found);
     unit.textContent = next.clean !== undefined && found

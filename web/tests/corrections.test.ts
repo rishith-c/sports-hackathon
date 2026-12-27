@@ -137,3 +137,23 @@ describe('live push-up corrections', () => {
     expect(result.attempts[edge === 'first' ? 0 : 3].cue).toBeTruthy();
   });
 });
+
+describe('front view in the form studio', () => {
+  it('counts a mixed set from the laptop without claiming to see the hips', async () => {
+    const { filmed, set } = await import('./front-body');
+    const { at, ms } = set([{}, {depth: .45}, {}, {depth: .55}, {}, {}, {depth: .45}, {}]);
+    const { session, feed } = await recording();
+    feed(filmed(at, ms, { fps: 25 }).flatMap(({f}) => f ? [f] : []));
+    expect(session.state).toMatchObject({ phase: 'record', found: 8, clean: 5 });
+    await session.stop();
+    const s = session.state;
+    if (s.phase !== 'result') throw new Error(s.phase);
+    expect(s.attempts).toHaveLength(8);
+    expect(s.clean).toBe(5);
+    expect(s.corrections?.filter(Boolean)).toEqual(['Go lower', 'Go lower', 'Go lower']);
+    for (const rep of s.attempts) {
+      expect(rep.attempt.values.line).toBeNull();
+      expect(rep.attempt.values.range).toBeNull();
+    }
+  });
+});

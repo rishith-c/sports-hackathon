@@ -34,8 +34,8 @@ export interface Camera {
 export interface FilmTools {
   /** Loads the body tracker ahead of time. */
   warm?(): void;
-  open(): Promise<Camera>;
-  read(file: File, tell: (done: number, soFar: PoseFrame[]) => void, stopped: () => boolean): Promise<{ frames: PoseFrame[]; film: string | null }>;
+  open(skill?: string): Promise<Camera>;
+  read(file: File, tell: (done: number, soFar: PoseFrame[]) => void, stopped: () => boolean, skill?: string): Promise<{ frames: PoseFrame[]; film: string | null }>;
 }
 /** AirPods motion from the Mac bridge. Made by airpods.ts. Times are on performance.now(). */
 export interface AirTools {
@@ -143,7 +143,7 @@ export class FormSession implements FormActions {
     const { progress, skill, lesson } = this.now, step = this.step;
     this.set({ phase: 'record', progress, skill, lesson, message: null, video: null, camera: 'starting', countdown: null, seconds: null, inView: false, found: 0 });
     try {
-      const camera = await this.o.tools.open();
+      const camera = await this.o.tools.open(lesson.skill);
       if (step !== this.step) return camera.close();
       this.camera = camera;
       const stats = skillOf(skill.id)!.stats;
@@ -227,7 +227,7 @@ export class FormSession implements FormActions {
         const found = done - looked > 0.08 ? find(soFar).length : null;
         if (found !== null) looked = done;
         this.patch('reading', found === null ? { done } : { done, found });
-      }, () => step !== this.step);
+      }, () => step !== this.step, lesson.skill);
       if (step === this.step) this.grade(got.frames, got.film); else if (got.film) URL.revokeObjectURL(got.film);
     } catch { if (step === this.step) this.open(lesson, 'This film could not be read. Try an MP4 or MOV from your phone.'); }
   }

@@ -46,6 +46,9 @@ export interface Attempt {
   frames: PoseFrame[];
   /** Named moments in order, on the clock of the frames in milliseconds. They are the marks on the time bar. */
   moments: { label: string; t: number }[];
+  /** A push-up seen from the front can show depth without showing an elbow angle. */
+  frontDepth?: number | null;
+  flaw?: string | null;
   /** By stat id, in the unit of the stat. */
   values: Record<string, number | null>;
 }

@@ -30,7 +30,26 @@ export class BodyVisibility {
       const v = world[i]?.visibility;
       if (Number.isFinite(v)) total += Math.min(1, Math.max(0, v));
     }
-    const value = inside.length < 4 ? 0 : total / inside.length;
+    return this.smooth(t, inside.length < 4 ? 0 : total / inside.length);
+  }
+
+  /** A front push-up often hides the legs and hands. Require both shoulders
+   * and a visible elbow, or one complete arm for the side view. */
+  pushup(t: number, world: Landmark[], image: NormalizedLandmark[]) {
+    const score = (i: number) => {
+      const p = image[i], confidence = Math.min(world[i].visibility, p.visibility ?? 1);
+      return p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1 && Number.isFinite(confidence)
+        ? Math.max(0, Math.min(1, confidence)) : 0;
+    };
+    const left = score(J.leftShoulder), right = score(J.rightShoulder);
+    const l = score(J.leftElbow), r = score(J.rightElbow);
+    return this.smooth(t, Math.max(
+      Math.min(left, right, Math.max(l, r)),
+      Math.min(left, l, score(J.leftWrist)), Math.min(right, r, score(J.rightWrist)),
+    ));
+  }
+
+  private smooth(t: number, value: number) {
     while (this.recent.length && this.recent[0].t < t - 500) this.recent.shift();
     this.recent.push({ t, value });
     const confidence = this.recent.reduce((sum, s) => sum + s.value, 0) / this.recent.length;
@@ -68,7 +87,7 @@ export interface Seen {
 /** Turns pictures into bodies: the tracker, the floor, and the check that somebody is really there. */
 export interface Body {
   /** `t` has to grow with every picture. With `whole` false a picture that cuts off the legs still counts. */
-  read(picture: HTMLVideoElement, t: number, whole?: boolean): Seen;
+  read(picture: HTMLVideoElement, t: number, whole?: boolean | 'pushup'): Seen;
   /** Another camera or film: forget where the floor was. */
   reset(): void;
   close(): void;
@@ -80,15 +99,15 @@ export async function bodyFrames() {
   const visibility = new BodyVisibility();
   let floor = new FloorTracker();
   return {
-    read(t: number, aspect: number, world?: Landmark[], image?: NormalizedLandmark[], whole = true): Seen {
+    read(t: number, aspect: number, world?: Landmark[], image?: NormalizedLandmark[], whole: boolean | 'pushup' = true): Seen {
       if (world?.length !== 33 || image?.length !== 33) {
         visibility.reset();
         return { frame: null, framing: { confidence: 0 }, hidden: [] };
       }
-      const hidden = whole ? [] : image.flatMap((p, i) => p.x < -.02 || p.x > 1.02 || p.y < -.02 || p.y > 1.02 ? [i] : []);
-      const { confidence, skip } = visibility.read(t, world, hidden);
+      const hidden = whole === true ? [] : image.flatMap((p, i) => p.x < -.02 || p.x > 1.02 || p.y < -.02 || p.y > 1.02 ? [i] : []);
+      const { confidence, skip } = whole === 'pushup' ? visibility.pushup(t, world, image) : visibility.read(t, world, hidden);
       if (skip) return { framing: { confidence }, hidden };
-      const framing = { confidence, tooClose: tooClose(image) };
+      const framing = { confidence, tooClose: whole === 'pushup' ? false : tooClose(image) };
       if ((whole && framing.tooClose) || confidence < MIN_CONFIDENCE
           || world.some(p => !Number.isFinite(p.x + p.y + p.z))
           || image.some(p => !Number.isFinite(p.x + p.y))) return { frame: null, framing, hidden };

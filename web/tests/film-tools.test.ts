@@ -59,12 +59,27 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('the camera', () => {
-  async function start() {
-    const opening = tools.open(); await settle(); const device = dev.all[0];
+  async function start(skill?: string) {
+    const opening = tools.open(skill); await settle(); const device = dev.all[0];
     device.change(state({ phase: 'starting', current: null })); device.change(state({}));
     const camera = await opening; await settle();
     return { camera, device };
   }
+  it('keeps cropped joints on a prewarmed push-up take and asks for arms instead of feet', async () => {
+    tools.warm?.();
+    const { camera, device } = await start('pushup'), hints: (string | null)[] = [];
+    camera.onChange!(s => hints.push(s.hint));
+    track.next = t => seen({ frame: body(t), hidden: [27, 28] });
+    camera.record();
+    const t = performance.now() + 40;
+    device.frame(t);
+    expect(track.reads.at(-1)).toEqual([t, 'pushup']);
+    track.next = () => seen({ frame: null, framing: { tooClose: true } });
+    device.frame(t + 40);
+    expect(hints.at(-1)).toContain('shoulders');
+    expect((await camera.stop()).frames[0]).toMatchObject({ hidden: [27, 28] });
+    camera.close();
+  });
   it('opens only once and hands the permission stream to the camera while it is live', async () => {
     const stop = vi.fn(), stream = { getTracks: () => [{ stop }] };
     const ask = vi.fn(async () => stream);
@@ -222,6 +237,10 @@ describe('the camera', () => {
 
 describe('a film from a file', () => {
   const file = new File(['x'], 'a.mov');
+  it('uses the same upper-body checks on a push-up clip', async () => {
+    await tools.read(file, () => {}, () => false, 'pushup');
+    expect(track.reads[0][1]).toBe('pushup');
+  });
   it('reads every step of the film in order, and hands over the link to it', async () => {
     const done: number[] = [], got = await tools.read(file, (d) => done.push(d), () => false);
     expect(got.frames).toHaveLength(30); expect(got.film).toBe('blob:0'); expect(revoked).toEqual([]);

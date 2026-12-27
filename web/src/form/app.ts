@@ -1,6 +1,7 @@
 import { Court } from '../arena/court';
 import { newProgress } from '../learn';
 import { loadProgress, saveProgress } from '../learn/storage';
+import { feel } from '../feel';
 import { hush, speak } from '../feel/speak';
 import { coachUpdates } from './corrections';
 import { drawForm } from '../screens/form';
@@ -44,6 +45,8 @@ function scene(s: FormState) {
   court.show(teacher(s, s.skill.id === 'shot' ? 'klay' : null));
 }
 
+// Prepare the recorded voice before the first click, including clip uploads.
+feel.prepare();
 const coach = coachUpdates(cue => { if (!document.hidden) speak(cue); }, hush);
 let shown = '';
 session.subscribe((s) => {

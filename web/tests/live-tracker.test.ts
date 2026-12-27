@@ -167,3 +167,31 @@ it('closes an untransferable frame and releases a late fallback after closing', 
   await Promise.resolve();
   expect(local.close).toHaveBeenCalledOnce();
 });
+
+it('allows cropped legs only for push-ups and still rejects a head without visible arms', async () => {
+  const t = await liveTracker(), tell = vi.fn();
+  const cropped = { world: points(.1), image: points(.1) };
+  for (const i of [11, 12, 13, 14, 15, 16]) cropped.world[i].visibility = cropped.image[i].visibility = .95;
+  for (const i of [27, 28]) cropped.image[i].y = 1.35;
+  t.read(video, 100, tell, true);
+  worker.reply(cropped);
+  expect(tell.mock.lastCall![0]).toMatchObject({
+    frame: { t: 100, picture: expect.any(Array) }, hidden: [27, 28], framing: { tooClose: false },
+  });
+  t.read(video, 800, tell);
+  worker.reply(cropped);
+  expect(tell.mock.lastCall![0]).toMatchObject({ frame: null, framing: { tooClose: true } });
+  for (let i = 0; i < 17; i++) cropped.world[i].visibility = cropped.image[i].visibility = i <= 12 ? .95 : .1;
+  t.read(video, 1500, tell, true);
+  worker.reply(cropped);
+  expect(tell.mock.lastCall![0].frame).toBeNull();
+  t.close();
+});
+
+it('passes the selected push-up mode to the local detector', async () => {
+  vi.stubGlobal('VideoFrame', undefined);
+  const t = await liveTracker();
+  t.read(video, 42, vi.fn(), true);
+  expect(local.read).toHaveBeenCalledWith(video, 42, 'pushup');
+  t.close();
+});

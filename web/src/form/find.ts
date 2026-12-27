@@ -1,5 +1,5 @@
 import { JumpWatcher, viewOf } from '../jump';
-import { MoveCounter, type Move } from '../moves';
+import { MoveCounter, PushupCounter, type Move } from '../moves';
 import { jointAngle, lineOff, nearness } from '../moves/body';
 import { J, sideJoints, type PoseFrame, type Side } from '../types';
 import { feetSeen, Film, half, hips, lean, middle, minus, place, raised, seenAngle, SIDES, stature, type Path } from './path';
@@ -241,10 +241,15 @@ function still(frames: PoseFrame[], ms: number): PoseFrame[] {
 /** A hold shorter than this is getting into place. */
 const SHORTEST_HOLD = 3000;
 
+// These drills have a distinct excursion and return. Keep their short
+// attempts for coaching. The limits in the lesson still decide the grade.
+const countAttempts = new Set(['pushup', 'squat', 'pullup', 'situp', 'dip', 'curlup', 'glutebridge']);
+
 /** Feed the same movement counter for both live coaching and film review.
  * Only flush at the real end of a film: a pause mid-rep is not a return. */
 export function repReader(move: Move, skill: string) {
-  const counter = new MoveCounter(move), frames: PoseFrame[] = [];
+  const counter = skill === 'pushup' ? new PushupCounter(move) : new MoveCounter(move, countAttempts.has(skill));
+  const frames: PoseFrame[] = [];
   const read = (f: Picture): Attempt | null => {
     // Do not count the tracker's extrapolation of an arm outside the picture.
     if (f.hidden?.length && move.joint === 'elbow') {
@@ -264,7 +269,9 @@ export function repReader(move: Move, skill: string) {
     const unseen = move.view === 'side' && fromFront(part);
     const far = move.kind === 'cycle' ? 'Knee up' : move.first === 'down' ? 'Lowest' : 'Top';
     return {
-      skill, side: counter.side ?? (near >= 0 ? 'left' : 'right'), frames: part,
+      skill, side: (counter instanceof MoveCounter && counter.side) || (near >= 0 ? 'left' : 'right'), frames: part,
+      ...(skill === 'pushup' ? { flaw: r.flaw } : {}),
+      ...('front' in r ? { frontDepth: (r as import('../moves/front-pushup').FrontRep).front.depth } : {}),
       moments: [{ label: 'Start', t: Math.max(r.start, frames[0].t) }, { label: far, t: r.bottom }, { label: 'End', t: Math.min(r.end, end) }],
       values: { range: unseen && move.joint !== 'elbow' ? null : r.lowAngle, line: unseen ? null : r.lineOff, tempo: r.downMs === null ? null : r.downMs / 1000 },
     };
@@ -292,9 +299,8 @@ export function findReps(frames: PoseFrame[], move: Move, skill: string): Attemp
     if (rep) reps.push(rep);
   }
   reps.push(...reader.finish());
-  // A fast, shallow first or last push-up is a coaching opportunity. Its
-  // different duration and depth alone do not make it a setup movement.
-  return skill === 'pushup' ? reps : withoutSetup(reps);
+  // An unusually fast, shallow first or last rep still needs its cue.
+  return countAttempts.has(skill) ? reps : withoutSetup(reps);
 }
 
 /** Getting into place can look like a repetition: picking up a weight, lying down. It is the first or last one and unlike all others. */

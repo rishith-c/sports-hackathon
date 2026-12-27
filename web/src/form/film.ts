@@ -113,7 +113,8 @@ class Take {
   }
 }
 
-async function open(): Promise<Camera> {
+async function open(skill?: string): Promise<Camera> {
+  const pushup = skill === 'pushup';
   const initial = await ask();
   const video = document.createElement('video');
   video.muted = true; video.playsInline = true; video.autoplay = true;
@@ -128,7 +129,9 @@ async function open(): Promise<Camera> {
 
   const say = () => {
     if (!state || !changed || closed) return;
-    const hint = take && take.stream !== device.stream ? CHANGED : state.phase === 'lost' ? LOST : state.phase !== 'live' ? null : near ? STEP_BACK : tracker && performance.now() - seenAt > ALONE_MS ? COME_CLOSER : null;
+    const hint = take && take.stream !== device.stream ? CHANGED : state.phase === 'lost' ? LOST : state.phase !== 'live' ? null : near || (tracker && performance.now() - seenAt > ALONE_MS)
+      ? pushup ? 'Move so the camera can see your shoulders and arms.' : near ? STEP_BACK : COME_CLOSER
+      : null;
     const next = { cameras: state.cameras, cameraId: state.current?.id ?? null, hint }, key = JSON.stringify(next);
     if (key !== said) { said = key; changed(next); }
   };
@@ -142,13 +145,14 @@ async function open(): Promise<Camera> {
     if (now !== picture) { picture = now; tracker.reset(); }
     last = t;
     const source = device.stream, recording = take;
-    tracker.read(video, t, ({ frame, framing }) => {
+    tracker.read(video, t, ({ frame: tracked, framing, hidden }) => {
+      const frame = tracked && hidden.length ? { ...tracked, hidden } : tracked;
       if (closed || source !== device.stream || picture !== now || recording !== take
           || frame === undefined || state?.phase !== 'live' || document.hidden) return;
       if (frame) { seenAt = performance.now(); recording?.add(frame); }
       near = !!framing.tooClose;
       tell(frame); say();
-    });
+    }, pushup);
   }, (s) => {
     state = s;
     if (s.phase === 'live') checkReady();
@@ -197,7 +201,7 @@ const once = (video: HTMLVideoElement, name: 'loadeddata' | 'seeked' | 'duration
 async function seek(video: HTMLVideoElement, t: number) { const there = once(video, 'seeked', 5000); video.currentTime = t; return there; }
 
 /** Reads a film picture by picture. It seeks and does not play, so a busy laptop is only slower and loses nothing. */
-async function read(file: File, tell: (done: number, soFar: PoseFrame[]) => void, stopped: () => boolean): Promise<{ frames: PoseFrame[]; film: string | null }> {
+async function read(file: File, tell: (done: number, soFar: PoseFrame[]) => void, stopped: () => boolean, skill?: string): Promise<{ frames: PoseFrame[]; film: string | null }> {
   const url = URL.createObjectURL(file), video = document.createElement('video'), frames: Picture[] = [];
   video.muted = true; video.playsInline = true; video.preload = 'auto';
   // A browser may skip the pictures of a film that is not on the page.
@@ -220,7 +224,7 @@ async function read(file: File, tell: (done: number, soFar: PoseFrame[]) => void
       if (stopped()) return { frames, film: null };
       const t = ((i + 0.5) / rate);
       if (!(await seek(video, t))) { if (++missed > 3) throw new Error('The film stopped.'); continue; }
-      const { frame, hidden } = tracker.read(video, t * 1000 + 1, false);
+      const { frame, hidden } = tracker.read(video, t * 1000 + 1, skill === 'pushup' ? 'pushup' : false);
       if (frame) frames.push(hidden.length ? { ...frame, t: t * 1000, hidden } : { ...frame, t: t * 1000 });
       tell((i + 1) / count, frames);
     }

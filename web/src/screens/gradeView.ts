@@ -110,7 +110,8 @@ function consistency(rows: StatRow[]) {
 function feedback(panel: HTMLElement, s: Result) {
   const { score, earned, fix, good } = s;
   const badge = el('div','grade');
-  const number = el('h1','',score === null ? 'Not seen' : String(score));
+  const frontOnly = score === null && s.attempts.some(g => g.attempt.frontDepth != null);
+  const number = el('h1','',frontOnly ? (s.clean ?? 0) + ' clean' : score === null ? 'Not seen' : String(score));
   if (score !== null) number.append(el('span','out-of',' / 100'));
   badge.append(number);
   if (earned.measured) {
@@ -123,6 +124,12 @@ function feedback(panel: HTMLElement, s: Result) {
   panel.append(el('p','kicker', 'Form grade · ' + recap),badge);
   if (s.clean !== undefined && s.unverified) {
     panel.append(el('p','muted', 'The camera only saw part of your form on ' + quantity(s.unverified, s.skill) + '.'));
+  }
+  if (frontOnly) {
+    const cue = s.corrections?.find(Boolean);
+    if (cue) panel.append(el('p','fix-cue',cue));
+    panel.append(el('p','guide','From the front we can check depth. Record side-on to measure your elbow angle and body line.'));
+    return;
   }
   if (!earned.measured || score === null) {
     panel.append(el('p','guide','The video didn’t show enough to grade your form. ' + s.skill.setup));
@@ -200,7 +207,8 @@ export function resultPanel(root: HTMLElement, panel: HTMLElement, s: Result, a:
   const name = noun[0].toUpperCase() + noun.slice(1);
   const best = bestAttempt(s.attempts);
   for (const [i,g] of s.attempts.entries()) {
-    const mark = g.score === null ? 'Not seen' : g.score + '/100';
+    const mark = g.score !== null ? g.score + '/100' : g.attempt.frontDepth == null ? 'Not seen'
+      : s.corrections?.[i] ? 'Try again' : 'Clean';
     attempts.add(new Option(name + ' ' + (i+1) + ' · ' + mark,String(i)));
   }
   attempts.selectedIndex = best;

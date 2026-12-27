@@ -6,19 +6,28 @@ import type { Attempt, FormState, Stat } from './types';
 export function feedback(attempt: Attempt, stats: Stat[]) {
   const measured = stats.filter(s => s.points > 0);
   const { checks, cue } = gradeOne(attempt, measured);
-  return { clean: checks.length > 0 && checks.every(c => c.ok === true), correction: cue };
+  const flaw = attempt.flaw;
+  const correction = !flaw ? cue : flaw.startsWith('Arms') ? 'Straighten your arms'
+    : flaw.includes('arm did') ? 'Push evenly with both arms' : 'Go lower';
+  // The front reader measures shoulder travel, never the hidden hip line.
+  const complete = attempt.frontDepth !== undefined
+    ? attempt.frontDepth !== null && Number.isFinite(attempt.frontDepth)
+    : checks.length > 0 && checks.every(c => c.ok === true);
+  return { clean: complete && !correction, correction };
 }
 
 /** One line for the newest completed attempt. Redraws, countdown ticks and
  * camera updates must not repeat it. Playback uses the app's shared voice. */
 export function coachUpdates(say: (cue: string) => void, silence: () => void) {
-  let count = 0, resultShown = false, recording = false;
+  let count = 0, clean = 0, resultShown = false, recording = false;
   return (state: FormState) => {
     if (state.phase === 'record' && state.seconds !== null) {
       recording = true;
       if (state.found <= count) return;
       count = state.found;
       if (state.correction && state.inView) say(state.correction);
+      else if (state.inView && (state.clean ?? 0) > clean) say(String(count));
+      clean = state.clean ?? 0;
     } else if (state.phase === 'record' && state.countdown !== null) {
       recording = true;
     } else if (state.phase === 'result') {
@@ -32,7 +41,7 @@ export function coachUpdates(say: (cue: string) => void, silence: () => void) {
       }
     } else if (state.phase !== 'reading') {
       if (recording || resultShown) silence();
-      count = 0; resultShown = recording = false;
+      count = clean = 0; resultShown = recording = false;
     }
   };
 }
