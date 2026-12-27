@@ -10,16 +10,17 @@ const row = (p: Progress, id: string, all = lessons) => sportsView({ progress: p
 
 describe('the list of sports', () => {
   it('has the seven sports in order, each with what it trains, and the three with a ball only when they can be opened', () => {
-    const all = sportsView({ progress: newProgress(), lessons }), more = sportsView({ progress: newProgress(), lessons }, true);
+    const all = sportsView({ progress: newProgress(), lessons }), more = sportsView({ progress: newProgress(), lessons }, { ball: true, study: true, any: true });
     expect(all.map((r) => r.name)).toEqual(['Jump', 'Push-ups', 'Squats', 'Pickleball', 'Boxing', 'Follow the coach', 'Form studio']);
-    expect(more.map((r) => r.name).slice(5, 8)).toEqual(['Shooting', 'Dribbling', 'Throwing']);
+    expect(more.map((r) => r.name).slice(7, 10)).toEqual(['Shooting', 'Dribbling', 'Throwing']);
     for (const r of more) { expect(r.trains).toMatch(/^[A-Z].+[a-zA-Z]$/); expect(r.trains.length).toBeLessThan(52); }
   });
 
-  it('puts the film study first, without a count, and only when it can be opened', () => {
-    const names = (study: boolean) => sportsView({ progress: newProgress(), lessons }, true, study).map((r) => r.name);
-    expect(names(true)).toEqual(['Film study', ...names(false)]); expect(names(false)).not.toContain('Film study');
-    expect(sportsView({ progress: newProgress(), lessons }, false, true)[0]).toMatchObject({ id: 'study', trains: 'Drop in a film and see which jump was your best', count: '' });
+  it('puts the film study and any movement first, without a count, and each only when it can be opened', () => {
+    const names = (has: Parameters<typeof sportsView>[1]) => sportsView({ progress: newProgress(), lessons }, has).map((r) => r.name), plain = names({});
+    expect(names({ study: true })).toEqual(['Film study', ...plain]); expect(names({ any: true })).toEqual(['Do anything', ...plain]);
+    expect(names({ study: true, any: true })).toEqual(['Film study', 'Do anything', ...plain]);
+    expect(sportsView({ progress: newProgress(), lessons }, { study: true, any: true }).slice(0, 2)).toMatchObject([{ id: 'study', count: '' }, { id: 'any', trains: 'Any move you like: it gets a name and its numbers', count: '' }]);
   });
 
   it('counts only the lessons of that sport, once each and without the optional one', () => {
