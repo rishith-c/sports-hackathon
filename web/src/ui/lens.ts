@@ -242,7 +242,12 @@ export class Lens {
     fit();
     const next = () => video.requestVideoFrameCallback((now, meta) => { next(); this.take(now, meta); });
     next();
-    const loop = (now: number) => { requestAnimationFrame(loop); if (this.s !== 'off' || this.alpha.x > 0.01) this.paint(now); };
+    // A camera gives about 30 pictures a second, so more would only take time from the 3D. While the view itself moves or grows, every one counts.
+    const loop = (now: number) => {
+      requestAnimationFrame(loop);
+      const { box } = this, moves = !this.placed || Math.abs(box.x.v) + Math.abs(box.y.v) + Math.abs(box.w.v) + Math.abs(box.h.v) > 4 || Math.abs(this.alpha.v) > 0.05;
+      if ((this.s !== 'off' || this.alpha.x > 0.01) && (moves || now - this.before > 25)) this.paint(now);
+    };
     requestAnimationFrame(loop);
   }
 

@@ -4,7 +4,8 @@ import { readAvatar } from '../src/cloud/avatar';
 import { ACTS, bodyFrame, placeOf, reaction, still, Turntable, type Body } from '../src/cloud/locker';
 import { pull, touched } from '../src/cloud/locker-look';
 import { J } from '../src/types';
-import { nextNumber, STEPS, typedNumber } from '../src/ui/locker';
+import { wear } from '../src/cloud/look-words';
+import { EXAMPLES, nextNumber, STEPS, typedNumber } from '../src/ui/locker';
 
 const plain = readAvatar({});
 const dist = (j: number[], a: number, b: number) => Math.hypot(...[0, 1, 2].map((i) => j[a * 3 + i] - j[b * 3 + i]));
@@ -79,5 +80,13 @@ describe('touching the athlete', () => {
   it('pulls a new piece on without passing the body', () => {
     let last = 1; for (let u = 0; u <= 1.001; u += 0.01) { const d = pull(u); expect(d).toBeLessThanOrEqual(last + 1e-9); expect(d).toBeGreaterThanOrEqual(0); last = d; }
     expect([pull(0), pull(1)]).toEqual([1, 0]);
+  });
+});
+
+describe('the field for words', () => {
+  it('suggests only words it understands', () => {
+    const machine = readAvatar({ body: 'machine' }), human = readAvatar({ body: 'human' });
+    expect(wear(EXAMPLES.machine, machine)).toEqual({ ...machine, shell: 'copper', visor: 'wide', number: 23 });
+    expect(wear(EXAMPLES.human, human)).toEqual({ ...human, jersey: 'rust', hair: 'shaved', number: 23 });
   });
 });

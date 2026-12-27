@@ -23,9 +23,31 @@ Written 2026-12-27. "Ours" is our own code on made-up signals at 25 readings a s
 | Push-ups and squats, counted | Ears | Up and down of the head | No ear number found. On the chest: 95% for five exercises, counting and naming together | [12]; `reps.ts` |
 | Punches and paddle shots | Wrist, under a band | How fast the forearm turns | Smartwatch, 10 people: 98.8% of punches found, 91.1% named right for a new person. A watch sends more readings than an AirPod | [13], summary only; `hits.ts` |
 
+## On the foot, for a broad jump
+
+One AirPod in the sock at the outer ankle or under the laces, no camera. `air/foot.ts`. The foot stands still before and after, so its speed is known to be zero at both ends, and that takes most of the drift out of the distance.
+
+**Nothing here was tried on a real foot.** The errors come from jumps we made up, 100 to 260 cm at 25 readings a second, with noise, lost readings, a rocking AirPod and hits cut off at 4 or 8 g. A real foot moves less smoothly, so expect worse.
+
+| What | Error on made-up jumps, nine of ten within | Shown |
+|---|---|---|
+| Time in the air | 70 ms, and about 20 ms short on average | As a reading. No study gives a target |
+| Push, heel up to take-off | 100 ms | As a reading. Do not coach a shorter push |
+| How far the foot tips in the air | 15 degrees | Yes |
+| Toes up or down at landing | 10 degrees | Yes |
+| Step or hop after landing | At least 36 of 40 right | Yes. Only this foot, not the other |
+| How still after landing | 40 degrees a second. A loose AirPod always reads too shaky | Only when it is far off |
+| Distance | Middle 4 to 5 cm, nine of ten within 11 to 13, 95 of 100 within 14 to 17 | "About", give or take 15 cm |
+
+- **The tape measure does not make it exact.** One measured jump took the middle error from 4.0 to 3.7 cm. It only takes out an error that is the same every time, and we do not know yet how big that is on a real foot.
+- **One long stride can fool it.** Stamps, kicks, short steps and walking gave no jump, but a single stride of more than about 1 m from standing can.
+- **Does it send at all outside the ear?** Not known. Apple says that with Automatic Ear Detection on, taking the AirPods out sends a disconnect [2]. We found nothing about detection off and no AirPod in an ear, and no project with an AirPod on a foot. The page has to check that readings arrive.
+- **Targets are our own.** We found no study that ties toes, legs, steps or trembling to the distance. Only the cue "look at a spot far ahead" has one.
+- **Studies.** Zero speed while the foot stands is the usual way to stop the drift of foot sensors when walking [14]. We found no study that measured a standing broad jump this way.
+
 ## What it cannot do
 
-- **Time a jump from a pocket, ankle or wrist.** A swinging arm or leg is pulled outwards, so it is never without weight.
+- **Time a jump from a pocket or wrist.** A swinging arm or leg is pulled outwards, so it is never without weight. On the foot we use how it tips and when it stands again instead.
 - **Tell height from bent legs.** Landing with the knees pulled up makes the flight longer. Every flight-time method has this, the camera too, so two sensors that agree can both be too high.
 - **Feel the other foot.** In the balance game only the camera sees a foot that comes down softly.
 - **Measure force, or the speed of a ball.**
@@ -45,3 +67,4 @@ Written 2026-12-27. "Ours" is our own code on made-up signals at 25 readings a s
 11. Apple, [Head gestures with AirPods](https://support.apple.com/guide/airpods/devb2c431317/web), seen in search results only
 12. [ExerSense](https://arxiv.org/abs/2004.10026). Its earbud was worn but not evaluated
 13. BoxerSense, seen in a search summary only
+14. [Foot-mounted sensors and zero velocity](https://arxiv.org/abs/1910.00529), seen in search results only

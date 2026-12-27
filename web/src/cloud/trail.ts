@@ -144,8 +144,9 @@ export class Trail implements View {
     const eye = c.camera.position, n = this.spots.length, w = c.host.clientWidth, h = c.host.clientHeight;
     if (WHITE) return this.steps.map((s, i) => {
       // Beside its board on the side of the camera, or on the far side when it would not fit there.
-      const a = this.see(...boardEnd(i, 1)), k = size(a.s), half = NAME.half[s.status === 'done' ? 0 : s.current ? 1 : 2] * k, near1 = a.x + 2 * half < w - this.free.right, b = near1 ? a : this.see(...boardEnd(i, -1));
-      return { id: s.id, x: b.x + (near1 ? half : -half), y: b.y - (NAME.high * k) / 2, size: k, front: b.x > 0 && b.x < w && b.y + NAME.high * k < h - this.free.bottom };
+      const a = this.see(...boardEnd(i, 1)), k = size(a.s), half = 72 * k, near1 = a.x + 2 * half < w - this.free.right, b = near1 ? a : this.see(...boardEnd(i, -1)), x = b.x + (near1 ? half : -half);
+      // The caption stands at the bottom, in the middle. Beside it there is room.
+      return { id: s.id, x, y: b.y - (NAME.high * k) / 2, size: k, front: x - half > 0 && x + half < w && b.y < h - 60 && (b.y + (NAME.high * k) / 2 < h - this.free.bottom || Math.abs(x - w / 2) - half > 320) };
     });
     return this.steps.map((s, i) => {
       // `along` moves the name along the front edge, as chosen for this camera.
