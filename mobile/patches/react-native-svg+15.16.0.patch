@@ -1,9 +1,9 @@
 diff --git a/node_modules/react-native-svg/Package.swift b/node_modules/react-native-svg/Package.swift
 new file mode 100644
-index 0000000..5ab1d1c
+index 0000000..23cfc0d
 --- /dev/null
 +++ b/node_modules/react-native-svg/Package.swift
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,232 @@
 +// swift-tools-version: 6.0
 +// AUTO-SCAFFOLDED by react-native spm scaffold — safe to edit & commit via patch-package.
 +// AUTO-SCAFFOLDED-VERSION: 20
@@ -34,6 +34,7 @@ index 0000000..5ab1d1c
 +            name: "RNSVG",
 +            dependencies: [.product(name: "ReactHeaders", package: "ReactNative"), .product(name: "ReactNativeHeaders", package: "ReactNative"), .product(name: "ReactNativeDependenciesHeaders", package: "ReactNative"), .product(name: "ReactAppHeaders", package: "React-GeneratedCode")],
 +            path: ".",
++            exclude: ["apple/Filters/MetalCI/RNSVGArithmeticFilter.metal", "apple/Filters/MetalCI/RNSVGCompositeXor.metal"],
 +            sources: [
 +                "apple/Brushes/RNSVGBrush.h",
 +                "apple/Brushes/RNSVGBrush.mm",

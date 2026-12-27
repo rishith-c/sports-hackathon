@@ -3,27 +3,41 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Stage placeholder</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #F5F6F4; color: #14171C; font: 15px -apple-system; }
-  #log { position: fixed; left: 24px; right: 24px; top: 45%; white-space: pre-wrap; }
+  html, body { margin: 0; height: 100%; background: #FFFEFA; color: #0B0C0E; font: 14px -apple-system; }
+  #log { position: fixed; left: 24px; right: 24px; top: 48%; white-space: pre-wrap; }
 </style>
 <div id="log"></div>
 <script>
-  // Stand-in for the real 3D page. It shows what works and every message it gets.
-  const lines = ['Stage placeholder'];
-  const log = (t) => { lines.push(t); if (lines.length > 16) lines.splice(6, 1); document.getElementById('log').textContent = lines.join('\n'); };
+  // Stand-in for the real 3D page. It checks what the web view allows and shows every message it gets.
+  const lines = [];
+  const log = (t) => { lines.push(t); if (lines.length > 20) lines.splice(9, 1); document.getElementById('log').textContent = lines.join('\n'); };
   const send = (m) => window.ReactNativeWebView?.postMessage(JSON.stringify(m));
-  const poses = { n: 0 };
+  let poses = 0;
   window.addEventListener('message', (e) => {
     const m = JSON.parse(e.data);
-    if (m.k === 'pose') { if (++poses.n % 60 === 1) log('pose ' + poses.n + ', ' + m.f.joints.length + ' numbers'); return; }
+    if (m.k === 'pose') { if (++poses % 60 === 1) log('pose ' + poses + ', ' + m.f.joints.length + ' numbers'); return; }
     log(JSON.stringify(m));
   });
+  const tryIt = async (name, f) => { try { log(name + ': ' + await f()); } catch (err) { log(name + ' FAILED: ' + err); } };
+  const upload = (source) => {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    return gl.getError() === 0 ? 'ok' : 'gl error';
+  };
+  const fetchBin = async (name) => {
+    const t = performance.now();
+    const b = await (await fetch(name)).arrayBuffer();
+    return b.byteLength + ' bytes in ' + Math.round(performance.now() - t) + ' ms';
+  };
   (async () => {
     log(location.protocol + ' secure ' + isSecureContext + ', webgpu ' + !!navigator.gpu + ', webgl2 ' + !!document.createElement('canvas').getContext('webgl2'));
-    try {
-      const b = await (await fetch('placeholder.bin')).arrayBuffer();
-      log('fetch .bin: ' + b.byteLength + ' bytes');
-    } catch (err) { log('fetch .bin failed: ' + err); send({ k: 'error', text: 'fetch .bin: ' + err }); }
+    await tryIt('fetch 5 MB', () => fetchBin('test-5mb.bin'));
+    await tryIt('img to WebGL', async () => { const i = new Image(); i.src = 'test-sky.png'; await i.decode(); return i.width + ' wide, ' + upload(i); });
+    await tryIt('img anonymous to WebGL', async () => { const i = new Image(); i.crossOrigin = 'anonymous'; i.src = 'test-sky.png'; await i.decode(); return upload(i); });
+    await tryIt('fetch to ImageBitmap to WebGL', async () => upload(await createImageBitmap(await (await fetch('test-sky.png')).blob())));
+    await tryIt('module worker from blob', () => new Promise((ok, no) => { const w = new Worker(URL.createObjectURL(new Blob(['postMessage("ok")'], { type: 'text/javascript' })), { type: 'module' }); w.onmessage = (e) => ok(e.data); w.onerror = () => no('blocked'); }));
+    await tryIt('gpu adapter', async () => navigator.gpu ? String(!!(await navigator.gpu.requestAdapter())) : 'no webgpu');
     send({ k: 'ready' });
   })();
 </script>

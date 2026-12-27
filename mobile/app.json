@@ -11,14 +11,17 @@
       "deploymentTarget": "26.0",
       "supportsTablet": false,
       "infoPlist": {
-        "NSMotionUsageDescription": "Somatic reads the motion of your AirPods to measure your reps.",
-        "NSCameraUsageDescription": "Somatic watches your body with the camera to measure your reps. Pictures never leave your phone and are never saved.",
+        "NSMotionUsageDescription": "Somatic reads the motion of your AirPods to measure your jumps.",
+        "NSCameraUsageDescription": "Somatic films your jumps to measure them. The film stays on your phone unless you tap to send a clip to your coach.",
+        "NSLocalNetworkUsageDescription": "When you tap to send a clip, Somatic sends it to the coach running on a Mac on your wifi.",
         "UIStatusBarStyle": "UIStatusBarStyleDarkContent",
         "ITSAppUsesNonExemptEncryption": false
       }
     },
     "plugins": [
       ["expo-audio", { "microphonePermission": false, "enableBackgroundPlayback": false }],
+      ["expo-video", { "supportsBackgroundPlayback": false, "supportsPictureInPicture": false }],
+      ["expo-font", { "fonts": ["./assets/fonts/Manrope.ttf", "./assets/fonts/Inter.ttf"] }],
       "expo-asset",
       "./plugins/with-stage-folder",
       "./plugins/without-cocoapods"

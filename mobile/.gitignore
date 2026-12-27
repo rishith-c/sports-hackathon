@@ -42,3 +42,6 @@ yarn-error.*
 
 # Swift package scratch folders
 .build/
+
+# Files for checking the web view, not for the app
+/assets/stage/test-*
