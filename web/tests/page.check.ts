@@ -50,7 +50,7 @@ it.runIf(process.env.FILM)('tracks a person in a film and shows them in 3D', asy
 }, 60000);
 
 /**
- * CAMERA=<an .mjpeg of a person jumping, side on> becomes Chrome's camera, so everything runs as with a real one: camera,
+ * CAMERA=<an .mjpeg of a person doing one standing jump, looped> and GOAL='jump higher' or 'jump further': the film becomes Chrome's camera, so everything runs as with a real one: camera,
  * tracking, recorder, jumps and the Astra button. Astra's answer is made up here: no picture leaves this Mac.
  */
 it.runIf(process.env.CAMERA)('plays with a filmed person as the camera, and films the jump for Astra', async () => {
@@ -64,17 +64,17 @@ it.runIf(process.env.CAMERA)('plays with a filmed person as the camera, and film
     });
     await page.goto(PAGE);
     await page.fill('#controls input', '178');
-    await page.fill('#screens input', 'jump further');
+    await page.fill('#screens input', process.env.GOAL ?? 'jump further');
     const asked = Date.now();
     await page.click('#screens form button[type=submit]');
-    await page.waitForFunction(() => { const { play } = (window as any).somatic; return play.session.lessons?.[0]?.spec.exercise === 'broadjump'; }, null, { timeout: 20_000 });
+    await page.waitForFunction((kind) => { const { play } = (window as any).somatic; return play.session.lessons?.[0]?.spec.exercise === kind; }, process.env.GOAL === 'jump higher' ? 'highjump' : 'broadjump', { timeout: 20_000 });
     console.log('goal answered in', Date.now() - asked, 'ms:', await page.textContent('#controls'));
     await page.click('#screens .sm-step[aria-current]');
     await page.click('#screens .sm-primary');
     const seen: string[] = [], end = Date.now() + 80_000;
     let pictures = 0;
     while (Date.now() < end) {
-      const now = await page.evaluate(() => { const p = (window as any).somatic.play, s = p.session.state, j = s.lastJump; return [s.phase, s.message ?? '', p.missed ?? '', s.reps?.length ?? 0, p.replay ? 'replay' : '', j ? `${j.rep.distanceCm} cm, ${Math.round(j.rep.flightMs)} ms, knee ${j.rep.lowAngle}, arms ${j.rep.armSwing}` : ''].join(' / '); });
+      const now = await page.evaluate(() => { const p = (window as any).somatic.play, s = p.session.state, j = s.lastJump; return [s.phase, s.message ?? '', p.missed ?? '', s.reps?.length ?? 0, p.replay ? 'replay' : '', j ? `${j.rep.distanceCm} cm far, ${j.rep.heightCm} +- ${j.heightError} cm high, ${j.rep.flightMs} ms, knee ${j.rep.lowAngle}, arms ${j.rep.armSwing}` : ''].join(' / '); });
       if (now !== seen.at(-1)) { seen.push(now); if (now.includes('replay') && pictures++ < 2) { await page.waitForTimeout(1500); if (SHOTS) await page.screenshot({ path: `${SHOTS}/person-${pictures}.png` }); } }
       if (now.startsWith('result') && !now.includes('replay')) break;
       await page.waitForTimeout(100);
