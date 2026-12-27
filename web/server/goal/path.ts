@@ -1,8 +1,10 @@
 import { z } from 'zod';
 import { EXERCISES, type Exercise, GameSpec, isJump, PLACES, type Rule } from '../../src/contract';
+import { Move } from '../../src/moves';
 import { evidenceOf, isEvidence } from '../know/evidence';
 import { studyFor } from '../know/find';
 import { FACTS, type Fact, type FactId } from './questions';
+import { buildMix, wantsMix } from './mix';
 import { bestCm, goalLine, inOrder, look, type Saw, show } from './saw';
 import { cueText, GENTLE, skillOf, SKILLS, TAUGHT, type SkillId } from './skills';
 import { WORDS } from './words';
@@ -18,9 +20,11 @@ export type Card = z.infer<typeof Card>;
 
 /** A Lesson from src/learn, with where the AirPods go and one question. */
 const PathLesson = z.object({
-  id: z.string(), title: z.string(), teaches: z.string(), how: z.array(z.string()), needs: z.enum(['camera', 'airpods']), optional: z.boolean(), xp: z.number(), spec: GameSpec,
+  id: z.string(), title: z.string(), teaches: z.string(), how: z.array(z.string()), needs: z.enum(['camera', 'airpods']), optional: z.boolean(), xp: z.number(),
+  /** `move` is there for a movement from src/moves, such as a lunge. Then `exercise` is only the family for the engine and says nothing about the lesson. */
+  spec: GameSpec.extend({ move: Move.optional() }),
   place: z.enum(PLACES), placeWhy: z.string(), card: Card.nullable(),
-  /** What it teaches, as the id in skills.ts. */
+  /** What it teaches, as the id in skills.ts, or in drills.ts when spec.move is there. */
   skill: z.string(),
   /** The study behind it, for one quiet line: "Why: {why}, study from {year}", which opens link. Missing on paths from before, and when nobody studied it. */
   study: z.object({ id: z.string(), why: z.string(), year: z.number(), link: z.string() }).optional(),
@@ -75,16 +79,20 @@ export interface RawPath {
   reps?: number;
   restSeconds?: number;
   evidence?: string[];
+  /** For a sport or a way to move: different exercises in order, each with why it helps there. */
+  mix?: { exercise: string; because?: string }[];
+  /** What the player gets out of it, in one sentence. */
+  gives?: string;
 }
 
 type Player = 'beginner' | 'regular' | 'athlete';
 
 /** Where on the road from `easy` (0) to `hard` (1) the first lesson and the test sit. */
-const ROAD: Record<Player | 'gentle', [number, number]> = {
+export const ROAD: Record<Player | 'gentle', [number, number]> = {
   gentle: [0, 0.1], beginner: [0, 0.3], regular: [0.15, 0.55], athlete: [0.35, 0.85],
 };
 
-const TEST: Record<string, { title: string; teaches: string; how: string[]; fact: FactId; name: string }> = {
+export const TEST: Record<string, { title: string; teaches: string; how: string[]; fact: FactId; name: string }> = {
   broadjump: { title: 'Best jump', teaches: 'Everything so far, in one jump', how: ['Swing, push, land.', 'Give it all you have.'], fact: 'broad-heels', name: 'Jump further' },
   highjump: { title: 'Best jump', teaches: 'Everything so far, in one jump', how: ['Dip, push, reach.', 'Give it all you have.'], fact: 'flight-time', name: 'Jump higher' },
   squat: { title: 'Best set', teaches: 'Everything so far, in one set', how: ['Same squat, every time.', 'Every good one scores.'], fact: 'squat-muscles', name: 'Stronger legs' },
@@ -113,29 +121,16 @@ export function careFor(goal: string): Care {
 export const hintFor = (care: Care) =>
   care.exercise ? `The player needs a gentle path. Use ${care.exercise}, and only ${GENTLE[care.exercise]!.join(', ')}.` : '';
 
-const MEASURED = /jump|leap|\bhop|dunk|vertical|\bland(ing|ings)?\b|bounc|squat|push.?ups?\b|press.?ups?\b|\blegs?\b|thigh|quads\b|glute|\bbum\b|\bbutt\b|chest|\bpecs?\b|\barms?\b|triceps/i;
-
 /** The goal's own words about the player count more than the AI's guess. The AI called nearly everyone an athlete. */
 export const playerIn = (goal: string): Player | null =>
   /\b(first|beginner|never|new to|start(ing)?|can'?t (even )?do)\b/i.test(goal) ? 'beginner' : /\b(athlete|pro|elite|varsity|advanced|compet\w+)\b/i.test(goal) ? 'athlete' : null;
 
-/** Sports the camera cannot follow, but that the movement on the path really trains for. */
-const TRAINS: { goal: RegExp; exercise: Exercise; why: string }[] = [
-  { goal: /marathon|\brun|\bjog|\b\d+ ?k\b|\bmiles?\b|cycl|\bbik(e|ing)|\bhik(e|ing)|\bski/i, exercise: 'squat', why: 'The camera cannot follow you outside, so this trains your legs for it.' },
-  { goal: /swim|box|punch|throw|climb|row(ing)?\b|tennis/i, exercise: 'pushup', why: 'This trains your arms, chest and core for it.' },
-];
-const trains = (goal: string, exercise: Exercise) => TRAINS.find((t) => t.exercise === exercise && t.goal.test(goal))?.why;
-/** True when the goal is about something else, and the path is only the closest thing. */
-const noPathFor = (goal: string, exercise: Exercise) => !!goal && !MEASURED.test(goal) && !trains(goal, exercise);
-
-/** How the path helps, in words written here, because it is also where the honest part is said. */
+/** How the path helps, in words written here. It says what the player gets, never what we cannot do. */
 function whyFor(goal: string, exercise: Exercise, taught: SkillId[], care: Care): string {
   if (care.hurts) return 'Ask a doctor or physio before you start, and stop if it hurts. This path is small and slow on purpose, so there are no jumps in it.';
   const first = taught.slice(0, 2).map((id) => skillOf(id).teaches.toLowerCase());
   const plan = `First you learn to ${first.join(', then to ')}. ${isJump(exercise) ? 'It ends with your best jump.' : 'It ends with one full set.'}`;
   if (/long jump|triple jump/i.test(goal)) return `This trains a standing jump, without the run-up. ${plan}`;
-  if (!MEASURED.test(goal) && trains(goal, exercise)) return `${trains(goal, exercise)} ${plan}`;
-  if (noPathFor(goal, exercise)) return `There is no path for that one, so this is the closest we have. ${plan}`;
   return plan;
 }
 
@@ -170,9 +165,9 @@ const opposite = (a: SkillId, b: SkillId) => {
 };
 /** One star needs half of the points, and a try that nobody saw does not count against the player. */
 export const passFor = (skill: SkillId, exercise: Exercise, tries: number) => `${Math.ceil(tries / 2)} of ${tries} ${exercise === 'pushup' ? 'push-ups' : exercise === 'squat' ? 'squats' : 'jumps'} with ${WORDS[skill].good}`;
-/** Our own estimate: half a minute to read, the warm-up, and 20 s for a jump or 6 s for a rep. */
-export const minutesFor = (spec: GameSpec, warmUp?: string) =>
-  Math.max(1, Math.round((30 + (warmUp ? 40 : 0) + spec.sets * spec.repsPerSet * (isJump(spec.exercise) ? 20 : 6) + (spec.sets - 1) * spec.restSeconds) / 60));
+/** Our own estimate: half a minute to read, the warm-up, and 20 s for a jump, 6 s for a rep, 5 s for a piece of a hold and 1 s for a step. */
+export const minutesFor = (spec: PathLesson['spec'], warmUp?: string) =>
+  Math.max(1, Math.round((30 + (warmUp ? 40 : 0) + spec.sets * spec.repsPerSet * (spec.move ? { reps: 6, hold: 5, cycle: 1 }[spec.move.kind] : isJump(spec.exercise) ? 20 : 6) + (spec.sets - 1) * spec.restSeconds) / 60));
 
 const isSkill = (id: string): id is SkillId => Object.hasOwn(SKILLS, id);
 
@@ -188,6 +183,8 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
   if (!EXERCISES.includes(exercise) || !TAUGHT[exercise].length) return null;
   const care = careFor(goal);
   if (care.exercise && exercise !== care.exercise) return null;
+  // A sport needs more than one exercise. Nothing of it is shown before the end, because the order can still change.
+  if (!care.hurts && wantsMix(goal, raw.mix)) return whole ? { fixes, path: buildMix(raw, goal, id, source, note, looked, fixes) } : null;
   // The first look can only speak for its own movement. It can still change the order, so nothing is shown before the end.
   const saw = looked?.exercise === exercise && !care.hurts ? looked : null;
   if (saw && !whole) return null;
@@ -283,8 +280,7 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
     fixes,
     path: {
       id, goal, exercise, lessons, source, ...(note ? { note } : {}), ...(named.length ? { evidence: named } : {}),
-      // The AI called a path of squats "Hold a plank steady", so its title only counts when the goal is one we can train.
-      title: care.hurts ? 'Small and easy' : (noPathFor(goal, exercise) ? null : title) ?? TEST[exercise].name,
+      title: care.hurts ? 'Small and easy' : title ?? TEST[exercise].name,
       why: [whyFor(goal, exercise, taught, care), habit(named), whole ? alone : ''].filter(Boolean).join(' '),
       ...(whole ? {
         basis, firstCm, goalLine: care.hurts ? 'Small, slow and easy' : goalLine(goal, exercise, firstCm, lessons.at(-1)!.spec.repsPerSet), done: [],
