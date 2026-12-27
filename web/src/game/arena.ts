@@ -46,17 +46,18 @@ const grade = new ShaderPass({
 });
 composer.addPass(grade);
 // lift: how far the picture moves up, as a share of the page, to sit in the space the words leave free.
-let wide = 1, lift = 0.06;
+let wide = 1, lift = 0.06, dots = 4.2e6; // dots: how many the page draws at most, fewer on a slower computer
 const head = document.querySelector('header')!, panel = document.querySelector('footer')!, nums = document.querySelector<HTMLElement>('.nums')!;
-const fit = new ResizeObserver(() => {
+const size = () => {
   const { clientWidth: w, clientHeight: h } = host; if (!w || !h) return;
   const phone = w <= 720, floor = panel.offsetTop, words = head.offsetTop + (phone ? head : head.firstElementChild as HTMLElement).offsetHeight;
   document.body.style.setProperty('--panel', `${panel.offsetHeight}px`); document.body.style.setProperty('--mid', `${(words + floor) / 2}px`);
   const top = phone ? words : 0, low = phone ? nums.offsetTop : floor;
   lift = phone ? 0.5 - (top + low) / 2 / h : 0.09 + 0.6 * Math.max(0, 0.8 - low / h);
   camera.aspect = w / h; wide = clamp(1.35 / camera.aspect, 1, 1.9) * 1.1 * (phone ? clamp(0.46 * h / (low - top), 1, 1.25) : Math.max(1, 0.8 * h / low));
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2, Math.sqrt(4.2e6 / (w * h)))); renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h);
-});
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2, Math.sqrt(dots / (w * h)))); renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h);
+};
+const fit = new ResizeObserver(size);
 for (const el of [host, head, panel]) fit.observe(el);
 
 const q = new URLSearchParams(location.search);
@@ -183,7 +184,18 @@ function draw() {
 choose(); aim(0, true);
 let last = performance.now();
 let ran = true;
+/** Movement matters more than sharpness: when two stretches of two seconds in a row ran below 55 pictures a second, the page draws fewer dots. */
+let since = 0, drawn = 0, slow = 0;
+function pace(now: number) {
+  if (now - since > 4000) { since = now; drawn = slow = 0; return; } // just started, or the page was in the background
+  drawn++; if (now - since < 2000) return;
+  slow = drawn / (now - since) < 0.055 ? slow + 1 : 0;
+  if (slow > 1 && dots > 1.5e6) { dots *= 0.78; slow = 0; size(); }
+  since = now; drawn = 0;
+}
+
 renderer.setAnimationLoop((now) => {
+  pace(now);
   if (state.playing !== ran) { ran = state.playing; sound.still(!ran); }
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (state.playing) {

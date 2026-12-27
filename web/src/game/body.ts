@@ -81,6 +81,25 @@ function stack(g: THREE.BufferGeometry) {
   return (curls = out);
 }
 
+/** Upper lashes: fine hairs along the edge of the lid, longer towards the outside. Without them an eye looks like glass. */
+function lashes(): THREE.BufferGeometry {
+  const at: number[] = [], index: number[] = [], count = 52, mid = new V3(0.0326, 1.5737, 0.1218), r = 0.0122;
+  for (const side of [-1, 1]) for (let i = 0; i < count; i++) {
+    const u = (i / (count - 1)) * 2 - 1, n = Math.sin(i * 12.9898 + side) * 43758.5453, chance = n - Math.floor(n), x = u * 0.0119, y = 1.5789 - 34 * x * x;
+    const z = mid.z + Math.sqrt(Math.max(0, r * r - x * x - (y - mid.y) ** 2)) + 0.0008, dir = new V3(u * 0.55 + (chance - 0.5) * 0.3, 0.12, 1).normalize(), long = (0.0040 + 0.0020 * Math.max(0, u)) * (0.75 + 0.45 * chance);
+    for (let k = 0; k < 4; k++) {
+      const t = k / 3, half = 0.00016 * (1 - 0.85 * t), px = x + dir.x * long * t, base = at.length / 3;
+      for (const e of [-1, 1]) at.push(side * (mid.x + px) + e * half, y + dir.y * long * t + long * 0.55 * t * t, z + dir.z * long * t);
+      if (k < 3) index.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    }
+  }
+  const out = new THREE.BufferGeometry(), n = at.length / 3, bones = new Uint16Array(n * 4), weights = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) { bones[i * 4] = names.indexOf('head'); weights[i * 4] = 1; }
+  out.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); out.setIndex(index);
+  out.setAttribute('skinIndex', new THREE.BufferAttribute(bones, 4)); out.setAttribute('skinWeight', new THREE.BufferAttribute(weights, 4));
+  return out;
+}
+
 /** The bare athlete: skin, eyes and hair, moved by the same 33 joints as the camera gives. Kit and shoes hang on `bones`. */
 export class Athlete implements BodyView {
   readonly group = new THREE.Group();
@@ -137,6 +156,9 @@ export class Athlete implements BodyView {
       eye.setAttribute('skinIndex', new THREE.BufferAttribute(j, 4)); eye.setAttribute('skinWeight', new THREE.BufferAttribute(w, 4));
     }
     add(eye, new THREE.MeshPhysicalMaterial({ roughness: 0.35, clearcoat: 1, clearcoatRoughness: 0.03 }), 'eye');
+    const lash = new THREE.SkinnedMesh(lashes(), new THREE.MeshBasicMaterial({ color: '#0b0706', side: THREE.DoubleSide }));
+    lash.bindMode = THREE.DetachedBindMode; lash.bind(this.skeleton, new THREE.Matrix4()); lash.frustumCulled = false; lash.name = 'lashes';
+    this.materials.push(lash.material); this.group.add(lash);
     if (look.hairStyle === 'short') add(stack(part('hair').geometry), new THREE.MeshPhysicalMaterial({ color: look.hair, roughness: 0.8, specularIntensity: 0.3, envMapIntensity: 0.35, alphaTest: 0.5, alphaToCoverage: true }), 'hair');
   }
 
@@ -278,6 +300,8 @@ float grain(vec3 x) { return waves(x).x * .5 + .5; }
 vec3 bump(vec3 n, vec3 g, vec3 at) { vec2 h = vec2(dot(g, dFdx(vRest)), dot(g, dFdy(vRest))); vec3 sx = dFdx(at), sy = dFdy(at), r1 = cross(sy, n), r2 = cross(n, sx); float det = dot(sx, r1);
   vec3 b = abs(det) * n - sign(det) * (h.x * r1 + h.y * r2); float l = dot(b, b); return l > 1e-24 ? b * inversesqrt(l) : n; }
 float sq(float v) { return v * v; }
+// The hair comes down closer to the ear than the model's own outline.
+float byEar(vec3 p) { vec3 d = (vec3(abs(p.x), p.yz) - vec3(.068, 1.590, .020)) / vec3(.03, .017, .030); return .0105 * exp(-dot(d, d)) * smoothstep(.0805, .0755, abs(p.x)); }
 float edge(float d, float w) { return smoothstep(-w, w, d); }
 #ifdef SKIN
 // The armpit was baked with the arms down, and it opens when they go up.
@@ -297,7 +321,7 @@ const SHADERS = {
     float wet, rough; vec3 relief;
     { vec3 P = vRest, c = diffuseColor.rgb; float ax = abs(P.x), near = length(fwidth(P)), front = smoothstep(.06, .09, P.z) * step(1.44, P.y);
       float palm = vMask.z, nail = smoothstep(.35, .65, vMask.w), dark = vTone.x, red = vTone.y, sweat = vTone.z, lid = vTone.w;
-      float hairD = (vMask.x - .5) * .06, beardD = (vMask.y - .5) * .06, dim = clamp(dot(c, vec3(.4)) * 2.2, .25, 1.);
+      float hairD = (vMask.x - .5) * .06 + byEar(P) * style.x, beardD = (vMask.y - .5) * .06, dim = clamp(dot(c, vec3(.4)) * 2.2, .25, 1.);
       // Uneven colour: blood under the skin, sun on the arms, small spots.
       float big = waves(P * 11.).x, mids = waves(P * 47.).x, fine = waves(P * 210.).x;
       float spots = waves(P * 420. + 3.).x * smoothstep(.0014, .0005, near), blood = waves(P * 85. + 11.).x;
@@ -320,8 +344,8 @@ const SHADERS = {
       float lash = lid * smoothstep(1.5745, 1.5765, P.y); c = mix(c, hair * .6, clamp(lash * .8 + lid * .2, 0., 1.)); c *= 1. - .22 * exp(-sq((P.y - 1.5835) / .004)) * exp(-sq((ax - .033) / .013)) * front;
       // Hair as it leaves the skin: a shaved scalp, the skin under the curls, and a trimmed beard.
       float dots = mix(.62, smoothstep(.25, .72, grain(P * 1250.)), smoothstep(.0007, .0002, near));
-      float scalp = edge(hairD - .0014 * fine - .0022 * mids, mix(.010, .0060, style.x)) * step(1.42, P.y);
-      c = mix(c, hair, scalp * mix(.20 + .22 * dots, mix(.93, .72 + .25 * dots, smoothstep(.014, .004, hairD)), style.x));
+      float scalp = edge(hairD + .0035 * style.x - .0018 * fine - .0026 * mids, mix(.010, .0085, style.x)) * step(1.42, P.y);
+      c = mix(c, hair, scalp * mix(.30 + .26 * dots, mix(.93, .72 + .25 * dots, smoothstep(.014, .004, hairD)), style.x));
       float beard = style.y * step(1.42, P.y) * (1. - lip) * smoothstep(-.005, .021, beardD + .0025 * mids + .0008 * fine) * mix(.74, .94, smoothstep(1.508, 1.475, P.y)), tufts = waves(vec3(P.x * 1500., P.y * 640., P.z * 1500.)).x * .5 + .5;
       // Single hairs up close, with skin between them; from afar only their average.
       beard = mix(beard * (.80 + .12 * fine), beard * .45 + .55 * smoothstep(.92 - beard, 1.25 - beard, tufts), smoothstep(.0007, .00025, near) * step(.001, beard));
@@ -329,12 +353,12 @@ const SHADERS = {
       diffuseColor.rgb = c;
       // Shine: oily and sweaty in patches, dull on palms and in hair.
       float patches = smoothstep(-.35, .6, big + .7 * mids + .35 * fine);
-      rough = mix(.56, .40, sweat * patches) + .05 * fine + .10 * palm - .04 * lip; rough = mix(rough, .33, nail * .8); rough = mix(rough, .8, clamp(beard + brow + scalp * style.x, 0., 1.)); rough -= .07 * scalp * (1. - style.x);
-      wet = (.03 + .20 * sweat * patches + .10 * lip + .16 * nail + .14 * scalp * (1. - style.x)) * (1. - .9 * clamp(beard + brow + scalp * style.x, 0., 1.)) * (1. - .7 * palm) * (1. - slit); rough = mix(rough, 1., slit);
+      rough = mix(.57, .42, sweat * patches) + .07 * fine + .05 * mids + .10 * palm - .04 * lip; rough = mix(rough, .33, nail * .8); rough = mix(rough, .8, clamp(beard + brow + scalp * style.x, 0., 1.)); rough += (.03 + .07 * dots) * scalp * (1. - style.x);
+      wet = (.03 + .20 * sweat * patches + .10 * lip + .16 * nail + .03 * scalp * (1. - style.x)) * (1. - .9 * clamp(beard + brow + scalp * style.x, 0., 1.)) * (1. - .7 * palm) * (1. - slit); rough = mix(rough, 1., slit);
       // Pores, tiny folds and, over the joints, deeper creases. They fade out before they get smaller than a pixel.
       relief = vec3(0.); float f1 = smoothstep(.00055, .00018, near), f2 = smoothstep(.0016, .0005, near);
-      if (f2 > 0.) { vec4 b = waves(P * 640.); relief += b.yzw * 640. * mix(mix(.000085, .00015, dark), .00015, beard) * f2 * (1. - nail); }
-      float f3 = smoothstep(.0035, .0012, near); if (f3 > 0.) { vec4 b = waves(P * 235. + 5.); relief += b.yzw * 235. * .000085 * f3 * (1. - nail); }
+      if (f2 > 0.) { vec4 b = waves(P * 640.); relief += b.yzw * 640. * mix(mix(.0001, .00015, dark), .00015, beard) * f2 * (1. - nail); }
+      float f3 = smoothstep(.0035, .0012, near); if (f3 > 0.) { vec4 b = waves(P * 235. + 5.); relief += b.yzw * 235. * .0001 * f3 * (1. - nail); }
       if (f1 > 0.) { vec4 a = waves(P * 1150.); relief += a.yzw * 1150. * mix(.000055, .000085, beard) * f1 * (1. - nail) * smoothstep(-.3, .5, a.x + .4); }
     }`,
     // Creases are darker and redder: light bounces inside them.
@@ -351,13 +375,13 @@ const SHADERS = {
       vec3 c = mix(white, iris, smoothstep(.0062, .0056, r)); c = mix(c, vec3(.003), smoothstep(.0025, .0021, r));
       // The lids and lashes shade the top and the corners.
       float up = 1.5790 - 34. * d.x * d.x; c *= mix(.16, 1., smoothstep(.0002, -.0052, vRest.y - up)) * mix(.45, 1., smoothstep(.0135, .0075, abs(d.x)));
-      diffuseColor.rgb = c; wet = mix(.45, 1., smoothstep(.001, -.004, vRest.y - up)); }`, 'reflectedLight.indirectDiffuse *= .7; reflectedLight.indirectSpecular *= .5;\n#ifdef USE_CLEARCOAT\nclearcoatSpecularIndirect *= .65;\n#endif'],
+      diffuseColor.rgb = c; wet = mix(.45, 1., smoothstep(.001, -.004, vRest.y - up)); }`, 'reflectedLight.indirectDiffuse *= .7; reflectedLight.indirectSpecular *= .1;\n#ifdef USE_CLEARCOAT\nclearcoatSpecularIndirect *= .14;\n#endif'],
   hair: [
     // Each layer stands higher. The edge is cut short, which gives a clean fade at the temples and the neck.
     /* glsl */ `vMask = _mask; vShell = shell; { float d = (_mask.x - .5) * .06; float tall = mix(.0008, .0085, smoothstep(.001, .026, d)) * mix(.45, 1., smoothstep(1.56, 1.63, position.y)); transformed += objectNormal * (shell * tall - .0002); }`,
     /* glsl */ `
     float wet = 0., rough = .72; vec3 relief;
-    { float d = (vMask.x - .5) * .06, s = vShell; vec3 q = vRest * 560.; vec4 w = waves(vRest * 160.);
+    { float d = (vMask.x - .5) * .06 + byEar(vRest), s = vShell; vec3 q = vRest * 560.; vec4 w = waves(vRest * 160.);
       // The hairs coil: the pattern winds round as it climbs.
       q += .75 * vec3(sin(s * 7. + w.x * 6.), cos(s * 7. + w.y), sin(s * 5. + w.z)) * s; vec4 n = waves(q), n2 = waves(q * 2.3 + 9.);
       float h = .62 + .42 * n.x + .22 * n2.x + .16 * w.x, short_ = mix(.35, 1., smoothstep(.0, .016, d));
