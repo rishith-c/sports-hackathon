@@ -6,7 +6,9 @@ import type { PoseFrame } from '../types';
 import rest from '../game/assets/athlete.json';
 import type { Avatar } from './avatar';
 import farBin from './assets/figure-far.bin?url';
+import nearBin from './assets/figure.bin?url';
 import farMap from './assets/figure-far.json';
+import nearMap from './assets/figure.json';
 import { cut, dress, finish, signal, type Part } from './finish';
 import { loadGear, type Gear } from './gear';
 import { Human } from './human';
@@ -92,11 +94,11 @@ export class Figure implements BodyView {
   readonly human: Human;
 
   /** `still` is undefined for the player, and 0 to 1 for the copies a replay leaves behind. */
-  static async load(still?: number) {
-    // The light file for everybody: 2 MB for the web instead of 10, and at this size nobody can tell them apart.
-    const url = farBin;
-    if (!files.has(url)) files.set(url, read(url, farMap));
-    const [parts, gear, rig] = await Promise.all([files.get(url)!, loadGear(), Athlete.load({ shirt: '#fff', shorts: '#fff', trim: '#fff', shoe: '#fff', sole: '#fff', lace: '#fff', skin: '#fff', hair: '#fff' })]);
+  static async load(still?: number, fine = false) {
+    // The light file starts the page: 2 MB instead of 10. The fine one is for the close pictures of the avatar maker.
+    const url = fine ? nearBin : farBin;
+    if (!files.has(url)) files.set(url, read(url, fine ? nearMap : farMap));
+    const [parts, gear, rig] = await Promise.all([files.get(url)!, loadGear(fine), Athlete.load({ shirt: '#fff', shorts: '#fff', trim: '#fff', shoe: '#fff', sole: '#fff', lace: '#fff', skin: '#fff', hair: '#fff' })]);
     return new Figure(rig, parts, gear, still);
   }
 

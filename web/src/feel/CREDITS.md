@@ -20,10 +20,8 @@ Note: the small clicks came as cut files that do not say which of these three re
 Kenney's page could not be opened that day. The licence is as noted when the file was first collected. Take-off uses the card slide
 in place of a shoe scuff: no free recording of one was at hand.
 
-## Voice (`words.webm`, `numbers.webm`)
+## Voice (`words.webm`, `numbers.webm`, and new sentences on the page)
 
-Made offline with VoiceStudio. The voice was designed by the model from a written description (male, middle-aged, moderate pitch,
-British accent). It is not a copy of a real person.
-
-**The voice model's licence is CC-BY-NC: non-commercial use only.** Replace these clips before the app is sold, carries ads, or is used
-to advertise something.
+Made on this Mac with [Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M), an open voice model, by its ready-made voice
+`am_michael`. Nobody's voice was copied by us. The model, its voices and [kokoro-js](https://github.com/hexgrad/kokoro) are under the
+Apache 2.0 licence, so they may also be used in a paid app. The recordings were cut, evened and levelled.

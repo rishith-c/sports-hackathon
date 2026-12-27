@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { Avatar } from './avatar';
 import farBin from './assets/gear-far.bin?url';
+import nearBin from './assets/gear.bin?url';
 import farMap from './assets/gear-far.json';
+import nearMap from './assets/gear.json';
 import { finish } from './finish';
 
 /** A warm off-white, for foam and laces. */
@@ -75,4 +77,4 @@ export class Gear {
 
 const once = (url: string, map: typeof farMap) => { if (!files.has(url)) files.set(url, read(url, map)); return files.get(url)!; };
 /** Reads the files once, however often it is called. */
-export async function loadGear(): Promise<Gear> { const g = await once(farBin, farMap); return new Gear(g, g); }
+export async function loadGear(fine = false): Promise<Gear> { const g = await (fine ? once(nearBin, nearMap) : once(farBin, farMap)); return new Gear(g, g); }

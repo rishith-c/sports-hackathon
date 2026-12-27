@@ -151,7 +151,23 @@ export class CourtStage {
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity(); this.hero.group.visible = true;
     mood(v ? v.mood ?? 'home' : LIGHT[this.name]);
     v?.enter?.(this.cast(0));
+    if (v?.mood === 'locker') void this.fine();
   }
+
+  /** The athlete with every seam and screw, from the first time somebody looks at him closely. */
+  private async fine() {
+    if (this.close) return;
+    this.close = true;
+    const old = this.hero, hero = await Figure.load(undefined, true);
+    if (this.worn) hero.wear(this.worn);
+    hero.group.visible = false; this.scene.add(hero.group); await this.renderer.compileAsync(hero.group, this.camera, this.scene);
+    // The view holds on to parts of the athlete, so it lets go of the old one and starts on the new one.
+    const v = this.view; v?.leave?.(this.cast(0));
+    hero.group.position.copy(old.group.position); hero.group.quaternion.copy(old.group.quaternion); hero.group.visible = old.group.visible;
+    this.feet.set(hero, new Ground(hero)); this.feet.delete(old); this.scene.remove(old.group); this.hero = hero;
+    v?.enter?.(this.cast(0));
+  }
+  private close = false;
 
   /** The look the player chose, on the athlete and on the still copies. */
   wear(a: Avatar) { this.worn = a; for (const f of [this.hero, ...this.stills]) f.wear(a); }
