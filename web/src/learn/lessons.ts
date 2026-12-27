@@ -55,7 +55,7 @@ export const UNITS: Unit[] = [
     lessons: [
       lesson({
         id: 'pushup-line', title: 'One straight line', teaches: 'Keep your body level',
-        how: ['Set up side on to the camera.', 'Squeeze your stomach and legs.', 'Shoulders, hips and heels stay in one line.'],
+        how: ['Put the laptop in front of you or beside you.', 'Squeeze your stomach and legs.', 'Shoulders, hips and heels stay in one line.'],
         exercise: 'pushup', rules: [{ metric: 'lineOff', is: 'atMost', value: 18, cue: 'Keep your hips level', points: 100 }],
         why: 'A level body is the base for every other push-up skill.',
       }),
@@ -89,7 +89,7 @@ export const UNITS: Unit[] = [
     lessons: [
       lesson({
         id: 'squat-depth', title: 'Sit deeper', teaches: 'Bend your knees further',
-        how: ['Stand side on to the camera.', 'Sit back, as if onto a chair.', 'Keep your heels on the floor.'],
+        how: ['Stand with your side to the laptop.', 'Sit back, as if onto a chair.', 'Keep your heels on the floor.'],
         exercise: 'squat', rules: [{ metric: 'lowAngle', is: 'atMost', value: 110, cue: 'Sit deeper', points: 100 }],
         why: 'A deeper squat trains more of the movement.',
       }),
