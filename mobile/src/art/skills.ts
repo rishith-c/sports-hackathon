@@ -35,9 +35,9 @@ export const around: Record<Skill, { under?: Node[]; over?: Node[] }> = {
   straight: { under: up(216, 176, 40) },
   bent: { under: up(216, 176, 128) },
   soft: { under: [line('M44 168q-14 6-14 18M176 168q14 6 14 18', c.blue, W)] },
-  stiff: { under: [line('M40 150 24 142M34 172H14M180 150l16-8M186 172h20', c.red, W)] },
+  stiff: { under: [line('M40 150 24 142M34 172H14M180 150l16-8M186 172h20', c.blue, W)] },
   forward: { under: [
-    { tag: 'path', a: { d: 'M-10 170C40-30 200-30 232 166', fill: 'none', stroke: c.edge, strokeWidth: 6, strokeLinecap: 'round', strokeDasharray: '1 14' } },
+    { tag: 'path', a: { d: 'M34 172C70-20 170-20 212 172', fill: 'none', stroke: c.edge, strokeWidth: 6, strokeLinecap: 'round', strokeDasharray: '1 14' } },
     line('M-14 190H236', c.tick, 5), ticks(-14, 236, 9, 190)] },
   up: { under: [line('M222 186V-68M210-68h24', c.tick, 6), line('M212 186h10M214 150h8M212 114h10M214 78h8M212 42h10M214 6h8M212-30h10', c.tick, 5)] },
   squat: { under: [was] },

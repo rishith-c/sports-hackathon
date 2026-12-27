@@ -129,20 +129,27 @@ function skill(j: Joints, pose: PoseName, t: number): Joints {
     down = (1 - go) * 0.95 + go * (ok ? -0.62 : 0.42); near = -50 + go * (ok ? 196 : 150); j.tilt = 6;
     // Up on the toes.
     j.ar = j.br = 34 * go; j.ay = j.by = -7 * go; j.ax = 7 + 3 * go; j.bx = -5 + 3 * go;
-    j.eyes = go > 0.5 && ok ? 1 : 0;
-  } else if (pose === 'soft' || pose === 'stiff') {
+      } else if (pose === 'soft' || pose === 'stiff') {
     const ok = pose === 'soft', go = track(u, [0, 1, 0, 1.3, 1, 0, 1.7, 0, 1, 1.72, 0, 0, 1.9, 1, 3]);
     const hit = track(u, [1.88, 0, 0, 1.98, 1, 2, 2.3, 0, 1]);
-    down = ok ? 0.92 * go + 0.14 * hit : 0.02; near = ok ? 30 + 52 * go : -14; j.tilt = ok ? 8 : -3; j.tall = 1 - (ok ? 0.03 : 0.1) * hit;
-    j.eyes = ok ? 1 : 2; if (!ok) { j.mw = 7; j.mk = -13; j.mo = 21; }
-    if (!ok) { j.x = 3 * hit * wave(u, 0.07); j.fx = 12; }
-  } else if (pose === 'forward') {
-    const f = wave(t, 2.4);
-    j.x = -6; j.y = -68 - 5 * f; j.tilt = 9; near = 92 + 5 * f; j.eyes = 1; j.mo = 22; j.t1 = 16 + 5 * f; j.t2 = 20 + 6 * f;
-    j.ax = 86; j.ay = -50 - 5 * f; j.ar = -26; j.akx = 12; j.aky = -20; j.bx = 52; j.by = -32 - 5 * f; j.br = -18; j.bkx = 14; j.bky = -16;
-  } else if (pose === 'up') {
-    const f = wave(t, 2.4);
-    j.y = -90 - 5 * f; j.ay = -38 - 5 * f; j.by = -38 - 5 * f; j.ar = j.br = 42; near = 160; j.eyes = 1; j.mo = 22; j.t1 = -8 - 4 * f; j.t2 = -10 - 5 * f; j.tilt = -3;
+    down = ok ? 0.92 * go + 0.14 * hit : 0.02; near = ok ? 30 + 52 * go : 58 + 8 * go; j.tilt = ok ? 8 : -3; j.tall = 1 - (ok ? 0.03 : 0.1) * hit;
+    // The same face for both: these are two answers to one question.
+    if (!ok) { j.x = 3 * hit * wave(u, 0.07); }
+  } else if (pose === 'forward' || pose === 'up') {
+    // A whole jump: dip, push, fly, land on bent knees. The one forward ends with two small hops back to the start.
+    const long = pose === 'forward', off = 0.8, land = 1.36, v = t % (long ? 3.4 : 2.6), h = hop(v, off, land, 0.05), fly = v > off && v < land ? (v - off) / (land - off) : 0;
+    const tuck = Math.sin(PI * fly), toes = track(v, [0.66, 0, 0, off, 34, 3, land - 0.2, long ? -24 : 38, 1, land, long ? -14 : 12, 0, land + 0.07, 0, 2]);
+    down = track(v, [0.2, 0, 0, 0.56, 0.95, 1, 0.66, 0.98, 0, off, -0.3, 3, land, 0.1, 0, land + 0.15, 0.95, 2, land + 0.32, 0.95, 0, land + 0.75, 0, 1]);
+    near = track(v, [0.2, 0, 0, 0.56, -60, 1, 0.66, -62, 0, off + 0.05, long ? 88 : 156, 2, land, long ? 84 : 140, 0, land + 0.2, 60, 1, land + 0.32, 58, 0, land + 0.75, 0, 1]);
+    j.tilt = track(v, [0.2, 2, 0, 0.56, 9, 1, off, long ? 14 : 0, 1, land, long ? 4 : 0, 1, land + 0.2, 8, 1, land + 0.75, 2, 1]);
+    const back1 = track(v, [2.5, 0, 0, 2.76, 1, 0]), back2 = track(v, [2.84, 0, 0, 3.1, 1, 0]), small = 4 * (back1 * (1 - back1) + back2 * (1 - back2)), back = 108 * (back1 + back2) / 2;
+    const foot = long ? track(v, [off, -50, 0, off + 0.14, -46, 0, land - 0.08, 64, 1, land, 58, 0]) - back : 0;
+    j.x = long ? track(v, [0.6, -50, 0, off, -26, 3, land, 28, 0, land + 0.4, 58, 1]) - back : 0;
+    j.y = -(long ? 20 : 34) * h.up - 13 * small; j.t1 = h.tail + 14 * small; j.t2 = 1.25 * j.t1;
+    j.ay = -(long ? 46 : 34) * h.up - 13 * small - 0.2 * Math.max(0, toes); j.by = j.ay + (long ? 9 : 0) * tuck;
+    j.ax = 7 + foot; j.bx = -5 + foot - (long ? 22 : 0) * tuck; j.ar = toes; j.br = toes;
+    j.akx = j.bkx = (long ? 16 : 0) * tuck; j.aky = j.bky = (long ? -16 : 0) * tuck;
+    j.eyes = v > off + 0.1 && v < land + 0.05 ? 1 : 0; j.mo = 15 + 7 * tuck;
   } else if (pose === 'squat') {
     const go = track(u, [0, 1, 0, 0.6, 1, 0, 1.1, 0, 1, 1.4, 0, 0, 1.95, 1, 1]);
     down = 1.12 * go; near = 84 * go; j.tilt = 6 * go;
@@ -153,11 +160,9 @@ function skill(j: Joints, pose: PoseName, t: number): Joints {
     j.rsx = 20; j.rsy = 16; j.rx = 66; j.ry = 157 - j.y; j.rr = 180; j.rex = 0; j.rey = 0; j.mk = 3; j.mo = 8;
     return j;
   }
-  if (pose !== 'forward' && pose !== 'up') {
-    // down: 0 stands, 1 is a deep dip, below 0 is stretched. The knees go forward as the hips go back.
-    const deep = Math.max(0, down);
-    j.y = -62 + 34 * down; j.x = -14 * deep; j.akx = j.bkx = 66 * deep; j.aky = j.bky = -12 * deep;
-  }
+  // down: 0 stands, 1 is a deep dip, below 0 is stretched. The knees go forward as the hips go back.
+  const deep = Math.max(0, down);
+  j.y += -62 + 34 * down; j.x -= 14 * deep; j.akx += 66 * deep; j.bkx += 66 * deep; j.aky -= 12 * deep; j.bky -= 12 * deep;
   const h = reach(near), far = reach(near * 0.94 + 8);
   j.lf = 1; j.lsx = 31; j.lsy = 28; j.lx = h.x; j.ly = h.y; j.lr = 180 - near; j.lex = near < 0 ? 7 : -7; j.ley = 5;
   j.rsx = 40; j.rsy = 10; j.rx = 220 - far.x - 8; j.ry = far.y - 8; j.rr = 180 + near; j.rex = 0; j.rey = 6;
@@ -357,7 +362,7 @@ export const AWAY: M = [1, 0, 0, 1, -9000, 0];
 /** The moment that shows a pose best when nothing may move. */
 export const STILL: Record<PoseName, number> = {
   idle: 0.3, jump: 0.97, cheer: 0.4, sad: 4.2, tired: 0.3, think: 1.5, watch: 2.2, point: 0.5, sleep: 1, coach: 3, airpods: 0.26, film: 2.4,
-  swing: 0, 'swing-small': 0, dip: 0, 'dip-small': 0, straight: 0, bent: 0, soft: 0, stiff: 0, forward: 0, up: 0, squat: 0, pushup: 0.7,
+  swing: 0, 'swing-small': 0, dip: 0, 'dip-small': 0, straight: 0, bent: 0, soft: 0, stiff: 0, forward: 1.2, up: 1.08, squat: 0, pushup: 0.7,
   'on-ears': 0.8, 'on-waist': 0.8, 'on-ankle': 0.8, 'on-wrist': 0.8, 'on-pocket': 0.8,
 };
 

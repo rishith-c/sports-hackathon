@@ -1,5 +1,5 @@
 import { c } from './colors';
-import { posed, rig, type PoseName } from './rig';
+import { posed, rig, STILL } from './rig';
 import { box, character, cuffed, flat, freeze, line, oval, shape, type Node } from './scene';
 import { around } from './skills';
 
@@ -9,11 +9,9 @@ import { around } from './skills';
  */
 export const SETUP = 260;
 const place = (kids: Node[], x: number, y: number, s: number): Node => ({ tag: 'g', at: [s, 0, 0, s, x, y], kids });
-const one = (pose: PoseName, t: number): Node[] => freeze(character, rig(posed(pose, t)));
-
-const jumper = [...around.forward.under!.slice(0, 1), ...one('forward', 0)];
+const jumper = [...around.forward.under!.slice(0, 1), ...freeze(character, rig(posed('forward', STILL.forward)))];
 /** The far ground, and the jumper on it. */
-export const far: Node[] = [flat('M4 116h252q0 8-8 8H12q-8 0-8-8Z', c.edge), place(jumper, 66, 32, 0.45)];
+export const far: Node[] = [flat('M4 116h252q0 8-8 8H12q-8 0-8-8Z', c.edge), place(jumper, 66, 37, 0.42)];
 
 /** The phone's screen side, 62 x 104, its middle at 0, 0. */
 const phone: Node[] = [
