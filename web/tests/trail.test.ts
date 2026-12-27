@@ -4,11 +4,30 @@ import type { Cast } from '../src/cloud/scene';
 import { Trail, type TrailStep } from '../src/cloud/trail';
 import { hop, standing, times } from '../src/cloud/trail-body';
 import { layout, lens, names, picture, solve, STEP, TOP } from '../src/cloud/trail-shot';
+import { boardUnder, follow, LINE, runway } from '../src/cloud/trail-runway';
 import { J, type PoseFrame } from '../src/types';
+
+// The plates are the path of the dark gym. The files ask for the look when they are loaded.
+vi.hoisted(() => { (globalThis as Record<string, unknown>).document = { documentElement: { dataset: { look: 'dark' } } }; });
 
 const W = 1440, H = 900, free = { left: 652, right: 24, top: 96, bottom: 24 };
 const steps = (n: number, cur: number, id = 's'): TrailStep[] => Array.from({ length: n }, (_, i) => ({ id: `${id}${i}`, status: i < cur ? 'done' : i === cur ? 'open' : 'locked', stars: i < cur ? 3 : 0, current: i === cur, test: i === n - 1 }));
 const joint = (j: number[], i: number) => new THREE.Vector3(j[i * 3], j[i * 3 + 1], j[i * 3 + 2]);
+
+describe('the painted runway of the white studio', () => {
+  it('shows him large in the middle, with every next board in the picture', () => {
+    for (const n of [3, 6, 8]) { const { spots } = runway(n);
+      for (const on of spots.keys()) {
+        const { see } = lens(follow(spots[on]), W, H), feet = see(spots[on].x, 0, spots[on].z), head = see(spots[on].x, 1.8, spots[on].z);
+        expect(feet.x).toBeCloseTo(W / 2); expect(feet.y / H).toBeCloseTo(0.66, 1); expect(head.y / H).toBeCloseTo(0.14, 1);
+        for (let i = on + 1; i < Math.min(n, on + 6); i++) { const b = see(LINE.x, 0, LINE.first - i); expect(b.x).toBeGreaterThan(W / 2); expect(b.x).toBeLessThan(W - 40); expect(b.y).toBeLessThan(feet.y); }
+      }
+    }
+  });
+  it('knows which board is under the pointer', () => {
+    expect(boardUnder(LINE.x, LINE.first - 2, 6)).toBe(2); expect(boardUnder(LINE.x, LINE.first - 2.5, 6)).toBe(-1); expect(boardUnder(LINE.x + 1, LINE.first - 2, 6)).toBe(-1); expect(boardUnder(LINE.x, LINE.first - 6, 6)).toBe(-1);
+  });
+});
 
 describe('where the plates lie', () => {
   it.each([3, 4, 5, 6, 7, 8])('%i plates stay in the gym, a jump apart', (n) => {
