@@ -145,11 +145,11 @@ describe('stars', () => {
     expect(r.progress).toEqual(newProgress());
   });
   it('judges the sample push-ups by hand-checked numbers', () => {
-    // 5 of 10 planned reps, 2 of them clean. Won: 100 + 20 = 120. Measured: 4 x 100 + 20 = 420. Planned: 1000.
+    // 5 of 10 planned reps, only the shallow one has a clear fault. Won: 100 + 100 + 80 + 20 = 300. Measured: 4 x 100 + 20 = 420. Planned: 1000.
     const r = judge(PUSHUP_GAME, FAKE_REPS);
-    expect(r.quality).toBeCloseTo(120 / 420);
-    expect(r.share).toBeCloseTo(0.12);
-    expect(r.stars).toBe(0);
+    expect(r.quality).toBeCloseTo(300 / 420);
+    expect(r.share).toBeCloseTo(0.3);
+    expect(r.stars).toBe(1);
   });
 });
 

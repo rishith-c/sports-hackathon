@@ -3,8 +3,8 @@
 .sp-page, .sp-game { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
 /* The runway fades out over the words, however tall the caption is. */
 :is(.sp-page, .sp-game) > .sp-foot::before { content: ''; position: absolute; z-index: -1; inset: -90px -100vw -26px; background: linear-gradient(transparent, rgb(var(--ground) / .86) 90px, rgb(var(--ground) / .95)); }
-/* No number of the runway stands behind the title of a lesson. */
-.sp-lesson > .sp-foot::before { background: linear-gradient(transparent, rgb(var(--ground)) 86px); }
+/* No number of the runway stands behind a title. */
+.sp-page > .sp-foot::before { background: linear-gradient(transparent, rgb(var(--ground)) 86px); }
 .sp-foot { position: absolute; inset: auto 0 26px; width: min(780px, calc(100vw - 430px)); margin: 0 auto; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .sp-foot > :is(h1, h2), .sp-says h1 { font-size: clamp(34px, 5vh, 46px); font-weight: 550; line-height: 1.08; letter-spacing: -.022em; text-wrap: balance; }
 .sp-lead, .sp-lines { margin-top: 10px; font-size: 22px; line-height: 1.35; color: var(--strong); text-wrap: balance; }
@@ -84,9 +84,9 @@
 /* The film has its own dark shade, and the big camera picture its own words under it. */
 .sp-game:is([data-film], [data-lens]) .sp-foot::before { display: none; }
 /* One speaker at a time: the words under the camera picture, or these. */
-body:has(.lens-word:not(:empty)) .sp-game[data-lens] .sp-cue, body:has(.sp-game:is([data-back], [data-stuck])) .lens-word { visibility: hidden; }
-.sp-game[data-lens] :is(.sp-row, .sp-over, .sp-number, .sp-cue span) { display: none; }
-.sp-game[data-lens] .sp-cue { font-size: 21px; line-height: 1.25; letter-spacing: 0; }
+body:has(.lens-word:not(:empty)) .sp-game[data-lens]:not([data-back], [data-cue]) .sp-cue, body:has(.sp-game:is([data-back], [data-stuck])) .lens-word { visibility: hidden; }
+.sp-game[data-lens] :is(.sp-row, .sp-over, .sp-number), .sp-game[data-lens]:not([data-cue]) .sp-cue span { display: none; }
+.sp-game[data-lens]:not([data-cue]) .sp-cue { font-size: 21px; line-height: 1.25; letter-spacing: 0; }
 
 .so .sp-says .sp-long { font-size: clamp(28px, 4vh, 36px); }
 .sp-says p:empty { display: none; }
@@ -94,6 +94,8 @@ body:has(.lens-word:not(:empty)) .sp-game[data-lens] .sp-cue, body:has(.sp-game:
 
 /* When the game cannot go on: what to do, what the camera sees, and three ways on. Read from three metres. */
 .sp-game[data-stuck] .sp-foot > :not(.sp-help) { display: none; }
+/* Advice about the last jump stays over the help: Astra answers while he is at the laptop. */
+.sp-game[data-stuck][data-cue] .sp-foot > .sp-cue { display: block; margin-bottom: 14px; }
 .sp-game .sp-help > div:first-child { display: flex; align-items: center; justify-content: center; gap: 30px; }
 .sp-game[data-stuck] .sp-foot { width: min(1100px, calc(100vw - 380px)); }
 .sp-help h2 { font-size: min(7vh, 4.4vw, 66px); font-weight: 580; line-height: 1.04; letter-spacing: -.028em; text-wrap: balance; }
@@ -109,7 +111,7 @@ body:has(.lens-word:not(:empty)) .sp-game[data-lens] .sp-cue, body:has(.sp-game:
 .sp-best h1 div { display: flex; align-items: last baseline; gap: 14px; margin-top: 2vh; transform-origin: 40% 100%; }
 .sp-best strong { margin-left: -.045em; font-size: min(26vh, 16vw); font-weight: 580; line-height: .8; letter-spacing: -.05em; }
 /* "done, 5 clean" takes two lines, so it stays clear of an athlete who lies down. */
-.sp-best small { max-width: 4.4em; font-size: min(6vh, 4vw); font-weight: 550; line-height: 1.05; color: var(--soft); }
+.sp-best small { max-width: 4.4em; white-space: normal; font-size: min(6vh, 4vw); font-weight: 550; line-height: 1.05; color: var(--soft); }
 .sp-words strong { margin-left: 0; font-size: clamp(48px, 9vh, 84px); line-height: 1.05; letter-spacing: -.03em; }
 .sp-coach { max-width: 400px; margin-top: 2.4vh; font-size: 19px; line-height: 1.4; color: var(--soft); text-wrap: pretty; }
 .sp-coach strong { display: block; margin: 0; font-size: 24px; font-weight: 550; line-height: 1.25; letter-spacing: -.015em; color: var(--text); }

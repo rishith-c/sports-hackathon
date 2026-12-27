@@ -122,9 +122,9 @@ function replayOf(clip: JumpClip): Replay {
 function heard(m: Parameters<typeof play.moment>[0]) { moments.push(m); play.moment(m); if (m === 'number') numberLands(host); }
 const show = (m: ToStage) => {
   if (m.k === 'pose' && !madeUp()) {
-    const s = play.session.state, f = mirror.copy(m.f, performance.now(), at === 'play' && 'lesson' in s && s.lesson ? s.lesson.spec.exercise : null);
+    const s = play.session.state, f = mirror.copy(upright.fix(m.f), performance.now(), at === 'play' && 'lesson' in s && s.lesson ? s.lesson.spec.exercise : null);
     if (!f) return;
-    m = { ...m, f: upright.fix(f) };
+    m = { ...m, f };
   } else if (m.k === 'replay' && !madeUp()) m = { ...m, jump: { ...m.jump, frames: settle(m.jump.frames).map(upright.fix) } };
   if (court) { if (m.k === 'replay') replay = replayOf(m.jump); else stage.take(m); } else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m);
 };
