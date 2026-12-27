@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { BodyView } from '../contract';
-import { Athlete } from '../game/athlete';
+import { Athlete } from './rig';
 import type { Heat } from '../stage';
 import type { PoseFrame } from '../types';
 import rest from '../game/assets/athlete.json';

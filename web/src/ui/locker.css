@@ -1,47 +1,65 @@
 .locker { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
-.locker-panel { position: absolute; top: 28px; right: 28px; bottom: 28px; width: 500px; display: flex; flex-direction: column; padding: 28px 30px 26px; pointer-events: auto; }
-.locker h1 { font-size: 42px; font-weight: 700; line-height: 1.05; letter-spacing: -.035em; }
-.locker-top p { margin-top: 6px; color: var(--soft); }
-.locker-rows { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; margin: 18px 0 20px; }
-.locker-row { position: relative; display: flex; align-items: center; justify-content: flex-end; min-width: 0; height: 58px; border: 0; }
-.locker-row legend { position: absolute; left: 0; top: 50%; transform: translateY(-50%); font-weight: 600; }
-.locker-value { position: absolute; left: 0; top: 50%; margin-top: 2px; color: var(--soft); font-size: 15px; }
-.locker-row:has(.locker-value:not(:empty), .locker-none:not([hidden])) legend { transform: translateY(-100%); }
-.locker-list { display: flex; align-items: center; gap: 8px; }
+.locker-panel { position: absolute; top: 28px; right: 28px; bottom: 28px; width: 500px; display: flex; flex-direction: column; padding: 28px 28px 26px; pointer-events: auto; }
+.locker h1 { font-size: 44px; font-weight: 720; line-height: 1; letter-spacing: -.04em; }
 
+.locker-tabs { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 24px; padding: 5px; border-radius: 28px; background: var(--lift); }
+.locker-tabs::before { content: ''; position: absolute; top: 5px; bottom: 5px; left: 5px; width: calc((100% - 10px) / 3); border-radius: 23px; background: var(--lift-more); transform: translateX(calc(var(--at, 0) * 100%)); transition: transform .45s var(--out); }
+.so .locker-tabs button { position: relative; height: 46px; border-radius: 23px; color: var(--soft); font-size: 18px; font-weight: 600; transition: color .2s; }
+.so .locker-tabs button:hover, .so .locker-tabs [aria-selected=true] { color: var(--text); }
+
+.locker-pages { flex: 1; min-height: 0; margin: 26px 0 22px; }
+.locker-page { height: 100%; display: flex; flex-direction: column; justify-content: space-between; animation: locker-in .42s var(--out) both; }
+.locker-page.back { --from: -22px; }
+@keyframes locker-in { from { opacity: 0; transform: translateX(var(--from, 22px)); } }
+
+.locker-row { position: relative; min-width: 0; }
+.locker h2 { line-height: 1.2; font-size: 20px; font-weight: 640; letter-spacing: -.01em; }
+.locker-value { position: absolute; right: 2px; top: 1px; color: var(--soft); }
+.locker-list { display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; }
 .locker-choice { position: relative; display: block; cursor: pointer; }
 .so .locker-choice input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.locker-face { display: grid; place-items: center; transition: transform .35s var(--spring), background .2s, color .2s, box-shadow .2s; }
-.locker-choice:active .locker-face { transform: scale(.93); transition-duration: .09s; }
-.locker-choice input:focus-visible + .locker-face { outline: 2.5px solid var(--text); outline-offset: 5px; }
+.locker-face { display: block; transition: transform .35s var(--spring), background .2s, box-shadow .2s; }
+.locker-choice:active .locker-face { transform: scale(.95) !important; transition-duration: .09s; }
+.locker-choice:has(:focus-visible) { outline: 2.5px solid var(--text); outline-offset: 5px; border-radius: 40px; }
 
-/* Materials: each is a small ball or chip, lit by the gym's soft box from above. */
-.locker-row:not(.as-word, .as-number) .locker-face { width: 44px; height: 44px; border-radius: 50%; }
-.locker-row:not(.as-word, .as-number) .locker-choice { padding: 5px; }
-.locker-row:not(.as-word, .as-number) .locker-choice::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--titanium); opacity: 0; transform: scale(.86); transition: opacity .2s, transform .4s var(--spring); pointer-events: none; }
-.locker-row .locker-choice:has(:checked)::after { opacity: 1; transform: none; }
-.locker-row:not(.as-word) .locker-choice:hover .locker-face { transform: scale(1.06); }
-.as-metal .locker-face { background:
-  radial-gradient(ellipse 34% 20% at 42% 20%, rgb(255 255 255 / .95), rgb(255 255 255 / 0) 100%),
-  linear-gradient(180deg, color-mix(in oklab, var(--c), #fff 46%) 0, var(--c) 34%, color-mix(in oklab, var(--c), #000 62%) 56%, color-mix(in oklab, var(--c), #000 40%) 72%, color-mix(in oklab, var(--c), #fff 12%) 100%);
-  box-shadow: inset 0 0 7px rgb(0 0 0 / .45), inset 0 -1px 1px rgb(255 255 255 / .25); }
-.as-rubber .locker-face { background: radial-gradient(circle at 40% 24%, color-mix(in oklab, var(--c), #fff 34%) 0, var(--c) 52%, color-mix(in oklab, var(--c), #000 45%) 100%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .07); }
-.as-enamel .locker-face { background: radial-gradient(ellipse 26% 15% at 38% 20%, rgb(255 255 255 / .9), transparent 100%), radial-gradient(circle at 44% 32%, color-mix(in oklab, var(--c), #fff 16%), var(--c) 48%, color-mix(in oklab, var(--c), #000 42%) 100%); }
-/* A piece of the visor: black glass with the line of light in it. */
-.as-light .locker-face { background: linear-gradient(var(--c), var(--c)) center / 24px 2.5px no-repeat, radial-gradient(ellipse 60% 24% at 50% 50%, color-mix(in srgb, var(--c), transparent 45%), transparent 100%), linear-gradient(165deg, #3a3d43 0, #0b0c0e 38%, #050506 100%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .1); }
+/* Materials: a ball of the real thing, photographed in 3D. The plain colour is only there until the picture is. */
+.as-ball .locker-list { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); gap: 12px 0; margin-top: 10px; }
+.of-base { --n: 4; --d: 72px; } .of-accent { --n: 5; --d: 66px; }
+.as-ball .locker-choice { display: grid; justify-items: center; }
+.as-ball .locker-face { width: max-content; text-align: center; }
+.as-ball canvas { display: block; width: var(--d, 80px); height: var(--d, 80px); margin: 6px auto 0; border-radius: 50%; background: radial-gradient(circle at 42% 26%, color-mix(in oklab, var(--c), #fff 24%), var(--c) 45%, color-mix(in oklab, var(--c), #000 55%)); outline: 2px solid transparent; outline-offset: 10px; transition: outline-color .2s, outline-offset .4s var(--spring), transform .35s var(--spring); }
+.as-ball canvas.here { background: none; } .as-ball .locker-choice:hover canvas { transform: scale(1.05); }
+.as-ball .locker-choice:has(:checked) canvas { outline-color: var(--titanium); outline-offset: 4px; }
+.as-ball span span, .as-picture .locker-face span { color: var(--soft); font-size: 16px; font-weight: 560; transition: color .2s; }
+.as-ball span span { display: block; margin-top: 7px; line-height: 1.2; }
 
-/* Shapes: words on one track. */
-.as-word .locker-list { gap: 2px; padding: 4px; border-radius: 26px; background: var(--lift); }
-.as-word .locker-face { height: 42px; padding: 0 13px; border-radius: 21px; color: var(--soft); font-size: 17px; font-weight: 550; white-space: nowrap; }
-.as-word .locker-choice:hover .locker-face { color: var(--text); }
-.as-word .locker-choice:has(:checked) .locker-face { background: var(--titanium); color: #17150f; font-weight: 640; }
+/* Light: a piece of the visor, black glass with the line in it. */
+.as-light .locker-list { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.as-light .locker-face span { display: none; }
+.as-light .locker-face { height: 64px; border-radius: 20px; background: linear-gradient(var(--c), var(--c)) center / 52% 3px no-repeat, radial-gradient(ellipse 46% 26% at 50% 50%, color-mix(in srgb, var(--c), transparent 55%), transparent 100%), linear-gradient(168deg, #34373d 0, #0c0d0f 34%, #050506 100%); }
 
-.locker-number { gap: 6px; }
-.so .locker-number button { width: 50px; height: 50px; border-radius: 25px; background: var(--lift); font-size: 24px; font-weight: 400; line-height: 1; transition: transform .35s var(--spring), background .2s; }
-.so .locker-number button:hover { background: var(--lift-more); } .so .locker-number button:active { transform: scale(.93); transition-duration: .09s; }
-.so .locker-number input { width: 84px; height: 50px; border-radius: 16px; text-align: center; font-size: 34px; font-weight: 700; letter-spacing: -.03em; caret-color: var(--titanium); }
-.so .locker-none { position: absolute; left: 0; top: 50%; margin-top: 2px; color: var(--soft); font-size: 15px; text-decoration: underline; text-decoration-color: rgb(169 165 157 / .4); text-underline-offset: 3px; }
+/* Pieces: a picture of the real thing. */
+.as-picture .locker-list { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; }
+.as-picture .locker-face { position: relative; height: 144px; border-radius: 20px; overflow: hidden; background: radial-gradient(ellipse 80% 70% at 50% 30%, rgb(244 241 236 / .13), rgb(244 241 236 / .035)); }
+.as-picture canvas { position: absolute; left: 50%; top: 0; height: 144px; width: 148px; margin-left: -74px; opacity: 0; transition: opacity .4s, transform .5s var(--out); -webkit-mask: linear-gradient(#000 66%, transparent 96%); mask: linear-gradient(#000 66%, transparent 96%); }
+.as-picture canvas.here { opacity: 1; } .as-picture .locker-choice:hover canvas { transform: scale(1.05); }
+.as-picture .locker-face span { position: absolute; left: 0; right: 0; bottom: 9px; text-align: center; }
+.locker-choice:has(:checked) .locker-face span { color: var(--text); }
+.as-picture .locker-choice::after, .as-light .locker-choice::after { content: ''; position: absolute; inset: 0; border-radius: 20px; box-shadow: inset 0 0 0 2px var(--titanium); opacity: 0; transition: opacity .2s; pointer-events: none; }
+.as-picture .locker-choice:has(:focus-visible), .as-light .locker-choice:has(:focus-visible) { outline-offset: 2px; border-radius: 20px; }
+
+/* The number, cut into a plate of the metal that is on now. */
+.as-number .locker-list { align-items: center; gap: 12px; }
+.locker-plate { flex: 1; display: block; height: 104px; border-radius: 26px; cursor: text; background: radial-gradient(ellipse 70% 40% at 40% 0, rgb(255 255 255 / .5), transparent), linear-gradient(172deg, color-mix(in oklab, var(--c), #fff 22%) 0, var(--c) 45%, color-mix(in oklab, var(--c), #000 38%) 100%); transition: background .3s; }
+.so .locker-plate input { width: 100%; height: 100%; text-align: center; font: 800 88px/1 "Avenir Next Condensed", "DIN Condensed", "Arial Narrow", Impact, sans-serif; letter-spacing: .02em; color: #2b2723; text-shadow: 0 1px 0 rgb(255 255 255 / .35); caret-color: transparent; border-radius: 26px; }
+.so .locker-plate:is([data-shell=graphite], [data-shell=cobalt], [data-shell=moss]) input { color: #ecebe6; text-shadow: 0 -1px 0 rgb(0 0 0 / .5); }
+.so .locker-plate input::placeholder { color: rgb(0 0 0 / .16); text-shadow: none; } .so .locker-plate input::selection { background: rgb(255 255 255 / .28); }
+.so .locker-step { flex: none; width: 60px; height: 60px; border-radius: 30px; background: var(--lift); font-size: 28px; font-weight: 400; line-height: 1; transition: transform .35s var(--spring), background .2s; }
+.so .locker-step:hover { background: var(--lift-more); } .so .locker-step:active { transform: scale(.93); transition-duration: .09s; }
+.so .locker-none { position: absolute; right: 2px; top: -6px; height: 36px; color: var(--soft); } .so .locker-none:hover { color: var(--text); }
 
 .locker-foot { display: flex; gap: 12px; }
 .so .locker-foot .so-quiet { flex: 1; height: 64px; border-radius: 32px; font-size: 19px; } .so .locker-foot .so-go { flex: 1.25; }
-.locker-hint { position: absolute; left: 0; right: 528px; bottom: 34px; width: fit-content; margin: 0 auto; color: var(--soft); transition: opacity .6s; } .locker-hint.gone { opacity: 0; }
+.locker-hint { position: absolute; left: 0; right: 528px; bottom: 36px; width: fit-content; margin: 0 auto; padding: 12px 22px; border-radius: 24px; font-size: 18px; animation: locker-hint .6s 1.4s var(--out) both; transition: opacity .5s; } .locker-hint.gone { opacity: 0 !important; }
+@keyframes locker-hint { from { opacity: 0; transform: translateY(8px); } }
+@media (max-height: 800px) { .locker-panel { top: 16px; bottom: 16px; padding: 20px 26px 18px; } .locker h1 { font-size: 34px; } .locker-tabs { margin-top: 14px; } .locker-pages { margin: 16px 0 14px; } .locker-list { margin-top: 8px; } .as-picture .locker-face { height: 116px; } .as-picture canvas { height: 116px; width: 120px; margin-left: -60px; } .locker-plate { height: 84px; } .so .locker-plate input { font-size: 70px; } }

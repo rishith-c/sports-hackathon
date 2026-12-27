@@ -99,7 +99,7 @@ export function currentLesson(p: Progress, lessons: Lesson[] = LESSONS): Lesson 
 const met = (rule: Rule, value: number) => (rule.is === 'atMost' ? value <= rule.value : value >= rule.value);
 
 /** Adds up the points won and the points that could be measured. A value no sensor saw counts in neither. */
-export function judge(spec: GameSpec, reps: Rep[]) {
+export function judge(spec: GameSpec, reps: Rep[]): Judged {
   let won = 0, seen = 0;
   const planned = spec.sets * spec.repsPerSet * spec.rules.reduce((a, r) => a + r.points, 0);
   for (const rep of reps.slice(0, spec.sets * spec.repsPerSet)) {
@@ -110,26 +110,41 @@ export function judge(spec: GameSpec, reps: Rep[]) {
       if (met(rule, value)) won += rule.points;
     }
   }
+  return score(won, seen, planned);
+}
+
+export interface Judged { quality: number | null; stars: Stars; /** Points won out of all that were planned. It decides the XP. */ share: number }
+
+function score(won: number, seen: number, planned: number): Judged {
   const quality = seen > 0 ? won / seen : null;
   let stars: Stars = 0;
   if (quality !== null) stars = quality >= 0.9 ? 3 : quality >= 0.7 ? 2 : quality >= 0.5 ? 1 : 0;
   // Two good reps out of ten seen is too little to call it mastered.
   if (stars > 1 && seen < planned / 2) stars = 1;
-  return { quality, stars, share: planned > 0 ? won / planned : 0 };
+  return { quality, stars, share: planned > 0 ? Math.min(1, won / planned) : 0 };
 }
 
 export function finishLesson(p: Progress, lesson: Lesson, state: GameState, reps: Rep[], now: Date): { progress: Progress; earned: Earned } {
-  return settle(p, lesson.id, lesson.xp, lesson.spec, state, reps, now, lesson);
+  return settle(p, lesson.id, lesson.xp, judge(lesson.spec, reps), state.phase === 'done', state.score, now, lesson, LESSONS);
+}
+
+/**
+ * A lesson graded from a film. `points` has one number for each attempt: what it won and what could be seen, out of 100.
+ * `path` is the path this lesson is on. Without a path it is a free check: it gives XP once a day and unlocks nothing.
+ */
+export function finishGraded(p: Progress, lesson: Pick<Lesson, 'id' | 'xp' | 'optional'>, points: { won: number; seen: number }[], planned: number, now: Date, path: Lesson[] | null): { progress: Progress; earned: Earned } {
+  const best = [...points].sort((a, b) => b.won - a.won).slice(0, planned), sum = (k: 'won' | 'seen') => best.reduce((a, x) => a + x[k], 0);
+  const judged = score(sum('won'), sum('seen'), planned * 100);
+  return settle(p, lesson.id, lesson.xp, judged, points.length > 0, Math.round((judged.quality ?? 0) * 100), now, path ? lesson : null, path ?? []);
 }
 
 /** The same for a game the AI made from the player's own goal. It gives XP and keeps the streak, but unlocks nothing. */
 export function finishOwnGoal(p: Progress, spec: GameSpec, state: GameState, reps: Rep[], now: Date): { progress: Progress; earned: Earned } {
-  return settle(p, OWN_GOAL, OWN_GOAL_XP, spec, state, reps, now, null);
+  return settle(p, OWN_GOAL, OWN_GOAL_XP, judge(spec, reps), state.phase === 'done', state.score, now, null, []);
 }
 
-function settle(p: Progress, id: string, most: number, spec: GameSpec, state: GameState, reps: Rep[], now: Date, lesson: Lesson | null): { progress: Progress; earned: Earned } {
-  const today = dayOf(now), before = levelOf(p.xp).level, { quality, stars, share } = judge(spec, reps);
-  const finished = state.phase === 'done', measured = quality !== null;
+function settle(p: Progress, id: string, most: number, { quality, stars, share }: Judged, finished: boolean, points: number, now: Date, lesson: Pick<Lesson, 'optional'> | null, path: Lesson[]): { progress: Progress; earned: Earned } {
+  const today = dayOf(now), before = levelOf(p.xp).level, measured = quality !== null;
   if (!finished || !measured) {
     return {
       progress: p,
@@ -147,7 +162,7 @@ function settle(p: Progress, id: string, most: number, spec: GameSpec, state: Ga
   const gap = p.lastDay === null ? Infinity : daysBetween(p.lastDay, today);
   // A clock that was set back must not break or grow the streak.
   const streakGrew = gap > 0, streak = !streakGrew ? p.streak : gap === 1 ? p.streak + 1 : 1;
-  const score = Number.isFinite(state.score) ? Math.max(0, state.score) : 0;
+  const result = Number.isFinite(points) ? Math.max(0, points) : 0;
   const had = todayOn(p, now), after = p.xp + xp;
 
   const progress: Progress = {
@@ -157,19 +172,19 @@ function settle(p: Progress, id: string, most: number, spec: GameSpec, state: Ga
     xpDay: today, todayXp: had.xp + xp,
     lessons: {
       ...p.lessons,
-      [id]: { stars: Math.max(old.stars, stars), best: Math.max(old.best, score), xp: Math.max(paid, worth), times: old.times + 1, lastDay: today },
+      [id]: { stars: Math.max(old.stars, stars), best: Math.max(old.best, result), xp: Math.max(paid, worth), times: old.times + 1, lastDay: today },
     },
   };
 
   let unlocked: string | null = null;
   if (lesson && !lesson.optional && old.stars === 0 && stars > 0) {
-    unlocked = LESSONS.find((l) => !l.optional && statusOf(p, l.id) === 'locked' && statusOf(progress, l.id) === 'open')?.id ?? null;
+    unlocked = path.find((l) => !l.optional && statusOf(p, l.id, path) === 'locked' && statusOf(progress, l.id, path) === 'open')?.id ?? null;
   }
   const { level } = levelOf(after);
   return {
     progress,
     earned: {
-      finished, measured, quality, stars, newBest: old.times > 0 && score > old.best, xp, level, leveledUp: level > before,
+      finished, measured, quality, stars, newBest: old.times > 0 && result > old.best, xp, level, leveledUp: level > before,
       streak, streakGrew, dailyGoalReached: !had.reached && had.xp + xp >= DAILY_GOAL, unlocked,
     },
   };

@@ -1,4 +1,4 @@
-import { isJump, type GameSpec, type GameState, type Rep, type Rule } from '../contract';
+import { isJump, type GameSpec, type GameState, type Rep } from '../contract';
 import { feel } from '../feel';
 import type { Earned } from '../learn';
 import { rewards } from '../screens/learning';
@@ -27,14 +27,14 @@ export function star(won: boolean) {
     : `<path d="${edge}" fill="rgb(0 0 0 / .45)" stroke="rgb(206 191 173 / .4)" stroke-width="3" stroke-linejoin="round"/>`, won ? 'won' : '');
 }
 
-/** The rule that was missed most, and what was measured for it. Null when nothing was missed. */
+/** The cue that was needed most, and what was measured the last time it was. Null when nothing was missed. */
 export function oneFix(spec: GameSpec, reps: Rep[]): { cue: string; seen: string } | null {
-  const missed = new Map<string, number>();
-  for (const rep of reps) { const { cue } = assess(spec.rules, rep); if (cue) missed.set(cue, (missed.get(cue) ?? 0) + 1); }
-  const cue = [...missed].sort((a, b) => b[1] - a[1])[0]?.[0];
-  if (!cue) return null;
-  const { metric } = spec.rules.find((r: Rule) => r.cue === cue)!, m = measurements(spec, reps).find((r) => r.metric === metric);
-  return { cue, seen: m ? `${m.name}: ${m.average} on average. Aim for ${m.target}.` : '' };
+  const missed = new Map<string, number[]>();
+  reps.forEach((rep, i) => { const { cue } = assess(spec.rules, rep); if (cue) missed.set(cue, [...missed.get(cue) ?? [], i]); });
+  const [cue, at] = [...missed].sort((a, b) => b[1].length - a[1].length)[0] ?? [];
+  if (!cue || !at) return null;
+  const { metric } = spec.rules.find((r) => r.cue === cue)!, last = at[at.length - 1], goal = measurements(spec, []).find((m) => m.metric === metric);
+  return { cue, seen: goal ? `${isJump(spec.exercise) ? 'Jump' : 'Rep'} ${last + 1}: ${goal.name.toLowerCase()} ${formatMetric(metric, reps[last][metric])}. Aim for ${goal.target}.` : '' };
 }
 
 /** The words of the result, with no page around them. */
@@ -111,6 +111,8 @@ export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState
       { transform: 'none', opacity: 1, offset: 0.36, easing: 'ease-out' }, { transform: 'scale(1.1, .92)', offset: 0.5, easing: 'ease-in-out' },
       { transform: 'scale(.98, 1.03)', offset: 0.75, easing: 'ease-in-out' }, { transform: 'none' },
     ], { duration: 560, delay: at, fill: 'backwards' });
+    // Light runs over the metal as it hits.
+    s.animate([{ filter: 'brightness(1)' }, { filter: 'brightness(1.9)', offset: 0.15 }, { filter: 'brightness(1)' }], { duration: 700, delay: at + 200 });
     feel.star((i + 1) as 1 | 2 | 3, performance.now() + at + 200);
   });
 }

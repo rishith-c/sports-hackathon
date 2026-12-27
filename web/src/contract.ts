@@ -114,6 +114,8 @@ export interface JumpClip {
   land: number;
   /** How many centimetres heightCm can be off, from the camera's frame rate. */
   heightError: number | null;
+  /** How many centimetres distanceCm can be off, either way. */
+  distanceErrorCm?: number | null;
   /** The film on the phone. null for practice jumps. */
   video: string | null;
 }

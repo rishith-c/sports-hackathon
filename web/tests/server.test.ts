@@ -80,9 +80,11 @@ it('refuses what is not a jump film', async () => {
 });
 
 it('shows Astra one film at a time, lets three wait, and tells the next to come back', async () => {
-  let now = 0, most = 0;
-  work = async () => { most = Math.max(most, ++now); await new Promise((r) => setTimeout(r, 40)); now--; return NOTE; };
-  const all = await Promise.all(Array.from({ length: 6 }, () => note().then((r) => r.status)));
+  let now = 0, most = 0, refused = 0, go = () => {};
+  // Astra is held until two are sent away, so a busy Mac cannot finish one film before the last one arrives.
+  const full = new Promise<void>((r) => { go = r; });
+  work = async () => { most = Math.max(most, ++now); await full; await new Promise((r) => setTimeout(r, 10)); now--; return NOTE; };
+  const all = await Promise.all(Array.from({ length: 6 }, () => note().then((r) => { if (r.status === 503 && ++refused === 2) go(); return r.status; })));
   expect(most).toBe(1);
   expect(all.sort()).toEqual([200, 200, 200, 200, 503, 503]);
 });
