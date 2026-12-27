@@ -235,7 +235,7 @@ export const TIMES_FLIGHT: Record<Place, { high: boolean; far: boolean }> = {
   waist: { high: true, far: true },
   ears: { high: true, far: true },
   pocket: { high: false, far: false },
-  ankle: { high: false, far: false },
+  foot: { high: false, far: false },
   wrist: { high: false, far: false },
 };
 

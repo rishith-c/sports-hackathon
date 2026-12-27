@@ -177,7 +177,8 @@ export class Turntable {
   letGo() { this.held = false; this.goal = null; this.speed = clamp(this.speed, -9, 9); }
   /** Glides the short way to an angle, or with `turns` goes round first. */
   to(angle: number, turns = 0, pace = 3) { if (this.held) return; const round = Math.PI * 2; this.goal = angle + Math.round((this.angle - angle) / round + turns) * round; this.pace = pace; }
-  get busy() { return this.held || Math.abs(this.speed) > 0.02; }
+  /** He is being turned, or still spins. The slow end of a turn does not count: he can be touched then. */
+  get busy() { return this.held || Math.abs(this.speed) > 0.5; }
   step(dt: number) {
     const was = this.speed;
     if (this.goal !== null) { const w = this.held ? 13 : this.pace; this.speed += ((this.goal - this.angle) * w * w - 2 * w * this.speed) * dt; } else this.speed *= Math.exp(-dt * 1.5);
@@ -440,7 +441,7 @@ export class Locker implements View {
     this.over = this.point && free ? touched(sight(this.point, c), frame, this.human) : null;
     if (!this.table.held) c.host.style.cursor = this.over ? 'pointer' : 'grab';
     this.flash = Math.max(0, this.flash - dt); const lit = this.over ?? this.asked ?? (this.flash > 0 ? this.part : null);
-    this.edge!.show(lit, this.over || this.asked ? 1 : 0.8); this.edge!.step(dt, s.glow.color.value, this.human);
+    this.edge!.show(lit, (this.over || this.asked ? 1 : 0.8) * (this.paper ? 0.2 : 1)); this.edge!.step(dt, s.glow.color.value, this.human);
 
     // A new look runs up the body behind a ring of light that leaves the platform. Close up it only crosses what can be seen.
     const half = cam.tall.x * 0.56, low = Math.max(TALL - 0.02, cam.y.x - half), high = Math.min(TALL + 1.92, cam.y.x + half);

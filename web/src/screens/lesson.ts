@@ -17,7 +17,7 @@ export function lessonScreen(host: HTMLElement, lesson: Lesson, opts: LessonOpti
   const list = el('ol');
   for (const line of lesson.how) list.append(el('li', '', line));
   intro.append(meta, el('h1', '', lesson.title), el('h2', '', lesson.teaches), list);
-  const placement = { waist: 'waistband', wrist: 'wrist', ears: 'ears', ankle: 'sock', pocket: 'pocket' };
+  const placement = { waist: 'waistband', wrist: 'wrist', ears: 'ears', foot: 'sock', pocket: 'pocket' };
   if (lesson.needs === 'airpods' || spec.airpods) {
     const required = lesson.needs === 'airpods' ? 'AirPods required' : 'AirPods';
     intro.append(el('p', 'sm-sensor', `${required} · ${placement[spec.airpods ?? 'ears']}`));

@@ -34,6 +34,8 @@ interface Line {
 const BREATH = 110;
 /** A line that would come later than this no longer fits what the body is doing. */
 const PATIENCE = 1500;
+/** Longest silence while Kokoro makes a sentence. Then the Mac's own voice says it. */
+const SLOW = 2000;
 
 let line: Line | null = null;
 /** What is said next. `kept` is the rest of an answer: it waits as long as it takes. */
@@ -150,11 +152,12 @@ function run(l: Line) {
     const { text, made } = l.todo[0];
     if (made instanceof Promise) {
       l.pending = true;
-      void made.then((m) => { l.pending = false; if (l.todo.length) l.todo[0].made = m; quietly(() => run(l)); });
+      const late = new Promise<null>((done) => setTimeout(done, Math.max(0, l.ends - performance.now()) + SLOW, null));
+      void Promise.race([made, late]).then((m) => { l.pending = false; if (l.todo.length) l.todo[0].made = m; quietly(() => run(l)); });
       break;
     }
     if (!made) {
-      // Kokoro broke. The Mac says the rest, but only after what is still being said.
+      // Kokoro broke or is too slow. The Mac says the rest, but only after what is still being said.
       const left = l.out.length ? l.ends + BREATH - performance.now() : 0;
       if (left > 0) {
         l.pending = true;

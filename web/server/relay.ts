@@ -11,7 +11,7 @@ import { readAsk, TalkAnswer } from './talk/coach';
 import type { Codex } from './talk/codex';
 import { warmTalk, writeTalk } from './talk';
 
-export const PORT = 5199;
+const PORT = Number(process.env.SOMATIC_RELAY_PORT) || 5199;
 const MAX_BODY = 4 * 1024, MAX_GOAL = 200;
 /** Questions waiting behind the one that is being answered, both kinds in one line. */
 const WAITING = 4;

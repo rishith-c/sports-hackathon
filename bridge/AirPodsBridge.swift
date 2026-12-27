@@ -213,6 +213,13 @@ final class LocalWebSocketServer {
         Darwin.close(fd)
     }
 
+    static func isOurs(_ origin: String?) -> Bool {
+        guard let origin else { return true }
+        if origin == "https://somatic-topaz.vercel.app" { return true }
+        guard let page = URL(string: origin), page.scheme == "http" else { return false }
+        return page.host == "localhost" || page.host == "127.0.0.1"
+    }
+
     private func performHandshake(fd: Int32) -> Bool {
         var reqData = Data()
         var buf = [UInt8](repeating: 0, count: 4096)
@@ -229,12 +236,22 @@ final class LocalWebSocketServer {
         guard let headerText = String(data: reqData, encoding: .utf8) else { return false }
 
         var wsKey: String?
+        var origin: String?
         for line in headerText.components(separatedBy: "\r\n") {
             let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
-            if parts.count == 2 && parts[0].trimmingCharacters(in: .whitespaces).lowercased() == "sec-websocket-key" {
-                wsKey = parts[1].trimmingCharacters(in: .whitespaces)
-                break
+            guard parts.count == 2 else { continue }
+            let value = parts[1].trimmingCharacters(in: .whitespaces)
+            switch parts[0].trimmingCharacters(in: .whitespaces).lowercased() {
+            case "sec-websocket-key": wsKey = value
+            case "origin": origin = value
+            default: break
             }
+        }
+
+        // A browser always names the page that asks. Only Somatic may read the AirPods, not every open website.
+        guard Self.isOurs(origin) else {
+            _ = Self.writeAll(fd: fd, data: Data("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8))
+            return false
         }
 
         guard let key = wsKey, !key.isEmpty else {
