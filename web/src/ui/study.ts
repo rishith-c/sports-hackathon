@@ -58,7 +58,7 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
     e.preventDefault(); e.stopPropagation();
   }, { signal: drop.signal, capture: true });
 
-  const go = (to: At) => { at = to; root.dataset.at = to; o.onInset(); };
+  const go = (to: At) => { at = to; root.dataset.at = to; view.empty = to === 'read' || to === 'record'; o.onInset(); };
   const put = (...lines: (Node | null)[]) => { const l = lines.filter((x): x is HTMLElement => !!x); foot.replaceChildren(...l); arrive(l); };
   const row = (...b: (Node | null)[]) => el('div', 'study-row', ...b.filter((x): x is Node => !!x));
   const note = (text: string) => el('p', 'study-note', text);
@@ -94,7 +94,7 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
       mine.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
       mine.onstop = () => {
         if (tape !== mine) return;
-        tape = null; work.abort(); work = new AbortController(); seen = null; video.srcObject = null;
+        live.end(); tape = null; work.abort(); work = new AbortController(); seen = null; video.srcObject = null;
         if (!jumps.length) return start('No jump was found. Stand side on, with your whole body in the picture.');
         done(URL.createObjectURL(new Blob(parts, { type: mine.mimeType })));
       };
@@ -173,7 +173,7 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
     if (!landed) return put(el('h1', '', jumps.length > 1 ? `${COUNT[jumps.length]} jumps, one line` : 'Your jump'), el('p', 'study-say', 'In slow motion'));
     if (study) {
       const top = furthest(jumps), best = study.best, truth = jumps.length < 2 ? '' : !top.length ? '' : top.includes(best) ? (top.length > 1 ? ` Measured, jumps ${list(top)} went equally far.` : ' Measured, it also went furthest.') : ` Measured, jump ${top[0] + 1} went further.`;
-      return put(el('h1', '', jumps.length > 1 ? `Jump ${best + 1} was your best` : 'Your jump'), el('p', 'study-say', study.why), el('p', 'study-change', study.change), el('p', 'study-cue', `“${study.cue.replace(/[.”“"]+$/, '')}”`),
+      return put(el('h1', '', jumps.length > 1 ? `Jump ${best + 1} was your best` : 'Your jump'), el('p', 'study-say', study.why), el('p', 'study-change', study.change), el('p', 'study-cue', `“${study.cue.replace(/[.!”“"]+$/, '')}”`),
         row(press('study-main', 'Practise this', () => o.onPractise(PARTS[study!.part].skill)), press('study-more', 'See it again', again), press('study-more', 'New film', () => start())), chips(), tall(), note(`Technique is Astra’s opinion from still pictures.${truth}`));
     }
     put(el('h1', '', measured()), el('p', 'study-say', asking ? 'Astra is looking at every jump' : noAstra ? 'Astra did not answer. The distances are measured in the film.' : 'Measured in the film. Astra can say which one was best, and why.'),
@@ -224,7 +224,7 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
   start();
   return {
     view,
-    inset: () => at === 'one' ? { top: 84, bottom: innerHeight * 0.36, left: innerWidth * 0.5, right: 24 } : { top: 70, bottom: at === 'all' ? Math.max(250, innerHeight * 0.34) : innerHeight * 0.3, left: 0, right: 0 },
+    inset: () => at === 'one' ? { top: 84, bottom: 330, left: innerWidth * 0.5, right: 24 } : { top: 70, bottom: at === 'all' ? 330 : 240, left: 0, right: 0 },
     leave() { drop.abort(); stop(); work.abort(); },
   };
 }

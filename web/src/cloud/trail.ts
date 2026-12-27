@@ -67,7 +67,7 @@ export class Trail implements View {
   /** The camera for a plate. Finding one takes a few frames, so each is kept. */
   private find(c: Cast, on: number) {
     const w = c.host.clientWidth || 1440, h = c.host.clientHeight || 900;
-    if (WHITE) return { key: [this.spots.length, w, h, on].join(), eye: follow(this.spots[on]) };
+    if (WHITE) { const eye = follow(this.spots[on], (Math.round(this.free.bottom / 8) * 8) / h); return { key: [this.spots.length, w, h, on, eye[5]].join(), eye }; }
     const f = this.free, key = [this.spots.length, w, h, on, ...[f.left, f.right, f.top, f.bottom].map((v) => Math.round(v / 8))].join();
     if (this.kept.size > 40) this.kept.clear();
     let eye = this.kept.get(key);
