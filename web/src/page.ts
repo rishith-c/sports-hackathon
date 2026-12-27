@@ -23,7 +23,7 @@ import { level, speak } from './feel/speak';
 import { FilmKeeper, type JumpFilm } from './film';
 import { FAKE_JUMPS } from './fixtures';
 import { plan, savedPath, type GoalPath } from './goal';
-import { AirLink } from './head';
+import { AirLink, type Spot } from './head';
 import type { HitKind } from './hits';
 import { newProgress, UNITS, type Unit } from './learn';
 import { loadProgress, saveProgress } from './learn/storage';
@@ -48,6 +48,7 @@ import { Lens, type Part } from './ui/lens';
 import { lessonScreen } from './ui/lesson';
 import { lockerScreen } from './ui/locker';
 import { change, press } from './ui/motion';
+import { podsScreen } from './ui/pods';
 import { progressScreen } from './ui/progress';
 import { resultScreen } from './ui/result';
 import { type SportId, sportsScreen } from './ui/sports';
@@ -261,6 +262,11 @@ const ORDER: Place[] = ['start', 'home', 'talk', 'sports', 'progress', 'locker',
 const TAB: Partial<Record<Place, Page>> = { home: 'learn', talk: 'learn', lesson: 'learn', result: 'learn', sports: 'sports', progress: 'progress', locker: 'athlete', pods: 'pods' };
 const bar = topBar(document.body, { go: (to) => visit(to === 'learn' ? null : to === 'athlete' ? 'locker' : to) });
 
+/** Where the player wears the AirPod. */
+const SPOT = 'somatic-air-spot', WORN: Record<Spot, string> = { ears: 'in your ears', wrist: 'on your wrist', waist: 'at your waist', ankle: 'on your ankle', pocket: 'in your pocket' };
+let podsPage: ReturnType<typeof podsScreen> | null = null, spot: Spot = safe('AirPods place', () => localStorage.getItem(SPOT)) as Spot;
+if (!(spot in WORN)) spot = 'ears';
+
 /** Opens the lesson of a sport that comes next. */
 function train(way: Way | null, has: Exercise[] = []) {
   usePath(way);
@@ -354,7 +360,13 @@ const places: Record<Place, Shown> = {
       progressPage.draw({ course, progress: play.session.state.progress, lessons: path?.lessons ?? ALL, now: new Date(), practice });
     },
   },
-  pods: { view: () => company, draw() { host.replaceChildren(); } },
+  pods: {
+    view: () => podsPage?.view ?? company, inset: () => ({ top: 70, bottom: 20, left: innerWidth * 0.44 }), leave() { podsPage?.leave(); podsPage = null; },
+    draw() {
+      podsPage ??= podsScreen(host, { onSpot(s) { spot = s; try { localStorage.setItem(SPOT, s); } catch { /* Then it is only for now. */ } draw(); }, onDone: () => go(null) });
+      podsPage.draw({ link: air, spot });
+    },
+  },
   locker: {
     once: () => true, view: () => locker, inset: () => ({ right: 528 }),
     draw() {
@@ -436,7 +448,7 @@ function draw() {
       if (next) {
         const start = (short = false) => { stage.show(next.view); next.start(document.body, short); };
         // The best jump: once around it in the air, and then its marks.
-        if (next.full && (practice || filming)) lead = sweepFirst(stage, next.clip, filming, () => start(true), { madeUp: practice, long: true });
+        if (next.full && (practice || filming)) lead = sweepFirst(stage, next.clip, filming, () => start(true), { madeUp: practice });
         else start();
       }
       onStage = next;
@@ -449,7 +461,7 @@ function draw() {
       if ('lesson' in s) lens.sideOn = !s.move || s.move.view === 'side';
     }
   }
-  safe('bar', () => bar.draw({ page: (!only && at && TAB[at]) || null, air: air.state(performance.now()), progress: s.progress, now: new Date() }));
+  safe('bar', () => bar.draw({ page: (!only && at && TAB[at]) || null, air: air.state(performance.now()), worn: WORN[spot], progress: s.progress, now: new Date() }));
   if (playing()) coach.phase(at === 'framing' ? 'framing' : at === 'replay' ? 'replay' : at === 'result' ? 'done' : s.phase === 'rest' ? 'rest' : 'ready');
   corner(s);
 }

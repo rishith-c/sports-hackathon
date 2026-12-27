@@ -1,5 +1,5 @@
 /* 92 px high, over every page except the game. Clicks between its buttons reach the page. */
-.bar { position: fixed; inset: 0 0 auto; z-index: 3; display: flex; align-items: center; height: 92px; padding: 0 var(--edge); pointer-events: none; background: linear-gradient(rgb(10 11 12 / .86), rgb(10 11 12 / .66) 58%, transparent); animation: bar-in .45s var(--out); }
+.bar { position: fixed; inset: 0 0 auto; z-index: 3; display: flex; align-items: center; height: 92px; padding: 0 var(--edge); pointer-events: none; background: linear-gradient(rgb(var(--ground) / .86), rgb(var(--ground) / .66) 58%, transparent); animation: bar-in .45s var(--out); }
 .bar[hidden] { display: none; }
 @keyframes bar-in { from { opacity: 0; transform: translateY(-12px); } }
 .bar button { pointer-events: auto; white-space: nowrap; transition: color .2s, background .2s, transform .2s var(--out); }
@@ -8,14 +8,14 @@
 
 .so .bar-name { height: 48px; font-size: 27px; font-weight: 720; letter-spacing: -.035em; border-radius: var(--r-s); }
 .bar-tabs { position: relative; display: flex; gap: clamp(22px, 2.3vw, 36px); margin-left: clamp(36px, 4.4vw, 68px); }
-.so .bar-tab { height: 48px; color: #c4bfb6; font-size: 18px; font-weight: 550; border-radius: var(--r-s); }
+.so .bar-tab { height: 48px; color: var(--strong); font-size: 18px; font-weight: 550; border-radius: var(--r-s); }
 .so .bar-tab:hover, .so .bar-tab[aria-current] { color: var(--text); }
 /* 100 px wide, stretched to the word above it. */
 .bar-mark { position: absolute; left: 0; bottom: 3px; width: 100px; height: 3px; border-radius: 2px; background: var(--titanium); transform-origin: 0 50%; }
 .bar-mark.glide { transition: transform .45s var(--out), opacity .2s; }
 
 .bar-right { display: flex; align-items: center; gap: 10px; margin-left: auto; }
-.so .bar-air, .so .bar-stats { display: flex; align-items: center; height: 48px; padding: 0 18px; border-radius: 24px; color: #c4bfb6; font-size: 17px; }
+.so .bar-air, .so .bar-stats { display: flex; align-items: center; height: 48px; padding: 0 18px; border-radius: 24px; color: var(--strong); font-size: 17px; }
 .so .bar-air { gap: 10px; font-weight: 550; }
 .so .bar-stats { gap: 24px; margin-right: -18px; }
 .so :is(.bar-air, .bar-stats):hover, .so .bar-air[aria-current] { background: var(--lift); color: var(--text); }

@@ -173,7 +173,7 @@ export class CourtStage {
     if (this.worn) hero.wear(this.worn);
     hero.group.visible = false; this.scene.add(hero.group); await this.renderer.compileAsync(hero.group, this.camera, this.scene);
     // The view holds on to parts of the athlete, so it lets go of the old one and starts on the new one.
-    const v = this.view; v?.leave?.(this.cast(0));
+    const v = this.view; v?.leave?.(this.cast(0)); this.grip(false);
     hero.group.position.copy(old.group.position); hero.group.quaternion.copy(old.group.quaternion); hero.group.visible = old.group.visible;
     this.feet.set(hero, new Ground(hero)); this.feet.delete(old); this.scene.remove(old.group); this.hero = hero;
     v?.enter?.(this.cast(0));
@@ -221,6 +221,7 @@ export class CourtStage {
   private frame(now: number) {
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now; this.clock += dt * 1000;
+    this.grip(!this.view && this.sample === 'dink');
     const want = this.view ? this.view.frame(dt, this.cast(dt)) : this.play ? this.replay(dt) : this.loop(dt);
     this.aim({ ...want, ...this.fixed }, dt);
     this.contact.clear();
@@ -245,16 +246,27 @@ export class CourtStage {
     if (ratio !== this.ratio) { this.ratio = ratio; this.resize(); }
   }
 
+  /** The paddle is in the athlete's hand only while pickleball is on, and only then its files are loaded. */
+  private grip(on: boolean) {
+    if (on && !this.held) {
+      if (this.pickle) this.held = this.pickle.holdPaddle(this.hero);
+      else if (!this.fetching) { this.fetching = true; void import('./pickle').then((p) => { this.pickle = p; }, (e) => console.warn('paddle', e)); }
+    } else if (!on && this.held) { this.held.dispose(); this.held = null; }
+  }
+  private pickle: typeof import('./pickle') | null = null; private held: ReturnType<typeof import('./pickle').holdPaddle> | null = null; private fetching = false;
+
   /** The made-up movement, or the player as they are tracked. */
   private loop(dt: number): Shot {
     const real = this.live && performance.now() - this.live.at < 700 ? this.live.f : null;
-    const name = this.sample, f = real ? this.ease(real, dt) : name && move(name, this.frozen !== null ? this.frozen * 1000 : this.clock);
+    const name = this.sample, at = this.frozen !== null ? this.frozen * 1000 : this.clock, dink = name === 'dink' && this.pickle?.PICKLEBALL.dink;
+    const f = real ? this.ease(real, dt) : dink ? dink.pose(at) : name && move(name, at);
     if (!real) this.eased = null;
     this.hero.group.visible = !!f;
     this.strip.group.visible = name !== 'squat' && name !== 'pushup';
     if (!f) return { at: new THREE.Vector3(1.1, 0.7, 0), yaw: 0.5, rise: 0.2, tall: 2.6, wide: 1.8 };
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity();
     this.pose(this.hero, f, real ? this.heat : COLD);
+    if (dink) this.held?.set(real ? null : dink.ball(at));
     const hip = this.hips(f);
     if (name === 'pushup') return { at: new THREE.Vector3(-0.15, 0.3, 0), yaw: 0.72, rise: 0.2, tall: 1.2, wide: 1.95 };
     if (name === 'broadjump') return { at: new THREE.Vector3(hip.x + 0.16, 0.92, 0), yaw: 0.78, rise: 0.12, tall: 2.5, wide: 1.5 };
