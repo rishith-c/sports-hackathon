@@ -4,9 +4,10 @@ import type { GameState, Rep } from '../src/contract';
 import { BROAD_GAME, FAKE_JUMPS, FAKE_REPS, HIGH_GAME, PUSHUP_GAME } from '../src/fixtures';
 import { finishLesson, LESSONS, newProgress } from '../src/learn';
 import { savedPath } from '../src/goal';
-import { gameView, partsSeen, replayTimes } from '../src/ui/game';
+import { cueWords, doNow, drillWords, gameView, partsSeen, replayTimes } from '../src/ui/game';
 import { heightText, readFeet, reply } from '../src/ui/lesson';
-import { oneFix, resultView } from '../src/ui/result';
+import { astraWords, loopWords, oneFix, resultView } from '../src/ui/result';
+import { Loop } from '../src/loop';
 
 const jump = (n: number, over: Partial<Rep> = {}): Rep => ({ ...FAKE_JUMPS[0], n, start: n * 9000, bottom: n * 9000 + 620, end: n * 9000 + 1900, distanceCm: 180, ...over });
 /** Plays these jumps through the real engine. */
@@ -56,7 +57,7 @@ describe('the game screen', () => {
 
   it('puts the instruction first while it waits for the player, and the last jump away', () => {
     const reps = [jump(1)], state = { ...after(reps), phase: 'ready' as const }, told = { ...BROAD_GAME, why: 'Hold this position for one second.' };
-    expect(gameView(told, state, reps, true, false)).toMatchObject({ text: told.why, detail: 'Get ready', number: '' });
+    expect(gameView(told, state, reps, true, false)).toMatchObject({ text: told.why, detail: '', number: '' });
     expect(gameView(told, state, reps, true, true)).toMatchObject({ text: 'Nice jump!', number: '180' });
   });
 
@@ -165,5 +166,50 @@ describe('a player who is stuck', () => {
     const none = { armSwing: 0, extendAngle: 90, lowAngle: 179, landAngle: 179, lineOff: 80, distanceCm: null }, reps = [1, 2, 3].map((n) => jump(n, none));
     const v = resultView(BROAD_GAME, after(reps), reps);
     for (const [n] of v.facts) expect(n).not.toMatch(/^\+?0%?$/);
+  });
+  it("puts Astra's words in the place of its own, and says that nothing was measured", () => {
+    const note = { good: 'Good arms.', fix: 'Push longer', why: 'Your knees are bent.', drill: 'Three slow jumps.', clear: true };
+    expect(astraWords('feet', true)).toMatchObject({ title: 'I could not see your jump', by: '' });
+    expect(astraWords('feet', true, { k: 'looking' })).toMatchObject({ title: 'I could not see your jump', by: 'Astra is looking at your jump.' });
+    expect(astraWords('feet', true, { k: 'failed', text: 'Astra did not answer.' })).toMatchObject({ title: 'I could not see your jump', by: 'Astra did not answer.' });
+    expect(astraWords('feet', true, { k: 'done', note })).toEqual({ title: 'Push longer', lines: ['Good arms. Your knees are bent.', 'To practise: Three slow jumps.'], by: 'Astra said this from the pictures. Nothing was measured.' });
+    expect(astraWords('feet', true, { k: 'done', note: { ...note, clear: false } }).lines).toEqual(['Your knees are bent.']);
+  });
+  it('says only how fast the hand was when no camera saw the arm', () => {
+    const spec = { ...BROAD_GAME, title: 'Straight jab', exercise: 'punch' as const, rules: [{ metric: 'handSpeed' as const, is: 'atLeast' as const, value: 300, cue: 'Faster', points: 100 }] };
+    const hit = (n: number, over: Partial<Rep>) => jump(n, { distanceCm: null, heightCm: null, seenBy: 'airpods', elbowAngle: null, handSpeed: 600 + n * 40, ...over });
+    const view = (over: Partial<Rep>) => { const reps = [1, 2, 3].map((n) => hit(n, over)); return resultView(spec, after(reps, spec), reps); };
+    expect(view({}).big).toEqual({ name: 'Straight jab, hand speed', value: '720', unit: '°/s' });
+    expect(JSON.stringify(view({}).facts)).not.toContain('good form');
+    expect(view({ seenBy: 'both', elbowAngle: 170 }).big).toMatchObject({ name: 'Straight jab, good form', unit: '%' });
+  });
+  it('says better in the learning loop only for a change that is big enough', () => {
+    const round = (arms: [number, number], cm: [number, number]) => {
+      const loop = new Loop('broadjump'), two = (k: 0 | 1) => { for (const n of [1, 2]) loop.add(jump(n, { armSwing: arms[k], distanceCm: cm[k] }), 4); loop.finish('nobody'); };
+      two(0); const card = loopWords(loop.state)!; loop.go();
+      for (const n of [1, 2, 3]) loop.add(jump(n, { armSwing: arms[1] }), 4);
+      loop.finish('nobody'); two(1);
+      return [card, loopWords(loop.state)!];
+    };
+    const [card, up] = round([5, 48], [180, 200]);
+    expect(card).toMatchObject({ value: '5', unit: '°', title: 'This is what holds you back', line: 'You jumped 180 cm. Aim for 45° or more.' });
+    expect(up).toMatchObject({ value: '200', unit: 'cm', title: 'You jump further now' });
+    expect(up.line).toMatch(/5° before, 48° now\. Better\.$/);
+    const [, same] = round([5, 8], [180, 182]);
+    expect(same.title).toBe('Too close to call');
+    expect(same.line).toMatch(/Too close to call\.$/);
+    expect([drillWords({ verdict: 'better', value: 41.4 }), drillWords({ verdict: null, value: null })]).toEqual([['Better', '41°'], ['Not seen', '']]);
+  });
+  it("shows one line of advice: Astra's when there is one, else what was measured", () => {
+    const v = { text: 'Swing your arms further back', detail: '' };
+    expect(cueWords(v, null)[0]).toBe(v.text);
+    expect(cueWords(v, { waits: false, fix: null })[0]).toBe(v.text);
+    expect(cueWords(v, { waits: true, fix: null })[0]).toMatch(/^Got it/);
+    expect(cueWords(v, { waits: true, fix: 'Push longer' })).toEqual(['Push longer']);
+  });
+  it('says to allow the camera only when it was refused', () => {
+    expect(doNow({ why: 'camera', trouble: 'refused' })).toMatch(/^Allow/);
+    for (const trouble of ['none', 'busy', 'black', 'frozen', null] as const) expect(doNow({ why: 'camera', trouble })).not.toMatch(/allow/i);
+    expect(doNow({ why: 'feet' })).toBe('Step back until I see your feet');
   });
 });

@@ -1,7 +1,8 @@
-/* The lesson, the game and the result. The 3D world is the page: on it stand one caption at the bottom and a few quiet words. */
+/* The lesson, the game and the result. The 3D world is the page: on it stand one caption at the bottom and a few quiet words.
+   The caption stays clear of the corner at the bottom right, also in a narrow window. */
 .sp-page, .sp-game { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; background: linear-gradient(transparent 62%, rgb(var(--ground) / .72) 82%, rgb(var(--ground) / .92)); }
-.sp-foot { position: absolute; inset: auto 0 26px; width: min(780px, calc(100vw - 48px)); margin: 0 auto; display: flex; flex-direction: column; align-items: center; text-align: center; }
-.sp-foot > :is(h1, h2) { font-size: clamp(34px, 5vh, 46px); font-weight: 550; line-height: 1.08; letter-spacing: -.022em; text-wrap: balance; }
+.sp-foot { position: absolute; inset: auto 0 26px; width: min(780px, calc(100vw - 430px)); margin: 0 auto; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.sp-foot > :is(h1, h2), .sp-says h1 { font-size: clamp(34px, 5vh, 46px); font-weight: 550; line-height: 1.08; letter-spacing: -.022em; text-wrap: balance; }
 .sp-lead, .sp-lines { margin-top: 10px; font-size: 22px; line-height: 1.35; color: var(--strong); text-wrap: balance; }
 .sp-foot .so-go { flex: none; min-width: 148px; margin-top: 20px; pointer-events: auto; }
 .sp-foot :is(a, button, input) { pointer-events: auto; }
@@ -9,7 +10,7 @@
 .so .sp-plain { height: 56px; padding: 0 16px; border-radius: var(--r-s); font-size: 19px; font-weight: 550; color: var(--strong); transition: opacity .15s; }
 .so .sp-plain:hover, .sp-why:hover, .so .sp-corner:hover { opacity: .6; }
 .sp-ways { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 18px; margin-top: 20px; }
-.sp-ways .so-go { margin: 0; }
+.sp-foot .sp-ways .so-go { margin: 0; }
 .sp-ways kbd { margin-left: 10px; font: inherit; font-size: .8em; opacity: .6; }
 .so .sp-corner { position: absolute; left: calc(var(--edge) - 12px); bottom: 22px; height: 44px; padding: 0 12px; border-radius: var(--r-s); font-size: 17px; color: var(--soft); pointer-events: auto; transition: opacity .15s; }
 .so .sp-top { top: 96px; bottom: auto; }
@@ -31,11 +32,18 @@
 .so .sp-tall button { width: 48px; height: 48px; padding: 0; font-size: 28px; }
 .so .sp-tall button:nth-of-type(3) { width: 62px; font-size: 19px; }
 
+/* One plain question about the pictures. */
+.sp-let { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; min-height: 44px; font-size: 17px; color: var(--soft); }
+.so .sp-let .sp-plain { height: 44px; padding: 0 12px; font-size: 17px; }
+
 /* One quick question. The right answer gets a check, the player's own a line through it when it was another one. */
-.sp-lesson:has(.sp-ask) { background: linear-gradient(transparent 22%, rgb(var(--ground) / .86) 46%, rgb(var(--ground) / .95)); }
+.sp-lesson:has(.sp-ask) { background: none; }
+/* White only behind the words, so the athlete beside them keeps his full colour. */
+.sp-foot:has(.sp-ask) { isolation: isolate; }
+.sp-foot:has(.sp-ask)::before { content: ''; position: absolute; z-index: -1; inset: -50px -70px -26px; background: rgb(var(--ground) / .94); mask: linear-gradient(90deg, transparent, #000 90px, #000 calc(100% - 90px), transparent), linear-gradient(transparent, #000 64px); mask-composite: intersect; }
 .sp-ask { outline: none; }
 .sp-answers { width: min(620px, 100%); margin-top: clamp(14px, 2.4vh, 24px); }
-.so .sp-answer { display: flex; align-items: center; gap: 16px; width: 100%; min-height: clamp(52px, 7vh, 62px); padding: 8px 10px; border-top: 1px solid var(--hair); font-size: 22px; font-weight: 500; line-height: 1.25; text-align: left; transition: opacity .15s, color .2s; }
+.so .sp-answer { display: flex; align-items: center; gap: 16px; width: 100%; min-height: clamp(52px, 7vh, 62px); padding: 8px 10px; border-top: 1px solid var(--hair); font-size: 22px; font-weight: 500; line-height: 1.25; text-align: left; transition: opacity .15s; }
 .so .sp-answer:enabled:hover { opacity: .6; }
 .sp-answer kbd { flex: none; width: 1.2em; font: inherit; color: var(--soft); }
 .sp-answer svg { flex: none; width: 26px; margin-left: auto; fill: none; stroke: currentColor; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; animation: sp-pop .55s var(--spring); }
@@ -48,46 +56,47 @@
 .sp-reply p { margin-top: 2px; font-size: 19px; line-height: 1.35; color: var(--strong); text-wrap: balance; }
 .sp-after .so-go { margin-top: 14px; }
 
-/* The game is read from four metres away. */
-.sp-game .sp-foot { width: min(1000px, calc(100vw - 460px)); }
-.sp-row { display: flex; align-items: center; gap: 18px; min-height: 18px; color: var(--soft); font-size: 19px; }
+/* The game: one column that stands still. What is on the court, the number, the words, the dots. */
+.sp-game .sp-foot { width: min(980px, calc(100vw - 460px)); }
+.sp-over { height: 28px; font-size: 20px; line-height: 28px; color: var(--soft); }
+.sp-number { height: 84px; font-size: 84px; }
+.sp-number div { display: flex; align-items: baseline; justify-content: center; gap: 10px; transform-origin: 50% 100%; }
+.sp-number strong { font-weight: 580; line-height: 84px; letter-spacing: -.04em; }
+.sp-number span { font-size: 28px; font-weight: 550; color: var(--soft); }
+.sp-game[data-missing] .sp-number strong { font-size: 56px; letter-spacing: -.03em; color: var(--soft); }
+.sp-cue { min-height: 40px; margin-top: 4px; font-size: 32px; line-height: 40px; letter-spacing: -.015em; text-wrap: balance; }
+.sp-cue strong { font-weight: 550; }
+.sp-cue span { color: var(--soft); }
+.sp-row { display: flex; align-items: center; gap: 18px; height: 24px; margin-top: 16px; color: var(--soft); font-size: 19px; }
+.sp-row span:empty { display: none; }
+/* Over the film the words are white. */
+.sp-game[data-film] { --fore: 255 255 255; --text: #fff; --strong: #fff; --soft: rgb(255 255 255 / .84); background: linear-gradient(transparent 56%, rgb(0 0 0 / .5) 74%, rgb(0 0 0 / .72)); }
 .sp-slots { display: flex; align-items: center; gap: 12px; }
 /* One dot for each try: full, ring, dash. The shape says it, there is no colour. The one to do now is long. */
-.sp-slots i { width: 16px; height: 16px; border-radius: 8px; background: rgb(var(--fore) / .2); transition: width .35s var(--out), background-color .2s; }
+.sp-slots i { width: 16px; height: 16px; border-radius: 8px; background: rgb(var(--fore) / .2); }
 .sp-slots :is([data-is=good], [data-is=done], [data-is=now]) { background: var(--text); }
 .sp-slots [data-is=now] { width: 40px; }
 .sp-slots [data-is=retry] { background: none; border: 3.5px solid var(--text); }
 .sp-slots [data-is=unseen] { height: 4px; background: var(--soft); }
-.sp-say { display: flex; align-items: center; justify-content: center; gap: clamp(28px, 3.4vw, 52px); margin-top: 18px; }
-.sp-number { flex: none; display: none; font-size: min(23vh, 15vw); }
-.sp-game[data-number] .sp-number { display: block; }
-.sp-number div { display: flex; align-items: baseline; gap: 12px; transform-origin: 40% 100%; }
-.sp-number strong { font-weight: 580; line-height: .8; letter-spacing: -.035em; }
-.sp-number span { font-size: .24em; font-weight: 550; color: var(--soft); }
-.sp-game[data-missing] .sp-number { font-size: min(9vh, 6vw); color: var(--soft); }
-.sp-cue { display: flex; align-items: center; gap: 22px; }
-.sp-cue strong { display: block; font-size: clamp(56px, 8.6vh, 84px); font-weight: 580; line-height: 1.02; letter-spacing: -.028em; text-wrap: balance; }
-.sp-game[data-number] .sp-cue { text-align: left; }
-.sp-game[data-number] .sp-cue strong { font-size: clamp(42px, 6.4vh, 62px); }
-.sp-cue p { margin-top: 8px; font-size: clamp(25px, 3.4vh, 32px); line-height: 1.2; color: var(--strong); text-wrap: balance; }
-.sp-game :is(p, span, .sp-mark):empty { display: none; }
-.sp-mark { flex: none; width: clamp(48px, 7vh, 64px); }
-.sp-mark svg { display: block; fill: none; animation: sp-pop .55s var(--spring); }
 @keyframes sp-pop { from { transform: scale(.4); opacity: 0; } }
 /* The camera picture is big and has its own words under it. */
 .sp-game[data-lens] { background: none; }
-.sp-game[data-lens] :is(.sp-row, .sp-cue p, .sp-mark) { display: none; }
-.sp-game[data-lens] .sp-cue strong { font-size: 21px; font-weight: 500; line-height: 1.25; letter-spacing: 0; }
+.sp-game[data-lens] :is(.sp-row, .sp-over, .sp-number, .sp-cue span) { display: none; }
+.sp-game[data-lens] .sp-cue { font-size: 21px; line-height: 1.25; letter-spacing: 0; }
+
+.so .sp-says .sp-long { font-size: clamp(28px, 4vh, 36px); }
+.sp-says p:empty { display: none; }
+.sp-body[hidden] { display: none; }
 
 /* When the game cannot go on: what to do, what the camera sees, and three ways on. Read from three metres. */
-.sp-game[data-stuck] :is(.sp-say, .sp-row) { display: none; }
+.sp-game[data-stuck] .sp-foot > :not(.sp-help) { display: none; }
 .sp-game .sp-help > div:first-child { display: flex; align-items: center; justify-content: center; gap: 30px; }
 .sp-game[data-stuck] .sp-foot { width: min(1100px, calc(100vw - 380px)); }
 .sp-help h2 { font-size: min(7vh, 4.4vw, 66px); font-weight: 580; line-height: 1.04; letter-spacing: -.028em; text-wrap: balance; }
 .so .sp-help .so-go, .so .sp-help .sp-plain { height: 60px; font-size: min(23px, 2vw); white-space: nowrap; }
 .sp-body { flex: none; width: auto; height: clamp(104px, 15vh, 140px); }
 .sp-foot > .sp-body { margin-bottom: 18px; }
-.sp-body > * { fill: rgb(var(--ground) / .6); stroke: rgb(var(--fore) / .55); stroke-width: 2; stroke-dasharray: 4 3; transition: fill .3s, stroke .3s; }
+.sp-body > * { fill: rgb(var(--ground) / .6); stroke: rgb(var(--fore) / .55); stroke-width: 2; stroke-dasharray: 4 3; }
 .sp-body > [data-seen] { fill: var(--text); stroke: var(--text); stroke-dasharray: none; }
 
 /* The result: the number stands in the world, beside the jump. */
@@ -107,16 +116,18 @@
 .sp-table summary::-webkit-details-marker { display: none; }
 .sp-table summary::after { content: ''; display: inline-block; width: 8px; height: 8px; margin: 0 0 3px 10px; border: solid; border-width: 0 2px 2px 0; transform: rotate(225deg) translate(-3px, -3px); transition: transform .35s var(--spring); }
 .sp-table[open] summary::after { transform: rotate(45deg); }
-.sp-table > div { position: absolute; left: -12px; bottom: 100%; z-index: 1; max-width: calc(100vw - 2 * var(--edge)); max-height: 60vh; overflow: auto; padding: 12px 24px; border-radius: var(--r-m); background: var(--solid); box-shadow: var(--edge-light); white-space: nowrap; }
+/* The sheet takes the place of the big number, so the advice and the way on stay readable. */
+.sp-table > div { position: fixed; left: var(--edge); top: 88px; max-width: calc(100vw - 2 * var(--edge)); max-height: calc(100vh - 88px - 310px); overflow: auto; padding: 12px 24px; border-radius: var(--r-m); background: var(--solid); box-shadow: var(--edge-light); white-space: nowrap; }
+.sp-result:has(.sp-table[open]) .sp-best { visibility: hidden; }
 .sp-table table { border-collapse: collapse; }
+.sp-table table + table { margin-top: 14px; }
 .sp-table :is(th, td) { padding: 9px 24px 9px 0; text-align: left; font-weight: 500; vertical-align: top; }
 .sp-table thead th { color: var(--strong); font-weight: 400; }
 .sp-table tbody tr { border-top: 1px solid var(--hair); }
-@media (max-width: 1150px) { .sp-say { flex-direction: column; gap: 14px; } .sp-game[data-number] .sp-cue { text-align: center; } .sp-number { font-size: 17vh; } }
 @media (max-height: 740px) { .sp-foot { bottom: 18px; } .sp-foot .so-go { margin-top: 14px; } .sp-ways { margin-top: 14px; } .sp-note, .sp-facts { margin-top: 10px; } }
 
 /* The conversation with the coach still stands in a panel of its own (talkbox.ts). */
 .sp-side { position: fixed; inset: 0; z-index: 2; overflow: auto; pointer-events: none; display: grid; padding: 92px 24px 24px; }
-.sp-panel { background: rgb(var(--ground) / .84); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--edge-light); pointer-events: auto; align-self: stretch; width: clamp(520px, 46vw, 640px); padding: clamp(20px, 3.4vh, 40px) clamp(28px, 3vw, 44px); display: flex; flex-direction: column; align-items: start; justify-content: center; }
+.sp-panel { background: rgb(var(--ground) / .94); box-shadow: var(--edge-light); pointer-events: auto; align-self: stretch; width: clamp(520px, 46vw, 640px); padding: clamp(20px, 3.4vh, 40px) clamp(28px, 3vw, 44px); display: flex; flex-direction: column; align-items: start; justify-content: center; }
 .sp-panel h1 { font-size: clamp(44px, 7.6vh, 68px); font-weight: 580; line-height: 1.02; letter-spacing: -.03em; text-wrap: balance; }
 .sp-talk .sp-back { margin: 0 0 auto; }

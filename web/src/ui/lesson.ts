@@ -7,7 +7,11 @@ import { arrive } from './motion';
 import { fromFeet, readCm, toFeet } from './start';
 
 /** `height` in cm, null when it is not known. onHeight gets every good height the player gives, and null when the field is empty or wrong. */
-type LessonOptions = { onStart(): void; onBack(): void; height?: number | null; onHeight?(cm: number | null): void; /** The quick question comes up. */ onQuestion?(): void };
+type LessonOptions = {
+  onStart(): void; onBack(): void; height?: number | null; onHeight?(cm: number | null): void; /** The quick question comes up. */ onQuestion?(): void;
+  /** Asked once on a jump lesson, while `on` is null: may Astra look at pictures of each jump? Without an answer nothing is sent. */
+  astra?: { on: boolean | null; set(on: boolean): void } | null;
+};
 const WORN = { waist: 'on your waistband', wrist: 'on your wrist', ears: 'in your ears', foot: 'in your sock', pocket: 'in your pocket' };
 
 /** What the player reads after an answer. It is never a mark: it gives no XP, and the game starts either way. */
@@ -75,7 +79,7 @@ function askHeight(give: (cm: number | null) => void) {
 }
 
 /** What to do, one step at a time in the same place. */
-function steps(how: readonly string[]) {
+export function steps(how: readonly string[]) {
   const all = how.map((line) => el('p', '', line)), view = el('div', 'sp-lines', ...all);
   let at = 0;
   const show = () => all.forEach((p, i) => p.toggleAttribute('data-on', i === at));
@@ -87,6 +91,20 @@ function steps(how: readonly string[]) {
     arrive([all[at]]);
   }, 3800);
   return view;
+}
+
+/** Yes and no weigh the same. The lesson starts without an answer too. */
+function askAstra(set: (on: boolean) => void) {
+  const row = el('div', 'sp-let', el('span', '', 'Let Astra watch your jumps? Pictures go to OpenAI.'));
+  row.setAttribute('role', 'status');
+  const say = (on: boolean) => {
+    set(on);
+    row.replaceChildren(el('span', '', on ? 'Astra watches your jumps.' : 'Astra does not watch.'));
+    arrive(row.children);
+    row.parentElement?.querySelector<HTMLElement>('.sm-primary')?.focus();
+  };
+  row.append(button('Yes', 'sp-plain', () => say(true)), button('Not now', 'sp-plain', () => say(false)));
+  return row;
 }
 
 export function lessonScreen(host: HTMLElement, lesson: Lesson, opts: LessonOptions): void {
@@ -104,5 +122,6 @@ export function lessonScreen(host: HTMLElement, lesson: Lesson, opts: LessonOpti
   const airpods = lesson.needs === 'airpods' || spec.airpods ? `. ${spec.exercise === 'punch' ? 'One AirPod in your punching hand' : `AirPods ${WORN[spec.airpods ?? 'ears']}`}${lesson.needs === 'airpods' ? '. This lesson needs them' : spec.exercise === 'punch' ? ', if you have one' : ', if you have them'}` : '';
   caption.append(el('p', 'sp-note', `${spec.sets > 1 ? `${spec.sets} × ` : ''}${spec.repsPerSet} ${type}${airpods}`));
   if (study) caption.append(because(study));
+  if (opts.astra?.on === null && isJump(spec.exercise)) caption.append(askAstra((on) => opts.astra!.set(on)));
   mount(host, el('section', 'so sp-page sp-lesson', button('Back', 'sp-corner sp-top sp-back', () => opts.onBack()), caption));
 }
