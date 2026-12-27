@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { BodyView } from './contract';
+import { within } from './joints';
 import { Solids } from './solids';
 import type { Heat } from './stage';
 import { J, sideJoints, type PoseFrame, type Side } from './types';
@@ -178,7 +179,7 @@ export class Person implements BodyView {
   /** Stands the body so that the middle of its ankles is over x, z, and its lowest part is at `low`. Then nothing is inside anything else. */
   private put(x: number, low: number, z: number) {
     const mid = this.places.get('LeftFoot')!.clone().lerp(this.places.get('RightFoot')!, 0.5);
-    if (this.solid) this.solids.separate(this.now);
+    if (this.solid) { this.solids.separate(this.now); this.solids.raise(this.now); }
     const floor = this.solids.lowest(this.now) - low;
     if (this.solid) { this.solids.lay(this.now, floor); this.settle(); }
     this.inner.position.set(x - mid.x, -floor, z - mid.z);
@@ -217,7 +218,8 @@ export class Person implements BodyView {
     const ears = mid(J.leftEar, J.rightEar), nose = p(J.nose).sub(ears).normalize(), side = p(J.leftEar).sub(p(J.rightEar)).normalize();
     const crown = new THREE.Vector3().crossVectors(nose, side).normalize();
     const head = crown.lengthSq() > 0.5 && crown.dot(Y.clone().applyQuaternion(ribs)) > 0.2 ? ribs.clone().slerp(facing(side, crown), 0.7) : ribs;
-    this.turned.set('Neck', ribs.clone().slerp(head, 0.4)).set('Head', head);
+    const neck = ribs.clone().multiply(within(ribs.clone().invert().multiply(ribs.clone().slerp(head, 0.4)), 'Neck'));
+    this.turned.set('Neck', neck).set('Head', neck.clone().multiply(within(neck.clone().invert().multiply(head), 'Head')));
 
     for (const s of ['left', 'right'] as const) {
       const j = sideJoints(s), S = s === 'left' ? 'Left' : 'Right';
@@ -248,7 +250,7 @@ export class Person implements BodyView {
       const toe0 = this.at(`${S}ToeBase`).clone().sub(this.at(`${S}Foot`)).setY(0).normalize();
       const heel = p(s === 'left' ? J.leftHeel : J.rightHeel), toe = p(s === 'left' ? J.leftFoot : J.rightFoot).sub(heel).normalize(), now = toe0.clone().applyQuaternion(shin);
       const ankle = new THREE.Quaternion().setFromUnitVectors(now, toe);
-      this.turned.set(`${S}Foot`, new THREE.Quaternion().slerp(ankle, Math.min(1, 1.2 / Math.max(0.01, now.angleTo(toe)))).multiply(shin));
+      this.turned.set(`${S}Foot`, shin.clone().multiply(within(shin.clone().invert().multiply(ankle).multiply(shin), 'Foot', s === 'right')));
     }
     this.settle();
     // Feet decide where someone stands, because a jump is measured from them.
