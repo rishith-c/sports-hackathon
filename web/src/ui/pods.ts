@@ -33,7 +33,7 @@ function airPod(): THREE.Group {
   const at = (i: number) => ((i - size / 2) / (size / 2)) * box;
   for (let z = 0; z < size; z++) for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) mc.setCell(x, y, z, -shell(p.set(at(x), at(y), at(z)).add(middle)));
   mc.update();
-  const index = mc.indexArray.slice(0, mc.geometry.drawRange.count), n = index.reduce((a, b) => Math.max(a, b), -1) + 1, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), g = new THREE.BufferGeometry(), d = 0.05;
+  const index = new Uint32Array(mc.indexArray.subarray(0, mc.geometry.drawRange.count)), n = index.reduce((a, b) => Math.max(a, b), -1) + 1, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), g = new THREE.BufferGeometry(), d = 0.05;
   for (let i = 0; i < n; i++) {
     p.fromArray(mc.positionArray, i * 3).multiplyScalar(box).add(middle).toArray(pos, i * 3);
     const slope = (a: 'x' | 'y' | 'z') => { p[a] += d; const up = shell(p); p[a] -= 2 * d; const low = shell(p); p[a] += d; return up - low; };
