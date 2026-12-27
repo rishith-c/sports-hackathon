@@ -222,7 +222,7 @@ export function podsScreen(host: HTMLElement, on: { onSpot(s: Spot): void; onDon
     write(title, w.title); write(lead, w.lead);
     steps.hidden = w.at === null; live.hidden = !moving;
     [...steps.children].forEach((li, i) => { (li as HTMLElement).dataset.is = i < w.at! ? 'done' : i === w.at ? 'now' : 'later'; if (i === w.at) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
-    write(where, WORN[spot]); const list = measures[spot];
+    write(where, WORN[spot]); const list = measures[spot].length ? measures[spot] : ['You see it move here, but the games do not use this place yet.'];
     if (what.childElementCount !== list.length || what.firstChild?.textContent !== list[0]) what.replaceChildren(...list.map((t) => el('li', '', t)));
     // Worn elsewhere and quiet: then it is this setting, and not the ears.
     const setting = a.status === 'paused' && spot !== 'ears', step = steps.lastElementChild!.lastElementChild!;

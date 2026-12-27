@@ -60,7 +60,7 @@ function fit(m: THREE.MeshPhysicalMaterial, kind: Kind, dim: number, press: { va
     if (kind === 'far') s.fragmentShader = s.fragmentShader.replace('vec4 waves(vec3 x) {', 'vec4 waves(vec3 x) { return vec4(0.);');
     if (kind === 'skin' || kind === 'far') {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec2 press; attribute float under;').replace('#include <skinning_vertex>', `transformed -= objectNormal * under * .004;\n#include <skinning_vertex>\n${PRESSED}`)
-        .replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 back = projectionMatrix * vec4(mvPosition.xyz * (1. - .1 * under / mvPosition.z), 1.); gl_Position.z = back.z / back.w * gl_Position.w; }');
+        .replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 back = projectionMatrix * vec4(mvPosition.xyz * (1. - .03 * under / mvPosition.z), 1.); gl_Position.z = back.z / back.w * gl_Position.w; }');
     }
     // White digits do not read on pale cloth.
     if (kind === 'cloth') s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, hInk.rgb, hInk.a * smoothstep(.3, .7, kitMask.b) * smoothstep(.5, .7, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))));');
@@ -79,7 +79,7 @@ function twin(m: THREE.MeshPhysicalMaterial, kind: Kind, dim: number, press: { v
 
 /** The shadow of the skin, stepped back in the same way, so covered skin does not darken the cloth over it. */
 const shadow = new THREE.MeshDepthMaterial();
-shadow.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float under;').replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z -= .1 * under * projectionMatrix[2][2];'); };
+shadow.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float under;').replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z -= .03 * under * projectionMatrix[2][2];'); };
 
 /** Each finger from the thumb: how far it moves sideways, then the bend of its three joints, in degrees on top of the model's own hand. */
 type Grasp = readonly (readonly [number, number, number, number])[];
@@ -97,7 +97,8 @@ export type Touch = { mesh: THREE.Object3D; bone: THREE.Bone; at: Float32Array }
 
 /**
  * How far each point of the skin is under the clothes: 0 is bare, 1 is covered. The clothes bend a little differently
- * from the skin, so covered skin steps back in depth, and a raised arm does not push the chest through the jersey.
+ * from the skin, so covered skin steps back in depth, and the shoulders do not come through the straps. Only 3 cm, or the far
+ * side of the jersey would show in front of an open armpit.
  */
 function cover(skin: THREE.BufferGeometry, clothes: THREE.BufferGeometry[]) {
   const P = skin.getAttribute('position'), N = skin.getAttribute('normal'), under = new Float32Array(P.count), CELL = 0.03, STEP = [-1, 0, 1];
@@ -128,21 +129,6 @@ function same(from: Shod, of: (b: THREE.Bone) => THREE.Bone | undefined): THREE.
   return made;
 }
 
-/** Takes in the jersey at the waist. It hangs away from the body there, and blew up like a bag when he bent. */
-function slim(jersey: THREE.BufferGeometry, skin: THREE.BufferGeometry) {
-  const p = jersey.getAttribute('position'), n = jersey.getAttribute('normal'), P = skin.getAttribute('position'), out = new Float32Array(p.count * 3), rows = new Map<number, number[]>(), ROW = 0.02;
-  for (let v = 0; v < P.count; v++) { const y = P.getY(v), r = Math.floor(y / ROW); if (y < 0.95 || y > 1.4 || Math.abs(P.getX(v)) > 0.2) continue; if (!rows.has(r)) rows.set(r, []); rows.get(r)!.push(P.getX(v), P.getZ(v)); }
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = n.getX(i), c = n.getZ(i), l = Math.hypot(a, c) || 1; let gap = 0.12;
-    // How far the skin is straight behind the cloth.
-    for (const r of [-1, 0, 1]) { const row = rows.get(Math.floor(y / ROW) + r) ?? []; for (let q = 0; q < row.length; q += 2) { const dx = x - row[q], dz = z - row[q + 1], out = (dx * a + dz * c) / l, side = Math.abs(dx * c - dz * a) / l; if (side < 0.012 && out > -0.01) gap = Math.min(gap, out); } }
-    const take = gap < 0.12 ? Math.max(0, gap - 0.009) * 0.8 * (1 - THREE.MathUtils.smoothstep(y, 1.12, 1.3)) : 0;
-    out.set([x - (a / l) * take, y, z - (c / l) * take], i * 3);
-  }
-  const g = new THREE.BufferGeometry(); for (const name of Object.keys(jersey.attributes)) g.setAttribute(name, jersey.getAttribute(name));
-  g.setAttribute('position', new THREE.BufferAttribute(out, 3)); g.setIndex(jersey.index); return g;
-}
-
 // WebGLRenderer sorts even uncullable meshes by their bounding sphere. Computing
 // SkinnedMesh bounds there skins every vertex on the CPU and can dereference a
 // bone while the rig is being attached. These meshes only need a sorting centre.
@@ -153,6 +139,19 @@ export function setSortBounds(mesh: THREE.SkinnedMesh) {
   mesh.boundingSphere = g.boundingSphere!.clone();
 }
 
+/** Where the picture is made, as seen from the player's own drawing. */
+type Host = { gl: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.Camera; to: THREE.WebGLRenderTarget };
+let host: Host | null = null;
+/** Those who wait for it. The first athlete that is drawn answers all of them. */
+const waiting: ((h: Host) => void)[] = [];
+/** What is built already: which body, cut or whole, and under which lamps. Every set of lamps has shaders of its own. */
+const warmed = new Set<string>();
+/** One at a time. */
+let queue: Promise<unknown> = Promise.resolve();
+/** The still copies, which are made after the player and share all they can. */
+const copies: Human[] = [];
+/** Set once the player's human is ready to appear: copies that are made later get ready by themselves. */
+let early: Avatar | null = null;
 /** The first human that was made. It brings the pictures, and the others borrow them. */
 let first: Promise<{ player: Player; clothes: THREE.Object3D[]; shoes: THREE.Object3D }> | null = null, free = true;
 let cloth: { key: string; jersey: THREE.MeshPhysicalMaterial; shorts: THREE.MeshPhysicalMaterial } | null = null;
@@ -186,26 +185,27 @@ export class Human {
   private fingers: Record<'L' | 'R', { at: THREE.Vector3[]; bend: THREE.Vector3[]; palm: THREE.Vector3 }[]> = { L: [], R: [] };
 
   /** `still` is undefined for the player, and 0 to 1 for the copies a replay leaves behind. */
-  constructor(private into: THREE.Group, private still?: number) {}
+  constructor(private into: THREE.Group, private still?: number) { if (still !== undefined) { copies.push(this); if (early) void this.prepare(early); } }
   /** The copies are all a little darker than the player, and equally, so they stay one person. */
   private get dim() { return this.still === undefined ? 1 : 0.8; }
 
   wear(a: Avatar) {
     this.wants = a;
-    if (a.body === 'human') void this.prepare(a).catch(() => { /* The machine stays visible. */ });
+    if (a.body === 'human') void this.load(a);
     this.show();
   }
 
-  /** The replay figures load on demand. They never block the editor. */
-  prepare(a: Avatar): Promise<void> {
-    return this.ready ??= this.build(a).catch((error) => {
-      this.ready = null;
-      this.group.clear();
-      this.touch.clear();
-      this.meshes = {};
-      throw error;
-    });
+  /**
+   * Loads him and builds his shaders while nothing of him shows, so that he can appear at once: for the gym, for the locker,
+   * which brings a lamp of its own, and there also cut, for the change from one body to the other. Calling it again is cheap.
+   */
+  async prepare(a: Avatar): Promise<void> {
+    await this.load(a);
+    if (this.still !== undefined) return;
+    await this.warm(false, false); await this.warm(false, true); await this.warm(true, true);
+    early = a; for (const c of copies) await c.prepare(a);
   }
+  private load(a: Avatar) { return (this.ready ??= this.build(a).catch((e) => { this.ready = null; console.error('The human could not be loaded', e); })); }
 
   /** Shows both bodies, while one turns into the other. False when there is no human yet. */
   share(both: boolean) { this.both = both && !!this.body; this.show(); return this.both; }
@@ -246,6 +246,7 @@ export class Human {
   }
 
   private async build(a: Avatar) {
+    this.listen();
     const [{ Player }, { Athlete }, cut, { default: rig }] = await Promise.all([import('../game/player'), import('../game/body'), import('../game/kit'), import('../game/assets/body.json')]);
     kit = cut;
     const names = rig.bones.map((b) => b.name), of = (s: string) => names.flatMap((n, i) => (n === 'hand.' + s || (n.startsWith('finger') && n.endsWith(s)) ? [i] : []));
@@ -256,7 +257,6 @@ export class Human {
     first ??= Player.load(lookOf(a)).then((player) => {
       const get = (n: string) => player.group.getObjectByName(n) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>, shoes = get('shoes') as THREE.Object3D;
       cloth = { key: clothKey(a), jersey: get('jersey').material, shorts: get('shorts').material };
-      get('jersey').geometry = slim(get('jersey').geometry, get('skin').geometry);
       cover(get('skin').geometry, [get('jersey').geometry, get('shorts').geometry]); colour(a, shoes);
       return { player, shoes, clothes: player.group.children.filter((g) => g !== player.body.group) };
     }).catch(error => { first = null; throw error; });
@@ -287,11 +287,64 @@ export class Human {
       return { at: parts.map((b) => v3(b.from)), bend: parts.map((b) => v3(b.to).sub(v3(b.from)).cross(v3(pad)).normalize()), palm: v3(rig.hands[s].palm).normalize() };
     });
     this.key = cloth!.key; this.feel(body, names);
-    // Never move meshes into the live scene one by one for a warmup render.
-    // The last outfit stays visible until the new skeleton and all its parts are attached.
-    this.body = body;
-    this.into.add(this.group);
-    this.show();
+    await this.warm(false, false, 3000); this.body = body; this.into.add(this.group); this.show();
+  }
+
+  /**
+   * Builds his shaders and brings his pictures to the graphics chip while the machine is still on show: one piece at a time,
+   * each drawn once into a picture of a few pixels. Without this he stops the page for a second or more when he first appears.
+   * With `cuts` it does the same for the shaders of both bodies that can be cut, for the change from one to the other.
+   */
+  private warm(cuts: boolean, lamp: boolean, patience?: number) { return (queue = queue.then(() => this.heat(cuts, lamp, patience)).catch((e) => console.error('The human could not be made ready', e))); }
+
+  /** The machine's own pieces. */
+  private get theirs() { return this.into.children.filter((o): o is THREE.SkinnedMesh => o instanceof THREE.SkinnedMesh); }
+
+  /** Waits until an athlete is drawn, which shows how. */
+  private seek(patience?: number) {
+    return new Promise<Host | null>((done) => {
+      if (host) return done(host);
+      waiting.push(done); if (patience) setTimeout(() => done(null), patience);
+    });
+  }
+  private listen() {
+    const probe = this.still === undefined && !host && this.theirs.find((o) => o.visible); if (!probe) return;
+    const old = probe.onBeforeRender;
+    probe.onBeforeRender = (gl, scene, camera) => { const to = gl.getRenderTarget(); if (!to) return; probe.onBeforeRender = old; host = { gl, scene, camera, to }; for (const w of waiting.splice(0)) w(host); };
+  }
+
+  private async heat(cuts: boolean, lamp: boolean, patience?: number) {
+    const at = await this.seek(patience); if (!at) return;
+    const { gl, scene, camera, to } = at, him: THREE.SkinnedMesh[] = [], rest = (ms = 16) => new Promise((z) => setTimeout(z, ms));
+    // The other lamps. A player's body has pieces of its own, the copies share theirs.
+    const key = () => { const l: string[] = []; scene.traverseVisible((o) => { if ((o as THREE.Light).isLight && !(o instanceof THREE.PointLight)) l.push(o.type + o.castShadow); }); return [this.still === undefined ? this.group.uuid : 'far', cuts, lamp, ...l.sort()].join(); };
+    this.group.traverse((o) => { if (o instanceof THREE.SkinnedMesh) him.push(o); });
+    const all = cuts ? [...him, ...this.theirs] : him, small = to.clone(); small.setSize(8, 8);
+    /** Draws into the small picture, with the locker's lamp or without, wherever the player is now. */
+    const inside = (run: () => void) => {
+      const was = gl.getRenderTarget(), on: THREE.Object3D[] = [], own = new THREE.PointLight('#fff', 0); scene.traverseVisible((o) => { if (o instanceof THREE.PointLight) on.push(o); });
+      const off = lamp ? on.slice(1) : on; for (const o of off) o.visible = false; if (lamp && !on.length) scene.add(own);
+      gl.setRenderTarget(small); try { run(); } finally { gl.setRenderTarget(was); scene.remove(own); for (const o of off) o.visible = true; }
+    };
+    /** Does something with the material as it is during a change. */
+    const as = (m: THREE.SkinnedMesh, run: () => void) => { const mat = m.material as THREE.Material, was = mat.defines; if (cuts) { mat.defines = { ...was, CUT: '' }; mat.needsUpdate = true; } run(); if (cuts) { mat.defines = was; mat.needsUpdate = true; } };
+    // Again from the start when the lamps change meanwhile.
+    for (let lamps = key(); !warmed.has(lamps); lamps = key()) {
+      const built: Promise<unknown>[] = [];
+      for (const m of all) { as(m, () => inside(() => { built.push(gl.compileAsync(m, camera, scene)); })); await rest(0); }
+      await Promise.all(built);
+      for (const m of all) {
+        if (key() !== lamps) break;
+        // Drawn alone, straight in the scene, as his body may not stand in it. The rest is on no layer for a moment, and the lamps stay.
+        const home = m.parent!, i = home.children.indexOf(m), seen = m.visible, layer = m.layers.mask, masks: [THREE.Object3D, number][] = [];
+        scene.traverse((o) => { if (o !== m && !(o as THREE.Light).isLight && o.layers.mask) { masks.push([o, o.layers.mask]); o.layers.mask = 0; } });
+        scene.add(m); m.visible = true; m.layers.mask = 1;
+        try { as(m, () => inside(() => gl.render(scene, camera))); } finally { scene.remove(m); home.children.splice(i, 0, m); m.parent = home; m.visible = seen; m.layers.mask = layer; for (const [o, k] of masks) o.layers.mask = k; }
+        await rest();
+      }
+      if (key() === lamps) warmed.add(lamps);
+    }
+    small.dispose();
   }
 
   /** Finds the skin of the hands and the soles of the shoes. */
@@ -321,10 +374,10 @@ export class Human {
   pose(f: PoseFrame, heat: Heat) {
     if (!this.on && !this.both) return;
     this.body!.pose(f, heat);
-    HANDS.forEach((h, k) => { const [wrist, shoulder] = k ? [J.rightWrist, J.rightShoulder] : [J.leftWrist, J.leftShoulder]; this.reach[k] = THREE.MathUtils.smoothstep(f.joints[wrist * 3 + 1] - f.joints[shoulder * 3 + 1], 0.05, 0.35); this.lay(h, 0); });
+    HANDS.forEach((h, k) => { const [wrist, shoulder] = k ? [J.rightWrist, J.rightShoulder] : [J.leftWrist, J.leftShoulder]; const [x, y, z] = [0, 1, 2].map((i) => f.joints[wrist * 3 + i] - f.joints[shoulder * 3 + i]); this.reach[k] = THREE.MathUtils.smoothstep(y / (Math.hypot(x, y, z) || 1), -0.55, 0.15); this.lay(h, 0); });
   }
 
-  /** Sets the fingers: easy, straight when the arm reaches up, and flat on the floor when `flat` is 1. */
+  /** Sets the fingers: easy, straight when the arm reaches out or up, and flat on the floor when `flat` is 1. */
   lay(hand: 'hand.L' | 'hand.R', flat: number) {
     const bones = this.body!.bones, to = bones.get(hand)!.matrixWorld, s = hand.slice(-1) as 'L' | 'R', k = s === 'L' ? 1 : -1, up = this.reach[s === 'L' ? 0 : 1];
     this.fingers[s].forEach(({ at, bend, palm }, i) => {

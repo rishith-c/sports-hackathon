@@ -4,7 +4,7 @@ import { z } from 'zod';
 export const BODIES = { machine: { name: 'Machine' }, human: { name: 'Human' } } as const;
 export const SHELLS = {
   titanium: { name: 'Titanium', color: '#cebfad' }, graphite: { name: 'Graphite', color: '#4b4e55' }, pearl: { name: 'Pearl', color: '#efece6' },
-  cobalt: { name: 'Cobalt', color: '#2f5fd0' }, copper: { name: 'Copper', color: '#c9744a' }, moss: { name: 'Moss', color: '#6f8a62' },
+  cobalt: { name: 'Cobalt', color: '#2f5fd0' }, copper: { name: 'Copper', color: '#c9744a' }, moss: { name: 'Moss', color: '#747d63' },
   onyx: { name: 'Onyx', color: '#272c32' }, glacier: { name: 'Glacier', color: '#a6c5d2' },
   garnet: { name: 'Garnet', color: '#993f51' }, jade: { name: 'Jade', color: '#247f77' },
 } as const;
@@ -29,12 +29,12 @@ export const SHOES = { slip: { name: 'Slim' }, runner: { name: 'Runner' }, high:
 /** Only for the human. The accent is the trim of the jersey, the base the shoes. No colours of a real team. */
 export const JERSEYS = {
   graphite: { name: 'Graphite', color: '#4b4e55' }, sand: { name: 'Sand', color: '#b8a488' }, pearl: { name: 'Pearl', color: '#efece6' },
-  rust: { name: 'Rust', color: '#9c5438' }, moss: { name: 'Moss', color: '#6f8a62' }, dusk: { name: 'Dusk', color: '#5f5b78' },
+  rust: { name: 'Rust', color: '#9c5438' }, moss: { name: 'Moss', color: '#747d63' }, dusk: { name: 'Dusk', color: '#5f5b78' },
   tide: { name: 'Tide', color: '#24635f' }, clay: { name: 'Clay', color: '#ca7c61' },
   midnight: { name: 'Midnight', color: '#202f45' }, mist: { name: 'Mist', color: '#9bbacc' },
 } as const;
 export const SKINS = {
-  light: { name: 'Light', color: '#efc9ae' }, fair: { name: 'Fair', color: '#dfae87' }, medium: { name: 'Medium', color: '#c9925f' },
+  light: { name: 'Light', color: '#efb692' }, fair: { name: 'Fair', color: '#dca378' }, medium: { name: 'Medium', color: '#c9925f' },
   tan: { name: 'Tan', color: '#a66f45' }, brown: { name: 'Brown', color: '#82522f' }, deep: { name: 'Deep', color: '#553321' },
   porcelain: { name: 'Porcelain', color: '#f5d7c6' }, olive: { name: 'Olive', color: '#b98e63' },
   umber: { name: 'Umber', color: '#704234' }, espresso: { name: 'Espresso', color: '#3e2620' },

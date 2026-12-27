@@ -9,7 +9,7 @@
 .st-body { flex: 1; min-height: 0; margin: 0 -8px; padding: clamp(16px, 5vh, 44px) 8px 12px; overflow: hidden auto; scrollbar-width: none; }
 .st-page { animation: st-in .3s var(--out); } .st-page[data-from=left] { --side: -22px; }
 @keyframes st-in { from { opacity: 0; transform: translateX(var(--side, 22px)); } }
-.st h1 { font-size: clamp(38px, 7vh, 62px); font-weight: 700; line-height: 1.03; letter-spacing: -.035em; text-wrap: balance; outline: none; }
+.st h1 { font-size: clamp(38px, 7vh, 62px); font-weight: 580; line-height: 1.03; letter-spacing: -.025em; text-wrap: balance; outline: none; }
 .st-lead { margin-top: 14px; color: var(--strong); font-size: clamp(18px, 2.4vh, 21px); line-height: 1.38; text-wrap: pretty; }
 .st-panel footer { flex: none; }
 .st-said { min-height: 1.4em; margin-bottom: 12px; color: var(--titanium); }
@@ -32,19 +32,19 @@
 .st label:active { transform: scale(.985); transition-duration: .09s; }
 .st label input { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; appearance: none; cursor: pointer; outline-offset: 3px; }
 .st label:has(:checked) { background: var(--titanium); color: var(--on-titanium); }
-.st-idea { min-height: clamp(52px, 7.6vh, 66px); padding: 0 22px; font-size: 21px; } .st b { font-weight: 620; }
+.st-idea { min-height: clamp(52px, 7.6vh, 66px); padding: 0 22px; font-size: 21px; } .st b { font-weight: 550; }
 .st-picks { display: grid; gap: 12px; margin-top: clamp(18px, 3.6vh, 34px); }
 .st-pick { gap: 18px; min-height: clamp(64px, 9.6vh, 86px); padding: 8px 22px 8px 16px; font-size: clamp(20px, 2.7vh, 24px); line-height: 1.2; }
 .st-pick small { display: block; margin-top: 3px; color: var(--soft); font-size: 17px; line-height: 1.25; } .st-pick:has(:checked) small { color: inherit; opacity: .82; }
-.st-pick kbd { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-s); background: var(--lift); color: var(--titanium); font: inherit; font-weight: 600; } .st-pick:has(:checked) kbd { background: rgb(22 19 15 / .12); color: inherit; }
+.st-pick kbd { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-s); background: var(--lift); color: var(--titanium); font: inherit; font-weight: 550; } .st-pick:has(:checked) kbd { background: rgb(22 19 15 / .12); color: inherit; }
 
 /* The height. */
 .st-tall { margin-top: clamp(20px, 5vh, 52px); }
 .st-row { display: flex; align-items: end; justify-content: space-between; gap: 20px; }
 .st-big { display: flex; align-items: baseline; gap: 10px; }
-.so .st-big input { field-sizing: content; width: auto; min-width: .6em; max-width: 2.6em; height: .92em; margin-left: -.04em; font-size: clamp(80px, min(17vh, 9.4vw), 142px); font-weight: 700; line-height: .92; letter-spacing: -.05em; outline: 0; caret-color: var(--orange); }
+.so .st-big input { field-sizing: content; width: auto; min-width: .52em; max-width: 2.6em; height: .92em; margin-left: -.04em; font-size: clamp(80px, min(17vh, 9.4vw), 142px); font-weight: 580; line-height: .92; letter-spacing: -.05em; outline: 0; caret-color: var(--orange); }
 .st-big input::placeholder { color: rgb(var(--fore) / .22); }
-.st-big span { font-size: 30px; font-weight: 600; color: var(--titanium); }
+.st-big span { font-size: 30px; font-weight: 550; color: var(--titanium); }
 .st-units { flex: none; display: flex; padding: 4px; border-radius: 24px; background: var(--lift); }
 .st .st-unit { height: 40px; padding: 0 16px; border-radius: 20px; background: none; font-size: 17px; white-space: nowrap; }
 .st .st-unit:has(:checked) { background: var(--lift-more); color: var(--text); }
@@ -64,7 +64,7 @@
 /* The path. */
 .st-lessons { list-style: none; counter-reset: n; display: grid; gap: clamp(6px, 1.3vh, 12px); margin-top: clamp(16px, 3vh, 30px); }
 .st-lessons li { counter-increment: n; display: grid; grid-template-columns: 38px 1fr; align-items: baseline; font-size: 21px; line-height: 1.25; animation: st-lesson .45s var(--out) calc(var(--n) * 90ms) backwards; }
-.st-lessons li::before { content: counter(n); color: var(--titanium); font-weight: 650; }
+.st-lessons li::before { content: counter(n); color: var(--titanium); font-weight: 550; }
 .st-lessons span { grid-column: 2; color: var(--soft); font-size: 17px; }
 @keyframes st-lesson { from { opacity: 0; transform: translateY(14px); } }
 @media (max-height: 820px) { .st-lessons li:not(:first-child) span { display: none; } }
