@@ -10,6 +10,8 @@ it('the fight in the browser', { retry: 1, timeout: 200000 }, async () => {
     const page = await chrome.newPage({ viewport: { width: Number(process.env.W ?? 1440), height: Number(process.env.H ?? 900) } });
     page.on('pageerror', (e) => say('ERROR', e.message)); page.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) say('console', m.text().slice(0, 300)); });
     page.on('framenavigated', () => say('loaded', page.url()));
+    // The dev server loads the page anew whenever somebody saves a file. Not in the middle of a fight.
+    await page.routeWebSocket((u) => u.port === new URL(BASE).port, () => {});
     await page.goto(`${BASE}src/fight/_fight.html?${QUERY}`); await page.waitForFunction(() => 'lab' in window);
     const now = () => page.evaluate(() => { const { place, fight } = (window as any).lab.page.now, b = (f: any) => f && `${f.act} ${f.percent}% ${f.lives} at ${f.x.toFixed(2)} ${f.y.toFixed(2)}`; return { place, phase: fight?.phase, you: b(fight?.you), bot: b(fight?.bot), act: fight?.bot.act, words: document.querySelector<HTMLElement>('.fight')!.innerText.replace(/\s*\n\s*/g, ' / ') }; });
     const shot = async (n: string) => { say(n, JSON.stringify(await now())); await page.screenshot({ path: `${S}/${NAME}-${n}.jpg`, type: 'jpeg', quality: 84 }); };
