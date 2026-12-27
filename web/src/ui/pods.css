@@ -10,7 +10,7 @@
 .pods-live { width: min(460px, 100%); margin-top: 12px; }
 .pods-live canvas { display: block; width: 100%; height: 64px; color: var(--text); }
 .pods-facts, .pods-note { font-size: 16px; color: var(--soft); }
-.pods-row { display: flex; gap: 12px; margin-top: 16px; }
+.pods-row { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
 .pods-note { margin-top: 12px; text-wrap: balance; }
 
 .pods-lines { position: absolute; inset: 0; width: 100%; height: 100%; transition: opacity .45s var(--out); }
