@@ -579,7 +579,7 @@ function armSwing(k: Track, from: number, to: number, dipAt: number, ahead: V | 
 // Finding a jump while the player is being watched
 
 /** A walk away from the camera, as the floor tracker sees it: longer than any flight, slower up (metres in 200 ms), down in one picture. */
-const FLOATS_MS = 900, RISES = 0.1, DROPS = 0.15;
+const FLOATS_MS = 900, RISES = 0.17, DROPS = 0.15;
 /** Watches live frames and says once when a jump is over. Walking, bending down and small hops do not count. */
 export class JumpFinder {
   private frames: PoseFrame[] = [];
