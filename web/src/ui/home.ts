@@ -2,6 +2,7 @@ import type { TrailStep } from '../cloud/trail';
 import { type Progress, type Unit, statusOf } from '../learn';
 import type { Climb } from '../course';
 import { pathData } from '../screens/learning';
+import { arrive } from './motion';
 import './tokens.css';
 import './home.css';
 
@@ -72,10 +73,11 @@ function build(host: HTMLElement, first: HomeOptions) {
   const unit = el('section', 'home-unit so-glass', el('div', 'home-unit-top', el('div', '', title, count), el('div', 'home-turns', back, next)), parts, far, el('div', 'home-next', el('div', '', lesson, teaches), start));
 
   const names = el('ol', 'home-names');
-  view.append(el('div', 'home-shade'), names, el('div', 'home-left', ask, unit));
+  const column = el('div', 'home-left', ask, unit);
+  view.append(el('div', 'home-shade'), names, column);
 
   const spots = new Map<string, HTMLElement>();
-  function turn(by: number) { at = Math.min(opts.units.length - 1, Math.max(0, at + by)); key = ''; update(opts); }
+  function turn(by: number) { at = Math.min(opts.units.length - 1, Math.max(0, at + by)); key = ''; update(opts); arrive([title.parentElement!, parts, lesson.parentElement!], by > 0 ? 1 : -1); names.animate([{ opacity: 0 }, { opacity: 1 }], 200); }
 
   function update(o: HomeOptions) {
     opts = o;
@@ -123,7 +125,7 @@ function build(host: HTMLElement, first: HomeOptions) {
   function follow() {
     if (!view.isConnected) return;
     if (opts.trail && !host.hidden) {
-      const left = unit.getBoundingClientRect().right + 24;
+      const left = column.offsetLeft + column.offsetWidth + 24; // where it will stand, also while it is still coming in
       Object.assign(opts.trail.free, { left, right: 24, top: 96, bottom: 84 });
       for (const l of opts.trail.labels()) {
         const s = spots.get(l.id);
