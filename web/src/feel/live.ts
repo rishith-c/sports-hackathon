@@ -14,8 +14,9 @@ const kept = new Map<string, Promise<Made | null>>();
  * Loads it, in a worker, on the graphics chip. Call it on the first screen, not in a game: it takes about 8 s. Without the files,
  * without a graphics chip, or when it fails, the Mac's own voice speaks.
  *
- * Measured in Chrome beside the 3D gym, on a busy Mac: a new sentence starts after 0.5 to 1.2 s. On the processor ('wasm') the
- * same sentences took 8 to 33 s, so that is only here to measure it.
+ * Measured in Chrome beside the 3D gym while other programs used the Mac too: a new sentence starts after 0.5 to 1.2 s, and after
+ * 1.2 to 12 s when the Mac was overloaded, with the gym at half its speed. On the processor ('wasm') it took 8 to 33 s, so that is
+ * only here to measure it. speak() does not wait longer than 2 s.
  */
 export function warm(device: Start['device'] = 'webgpu') {
   if (state !== 'off') return;
