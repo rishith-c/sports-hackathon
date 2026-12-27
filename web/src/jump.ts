@@ -450,7 +450,8 @@ export class JumpFinder {
 
 /**
  * The page's tracker evens out every joint, and its filter opens slowly, so it shows a take-off late and a landing on time.
- * Measured on five real jumps against the moments read from the film by eye: the flight came out 19 to 31 ms short.
+ * Fitted on five real filmed jumps, of which three are filmed well, against moments read from the film by eye (good to 16 ms):
+ * the flight came out 19 to 31 ms short. Not checked on other jumps yet. Made-up jumps need only about 5 ms. The tape measure decides.
  */
 const TAKEOFF_LATE_MS = 27;
 /**
