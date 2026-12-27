@@ -1,13 +1,21 @@
 import { FilesetResolver, PoseLandmarker, type NormalizedLandmark, type Landmark } from '@mediapipe/tasks-vision';
 import { J, type PoseFrame } from './types';
 
+/** The joints this app uses. The rest are details of the face and hands. */
+const BODY = Object.values(J);
+
+/** In 0.3 seconds at the top of a jump the feet still fall and rise 11 cm. */
+const LEVEL_MS = 300, LEVEL = 0.03;
+
 /**
  * The model reports joints relative to the hips, so a jump would look like a crouch in mid-air.
- * This puts the body back on the floor by watching where the feet are in the picture.
+ * This puts the body back on the floor by watching the lowest part of it in the picture.
+ * That is a foot when someone stands or jumps, and a hand or a knee when they do push-ups.
  */
 export class FloorTracker {
   private scale = 0;
   private ground = 0;
+  private recent: { t: number; y: number }[] = [];
 
   place(t: number, world: Landmark[], image: NormalizedLandmark[], aspect: number): PoseFrame {
     const mid = <T extends { x: number; y: number }>(p: T[], a: number, b: number) => ({ x: (p[a].x + p[b].x) / 2, y: (p[a].y + p[b].y) / 2 });
@@ -19,14 +27,19 @@ export class FloorTracker {
       this.scale = this.scale ? this.scale + (now - this.scale) * 0.05 : now;
     }
 
-    const feet = [J.leftHeel, J.rightHeel, J.leftFoot, J.rightFoot];
-    const lowest = Math.max(...feet.map((i) => image[i].y));
-    // The floor follows a lower foot quickly and a higher foot slowly, so a jump does not drag it up.
+    const lowest = Math.max(...BODY.map((i) => image[i].y));
+    // The floor follows the body down quickly and up slowly, so a jump does not drag it up.
     this.ground = this.ground ? this.ground + (lowest - this.ground) * (lowest > this.ground ? 0.3 : 0.004) : lowest;
+    // Whoever steps back from the camera stands higher in the picture. Nothing in the air keeps its height for this long,
+    // so feet that stay level are on the floor, wherever they are.
+    this.recent.push({ t, y: lowest });
+    while (this.recent[1]?.t <= t - LEVEL_MS) this.recent.shift();
+    const ys = this.recent.map((r) => r.y);
+    if (t - this.recent[0].t >= LEVEL_MS && ys.length > 4 && (Math.max(...ys) - Math.min(...ys)) * this.scale < LEVEL) this.ground = Math.max(...ys);
     const raw = (this.ground - lowest) * this.scale;
     const footHeight = raw < 0.03 ? 0 : raw;
 
-    const lift = footHeight + Math.max(...feet.map((i) => world[i].y));
+    const lift = footHeight + Math.max(...BODY.map((i) => world[i].y));
     const across = (ih.x - 0.5) * aspect * this.scale;
     const joints: number[] = [];
     for (const p of world) joints.push(p.x + across, lift - p.y, -p.z);
