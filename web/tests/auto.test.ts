@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { SessionState } from '../src/app';
 import { Auto, busiest, shotsOf } from '../src/auto';
 import type { AskState, AstraNote } from '../src/coach';
-import type { JumpClip } from '../src/contract';
+import type { JumpClip, Rep } from '../src/contract';
 import type { PoseFrame } from '../src/types';
 
 const NOTE: AstraNote = { good: 'g', fix: 'f', why: 'w', drill: 'd', cue: 'c', say: 's', better: 'first', moments: [], clear: true };
@@ -15,7 +15,7 @@ const wait = () => new Promise((r) => setTimeout(r, 0));
 function make() {
   sent = [];
   moved = [];
-  const keeper = { saw: vi.fn(), body: vi.fn(), stop: vi.fn(), moved, cut: vi.fn(async (from: number) => ({ start: from, sheets: [] })) };
+  const keeper = { saw: vi.fn(), body: vi.fn(), stop: vi.fn(), moved, cut: vi.fn(async (from: number) => ({ start: from, sheets: [] })), hold: vi.fn(), forget: vi.fn(), cutSet: vi.fn(async () => ({ start: 0, sheets: [], reps: [1, 2] })) };
   const auto = new Auto(() => {}, ((_cut: unknown, one: unknown, on: (s: AskState) => void) => { const x = { on, one, stopped: false }; sent.push(x); return () => { x.stopped = true; }; }) as any, keeper as any);
   return { auto, keeper };
 }
@@ -298,10 +298,84 @@ it('names the moments of a jump on the page clock', () => {
 });
 
 it('keeps about 30 pictures a second, also from a camera that gives 60', () => {
-  const keeper = { saw: vi.fn(), body: vi.fn(), stop: vi.fn(), moved: [], forget: vi.fn(), cut: vi.fn(async () => null) }, auto = new Auto(() => {}, vi.fn(), keeper), video = {} as HTMLVideoElement;
+  const keeper = { saw: vi.fn(), body: vi.fn(), stop: vi.fn(), moved: [], hold: vi.fn(), forget: vi.fn(), cut: vi.fn(async () => null), cutSet: vi.fn(async () => null) }, auto = new Auto(() => {}, vi.fn(), keeper), video = {} as HTMLVideoElement;
   auto.want = true;
   for (let i = 0; i < 60; i++) auto.saw(video, 1000 + (i * 1000) / 60);
   expect(keeper.saw).toHaveBeenCalledTimes(30);
   for (let i = 0; i < 30; i++) auto.saw(video, 3000 + (i * 1000) / 30 + (i % 3) * 4);
   expect(keeper.saw).toHaveBeenCalledTimes(60);
+});
+
+const rep = (n: number) => ({ n, start: n * 2000, bottom: n * 2000 + 700, end: n * 2000 + 1500, lowAngle: 90, lineOff: 30, downMs: 700, upMs: 800 }) as unknown as Rep;
+const pushups = (phase: string, reps: number, over = {}) => game(phase, { reps: Array.from({ length: reps }, (_, i) => rep(i + 1)), lesson: { id: 'push', spec: { exercise: 'pushup', goal: 'more push-ups' }, teaches: 'one line' }, ...over });
+const SET: AstraNote = { ...NOTE, reps: [{ n: 1, real: true, clean: true, reason: '' }, { n: 2, real: false, clean: null, reason: 'you were still getting into place' }, { n: 3, real: true, clean: false, reason: 'hips hang down' }, { n: 4, real: null, clean: null, reason: '' }] };
+
+it('looks at no set before the page says that it shows the line and the off switch for it', async () => {
+  const { auto, keeper } = make();
+  auto.set(true);
+  auto.phase(pushups('playing', 2), false);
+  auto.saw({} as HTMLVideoElement, 1);
+  auto.phase(pushups('result', 3), false);
+  await wait();
+  expect([sent.length, keeper.hold.mock.calls.length, keeper.saw.mock.calls.length, auto.can]).toEqual([0, 0, 0, false]);
+});
+
+it('sends a set of push-ups once, when it is over, with two pictures of each one', async () => {
+  const { auto, keeper } = make();
+  auto.sets = true;
+  auto.set(true);
+  for (const n of [0, 1, 1, 2, 3]) auto.phase(pushups('playing', n), false);
+  expect(keeper.hold.mock.calls).toEqual([[1, 2700, 3600], [2, 4700, 5600], [3, 6700, 7600]]);
+  expect(sent).toEqual([]);
+  // The last one ends the game, so it comes together with the result.
+  auto.phase(pushups('result', 4), false);
+  auto.phase(pushups('result', 4), false);
+  await wait();
+  expect(keeper.hold).toHaveBeenCalledTimes(4);
+  expect(sent.length).toBe(1);
+  expect(sent[0].one).toMatchObject({ exercise: 'pushup', goal: 'more push-ups', reps: [{ n: 1 }, { n: 2 }, { n: 3 }, { n: 4 }] });
+  expect(auto.state).toMatchObject({ k: 'looking', uncounted: false, clip: null });
+  const all = pushups('result', 4) as unknown as { reps: Rep[] };
+  expect(auto.counted(all.reps, 'pushup')).toEqual({ reps: all.reps, line: null });
+  sent[0].on({ k: 'answered', note: SET });
+  expect(auto.state).toMatchObject({ k: 'note', note: SET });
+  expect([1, 2, 3, 4, 5].map((n) => auto.verdict(n)?.clean)).toEqual([true, null, false, null, undefined]);
+  expect(auto.counted(all.reps, 'pushup')).toMatchObject({ reps: [{ n: 1 }, { n: 3 }, { n: 4 }], line: 'I took out 1 that was no push-up.' });
+});
+
+it('sends every set of a game by itself, keeps the verdicts of all of them, and forgets them with the next game', async () => {
+  const { auto, keeper } = make();
+  auto.sets = true;
+  auto.set(true);
+  auto.phase(pushups('playing', 2), false);
+  auto.phase(pushups('rest', 2), false);
+  auto.phase(pushups('rest', 2), false);
+  await wait();
+  sent[0].on({ k: 'answered', note: { ...NOTE, reps: SET.reps!.slice(0, 2) } });
+  auto.phase(pushups('playing', 3), false);
+  auto.phase(pushups('result', 4), false);
+  await wait();
+  expect(sent.map((x) => x.one.reps.map((r: Rep) => r.n))).toEqual([[1, 2], [3, 4]]);
+  sent[1].on({ k: 'answered', note: { ...NOTE, reps: SET.reps!.slice(2) } });
+  expect(auto.verdicts).toEqual(SET.reps);
+  auto.phase(pushups('getReady', 0), false);
+  expect(auto.verdicts).toEqual([]);
+  expect(keeper.forget).toHaveBeenCalledTimes(2);
+});
+
+it('sends no set without a yes, none of the made-up player and none of another movement, but the player can ask for the one that is over', async () => {
+  for (const [on, madeUp, over] of [[null, false, {}], [false, false, {}], [true, true, {}], [true, false, { madeUp: true }], [true, false, { move: {} }]] as const) {
+    const { auto } = make();
+    auto.sets = true;
+    if (on !== null) auto.set(on);
+    auto.phase(pushups('playing', 2, over), madeUp);
+    auto.phase(pushups('result', 3, over), madeUp);
+    await wait();
+    expect(sent).toEqual([]);
+    expect(auto.can).toBe(on !== true);
+    if (on !== null) continue;
+    expect(auto.once()).toBe(true);
+    await wait();
+    expect(sent.length).toBe(1);
+  }
 });
