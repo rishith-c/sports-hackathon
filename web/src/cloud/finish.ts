@@ -141,8 +141,8 @@ vec3 fTilt(vec3 n, vec3 slope) { vec3 o = normalize(vfOut); return normalize(n -
 const NUMBER = /* glsl */ `
 uniform sampler2D fNumber; uniform float fHas; uniform vec3 fEtch, fInlay;
 vec3 fDigits() {
-  bool front = vfOut.z > 0.; float turn = front ? 1. : -1., tall = front ? .064 : .098, wide = tall * .667, off = front ? .0245 : .047;
-  vec2 p = vec2(vfAt.x * turn, vfAt.y - (front ? 1.262 : 1.332)), gx = dFdx(vfAt.xy) * vec2(turn, 1.), gy = dFdy(vfAt.xy) * vec2(turn, 1.);
+  bool front = vfOut.z > 0.; float turn = front ? 1. : -1., tall = front ? .064 : .086, wide = tall * .667, off = front ? .0245 : .043;
+  vec2 p = vec2(vfAt.x * turn, vfAt.y - (front ? 1.262 : 1.334)), gx = dFdx(vfAt.xy) * vec2(turn, 1.), gy = dFdy(vfAt.xy) * vec2(turn, 1.);
   float side = p.x < 0. ? 0. : 1.; vec2 at = vec2((p.x - (side * 2. - 1.) * off) / wide, p.y / tall) + .5, s = vec2(.5 / wide, 1. / tall);
   if (fHas < .5 || min(at.x, at.y) < 0. || max(at.x, at.y) > 1.) return vec3(0.);
   vec2 uv = vec2((side + at.x) * .5, at.y); gx *= s; gy *= s; const float e = 3. / 1024.;
@@ -179,7 +179,7 @@ const RECIPES: Record<Exclude<Part, 'light'>, Recipe> = {
       diffuseColor.rgb *= yarn.x + yarn.y * knit.w + 1.1 * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 3.);`,
   },
   metal: {
-    look: { color: '#5b5854', metalness: 1, roughness: 0.24, anisotropy: 0.75 }, tile: 'pits',
+    look: { color: '#5b5854', metalness: 1, roughness: 0.32, anisotropy: 0.5 }, tile: 'pits',
     head: `uniform vec3 fHinge[${HINGES.length}];`,
     // Turned on a lathe: fine grooves run in circles round the nearest hinge.
     surface: `vec3 mid = fHinge[0]; for (int i = 1; i < ${HINGES.length}; i++) if (distance(vfAt, fHinge[i]) < distance(vfAt, mid)) mid = fHinge[i];
