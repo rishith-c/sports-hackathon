@@ -24,7 +24,7 @@ export const TOPICS: Topic[] = [
   // Soccer and goalkeeping
   t(/goal ?-?(keep|tend|ie)|\bkeeper\b/i, 'Goalkeeper', `Ready, low, high and sideways. ${BODY}`,
     'ready|Set position|Knees bent, hands out in front', 'sidelunge|Push sideways|One big step, stay low', 'scoop|Low save|Get down with both hands', 'highcatch|High catch|Reach up with both hands', 'lunge|Strong legs|One big step, straight down', 'chestpass|Throw it out|Push it away fast', 'highcatch.range+long|Take the cross|As high as you can reach'),
-  t(/soccer|\bfu?tbol\b|fútbol|penalt|\bfree ?kicks?\b|\bstriker\b|kick (a|the|my) ball|\bjuggl/i, 'Soccer', `Balance, swing and follow through. ${BODY}`,
+  t(/soccer|kick ?-?ball|\bfu?tbol\b|fútbol|penalt|\bfree ?kicks?\b|\bstriker\b|kick (a|the|my) ball|\bjuggl/i, 'Soccer', `Balance, swing and follow through. ${BODY}`,
     'stork|Stand on one leg|Your standing leg holds you still', 'strike.range|Swing from the hip|Kick all the way through', 'strike.leg|Long leg|Straighten your knee through the ball', 'sidelunge|Change direction|Push off to the side', 'kneedrive|Run faster|Drive your knee up', 'plank.held|Strong middle|Hold your body in one line', 'strike|The whole kick|Swing, hit and follow through'),
   // Volleyball before tennis: both serve
   t(/volley ?-?ball|\bspik(e|ing)\b|\bbump|\bdigs?\b|\blibero\b/i, 'Volleyball', `Bump, set and hit. ${BODY}`,

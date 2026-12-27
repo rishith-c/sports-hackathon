@@ -56,7 +56,7 @@ function topicFor(goal: string): { topic: Topic; known: boolean } {
   const move = skillFor(goal);
   if (move) return { topic: { words: /$/, title: move.name, why: `One thing at a time, then the whole ${move.name.toLowerCase()}.`, steps: [...move.stats.filter((s) => s.points).map((s) => `${move.id}.${s.id}`), 'ready', 'plank.held', move.id] }, known: true };
   const near = byWords(goal), named = clean(goal);
-  if (near.length) return { topic: { words: /$/, title: named, why: `Picked for “${named}” from the movements this app can check.`, steps: ['ready', ...near, 'plank.held', near[0]] }, known: true };
+  if (near.length) return { topic: { words: /$/, title: named, why: `Picked for “${named}” from the movements this app can check.`, steps: ['ready', ...near, 'lunge', 'stork', 'plank.held|A strong middle|Hold your body in one line', near[0]] }, known: true };
   return {
     topic: { words: /$/, title: named || 'Any sport', why: named ? `There are no lessons made just for “${named}” yet. This is the base for any sport: stand, bend, move and hold.` : 'The base for any sport: stand, bend, move and hold.',
       steps: ['ready|Ready for anything', 'squat.range|Bend your legs', 'sidelunge|Move sideways', 'kneedrive|Drive your knee up', 'plank.held|A strong middle', 'stork|Stand on one leg', 'squat|All together'] },
@@ -65,6 +65,9 @@ function topicFor(goal: string): { topic: Topic; known: boolean } {
 }
 
 const tipOf = (s: Stat): Tip | undefined => (s.low && s.high ? (['kneeBend', 'setElbow', 'dip', 'cockElbow'].includes(s.id) ? s.high : s.low) : s.low ?? s.high);
+
+/** How the body stands comes before how long and how slowly. */
+const later = (s: Stat) => Number(s.id === 'held' || s.id === 'tempo');
 
 function build(asked: string): BuiltPath & { real: string[] } {
   const goal = clean(asked), id = pathId(goal), { topic, known } = topicFor(goal), real: string[] = [], last = topic.steps.length - 1;
@@ -78,7 +81,7 @@ function build(asked: string): BuiltPath & { real: string[] } {
     // Wide limits first. The last lesson asks for the real ones.
     const by = i === last ? 0 : i < 2 ? 1 : 0.5;
     const l = make(skill, 0, title ?? (whole ? (i === last ? `The whole ${name}` : skill.name) : lead?.title ?? skill.name), teaches ?? (whole ? `Everything about your ${name} at once` : lead?.cue ?? skill.name),
-      whole ? [...new Set(stats.flatMap((s) => tipOf(s)?.how.slice(0, 1) ?? []))] : lead?.how ?? [], stats.map((s) => ease(s, by)), { xp: i === last ? 40 : 20 });
+      whole ? [...new Set([...stats].sort((x, y) => later(x) - later(y)).flatMap((s) => tipOf(s)?.how.slice(0, 1) ?? []))] : lead?.how ?? [], stats.map((s) => ease(s, by)), { xp: i === last ? 40 : 20 });
     return { ...l, id: `${id}-${real.length}`, skill: own.id };
   }).filter((l) => l !== null);
   return { id, goal, title: topic.title, why: topic.why, known, lessons, real };
