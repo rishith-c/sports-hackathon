@@ -20,6 +20,7 @@ import { controls } from './controls';
 import { climb, type Course, loadCourse, newCourse, saveCourse, withJump } from './course';
 import { feel } from './feel';
 import { level, say, speak } from './feel/speak';
+import { fightScreen } from './fight/page';
 import { FilmKeeper, type JumpFilm } from './film';
 import { FAKE_JUMPS } from './fixtures';
 import { plan, savedPath } from './goal';
@@ -154,7 +155,7 @@ const company = athlete(2.5), player = athlete(2.45), boxing = boxer();
 const trail = new Trail({ pick: (id) => choose(id) }), world = new PlanWorld({ over: (n) => planPage?.over(n), pick: (n) => planPage?.over(n) });
 let locker = new Locker();
 $('stage').style.opacity = '0'; // the page's own paper (or the dark) until the world is ready
-void stage.load().then(async () => {
+const loaded = stage.load().then(async () => {
   stage.wear(loadAvatar());
   // Build every kind of picture now, side by side and without drawing them, so that none of them stops the game later.
   await Marks.warm();
@@ -321,13 +322,13 @@ function follow() {
 }
 
 // AirPods, when the Mac bridge runs. Everything works without them. On a public address the browser would ask to look for devices near you, so only when asked.
-const air = new AirLink(params.has('airpod') || ['localhost', '127.0.0.1'].includes(location.hostname) ? params.get('airpod') || 'ws://127.0.0.1:8765' : null, (s) => { if (!practice) play.air(s); });
+const air = new AirLink(params.has('airpod') || ['localhost', '127.0.0.1'].includes(location.hostname) ? params.get('airpod') || 'ws://127.0.0.1:8765' : null, (s) => { if (practice) return; play.air(s); fight?.air(s); });
 
 /** The last game, for the coach: what it was, and what is known about it. */
 let last: { spec: GameSpec; facts: ReturnType<typeof nowOf> } | null = null, told: SessionState | null = null;
 
 /** Where the player is. The session knows most of it. The other pages lie over the home page. */
-type Over = 'start' | 'plan' | 'done' | 'sports' | 'study' | 'any' | 'progress' | 'pods' | 'locker' | 'talk';
+type Over = 'start' | 'plan' | 'done' | 'sports' | 'fight' | 'study' | 'any' | 'progress' | 'pods' | 'locker' | 'talk';
 type Place = 'home' | Over | 'lesson' | 'framing' | 'play' | 'replay' | 'result';
 let over: Over | null = null, at: Place | null = null, built: unknown = null;
 function where(): Place {
@@ -347,7 +348,7 @@ function visit(to: typeof over) {
   if (play.session.state.phase === 'home') draw(); else play.session.back();
 }
 /** From left to right in the top bar, and then deeper into a game. */
-const ORDER: Place[] = ['start', 'home', 'plan', 'done', 'talk', 'sports', 'study', 'any', 'progress', 'locker', 'pods', 'lesson', 'framing', 'play', 'replay', 'result'];
+const ORDER: Place[] = ['start', 'home', 'plan', 'done', 'talk', 'sports', 'fight', 'study', 'any', 'progress', 'locker', 'pods', 'lesson', 'framing', 'play', 'replay', 'result'];
 const TAB: Partial<Record<Place, Page>> = { home: 'learn', plan: 'learn', done: 'learn', talk: 'learn', lesson: 'learn', result: 'learn', sports: 'sports', study: 'sports', any: 'sports', progress: 'progress', locker: 'athlete', pods: 'pods' };
 const bar = topBar(document.body, { go: (to) => (to === 'learn' ? learn() : visit(to === 'athlete' ? 'locker' : to)) });
 
@@ -364,7 +365,7 @@ function train(way: Way | null, has: Exercise[] = []) {
   if (l) choose(l.id); else draw();
 }
 const LOOKS: Record<SportId, Exercise> = { jump: 'broadjump', pushups: 'pushup', squats: 'squat', pickleball: 'dink', boxing: 'punch', coach: 'squat', form: 'highjump' };
-let looks: Exercise | null = 'broadjump', sports: ReturnType<typeof sportsScreen> | null = null, progressPage: ReturnType<typeof progressScreen> | null = null, starting: ReturnType<typeof startScreen> | null = null, study: ReturnType<typeof studyScreen> | null = null, anyPage: ReturnType<typeof anyScreen> | null = null;
+let looks: Exercise | null = 'broadjump', sports: ReturnType<typeof sportsScreen> | null = null, progressPage: ReturnType<typeof progressScreen> | null = null, starting: ReturnType<typeof startScreen> | null = null, study: ReturnType<typeof studyScreen> | null = null, anyPage: ReturnType<typeof anyScreen> | null = null, fight: ReturnType<typeof fightScreen> | null = null;
 /** The court knows most movements itself. Null: he stands. */
 const shown = () => (looks === 'punch' ? boxing : looks ? null : company);
 function look(kind: Exercise | null) {
@@ -488,7 +489,7 @@ const places: Record<Place, Shown> = {
   sports: {
     view: shown, inset: sportsRoom, leave() { sports?.leave(); sports = null; },
     draw() {
-      sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, study: () => go('study'), any: () => go('any'), back: () => go(null),
+      sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, study: () => go('study'), any: () => go('any'), fight: () => go('fight'), back: () => go(null),
         // Taught by the form coach. He has no shot or throw of his own here, so he stands and waits.
         ball: { look: () => look(null), open: (skill) => openForm(`app.html?skill=${skill}`) } });
       sports.draw({ progress: play.session.state.progress, lessons: ALL });
@@ -510,6 +511,14 @@ const places: Record<Place, Shown> = {
     draw() {
       anyPage ??= anyScreen(host, { video, sheets: practice ? null : auto.keeper, onBack: () => go('sports'), onLesson(goal) { go(null); void onGoal(goal); } });
       anyPage.draw({ sees: practice || performance.now() - seenAt < 700, height: practice ? MADE_UP_HEIGHT : Number(tall()) || null, astra: !practice && astra.ready && auto.state.on === true });
+    },
+  },
+  fight: {
+    once: () => true, view: () => fight?.view ?? company, leave() { fight?.leave(); fight = null; },
+    draw() {
+      fight = fightScreen(host, { practice, sound: feel, stage: loaded.then(() => stage), avatar: loadAvatar(),
+        progress: () => play.session.state.progress, keep(p) { if (!practice) saveProgress(p); play.open(p, path?.lessons ?? ALL); },
+        air: () => air.state(performance.now()).status, camera: () => camera.state.phase, onBack: () => go('sports') });
     },
   },
   progress: {
@@ -645,7 +654,7 @@ function draw() {
 function corner(s: typeof play.session.state) {
   const spec = 'lesson' in s ? s.lesson.spec : null, clip = 'lastJump' in s ? s.lastJump : null, cm = tall();
   panel.update({
-    hidden: at === 'locker' || at === 'start', madeUp: madeUp(),
+    hidden: at === 'locker' || at === 'start' || at === 'fight', madeUp: madeUp(),
     camera: camera.state, fps, sound: feel.on, active: isActive(s), tracking: !!read,
     path: at === 'home' && !!path,
     // Boxing needs no camera while an AirPod in the hand moves.
@@ -672,6 +681,7 @@ function body(f: PoseFrame, figure = f) {
   bodies++;
   upright.see(figure);
   if (playing() && !sample()) coach.frame(f, seenAt);
+  fight?.body(f);
   if (at === 'any') { anyPage?.frame(figure); if (!practice) auto.keeper.body(f); }
   play.body(f, undefined, figure);
 }
@@ -689,7 +699,7 @@ const camera = new Camera(video, (t) => {
 });
 
 addEventListener('keydown', (e) => {
-  if (only || e.metaKey || e.ctrlKey || e.altKey || e.repeat || (e.target as Element).closest?.('input, select, textarea')) return;
+  if (only || at === 'fight' || e.metaKey || e.ctrlKey || e.altKey || e.repeat || (e.target as Element).closest?.('input, select, textarea')) return;
   const key = e.key.toLowerCase();
   if (key === 'h') learn();
   else if (key === 'r') { whole = true; play.again(); whole = false; }
@@ -698,7 +708,7 @@ addEventListener('keydown', (e) => {
 
 // Also out of the boxes that keep their keys to themselves. Some pages have their own Esc.
 addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || only || ['sports', 'any', 'start', 'plan', 'done'].includes(at ?? '') || document.querySelector('.cp-panel:not([hidden]), .locker.ready')) return;
+  if (e.key !== 'Escape' || only || ['sports', 'any', 'start', 'plan', 'done', 'fight'].includes(at ?? '') || document.querySelector('.cp-panel:not([hidden]), .locker.ready')) return;
   // The film study closes one jump first, and then itself.
   if (at === 'study') setTimeout(() => { if (!e.defaultPrevented && at === 'study') go('sports'); });
   else if (at === 'home') (document.activeElement as HTMLElement | null)?.blur?.();
@@ -728,7 +738,7 @@ if (practice) {
   const player = new MadeUp((f) => body(f));
   setInterval(() => player.step(performance.now(), play.session.state, !!play.replay), 33);
 } else {
-  void createPoseWatcher(params.get('model') === 'lite' ? 'lite' : 'full', (f) => { lookedAt = performance.now(); play.picture(lookedAt); const now = play.session.state; steady.boxing = 'lesson' in now && now.lesson?.spec.exercise === 'punch'; const g = steady.push(f, lookedAt); lens?.draw(g, lookedAt);
+  void createPoseWatcher(params.get('model') === 'lite' ? 'lite' : 'full', (f) => { lookedAt = performance.now(); play.picture(lookedAt); const now = play.session.state; steady.boxing = at === 'fight' || ('lesson' in now && now.lesson?.spec.exercise === 'punch'); const g = steady.push(f, lookedAt); lens?.draw(g, lookedAt);
     // With all joints guessed the tracker saw nobody, or somebody else walked by.
     if (g) { if (f && g.guessed.length < 33) body(f, g); else play.figure(g); }
   }).then((r) => { read = r; }, (e) => { $('prompt').textContent = `Body tracking did not load: ${e}`; });
