@@ -25,7 +25,7 @@ type Moment = Extract<FromStage, { k: 'moment' }>['at'];
 export interface Shot { at: THREE.Vector3; yaw: number; rise: number; tall: number; wide: number }
 
 /** What a view may use: the gym, the player's athlete and, when the camera sees one, the player's own body. */
-export interface Cast { scene: THREE.Scene; camera: THREE.PerspectiveCamera; hero: Figure; host: HTMLElement; live: PoseFrame | null; pose(f: PoseFrame): void }
+export interface Cast { scene: THREE.Scene; camera: THREE.PerspectiveCamera; hero: Figure; host: HTMLElement; live: PoseFrame | null; pose(f: PoseFrame): void; renderer: THREE.WebGLRenderer; composer: EffectComposer }
 /** A part of the app that takes over the athlete and the camera, like the lesson path or the locker. */
 export interface View { enter?(c: Cast): void; frame(dt: number, c: Cast): Shot; leave?(c: Cast): void }
 
@@ -130,7 +130,7 @@ export class CourtStage {
   private cast(dt: number): Cast {
     const live = this.live && performance.now() - this.live.at < 700 ? this.ease(this.live.f, dt) : null;
     if (!live) this.eased = null;
-    return { scene: this.scene, camera: this.camera, hero: this.hero, host: this.host, live, pose: (f) => this.pose(this.hero, f, COLD) };
+    return { scene: this.scene, camera: this.camera, hero: this.hero, host: this.host, live, pose: (f) => this.pose(this.hero, f, COLD), renderer: this.renderer, composer: this.composer };
   }
 
   /** Hands the athlete and the camera to a view, or takes them back with null. Call it after load(). */
