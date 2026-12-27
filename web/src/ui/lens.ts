@@ -2,6 +2,7 @@ import './tokens.css';
 import './lens.css';
 import { FrameClock } from '../camera';
 import type { JumpClip } from '../contract';
+import { legSeen } from '../jump';
 import { J, type PoseFrame } from '../types';
 
 /**
@@ -15,7 +16,7 @@ export type Part = 'knee' | 'hip' | 'feet' | 'arms' | 'head';
 /** The 33 tracked points in the picture: x, y and how well each was seen. x and y are in picture heights, from the top left. */
 type Picture = ArrayLike<number>;
 
-const WHITE = '#f4f1ec', TITANIUM = '#cebfad', ORANGE = '#ff7a1f', DARK = '10 11 13';
+const WHITE = '#f4f1ec', SOFT = '#a9a59d', TITANIUM = '#cebfad', ORANGE = '#ff7a1f', DARK = '10 11 13';
 const FONT = '-apple-system, "SF Pro Display", system-ui, sans-serif';
 /** The picture is shown this much late, so the points can be evened out with what came after them. */
 const LOOK_MS = 25;
@@ -133,7 +134,7 @@ export interface Rect { x: number; y: number; w: number; h: number }
 /** Where the view goes in a window of this size, for a picture of any shape. */
 export function layout(size: LensSize, W: number, H: number, aspect: number, closer = false): Rect {
   const edge = clamp(W * 0.036, 28, 60), corner = size !== 'big';
-  const w = corner ? (closer ? Math.min(W * 0.46, H * 0.62 * aspect) : Math.min(W * 0.26, H * 0.36 * aspect)) : Math.min(W * 0.72, H * 0.7 * aspect), h = w / aspect;
+  const w = corner ? (closer ? Math.min(W * 0.46, H * 0.62 * aspect) : Math.min(W * 0.3, H * 0.4 * aspect)) : Math.min(W * 0.72, H * 0.7 * aspect), h = w / aspect;
   return corner ? { x: W - edge - w, y: edge * 0.7, w, h } : { x: (W - w) / 2, y: (H - h) * 0.42, w, h };
 }
 
@@ -190,12 +191,13 @@ export class Lens {
   private shots: Shot[] = [];
   private shown: Shot | null = null;
   private clock = new FrameClock();
+  private count = 0;
   private track = new Track();
   private p: Float32Array | null = null;
   private seen: boolean[] = new Array(33).fill(false);
   private aspect = 16 / 9;
   private W = 0; private H = 0; private dpr = 1;
-  private box = { x: new Spring(0, 0.62, 0.84), y: new Spring(0, 0.62, 0.84), w: new Spring(0, 0.62, 0.84), h: new Spring(0, 0.62, 0.84) };
+  private box = { x: new Spring(0, 0.78, 0.84), y: new Spring(0, 0.78, 0.84), w: new Spring(0, 0.78, 0.84), h: new Spring(0, 0.78, 0.84) };
   private crop = { x: new Spring(0.5, 0.7, 1), y: new Spring(0.5, 0.7, 1), zoom: new Spring(1, 0.7, 0.95) };
   private alpha = new Spring(0, 0.4, 1);
   private ring = { x: new Spring(0.89, 0.45, 0.9), y: new Spring(0.86, 0.45, 0.9), r: new Spring(0.1, 0.45, 0.9), open: new Spring(1, 0.4, 0.8), a: new Spring(1, 0.4, 1) };
@@ -204,16 +206,23 @@ export class Lens {
   /** 1 when the body faces the camera, 0 side on. */
   private front = new Spring(0, 0.4, 1);
   private facing = 1;
+  /** 1 while the picture on show has points of its own. */
+  private fresh = new Spring(1, 0.16, 1);
   private tall = 0;
   private floor: { x: number; y: number } | null = null;
   private quiet = 0;
   private jumpDone: Measured | null = null;
   private good = 0;
   private bad = 0;
+  /** When draw() was last called. 0 while the tracker is still loading. */
+  private heard = 0;
   private light: number | null = null;
   private lightAt = 0;
   private dim = 0.12;
   private calmAt = 0;
+  private moving = false;
+  /** The player has moved since the lock, so its word can go. */
+  private moved = false;
   private word: string | null = null;
   private digits: Record<string, { v: number; at: number }> = {};
   private before = 0;
@@ -242,7 +251,7 @@ export class Lens {
     if (s === this.s) return;
     const now = performance.now(), had = this.s === 'found' || this.s === 'locked';
     if (s === 'found' || (s === 'locked' && !had)) this.foundAt = now;
-    if (s === 'locked') this.lockedAt = now;
+    if (s === 'locked') { this.lockedAt = now; this.moved = false; }
     if (had && s !== 'found' && s !== 'locked') this.goneAt = now;
     this.s = s;
     this.since = now;
@@ -259,29 +268,39 @@ export class Lens {
   /** Call this for every picture that was tracked: with the body, or with null when nobody was found. */
   draw(f: PoseFrame | null, now: number) {
     if (this.s === 'off') return;
-    const points = (f as (PoseFrame & { picture?: number[] }) | null)?.picture;
+    const points = f?.picture ?? null;
+    this.heard = now;
     if (f && points) this.track.push(f.t, pack(f, points, this.aspect));
     if (!this.auto) return;
-    const had = this.s === 'found' || this.s === 'locked', { seen, word } = look(points ?? null, this.aspect, this.light, this.sideOn, had);
+    // The tracker also puts bodies on trees, and then it sees no legs.
+    const had = this.s === 'found' || this.s === 'locked', { seen, word } = look(f && (had || legSeen(f)) ? points : null, this.aspect, this.light, this.sideOn, had);
     if (seen) { this.good++; this.bad = 0; } else { this.good = 0; this.bad ||= now; }
+    this.advise(word, now);
     if (!had) {
       if (this.good >= 3) this.state = 'found';
-      else if (word && this.s === 'lost') this.advice = word;
-      if (this.s === 'lost' && now - this.since > FORGET_MS) this.state = 'looking';
-    } else if (this.bad && now - this.bad > LOST_MS) { this.advice = word; this.state = 'lost'; }
-    else if (this.s === 'found') { this.advice = word; if (!word && now - this.foundAt > RUN_MS) this.state = 'locked'; }
+      else if (this.s === 'lost' && now - this.since > FORGET_MS) this.state = 'looking';
+    } else if (this.bad && now - this.bad > LOST_MS) this.state = 'lost';
+    else if (this.s === 'found' && !this.advice && now - this.foundAt > RUN_MS) this.state = 'locked';
+  }
+
+  /** What to say, once it has been true for a moment: words must not flicker. */
+  private advise(word: string | null, now: number) {
+    if (word !== this.want) { this.want = word; this.wantAt = now; }
+    if (now - this.wantAt > 260) this.advice = word;
   }
   private advice: string | null = null;
+  private want: string | null = null;
+  private wantAt = 0;
 
-  /** A measured jump. Marks where the feet were, the path of the hips, and the measured length with its error. */
-  jump(clip: JumpClip & { distanceErrorCm?: number | null }) {
+  /** A measured jump. Marks where the feet were, the path of the hips through the air, and the measured length with its error. */
+  jump(clip: JumpClip) {
     const at = (t: number) => this.track.at(t), a = at(clip.takeoff - 15), b = at(clip.land + 50), top = at(clip.top);
     if (!a || !b || !top) return;
     const mid = (v: Float32Array): V => [(v[L.hip * 3] + v[L.hip * 3 + 3]) / 2, (v[L.hip * 3 + 1] + v[L.hip * 3 + 4]) / 2];
     const s = this.near.to > 0.5 ? 0 : 1;
     const spot = (v: Float32Array, i: number): V => [v[(i + s) * 3], v[(i + s) * 3 + 1]];
     const path: V[] = [];
-    for (let t = clip.rep.start; t <= Math.min(clip.rep.end, this.track.last); t += 16) { const v = at(t); if (v) path.push(mid(v)); }
+    for (let t = clip.takeoff; t <= clip.land; t += 16) { const v = at(t); if (v) path.push(mid(v)); }
     const far = clip.exercise === 'broadjump';
     // From the toes at take-off to the heels at landing, the way a broad jump is measured.
     const feet = (v: Float32Array, i: number): V => { const [x, y] = spot(v, i), [, other] = spot(v, i === L.toe ? L.heel : L.toe); return [x, Math.max(y, other)]; };
@@ -295,6 +314,8 @@ export class Lens {
 
   /** Keeps a copy of every new picture with its time, on the same clock as the tracked bodies. */
   private take(now: number, meta: VideoFrameCallbackMetadata) {
+    if (meta.presentedFrames < this.count) this.clock = new FrameClock();
+    this.count = meta.presentedFrames;
     const t = this.clock.at(now, meta);
     if (t === null || this.s === 'off' || !meta.width) return;
     this.aspect = meta.width / meta.height;
@@ -327,6 +348,7 @@ export class Lens {
   private paint(now: number) {
     const dt = clamp((now - this.before) / 1000, 0, 0.1), { calm } = this;
     this.before = now;
+    if (this.auto && (this.s === 'found' || this.s === 'locked') && this.heard && now - this.heard > 1000) { this.advice = this.want = null; this.state = 'lost'; }
     const shot = this.pick();
     if (shot && shot !== this.shown) this.points(shot.t, now);
     else if (shot && this.pt !== shot.t) this.points(shot.t, now);
@@ -345,7 +367,8 @@ export class Lens {
       g.drawImage(shot.c, cx * shot.c.width - sw / 2, cy * shot.c.height - sh / 2, sw, sh, 0, 0, w, h);
       g.restore();
       // A bright picture is turned down, like a darker lens: white lines have to read on a white wall.
-      this.dim += (clamp(((this.light ?? 0.4) - 0.3) * 0.72, 0.06, 0.42) + (this.jumpDone && !this.jumpDone.gone ? 0.16 : 0) - this.dim) * (1 - Math.exp(-dt * 3));
+      // It keeps still while the player moves or a jump is on show.
+      if (!this.moving && !this.jumpDone) this.dim += (clamp(((this.light ?? 0.4) - 0.3) * 0.72, 0.06, 0.42) - this.dim) * (1 - Math.exp(-dt * 3));
       const shade = g.createLinearGradient(0, 0, 0, h), d = this.dim;
       shade.addColorStop(0, `rgb(${DARK} / ${(d + 0.2).toFixed(3)})`); shade.addColorStop(0.3, `rgb(${DARK} / ${d.toFixed(3)})`); shade.addColorStop(0.7, `rgb(${DARK} / ${d.toFixed(3)})`); shade.addColorStop(1, `rgb(${DARK} / ${(d + 0.2).toFixed(3)})`);
       g.fillStyle = shade;
@@ -364,12 +387,14 @@ export class Lens {
   private map: (x: number, y: number) => V = () => [0, 0];
   private unit = 1;
   /** The small view has room for fewer and thinner things. */
-  private get tiny() { return this.box.w.x < 460; }
+  private get tiny() { return this.box.w.x < this.W * 0.4 && this.box.h.x < this.H * 0.5; }
 
   /** The points that belong to this picture, and what follows from them slowly: near side, size, floor. */
   private points(t: number, now: number) {
     this.pt = t;
-    const p = this.s === 'found' || this.s === 'locked' ? this.track.at(t) : null;
+    const has = this.s === 'found' || this.s === 'locked', p = has || now - this.goneAt < LET_GO_MS ? this.track.at(t) : null;
+    // No points for this picture: the lines leave it at once, long before the lens gives the player up.
+    this.fresh.to = p ? 1 : 0;
     if (!p) return;
     this.p = p;
     const X = (i: number) => p[i * 3], Y = (i: number) => p[i * 3 + 1], sure = (i: number) => p[i * 3 + 2];
@@ -382,6 +407,9 @@ export class Lens {
     this.front.to = clamp((Math.abs(X(11) - X(12)) / Math.max(0.01, torso) - 0.38) / 0.2);
     const s = this.near.to > 0.5 ? 0 : 1, toe = X(L.toe + s) - X(L.heel + s);
     if (Math.abs(toe) > this.tall * 0.05) this.facing = Math.sign(toe);
+    const was = this.track.at(t - 120), i = (L.hip + s) * 3, speed = was ? Math.hypot(p[i] - was[i], p[i + 1] - was[i + 1]) / 0.12 / this.tall : 0;
+    if (speed > 0.35) { this.calmAt = now + 900; if (now - this.lockedAt > 600) this.moved = true; }
+    this.moving = now < this.calmAt;
     // The floor is where the feet rest. In the air it stays where it was.
     const old = this.track.at(t - 100), feet = [L.heel, L.heel + 1, L.toe, L.toe + 1], low = (v: Float32Array) => Math.max(...feet.map((i) => v[i * 3 + 1]));
     const still = old && Math.abs(low(old) - low(p)) < this.tall * 0.02;
@@ -408,12 +436,10 @@ export class Lens {
       this.placed = true;
     }
     const spot = this.p && this.closer && this.partSpot(this.closer);
-    if (spot) { crop.zoom.to = clamp(0.62 / Math.max(0.05, this.tall), 1.5, 3.2); crop.x.to = spot[0] / this.aspect; crop.y.to = spot[1]; }
+    if (spot) { crop.zoom.to = clamp(1.35 / Math.max(0.05, this.tall), 1.6, 3.4); crop.x.to = spot[0] / this.aspect; crop.y.to = spot[1]; }
     else if (this.p && this.s === 'locked' && this.z === 'big' && !this.jumpDone) {
       // Once it has the player, it moves in until the body fills the view. The whole picture is back for a jump.
-      const hip = this.partSpot('hip'), was = this.track.at(this.pt - 120), i = (L.hip + (this.near.to > 0.5 ? 0 : 1)) * 3, speed = was ? Math.hypot(hip[0] - was[i], hip[1] - was[i + 1]) / 0.12 / this.tall : 0;
-      if (speed > 0.9) this.calmAt = performance.now() + 900;
-      const still = performance.now() > this.calmAt;
+      const hip = this.partSpot('hip'), still = !this.moving;
       crop.zoom.to = still ? clamp(0.74 / Math.max(0.05, this.tall), 1, 1.7) : 1;
       crop.x.to = still ? hip[0] / this.aspect : 0.5; crop.y.to = still ? hip[1] - this.tall * 0.02 : 0.5;
     } else { crop.zoom.to = 1; crop.x.to = crop.y.to = 0.5; }
@@ -422,7 +448,7 @@ export class Lens {
     ring.open.to = this.s === 'locked' ? 0 : 1;
     ring.a.to = this.z === 'big' && !this.closer ? 1 : 0;
     this.alpha.to = on ? 1 : 0;
-    for (const s of [...Object.values(box), ...Object.values(crop), ...Object.values(ring), this.near, this.front, this.alpha]) if (calm) s.set(s.to); else s.step(dt);
+    for (const s of [...Object.values(box), ...Object.values(crop), ...Object.values(ring), this.near, this.front, this.fresh, this.alpha]) if (calm) s.set(s.to); else s.step(dt);
     const { style } = this.view, k = clamp(this.alpha.x);
     style.width = `${box.w.x.toFixed(2)}px`; style.height = `${box.h.x.toFixed(2)}px`;
     style.transform = `translate(${box.x.x.toFixed(2)}px, ${box.y.x.toFixed(2)}px) scale(${(0.97 + 0.03 * k).toFixed(4)})`;
@@ -461,19 +487,20 @@ export class Lens {
   private body(now: number) {
     const { p, g, map, unit } = this;
     if (!p || (this.s !== 'found' && this.s !== 'locked' && now - this.goneAt > LET_GO_MS + 50)) return;
-    const front = this.front.x, at = (i: number) => map(p[i * 3], p[i * 3 + 1]), r = this.tiny ? 4.6 : 7.5 * Math.max(0.8, unit), thin = this.tiny ? 2.4 : 3.5 * Math.max(0.86, unit);
+    const front = this.front.x, at = (i: number) => map(p[i * 3], p[i * 3 + 1]), r = this.tiny ? 4.2 : 7.5 * Math.max(0.8, unit), thin = this.tiny ? 2.4 : 3.5 * Math.max(0.86, unit);
     const far = this.near.x > 0.5 ? 1 : 0, flip = Math.abs(this.near.x - 0.5) * 2;
     for (const s of [far, 1 - far]) {
-      const a = s === far ? mix(0.42, 1, front) : mix(0.6, 1, flip), wide = s === far ? mix(0.7, 1, front) : 1;
-      const good = new Path2D(), poor = new Path2D(), bright = new Path2D(), sparks: [V, number][] = [], main = s !== far || front > 0.5;
+      if (this.tiny && s === far && front < 0.5) continue;
+      const a = (s === far ? mix(0.42, 1, front) : mix(0.6, 1, flip)) * clamp(this.fresh.x), wide = s === far ? mix(0.7, 1, front) : 1;
+      const good = new Path2D(), poor = new Path2D(), bright = new Path2D(), wrong = new Path2D(), sparks: [V, number][] = [], main = s !== far || front > 0.5;
       for (const [i, j, start] of LIMBS) {
         const k = out(this.reach(now, start));
         if (k <= 0) continue;
         const [ax, ay] = at(i + s), [bx, by] = at(j + s), long = Math.hypot(bx - ax, by - ay) || 1, gap = Math.min(long * 0.3, r * wide * 1.35), ux = (bx - ax) / long, uy = (by - ay) / long;
-        const path = this.seen[i + s] && this.seen[j + s] ? good : poor, end = gap + (long - 2 * gap) * k;
+        const bad = main && (this.fix === 'arms' ? i === L.shoulder || i === L.elbow : this.fix === 'feet' && i === L.toe), path = this.seen[i + s] && this.seen[j + s] ? (bad ? wrong : good) : poor, end = gap + (long - 2 * gap) * k;
         path.moveTo(ax + ux * gap, ay + uy * gap); path.lineTo(ax + ux * end, ay + uy * end);
         const l = this.lit(now, start);
-        if (path === poor || !main || l <= 0) continue;
+        if (path !== good || !main || l <= 0) continue;
         const upto = gap + (end - gap) * clamp(l);
         bright.moveTo(ax + ux * gap, ay + uy * gap); bright.lineTo(ax + ux * upto, ay + uy * upto);
         if (l < 1.3) sparks.push([[ax + ux * upto, ay + uy * upto], l < 1 ? 1 : 1 - (l - 1) / 0.3]);
@@ -491,10 +518,12 @@ export class Lens {
       }
       this.stroke(good, TITANIUM, thin * wide * (main ? 0.85 : 1), a);
       this.stroke(bright, WHITE, thin * wide, a);
+      this.stroke(wrong, ORANGE, thin * wide * 1.2, a);
       g.setLineDash([thin * 0.1, thin * 2.6]);
       this.stroke(poor, TITANIUM, thin * wide, a * 0.6);
       g.setLineDash([]);
       for (const [i, big, start] of JOINTS) {
+        if (this.tiny && (i === L.toe || i === L.elbow || i === L.wrist)) continue;
         const k = this.reach(now, start);
         if (k > 0) this.joint(at(i + s), r * big * wide * mix(1.7, 1, seat(k)), a * out(k), this.seen[i + s]);
       }
@@ -548,7 +577,7 @@ export class Lens {
         const lit = new Path2D(), k = clamp(l), from = Math.PI;
         arc(lit, from, from + 6.2832 * k);
         this.stroke(lit, WHITE, this.tiny ? 2 : 3.6, a);
-        if (l < 1.25) this.spark(at(from + 6.2832 * k), 54, a * (l < 1 ? 1 : 1 - (l - 1) / 0.25));
+        if (l < 1.25) this.spark(at(from + 6.2832 * k), 46, 0.9 * a * (l < 1 ? 1 : 1 - (l - 1) / 0.25));
       }
     }
     const k = this.floor ? out(this.reach(now, 0)) : 0;
@@ -588,7 +617,7 @@ export class Lens {
   private angles(now: number) {
     const { p, map } = this;
     if (!p || this.s !== 'locked' || this.front.x > 0.6) return;
-    const s = this.near.to > 0.5 ? 0 : 1, a = out((now - this.lockedAt) / 300) * (1 - this.front.x), way = this.facing * (this.mirror ? -1 : 1); const { tiny } = this;
+    const s = this.near.to > 0.5 ? 0 : 1, a = out((now - this.lockedAt) / 300) * (1 - this.front.x) * clamp(this.fresh.x), way = this.facing * (this.mirror ? -1 : 1); const { tiny } = this;
     for (const [part, from, mid, to, value] of [['knee', L.hip, L.knee, L.ankle, p[KNEE + s]], ['hip', L.shoulder, L.hip, L.knee, p[HIP + s]]] as const) {
       if (![from, mid, to].every((i) => this.seen[i + s])) continue;
       const at = (i: number) => map(p[(i + s) * 3], p[(i + s) * 3 + 1]), [x, y] = at(mid), one = at(from), two = at(to);
@@ -638,7 +667,7 @@ export class Lens {
     if (!m) return;
     const gone = m.gone ? 1 - (now - m.gone) / 400 : 1, t = this.calm.matches ? 9999 : now - m.at;
     if (gone <= 0) { this.jumpDone = null; return; }
-    const { map, g } = this, path = new Path2D(), upto = Math.ceil(m.path.length * out((t - 120) / 620)), { tiny } = this, px = tiny ? 26 : 68, line3 = tiny ? 2 : 3.4;
+    const { map, g } = this, path = new Path2D(), share = this.tiny ? 0.62 : 0.5, upto = Math.ceil(m.path.length * out((t - 120) / 620)), { tiny } = this, px = tiny ? 26 : 68, line3 = tiny ? 2 : 3.4;
     m.path.slice(0, upto).forEach((q, i) => { const [x, y] = map(...q); if (i) path.lineTo(x, y); else path.moveTo(x, y); });
     this.stroke(path, TITANIUM, tiny ? 1.8 : 3, gone);
     const A = map(...m.from), B = map(...m.to), far = m.exercise === 'broadjump';
@@ -646,9 +675,9 @@ export class Lens {
       if (m.cm === null || a <= 0) return;
       const main = `${Math.round(m.cm)} cm`, off = m.off === null ? '' : `± ${Math.ceil(m.off)}`;
       g.font = `650 ${px}px ${FONT}`;
-      const one = g.measureText(main).width, two = off ? (g.font = `500 ${px * 0.68}px ${FONT}`, g.measureText(off).width + px * 0.35) : 0, left = clamp(x - (one + two) / 2, 14, w - 14 - one - two);
+      const one = g.measureText(main).width, two = off ? (g.font = `500 ${px * share}px ${FONT}`, g.measureText(off).width + px * 0.35) : 0, left = clamp(x - (one + two) / 2, 14, w - 14 - one - two);
       this.text(main, left + one / 2, y, px, WHITE, a, 650);
-      if (off) this.text(off, left + one + px * 0.35 + (two - px * 0.35) / 2, y + px * 0.09, px * 0.68, TITANIUM, a, 500);
+      if (off) this.text(off, left + one + px * 0.35 + (two - px * 0.35) / 2, y + px * 0.13, px * share, SOFT, a, 500);
     };
     if (far) {
       const base = Math.min(h - (tiny ? 36 : 96), Math.max(A[1], B[1]) + (tiny ? 16 : 34)), line = out((t - 560) / 320);
@@ -678,7 +707,8 @@ export class Lens {
   /** The one word under the view. */
   private caption() {
     const small = this.z !== 'big', { box, words } = this;
-    const word = this.word ?? (this.s === 'locked' ? (small || performance.now() - this.lockedAt > 3200 ? '' : 'Locked on') : this.s === 'lost' ? (this.advice ?? 'Step into view') : this.s === 'found' ? (this.advice ?? '') : this.s === 'looking' && !small ? 'Step into view' : '');
+    const hint = this.advice ?? (this.s === 'found' ? '' : 'Step into view');
+    const word = this.word ?? (this.s === 'off' || !this.heard ? '' : this.s !== 'locked' ? hint : small || this.moved || performance.now() - this.lockedAt > 3200 ? '' : 'Locked on');
     if (word !== this.said) { this.said = word; words.style.opacity = '0'; setTimeout(() => { words.textContent = this.said; words.classList.toggle('small', this.z !== 'big'); words.style.opacity = '1'; }, words.textContent ? 180 : 0); }
     words.style.transform = `translate(${(box.x.x + box.w.x / 2).toFixed(1)}px, ${(box.y.x + box.h.x + (small ? 14 : 26)).toFixed(1)}px) translateX(-50%)`;
   }

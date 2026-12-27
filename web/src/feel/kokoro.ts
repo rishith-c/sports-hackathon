@@ -33,8 +33,8 @@ async function start({ base, device, voice: name }: Start) {
     if (url.startsWith(HOME)) return real(`${base}voice/kokoro/${url.slice(HOME.length)}`, how);
     return new URL(url, base).origin === new URL(base).origin || url.startsWith('blob:') || url.startsWith('data:') ? real(what, how) : Promise.reject(new Error(`Not from this Mac: ${url}`));
   };
-  // The files are on this disk already. A second copy in the browser's store is no use.
-  Object.defineProperty(self, 'caches', { value: undefined });
+  // The files are on this disk already, so the package gets a store that keeps nothing: no second copy of 326 MB.
+  Object.defineProperty(self, 'caches', { value: { open: async () => ({ match: async () => undefined, put: async () => {} }) } });
   env.wasmPaths = `${base}voice/ort/`;
   voice = name;
   tts = await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX', { dtype: 'fp32', device });

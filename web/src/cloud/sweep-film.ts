@@ -1,9 +1,14 @@
 import type { JumpClip } from '../contract';
 import type { JumpFilm } from '../film';
-import { filmed, type Picture, type SweepClip } from './sweep';
+import { filmed, Sweep, type Picture, type SweepClip, type SweepMoment } from './sweep';
 
 /** No picture is kept wider than this. The film is only on the screen for about a second. */
 const WIDE = 1280;
+
+/** The sweep for a jump, ready for stage.show(). Null when there is nothing to show: then go on without it. Never throws. */
+export async function sweepFor(clip: JumpClip, film: JumpFilm | null, cb: { moment?(m: SweepMoment): void } = {}, o: { long?: boolean; late?: number | null } = {}): Promise<Sweep | null> {
+  try { const c = await sweepClip(clip, film, o); return c && new Sweep(c, cb, { long: o.long, once: true }); } catch (e) { console.error('No sweep for this jump', e); return null; }
+}
 
 /** Everything the sweep needs from a measured jump and its film. Null when there is no sweep to show: no film, or no tracked points in it. */
 export async function sweepClip(clip: JumpClip, film: JumpFilm | null, o: { long?: boolean; late?: number | null } = {}): Promise<SweepClip | null> {
