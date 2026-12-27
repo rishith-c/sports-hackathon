@@ -578,6 +578,8 @@ function armSwing(k: Track, from: number, to: number, dipAt: number, ahead: V | 
 
 // Finding a jump while the player is being watched
 
+/** A walk away from the camera, as the floor tracker sees it: longer than any flight, slower up (metres in 200 ms), down in one picture. */
+const FLOATS_MS = 900, RISES = 0.1, DROPS = 0.15;
 /** Watches live frames and says once when a jump is over. Walking, bending down and small hops do not count. */
 export class JumpFinder {
   private frames: PoseFrame[] = [];
@@ -589,6 +591,7 @@ export class JumpFinder {
     if ((this.frames.length && f.t <= this.frames[this.frames.length - 1].t) || !legSeen(f)) return null;
     // A long gap means the old frames cannot be joined to the new ones.
     if (this.frames.length && f.t - this.frames[this.frames.length - 1].t > 400) { this.frames = []; this.seen = null; }
+    this.land(f);
     this.frames.push(f);
     if (seen) (this.seen ??= []).push(seen);
     while (this.frames[0].t < f.t - 4000) { this.frames.shift(); this.seen?.shift(); }
@@ -599,11 +602,12 @@ export class JumpFinder {
     let peak = 0;
     for (let i = 1; i < hips.length - 1; i++) { const y = middle([hips[i - 1], hips[i], hips[i + 1]]); if (rough.t[i] < f.t - 550 && rough.t[i] > f.t - 1100 && (!peak || y > hips[peak])) peak = i; }
     if (!peak) return null;
-    const at = rough.t[peak], calm = (v: number[]) => middle(v.filter((_, i) => rough.t[i] < at - 750 || rough.t[i] > at + 900)), standing = calm(hips);
+    const at = rough.t[peak], rest = this.frames.map((x, i) => (rough.t[i] < at - 750 || rough.t[i] > at + 900) && x.footHeight === 0), many = rest.filter(Boolean).length > 5;
+    const calm = (v: number[]) => middle(v.filter((_, i) => (many ? rest[i] : rough.t[i] < at - 750 || rough.t[i] > at + 900))), standing = calm(hips);
     // A long, low jump leans so far forward that the hips hardly rise, but then the foot is well off the floor.
     if (!(hips[peak] > standing + 0.09 || (hips[peak] > standing - 0.04 && ankles[peak] > calm(ankles) + 0.14))) return null;
     const good = believable(this.frames, side), frames = this.frames.filter((_, i) => good[i]), seenGood = this.seen?.filter((_, i) => good[i]);
-    const c = findContact(frames, seenGood, side);
+    const close = frames.map((x) => x.t > at - 1600), c = findContact(frames.filter((_, i) => close[i]), seenGood?.filter((_, i) => close[i]), side);
     if (!c || c.land - c.takeoff < MIN_FLIGHT || Math.abs((c.takeoff + c.land) / 2 - at) > 260) return null;
     if (f.t < c.land + 450) { this.lookAt = c.land + 450; return null; }
     // A real jump starts with a dip. When the hips hardly rose, it must be a clear one: walking lifts a foot too.
@@ -613,6 +617,20 @@ export class JumpFinder {
     if (met ? !(dip < standing - (hips[peak] > standing + 0.09 ? 0.06 : 0.09)) : !(Math.abs(way(c.land + 60, c.land + 400) - way(c.takeoff - 300, c.takeoff - 30)) > 0.8)) return null;
     this.quietUntil = f.t + 700;
     return { ...c, frames, seen: seenGood };
+  }
+
+  /**
+   * Who walks away from the camera rises in the picture, and the body floats, up to 0.4 m on a real film, until the floor is found
+   * again in one single picture. That was no flight: a flight is shorter, goes up fast, and comes down over several pictures.
+   */
+  private land(f: PoseFrame) {
+    const all = this.frames, last = all[all.length - 1];
+    if (!last || last.footHeight - f.footHeight < DROPS || f.footHeight > 0.05) return;
+    let i = all.length;
+    while (i > 0 && all[i - 1].footHeight > 0) i--;
+    if (last.t - all[i].t < FLOATS_MS) return;
+    for (let a = i, b = i; b < all.length; b++) { while (all[b].t - all[a].t > 200) a++; if (all[b].footHeight - all[a].footHeight > RISES) return; }
+    for (; i < all.length; i++) { const { footHeight, joints } = all[i]; all[i] = { ...all[i], footHeight: 0, joints: joints.map((v, k) => (k % 3 === 1 ? v - footHeight : v)) }; }
   }
 
   recent(ms: number) { const { frames } = this, end = frames.length ? frames[frames.length - 1].t : 0; return frames.filter((f) => f.t > end - ms); }
@@ -694,7 +712,7 @@ export class JumpWatcher {
     const { frames } = c, { exercise, bodyHeightCm, place } = this.set, inAir = frames.filter((f) => f.t > c.takeoff && f.t < c.land).length;
     const view = c.seen ? {} : viewOf(frames);
     const shown = liftOff(frames, c), late = shown === null ? 0 : TAKEOFF_LATE_MS;
-    const takeoff = (shown ?? c.takeoff) - late, again = shown === null ? null : findContact(frames, c.seen, sideSeen(c.seen), takeoff), land = again && Math.abs(again.land - c.land) < 80 ? again.land : c.land;
+    const takeoff = (shown ?? c.takeoff) - late, close = frames.map((x) => x.t > takeoff - 1600 + 250), again = shown === null ? null : findContact(frames.filter((_, i) => close[i]), c.seen?.filter((_, i) => close[i]), sideSeen(c.seen), takeoff), land = again && Math.abs(again.land - c.land) < 80 ? again.land : c.land;
     // Someone who sits, leans in or walks up to the camera has no legs in the picture, only guessed ones.
     const dip = middle(frames.filter((f) => f.t > takeoff - 420 && f.t < takeoff - 180).map((f) => f.t));
     for (const at of [dip, takeoff, land]) { const near = frames.filter((f) => Math.abs(f.t - at) < 110); if (near.filter(wholeSeen).length * 3 < near.length * 2 || !near.length) return null; }
