@@ -132,7 +132,8 @@ const playing = () => 'game' in play.session.state;
 /** The player's own path and every measured jump, kept in this browser. The made-up player leaves nothing behind. */
 let course = practice ? newCourse() : loadCourse();
 function keep(next: typeof course) { course = next; if (!practice) saveCourse(course); }
-const best = (kind: Exercise) => (kind === 'broadjump' || kind === 'highjump' ? climb(course, kind)?.best : undefined);
+const jumped = (kind: Exercise) => (kind === 'broadjump' || kind === 'highjump' ? climb(course, kind) : null);
+const best = (kind: Exercise) => jumped(kind)?.best;
 
 const play: Play = new Play({
   stage: show, sound: feel, draw,
@@ -155,10 +156,17 @@ const play: Play = new Play({
 /** The jumps come first, and take turns, so that the high jump opens after one game. The ids stay the same: stars are saved under them. */
 const [far, high] = [savedPath('jump further', '', 'start-far'), savedPath('jump higher', '', 'start-high')].map((p) => [p.lessons[0], p.lessons.at(-1)!]);
 const HOME: Unit[] = [{ id: 'start-jumps', title: 'Jump further and higher', lessons: far.flatMap((l, i) => [l, high[i]]) }, ...SPORTS, ...UNITS], ALL = HOME.flatMap((u) => u.lessons);
-let path: GoalPath | null = course.path, planning: AbortController | null = null;
-function usePath(p: GoalPath | null) { path = p; play.open(play.session.state.progress, p?.lessons ?? ALL); }
+/** What the home page shows: the player's own path, or one of the sports. Null is every lesson there is. */
+type Way = Unit & Partial<Pick<GoalPath, 'why' | 'note' | 'exercise'>>;
+let path: Way | null = course.path, planning: AbortController | null = null;
+function usePath(p: Way | null) { path = p; play.open(play.session.state.progress, p?.lessons ?? ALL); }
+
+/** Pickleball and boxing are ready-made: nobody has to write a path for them. */
+const sportOf = (goal: string) => SPORTS.find((u) => u.id === (/pickle|\bdink/i.test(goal) ? 'pickleball' : /\b(box|punch|jab)/i.test(goal) ? 'boxing' : ''));
 
 async function onGoal(goal: string) {
+  const sport = sportOf(goal);
+  if (sport) { planning?.abort(); planning = null; return usePath(sport); }
   const found = findMove(goal);
   // A path is written for the four movements the game teaches. The session handles every other goal itself.
   const taught = !found || found.as === 'jump' || (found.as === 'move' && (found.id === 'pushup' || found.id === 'squat'));
@@ -231,7 +239,7 @@ const places: Record<Place, Shown> = {
       const s = play.session.state;
       homeScreen(host, {
         units: path ? [path] : HOME, progress: s.progress, now: new Date(), busy: !!planning || (s.phase === 'home' && s.busy), error: s.message ?? (path && [path.why, path.note].filter(Boolean).join(' ')),
-        trail: court ? trail : null, onGoal: (g) => void onGoal(g), onLesson: choose, onAvatar: () => go('locker'), onTalk: () => go('talk'), onFollow: () => { location.href = './follow.html'; },
+        trail: court ? trail : null, onGoal: (g) => void onGoal(g), onLesson: choose, onTalk: () => go('talk'), climb: jumped(path?.exercise ?? 'broadjump'),
       });
     },
   },
