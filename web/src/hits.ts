@@ -67,6 +67,15 @@ const at = (f: PoseFrame, i: number): V3 => [f.joints[i * 3], f.joints[i * 3 + 1
 const far = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const clear = (f: PoseFrame, ...points: number[]) => points.every((i) => (f.picture?.[i * 3 + 2] ?? 1) >= 0.5 && at(f, i).every(Number.isFinite));
 
+/** Inside the picture. Outside it the tracker makes up where a hand is, and that guess jumps about like a punch. */
+const inside = (f: PoseFrame, ...points: number[]) => points.every((i) => { const y = f.picture?.[i * 3 + 1]; return y === undefined || (y > 0 && y < 1 && f.picture![i * 3] > 0); });
+/** How far down the trunk a hand is: 0 at the shoulder, 1 at the hip. A punch goes out near the shoulders, hands in the lap or on the keys are far below. */
+const down = (f: PoseFrame, side: Side) => {
+  const s = sideJoints(side), a = at(f, s.shoulder), b = at(f, s.hip), w = at(f, s.wrist), long = far(a, b) ** 2;
+  return long > 0 ? [0, 1, 2].reduce((sum, k) => sum + (w[k] - a[k]) * (b[k] - a[k]), 0) / long : 0;
+};
+const TOO_LOW = 0.6;
+
 /** A tracked point jumps about, so the turn is a straight line fitted through this much film. It rounds off the top of a quick hit: the camera reads lower than an AirPod. */
 const FILM_MS = { dink: 180, punch: 110 } as const;
 /** A tracked arm is never quite still, so the camera needs a clearer hit than the AirPod does. */
@@ -80,7 +89,7 @@ class Arm {
 
   push(f: PoseFrame): Found | null {
     const s = sideJoints(this.side);
-    if (!clear(f, s.shoulder, s.elbow, s.wrist)) return null;
+    if (!clear(f, s.shoulder, s.elbow, s.wrist) || !inside(f, s.elbow, s.wrist)) { this.was = []; return null; }
     const e = at(f, s.elbow), w = at(f, s.wrist), l = far(e, w);
     if (l < 0.05) return null;
     this.was = [...this.was.filter((p) => f.t - p.t < FILM_MS[this.kind]), { t: f.t, way: [0, 1, 2].map((k) => (w[k] - e[k]) / l) as V3, out: far(w, at(f, J.nose)) }];
@@ -89,7 +98,7 @@ class Arm {
     const mean = was.reduce((a, p) => a + p.t, 0) / n, spread = was.reduce((a, p) => a + (p.t - mean) ** 2, 0);
     const slope = (of: (p: (typeof was)[number]) => number) => (was.reduce((a, p) => a + (p.t - mean) * of(p), 0) / spread) * 1000;
     const speed = Math.hypot(...[0, 1, 2].map((k) => slope((p) => p.way[k]))) * (180 / Math.PI);
-    return this.finder.push({ t: mean, speed: this.kind === 'punch' && slope((p) => p.out) <= 0 ? 0 : speed });
+    return this.finder.push({ t: mean, speed: this.kind === 'punch' && (slope((p) => p.out) <= 0 || down(f, this.side) > TOO_LOW) ? 0 : speed });
   }
 }
 
