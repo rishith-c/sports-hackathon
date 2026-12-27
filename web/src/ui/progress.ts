@@ -5,7 +5,7 @@ import './progress.css';
 
 export type Kind = Mark['exercise'];
 export interface ProgressState { course: Course; progress: Progress; /** The path the player is on. */ lessons: Lesson[]; now: Date; /** The jumps are made up. */ practice: boolean }
-export interface ProgressOn { onPractise(lessonId: string): void; onJump(kind: Kind): void }
+export interface ProgressOn { onPractise(lessonId: string): void; onJump(kind: Kind): void; /** Opens the film study. Without it there is no button for it. */ onStudy?(): void }
 
 // ---- What the page says and where everything stands. No page is needed for this part, so tests can read it.
 
@@ -111,6 +111,7 @@ export function progressScreen(host: HTMLElement, on: ProgressOn) {
   const title = el('h1'), text = el('p', 'prog-text'), madeUp = el('p', 'prog-made', 'Practice mode: these jumps are made up.');
   const tabs = (['broadjump', 'highjump'] as const).map((k) => press('', () => { picked = k; fresh = true; key = ''; update(); }, k === 'broadjump' ? 'Broad jump' : 'High jump'));
   const pick = el('div', 'prog-pick', ...tabs); pick.setAttribute('role', 'group'); pick.setAttribute('aria-label', 'Which jump');
+  const side = el('div', 'prog-side', pick, ...(on.onStudy ? [press('so-quiet prog-study', () => on.onStudy?.(), 'Study a film')] : []));
 
   const plot = svg('svg', { 'aria-hidden': 'true' }), tip = el('div', 'prog-tip', el('b'), el('span')), rows = el('tbody'), table = el('table', 'prog-table', el('caption'), rows), fig = el('div', 'prog-fig', plot, tip);
   fig.setAttribute('role', 'img');
@@ -122,7 +123,7 @@ export function progressScreen(host: HTMLElement, on: ProgressOn) {
     el('section', '', el('h2', '', 'This week'), week, row),
     el('section', '', level, el('div', 'prog-bar', fill), xp),
     el('section', 'prog-skill', el('div', '', el('div', 'prog-skill-top', skill, stars), why), practise));
-  const view = el('section', 'so prog', el('div', 'prog-in so-glass', el('header', '', el('div', '', title, text, madeUp), pick), fig, empty, table, under));
+  const view = el('section', 'so prog', el('div', 'prog-in so-glass', el('header', '', el('div', '', title, text, madeUp), side), fig, empty, table, under));
 
   /** Shows one jump in words: the nearest one under the pointer, or the one the arrow keys stand on. */
   function point(i: number) {
