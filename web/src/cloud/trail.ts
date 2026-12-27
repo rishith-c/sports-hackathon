@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import type { Reflector } from 'three/addons/objects/Reflector.js';
 import type { Cast, Shot, View } from './scene';
 import { ease, hop, MID, mirror, part, REST, soft, standing, standsAt, times, turning } from './trail-body';
-import { dark, GLASS, Plates, type Lit } from './trail-plate';
-import { layout, lens, radius, solve, TALL, TOP, type Eye, type Spot } from './trail-shot';
+import { dark, Plates, type Lit } from './trail-plate';
+import { layout, lens, names, picture, radius, size, solve, TALL, TOP, type Eye, type Spot } from './trail-shot';
 
 export interface TrailStep { id: string; status: 'locked' | 'open' | 'done'; stars: 0 | 1 | 2 | 3; current: boolean; test: boolean }
 
@@ -28,7 +28,7 @@ export class Trail implements View {
   private jump: { to: number; t: number; far: number; face: number; from: number } | null = null;
   /** Which way he faces, and the last turn on the spot. */
   private face = 0; private turn: { t: number; from: number; by: number } | null = null;
-  private clock = 0; private shown = 0; private weight = 0; private look: [number, number] = [0, 0];
+  private clock = 0; private shown = 0; private drawn = 0; private drew = 0; private weight = 0; private look: [number, number] = [0, 0];
   private eye: Eye | null = null; private from: Eye | null = null; private aimed = ''; private glide = 1; private way: [number, number] = [0, 0];
   private pointer: { x: number; y: number; at: number } | null = null; private over: string | null = null;
   private home: [number, number, number] | null = null; private last: number[] | null = null; private blend = 1; private wasLive = false;
@@ -65,7 +65,7 @@ export class Trail implements View {
   /** At rest he faces the camera, turned a little toward the next plate. */
   private rest(i: number, eye: Spot) {
     const p = this.spots[i], q = this.spots[i + 1], cam = toward(eye.x - p.x, eye.z - p.z);
-    return cam + (q ? Math.max(-0.5, Math.min(0.5, wrap(toward(q.x - p.x, q.z - p.z) - cam) * 0.5)) : 0.25);
+    return cam + (q ? Math.max(-0.5, Math.min(0.5, wrap(toward(q.x - p.x, q.z - p.z) - cam) * 0.5)) : -0.4);
   }
 
   private sun(c: Cast, wide: number) {
@@ -75,31 +75,34 @@ export class Trail implements View {
   }
 
   enter(c: Cast) {
-    this.cast = c; this.shown = 0; this.aimed = ''; this.eye = null; this.last = null; this.home = null;
-    c.camera.layers.enable(GLASS); this.sun(c, 4);
+    this.cast = c; this.shown = this.drawn = 0; this.drew = performance.now(); this.aimed = ''; this.eye = null; this.last = null; this.home = null;
+    this.sun(c, 4);
     this.build(c);
     addEventListener('pointermove', this.move); addEventListener('click', this.click); document.addEventListener('pointerleave', this.gone);
   }
 
   leave(c: Cast) {
     removeEventListener('pointermove', this.move); removeEventListener('click', this.click); document.removeEventListener('pointerleave', this.gone);
-    this.hover(null); this.plates?.dispose(); this.plates = null; this.cast = null; this.pointer = null;
+    this.point(null); this.plates?.dispose(); this.plates = null; this.cast = null; this.pointer = null;
     if (this.jump) { this.on = this.jump.to; this.jump = null; }
-    c.camera.layers.disable(GLASS); this.sun(c, 2.6);
+    this.sun(c, 2.6);
   }
 
   private place(e: MouseEvent) { const r = this.cast!.host.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
-  private move = (e: PointerEvent) => { if (this.cast) { this.pointer = { ...this.place(e), at: this.clock }; this.hover(this.page(e) ? null : this.hit(this.pointer)); } };
+  private move = (e: PointerEvent) => { if (this.cast) { this.pointer = { ...this.place(e), at: this.clock }; this.point(this.page(e) ? null : this.hit(this.pointer)); } };
   private click = (e: MouseEvent) => { if (!this.cast || this.page(e)) return; const s = this.hit(this.place(e)); if (s && s.status !== 'locked') this.cb.pick(s.id); };
-  private gone = () => { this.pointer = null; this.hover(null); };
+  private gone = () => { this.pointer = null; this.point(null); };
   /** A button or a field of the page lies over the gym there. */
   private page(e: Event) { return e.target instanceof Element && !!e.target.closest('button, a, input, textarea, select, label, [role=button], dialog'); }
-  private hover(s: TrailStep | null) {
+  private point(s: TrailStep | null) {
     const id = s && s.status !== 'locked' ? s.id : null;
     if (id === this.over) return;
     this.over = id; this.cb.over?.(id);
     if (this.cast) this.cast.host.style.cursor = id ? 'pointer' : '';
   }
+  /** Lights a plate from outside, for a name under the pointer or in focus. null lets go. */
+  hover(id: string | null) { this.named = id; }
+  private named: string | null = null;
 
   /** The step under a place in the picture: a plate, or the athlete for his own. */
   private hit(p: { x: number; y: number }): TrailStep | null {
@@ -123,21 +126,25 @@ export class Trail implements View {
   labels(): { id: string; x: number; y: number; size: number; front: boolean }[] {
     const c = this.cast;
     if (!c || !this.plates) return [];
-    const eye = c.camera.position, n = this.spots.length;
+    const eye = c.camera.position, n = this.spots.length, w = c.host.clientWidth, h = c.host.clientHeight;
     return this.steps.map((s, i) => {
-      const p = this.spots[i], l = Math.hypot(eye.x - p.x, eye.z - p.z), r = radius(i, n) + 0.05;
-      const a = this.see(p.x + ((eye.x - p.x) / l) * r, 0, p.z + ((eye.z - p.z) / l) * r);
-      return { id: s.id, x: a.x, y: a.y + 4, size: a.s / 200, front: a.x > this.free.left - 40 && a.x < c.host.clientWidth && a.y < c.host.clientHeight };
+      // `along` moves the name along the front edge, as chosen for this camera.
+      const p = this.spots[i], l = Math.hypot(eye.x - p.x, eye.z - p.z), r = radius(i, n) + 0.04, along = this.along[i] ?? 0, dx = (eye.x - p.x) / l, dz = (eye.z - p.z) / l, ahead = Math.sqrt(1 - along * along * 0.8);
+      const a = this.see(p.x + (dx * ahead + dz * along) * r, 0, p.z + (dz * ahead - dx * along) * r);
+      return { id: s.id, x: a.x, y: a.y + 3, size: size(a.s), front: this.low < 0.25 && a.x > this.free.left - 40 && a.x < w && a.y < h };
     });
   }
+  private along: number[] = [];
 
   frame(dt: number, c: Cast): Shot {
-    this.cast = c; this.clock += dt; this.shown += dt;
+    if (this.drawn++ < 3) dt = 0; // the first pictures are slow, so he does not move yet
+    const at = performance.now(), real = Math.max(dt, Math.min(0.5, (at - this.drew) / 1000)); this.drew = at;
+    this.cast = c; this.clock += dt; this.shown += real;
     if (!this.plates || !this.spots.length) { c.pose({ t: 0, joints: standing(), footHeight: 0 }); return { at: new THREE.Vector3(0, 0.9, 0), yaw: 1.25, rise: 0.3, tall: 4, wide: 0.1 }; }
     if (!this.jump && this.on !== this.goal && this.shown > 0.9) this.start();
     const shot = this.camera(dt, c);
     this.body(dt, c);
-    this.lights(dt, c);
+    this.lights(real, c);
     return shot;
   }
 
@@ -153,16 +160,35 @@ export class Trail implements View {
     if (key !== this.aimed) {
       const first = !this.eye, want = solve(this.spots, on, w, h, f).eye;
       // The picture opens a little wider and settles.
-      this.from = first ? (want.map((v, i) => v + [0, 0.1, 0, -0.3, 0.1, 0.9][i]) as Eye) : this.eye; this.way = [0, first ? 1.7 : 1.9]; this.glide = 0; this.aimed = key; this.want = want;
+      this.from = first ? (want.map((v, i) => v + [0, 0.1, 0, -0.16, 0.07, 0.8][i]) as Eye) : this.eye; this.way = [0, first ? 1.7 : 1.9]; this.glide = 0; this.aimed = key; this.want = want;
     }
     this.glide = Math.min(1, this.glide + dt / this.way[1]);
+    if (this.want) { const at = names(picture(this.want, this.spots, on, w, h), on, f.left + 16, w - f.right - 8); this.along = at.map((v, i) => near(this.along[i] ?? v.at, v.at, dt, 3)); }
     const u = soft(this.glide);
     this.eye = this.from!.map((v, i) => v + (this.want![i] - v) * u) as Eye;
     // The gym shifts a little with the pointer, so its depth shows.
     const p = this.pointer, sx = p ? p.x / w - 0.5 : 0, sy = p ? p.y / h - 0.5 : 0;
     this.sway[0] = near(this.sway[0], sx * -0.05, dt, 2.5); this.sway[1] = near(this.sway[1], sy * 0.03, dt, 2.5);
-    const [x, y, z, yaw, rise, tall] = this.eye;
-    return { at: new THREE.Vector3(x, y, z), yaw: yaw + this.sway[0], rise: rise + this.sway[1], tall, wide: 0.1 };
+    const j = this.jump, m = j && times(j.far), t = j ? j.t - WAIT - TURN * 0.8 : 0;
+    this.low = near(this.low, j && m && j.t > WAIT && t < m.sunk ? 1 : 0, dt, j ? 4.5 : 2.6);
+    const l = soft(this.low), e = l > 0.001 ? this.eye.map((v, i) => v + (this.flight(c)[i] - v) * l) : this.eye;
+    return { at: new THREE.Vector3(e[0], e[1], e[2]), yaw: e[3] + this.sway[0], rise: e[4] + this.sway[1], tall: e[5], wide: 0.1 };
+  }
+  /** 1 while the camera is down by the plates for a flight. */
+  private low = 0;
+  private side: Eye = [0, 0, 0, 0, 0, 0];
+
+  /** Low and side on to the jump, going along with him. */
+  private flight(c: Cast): Eye {
+    const j = this.jump, f = this.free, tall = 3.5;
+    if (j) {
+      const a = this.spots[this.on], b = this.spots[j.to], home = this.want![3], line = Math.atan2(b.x - a.x, b.z - a.z);
+      const turn = wrap(line + Math.PI / 2 - home), yaw = home + (Math.abs(turn) < Math.PI / 2 ? turn : wrap(turn + Math.PI)), m = times(j.far);
+      const u = part(j.t - WAIT - TURN * 0.8, m.dip, m.land + 0.1), y = Math.min(1.5, Math.max(0.5, yaw)), off = ((f.left - f.right) / 2 / c.host.clientHeight) * tall;
+      const x = a.x + (b.x - a.x) * u, z = a.z + (b.z - a.z) * u;
+      this.side = [x - Math.cos(y) * off, 1.02, z + Math.sin(y) * off, y, 0.045, tall];
+    }
+    return this.side;
   }
   private want: Eye | null = null; private sway = [0, 0];
 
@@ -170,7 +196,7 @@ export class Trail implements View {
   private gaze(c: Cast): THREE.Vector3 {
     const p = this.pointer, spot = this.spots[this.on], head = new THREE.Vector3(spot.x, TOP + 1.6, spot.z);
     const next = this.spots[this.jump ? this.jump.to : this.on + 1];
-    if (this.jump || (next && (!p || this.clock - p.at > 4) && this.clock % 9 < 2.4)) return new THREE.Vector3(next!.x, 0.3, next!.z);
+    if (this.jump || (next && (!p || this.clock - p.at > 5) && (this.clock + 4) % 13 < 1.7)) return new THREE.Vector3(next!.x, 0.3, next!.z);
     if (!p || this.clock - p.at > 12) return c.camera.position.clone();
     const v = new THREE.Vector3((p.x / c.host.clientWidth) * 2 - 1, 1 - (p.y / c.host.clientHeight) * 2, 0.5).unproject(c.camera).sub(c.camera.position).normalize();
     return c.camera.position.clone().addScaledVector(v, c.camera.position.distanceTo(head) * 0.62);
@@ -182,8 +208,9 @@ export class Trail implements View {
     let joints: number[], face = this.face, calm = 1, feet: { turn: number; lift: number; ahead: number }[] = REST.map((r) => ({ ...r, lift: 0 }));
     const zero = [{ turn: 0, ahead: 0 }, { turn: 0, ahead: 0 }], j = this.jump;
     if (j) {
-      j.t += dt;
-      const m = times(j.far), t = j.t - WAIT - TURN * 0.8, q = turning((j.t - WAIT) / TURN, wrap(j.face - j.from), REST, zero);
+      const m = times(j.far), air = j.t - WAIT - TURN * 0.8;
+      j.t += dt * (1 - 0.45 * part(air, m.off - 0.08, m.off + 0.08) * (1 - part(air, m.land - 0.06, m.land + 0.1))); // a little slower in the air
+      const t = j.t - WAIT - TURN * 0.8, q = turning((j.t - WAIT) / TURN, wrap(j.face - j.from), REST, zero);
       face = j.from + q.body; feet = q.feet; calm = 1 - part(j.t, WAIT, WAIT + TURN);
       joints = t > 0 ? hop(t, j.far) : standing();
       if (t > m.land) this.land(j.to);
@@ -240,7 +267,7 @@ export class Trail implements View {
       if (!here) l.now = near(l.now, 0, dt, 4);
       l.done = near(l.done, awake && s.status === 'done' ? 1 : 0, dt, 5);
       l.open = near(l.open, awake && s.status === 'open' && !s.current ? 1 : 0, dt, 5);
-      l.ring = Math.min(1, l.ring + dt / 0.75); l.flash = near(l.flash, 0, dt, 3.2); l.hover = near(l.hover, s.id === this.over ? 1 : 0, dt, 10);
+      l.ring = Math.min(1, l.ring + dt / 0.75); l.flash = near(l.flash, 0, dt, 3.2); l.hover = near(l.hover, s.id === this.over || s.id === this.named ? 1 : 0, dt, 10);
       l.stars = l.stars.map((v, k) => near(v, l.done > 0.5 + k * 0.17 && k < s.stars ? 1 : 0, dt, 9)) as Lit['stars'];
     });
     const m = j && times(j.far), t = j ? j.t - WAIT - TURN * 0.8 : 0;

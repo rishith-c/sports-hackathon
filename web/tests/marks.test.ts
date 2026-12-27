@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { FAKE_JUMPS } from '../src/fixtures';
+import type { JumpClip } from '../src/contract';
+import { better, centre, instant, joint, kneeAngle, sample, steady } from '../src/cloud/marks-body';
+import { eyes, glide, score, type Times } from '../src/cloud/marks-time';
+import { madeUpJump } from '../src/cloud/moves';
+import { J } from '../src/types';
+
+const broad = madeUpJump('broadjump', FAKE_JUMPS[0]), high = madeUpJump('highjump', FAKE_JUMPS[0]);
+const times = (c: JumpClip, fix: number | null): Times => ({ first: c.frames[0].t, last: c.frames[c.frames.length - 1].t, takeoff: c.takeoff, top: c.top, land: c.land, high: c.exercise === 'highjump', fix });
+/** A short film that starts just before take-off and stops just after landing, on a page clock that has run for hours. */
+const short: Times = { first: 9e6, last: 9e6 + 276 + 396 + 90, takeoff: 9e6 + 276, top: 9e6 + 470, land: 9e6 + 672, high: false, fix: 9e6 + 40 };
+const CASES: [string, Times][] = [['broad with a fix', times(broad, 1000)], ['broad', times(broad, null)], ['high with a fix', times(high, 800)], ['high', times(high, null)], ['short', short]];
+
+describe('the clock of the analysis', () => {
+  for (const [name, t] of CASES) it(`${name}: never skips, stays in the clip, and is short`, () => {
+    const p = score(t);
+    let speed = 0;
+    for (let s = 0; s < p.long; s += 1 / 60) {
+      const step = p.clip(s + 1 / 60) - p.clip(s);
+      expect(p.clip(s)).toBeGreaterThanOrEqual(t.first - 0.001); expect(p.clip(s)).toBeLessThanOrEqual(t.last + 0.001);
+      if (s > 0) expect(Math.abs(step - speed)).toBeLessThan(6);
+      expect(Math.abs(step)).toBeLessThan(75);
+      speed = step;
+    }
+    expect(p.long).toBeGreaterThan(5); expect(p.long).toBeLessThan(11);
+  });
+
+  it('plays once at real speed, then slower round take-off and landing', () => {
+    const p = score(times(broad, 1000)), at = (s: number) => (p.clip(s + 0.01) - p.clip(s)) / 10;
+    expect(at(0.5)).toBeCloseTo(1, 2);
+    expect(at(p.beat.takeoff!)).toBeLessThan(0.25); expect(at(p.beat.landing!)).toBeLessThan(0.25);
+    expect(p.clip(p.beat.takeoff!)).toBeCloseTo(broad.takeoff, -1); expect(p.clip(p.beat.landing!)).toBeCloseTo(broad.land, -1);
+  });
+
+  it('keeps the moments in order', () => {
+    for (const [, t] of CASES) { const b = score(t).beat, list = (['real', 'takeoff', 'top', 'landing', 'number', 'fix', 'done'] as const).filter((k) => b[k] !== undefined && !(t.high && k === 'landing')).map((k) => b[k]!); expect([...list].sort((a, b) => a - b)).toEqual(list); }
+  });
+
+  it('a fix that comes late starts after the picture that is there now', () => {
+    const p = score(times(broad, 1000), 20);
+    expect(p.beat.close).toBeCloseTo(20, 1); expect(p.clip(19)).toBeCloseTo(score(times(broad, null)).clip(99), 3);
+  });
+});
+
+it('the camera stays in the gym and above the floor', () => {
+  for (const [name, t] of CASES) for (const far of t.high ? [0.12, 0.44, 0.8] : [0.6, 1.4, 2.1, 3.1]) {
+    const p = score(t), keys = eyes(p.beat, { high: t.high, far, fix: t.fix === null ? null : { x: 0.1, y: 0.5 } });
+    for (let i = 1; i < keys.length; i++) expect(keys[i].s, name).toBeGreaterThan(keys[i - 1].s);
+    for (let s = 0; s <= p.long; s += 0.05) {
+      const e = glide(keys, s), full = Math.max(e.tall, e.wide / 1.6) / 2 / Math.tan(Math.PI / 12), d = Math.min(full, (7.8 - e.x) / Math.max(0.01, Math.sin(e.yaw)), 7 / Math.max(0.01, Math.cos(e.yaw))), flat = Math.cos(e.rise) * d;
+      const x = e.x + Math.sin(e.yaw) * flat, z = e.z + Math.cos(e.yaw) * flat;
+      expect(x).toBeGreaterThan(-4.8); expect(x).toBeLessThan(7.81); expect(z).toBeLessThan(7.01); expect(z).toBeGreaterThan(0.8);
+    }
+  }
+});
+
+describe('the body', () => {
+  it('starts at the line and lands where the number says, whichever way it ran', () => {
+    const turned: JumpClip = { ...broad, frames: broad.frames.map((f) => ({ ...f, joints: f.joints.map((v, i) => (i % 3 === 0 ? 4 - v : i % 3 === 2 ? 0.7 - v : v)) })) };
+    for (const c of [broad, turned]) {
+      const { frames } = steady(c, 2.0), off = sample(frames, c.takeoff - 120), down = sample(frames, c.land + 60);
+      expect(Math.max(joint(off, J.leftFoot)[0], joint(off, J.rightFoot)[0])).toBeCloseTo(0, 2);
+      expect(Math.min(joint(down, J.leftHeel)[0], joint(down, J.rightHeel)[0])).toBeCloseTo(2.0, 1);
+    }
+  });
+
+  it('a high jump never hangs under its bar', () => { const s = steady(high, 0.5); expect(Math.min(...[J.leftFoot, J.rightFoot, J.leftHeel, J.rightHeel].map((i) => sample(s.frames, high.top).joints[i * 3 + 1]))).toBeGreaterThan(0.49); });
+
+  it('the better version changes the angle by what it says, keeps its bones and leaves its feet', () => {
+    const { frames } = steady(broad, null), bones = [[J.leftHip, J.leftKnee], [J.leftKnee, J.leftAnkle], [J.leftShoulder, J.leftElbow], [J.leftHip, J.leftShoulder], [J.rightElbow, J.rightWrist]];
+    const long = (f: Parameters<typeof joint>[0], a: number, b: number) => Math.hypot(...joint(f, a).map((v, i) => v - joint(f, b)[i]));
+    for (const metric of ['lowAngle', 'landAngle', 'extendAngle', 'armSwing'] as const) {
+      const f = sample(frames, instant(broad, frames, metric)), g = better(f, { metric, is: 100, want: metric === 'extendAngle' ? 112 : metric === 'armSwing' ? 125 : 84 }, 1);
+      for (const [a, b] of bones) expect(long(g, a, b), `${metric} ${a}-${b}`).toBeCloseTo(long(f, a, b), 2);
+      for (const i of [J.leftAnkle, J.rightAnkle, J.leftHeel, J.rightHeel, J.leftFoot, J.rightFoot]) expect(joint(g, i)).toEqual(joint(f, i));
+      if (metric !== 'armSwing') expect(kneeAngle(g, true) - kneeAngle(f, true)).toBeCloseTo(metric === 'extendAngle' ? 12 : -16, 0);
+      if (metric === 'lowAngle') expect(centre(g)[0]).toBeCloseTo(centre(f)[0], 1);
+    }
+  });
+});

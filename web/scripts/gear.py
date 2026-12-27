@@ -36,6 +36,11 @@ def cord(pts, r, flat=1., k=6, up=None):
     T += [np.stack([np.full(k, n * k), J[0], I[0]], 1), np.stack([np.full(k, n * k + 1), I[-1], J[-1]], 1)]
     return np.concatenate([V.reshape(-1, 3), P[[0, -1]]]), np.concatenate([N.reshape(-1, 3), -D[[0]], D[[-1]]]), np.concatenate(T)
 
+def ropes(cords, skin):
+    P, N, T = [], [], []; n = 0
+    for pts, r, flat, k in cords:
+        C = np.array(pts); up = np.stack([skin(C + d) - skin(C - d) for d in np.eye(3) * 4e-4], 1); p, m, t = cord(C, r, flat, k, up / L(up, axis=1, keepdims=True)); P.append(p); N.append(m); T.append(t + n); n += len(p)
+    return np.concatenate(P), np.concatenate(N), np.concatenate(T)
 def lighten(P, T, shade, goal):
     """Takes points away where the surface is flat and keeps them where it bends or the shade changes. The surface stays closed."""
     P = [tuple(v) for v in P.tolist()]; F_ = [list(t) for t in T.tolist()]; at = [set() for _ in P]
@@ -118,34 +123,64 @@ def plan(x, z, W, C, ends, n=2.5, grow=0.):
 def hull(q, W, C, TOP, y0, ends, lean, n=2.4, m=2.3):
     """The upper before anything is cut from it: walls that rise from the outline and close over the foot."""
     def k(q):
-        x, y, z = q.T; z = z - curve(y, *lean) * ss(.05, -.02, z); hx = abs(x - curve(z, *C)) / curve(z, *W); hy = np.maximum(y - y0, 0) / np.maximum(curve(z, *TOP) - y0, .004)
+        x, y, z = q.T; z = z - curve(y, *lean) * ss(.05, -.02, z); hx = abs(x - curve(z, *C)) / curve(z, *W); b = curve(z, *y0); hy = np.maximum(y - b, 0) / np.maximum(curve(z, *TOP) - b, .004)
         return (((hx + 1e-9)**n + (hy + 1e-9)**n)**(m / n) + (tip(z, *ends) + 1e-9)**m)**(1 / m) - 1
     return true(k, q)
 def leg(q, t0, t1, r0, r1):
     """A cone round the shin, t along it from the knee to the ankle."""
     a, b = shoe(np.array([F.S0 + (F.S1 - F.S0) * t0, F.S0 + (F.S1 - F.S0) * t1])); return cone(q, a, b, r0, r1)
 
+def outline(W, C, ends, n):
+    """Points on the outline and their outward directions, closer together round the toe and the heel. Point i lies across from point -i."""
+    a = np.arange(n) / n * 2 * np.pi; D = np.stack([np.sin(a) * .045, np.cos(a) * .145], 1); lo, hi = np.zeros(n), np.full(n, 2.)
+    f = lambda P: plan(P[:, 0], P[:, 1], W, C, ends); M = np.array([0, .105])
+    for _ in range(40): m = (lo + hi) / 2; b = f(M + D * m[:, None]) < 0; lo, hi = np.where(b, m, lo), np.where(b, hi, m)
+    P = M + D * lo[:, None]; e = 3e-4; g = np.stack([f(P + [e, 0]) - f(P - [e, 0]), f(P + [0, e]) - f(P - [0, e])], 1); return P, g / L(g, axis=1, keepdims=True)
+def sweep(W, C, ends, n, rows):
+    """A closed layer of a sole. Every row runs once round the outline: how far out it stands and how high, both by z."""
+    O, D = outline(W, C, ends, n); z = O[:, 1]; V = []
+    for g, y in rows(z): p = O + D * (g * np.ones(n))[:, None]; V.append(np.stack([p[:, 0], y * np.ones(n), p[:, 1]], 1))
+    V = np.array(V); m = len(V); a = np.roll(V, -1, 1) - np.roll(V, 1, 1); b = np.gradient(V, axis=0); N = np.cross(a, b); N /= L(N, axis=2, keepdims=True) + 1e-12
+    if (N[m // 2, :, 0] * D[:, 0]).sum() < 0: N = -N
+    N[0], N[-1] = [0, -1, 0], [0, 1, 0]; I = np.arange(m * n).reshape(m, n); J = np.roll(I, -1, 1); q = [np.stack([I[:-1], J[:-1], J[1:], I[1:]], -1).reshape(-1, 4)]
+    i = np.arange(1, n // 2 - 1); lid = np.stack([i, i + 1, n - i - 1, n - i], 1); q += [lid[:, ::-1], lid + (m - 1) * n]; q = np.concatenate(q); T = np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+    ends = np.array([[1, 0, n - 1], [n // 2 - 1, n // 2 + 1, n // 2]]); T = np.concatenate([T, ends, ends[:, ::-1] + (m - 1) * n]); return V.reshape(-1, 3), N.reshape(-1, 3), T
+
 # the runner
 RW = ([-.04, 0, .045, .08, .115, .15, .185, .215, .26], [.0365, .0392, .0418, .0408, .0415, .0452, .0455, .0425, .038]); RC = ([-.04, .06, .10, .15, .20, .26], [0, 0, .0005, .0015, -.0025, -.0095]); REND = (.180, .2465, .006, -.0372)
-RTOP = ([-.04, .06, .072, .085, .10, .13, .16, .19, .215, .25], [.17, .150, .125, .1065, .0940, .0790, .0695, .0630, .0590, .0550]); LEAN = ([.02, .045, .07, .095, .115], [0, -.0005, .0035, .0085, .0055])
+RBASE = ([-.05, .02, .09, .15, .19, .22, .26], [.030, .024, .024, .028, .034, .037, .040]); RTOP = ([-.04, .06, .072, .085, .10, .13, .16, .19, .215, .25], [.17, .150, .125, .1065, .0940, .0790, .0695, .0630, .0590, .0550]); LEAN = ([.02, .045, .07, .095, .115], [0, -.0005, .0035, .0085, .0055])
 floor_r = lambda z: curve(z, [-.06, -.035, -.005, .02, .12, .15, .19, .225, .262], [.0165, .0062, .0004, 0, 0, .0010, .0072, .0165, .0290])
-rail_r = lambda z: curve(z, [-.06, -.035, 0, .045, .09, .14, .19, .225, .262], [.0570, .0520, .0455, .0405, .0365, .0345, .0370, .0405, .0450])
-seam_r = lambda z: curve(z, [-.06, -.03, .01, .06, .11, .16, .21, .262], [.0350, .0310, .0265, .0225, .0175, .0155, .0215, .0350])
+rail_r = lambda z: curve(z, [-.06, -.035, 0, .045, .09, .14, .19, .225, .262], [.0610, .0565, .0490, .0425, .0385, .0370, .0395, .0425, .0465])
+seam_r = lambda z: curve(z, [-.06, -.03, .01, .06, .11, .16, .21, .262], [.0400, .0345, .0278, .0225, .0178, .0165, .0225, .0350])
+bell = lambda z, m, w: np.exp(-((z - m) / w)**2)
 heel_r = lambda z: ss(.045, -.045, z)
-waist_r = lambda z: np.exp(-((z - .070) / .034)**2)
+open_r = lambda z: .0011 + .0022 * bell(z, .062, .055)          # half the gap between the two layers of foam
+TOP_G = lambda s, z: .0060 + .0030 * heel_r(z) * (1 - s) + .0016 * np.sin(np.pi * clip(s, 0, 1)) * bell(z, .19, .06) - .0040 * clip(s, 0, 1.3)**1.6
+LOW_G = lambda s, z: .0034 + .0032 * np.sin(np.pi * clip(s, 0, 1)) + .0016 * s + .0046 * heel_r(z) * (1 - .55 * s) - .0060 * bell(z, .066, .036) * (1 - .45 * s)
 def outline_r(q): return plan(q[:, 0], q[:, 2], RW, RC, REND)
-def low_side(y, z): s = clip((y - floor_r(z)) / (seam_r(z) - floor_r(z)), -.3, 1.3); return .0040 + .0030 * np.sin(np.pi * clip(s, 0, 1)) + .0010 * s + .0040 * heel_r(z) * (1 - .6 * s) - .0050 * waist_r(z) * (1 - .55 * s)
-def foam_r(p):
-    q = shoe(p); x, y, z = q.T; d2 = outline_r(q); m, hi = seam_r(z), rail_r(z); s = clip((y - m) / (hi - m), -.3, 1.3)
-    top = both(both(d2 - (.0062 + .0026 * heel_r(z) * (1 - s) - .0034 * s * abs(s)**.5), y - hi, .0040), m + .0016 - y, .0022)
-    low = both(both(d2 - low_side(y, z), y - m + .0016, .0024), floor_r(z) + .0026 - y, .0050); return top, low
-def foam_top(p): return foam_r(p)[0]
-def foam_low(p): return foam_r(p)[1]
-def plate_r(p): q = shoe(p); x, y, z = q.T; return both(outline_r(q) - .0044 - .0020 * heel_r(z) - .0014 * waist_r(z), abs(y - seam_r(z)) - .0019, .0008)
+def foam_top(p):
+    q = shoe(p); x, y, z = q.T; lo, hi = seam_r(z) + open_r(z), rail_r(z); s = clip((y - lo) / (hi - lo), -.3, 1.3); return both(both(outline_r(q) - TOP_G(s, z), y - hi, .0034), lo - y, .0020)
+def low_at(z): return floor_r(z) + .0026, seam_r(z) - open_r(z)
+def foam_low(p):
+    q = shoe(p); x, y, z = q.T; lo, hi = low_at(z); s = clip((y - lo) / (hi - lo), -.3, 1.3); return both(both(outline_r(q) - LOW_G(s, z), y - hi, .0024), lo - y, .0036)
+def layer(G, lo, hi, r0, r1, steps, inside=-.006):
+    """The rows of one layer of foam: a rounded lower edge, the side, a rounded upper edge."""
+    turn = [(1 - np.sin(a), 1 - np.cos(a)) for a in np.radians((0, 45, 90))]; t = lambda y: (y - lo) / (hi - lo)
+    rows = [(inside, lo)] + [(G(t(lo + r0 * v), z_) - r0 * u, lo + r0 * v) for u, v in turn for z_ in [Z_[0]]]
+    rows += [(G(s, Z_[0]), lo + (hi - lo) * s) for s in steps]; return rows + [(G(t(hi - r1 * v), Z_[0]) - r1 * u, hi - r1 * v) for u, v in turn[::-1]] + [(inside, hi)]
+Z_ = [0]
+def rows_of(G, ends, r0, r1, steps):
+    def rows(z): Z_[0] = z; lo, hi = ends(z); return layer(G, lo, hi, r0, r1, steps)
+    return rows
+def mesh_top(far): return sweep(RW, RC, REND, 38 if far else 68, rows_of(TOP_G, lambda z: (seam_r(z) + open_r(z), rail_r(z)), .0020, .0034, (.5,) if far else (.32, .55, .78)))
+def mesh_low(far): return sweep(RW, RC, REND, 38 if far else 68, rows_of(LOW_G, low_at, .0036, .0024, (.5,) if far else (.36, .58, .78)))
+PLATE_G = lambda z: .0028 + .0022 * heel_r(z) + .0020 * bell(z, .062, .034)
+def plate_r(p): q = shoe(p); x, y, z = q.T; return both(outline_r(q) - PLATE_G(z), abs(y - seam_r(z)) - .0011, .0006)
+def mesh_plate(far): return sweep(RW, RC, REND, 38 if far else 68, lambda z: [(-.006, seam_r(z) - .0011), (PLATE_G(z) - .0008, seam_r(z) - .0011), (PLATE_G(z), seam_r(z)), (PLATE_G(z) - .0008, seam_r(z) + .0011), (-.006, seam_r(z) + .0011)])
 def tread_r(p):
-    q = shoe(p); x, y, z = q.T; lo = floor_r(z); d = both(both(outline_r(q) - low_side(lo + .002, z) + .0010, np.maximum(lo - y, y - lo - .0040), .0016), .021 - abs(z - .071 + 2.2 * x * x * 6), .003)
+    q = shoe(p); x, y, z = q.T; lo = floor_r(z); d = both(both(outline_r(q) - LOW_G(.05, z) + .0012, np.maximum(lo - y, y - lo - .0040 - .0030 * ss(.21, .25, z)), .0016), .021 - abs(z - .071 + 2.2 * x * x * 6), .003)
     c = np.mod(z + .32 * abs(x) , .0165) - .00825; return cut(d, np.maximum(abs(c) - .0011, y - lo - .0016), .0006)
-def upper_hull(q): return hull(q, RW, RC, RTOP, .020, REND, LEAN)
+def upper_hull(q): return hull(q, RW, RC, RTOP, RBASE, REND, LEAN)
 mouth = lambda z: curve(z, [-.05, -.034, -.018, .01, .04, .066, .086, .11], [.1135, .1085, .0970, .0850, .0820, .0915, .1060, .130])      # the collar's edge
 gap = lambda z: curve(z, [.07, .09, .13, .172], [.0185, .0160, .0115, .0085])                                      # half the opening under the laces
 def throat(q): x, y, z = q.T; e = np.maximum(z - .160, 0); return np.maximum(np.sqrt((x - .0005)**2 + e * e) - gap(np.minimum(z, .165)), .066 - z)
@@ -160,11 +195,11 @@ def sock(q, top):
 def sock_r(p):
     q = shoe(p); x, y, z = q.T; low = both(upper_hull(q) + .0046, y - mouth(z) + .0125, .006); return both(both(both(un(leg(q, .88, 1.02, .0326, .0346), low, .024), y - .0885, .0024), .040 - y, .003), upper_hull(q) + .0016, .002)
 def saddle_r(p):
-    q = shoe(p); x, y, z = q.T; u = upper_hull(q); c = abs(x - .0005); eye = throat(q) - .0110
-    mid = .100 + .55 * (.075 - y) * ss(.02, .1, z); arm = np.maximum(abs(z - mid) - .0125 - .25 * np.maximum(.060 - y, 0), y - .10)
-    return cut(both(both(abs(u - .0002) - .0011, both(both(un(eye, arm, .014), 1 * (.072 - z), .004), .032 - y, .002), .0009), y - mouth(z) + .001, .001), throat(q), .0009)
-def counter_r(p):
-    q = shoe(p); x, y, z = q.T; u = upper_hull(q); return both(both(abs(u - .0002) - .0012, np.maximum(z - .024 + .55 * (y - .045), y - .0765 + .3 * np.maximum(z, -.03)), .0010), .034 - y, .002)
+    """One smooth band from the laces, under the collar and round the heel, so the laces hold the heel."""
+    q = shoe(p); x, y, z = q.T; u = upper_hull(q); hold = abs(y - curve(z, [-.045, -.02, .01, .04, .07, .10, .13], [.0745, .0690, .0635, .0655, .0770, .0905, .098])) - curve(z, [-.045, -.01, .04, .08, .12], [.0145, .0110, .0075, .0095, .013]); hold = np.maximum(hold, z - .115)
+    return cut(both(both(abs(u - .0002) - .0011, un(throat(q) - .0105, hold, .016), .0009), y - mouth(z) + .0030, .0010), throat(q), .0009)
+def bumper_r(p):
+    q = shoe(p); x, y, z = q.T; return both(both(abs(upper_hull(q) - .0001) - .0011, y - rail_r(z) - .0130 * ss(.155, .225, z) + .0034, .0009), np.maximum(rail_r(z) - .0065 - y, .150 - z), .001)
 def loop_r(p):
     q = shoe(p); return ribbon(q, [(0, .099, -.0245), (0, .1095, -.0290), (0, .1145, -.0345), (0, .1085, -.0402), (0, .092, -.0405), (0, .076, -.0385)], [X] * 6, [.0058], [.00105], .0008)
 def on_upper(x, z, lift):
@@ -180,44 +215,166 @@ def laces(rows, width, lift, place, r=.0021, flat=.62, k=6, n=7):
 def lace_r(far):
     return laces([.160, .1455, .131, .1165, .102, .0885], lambda z: gap(z) + .0062, .0016, on_upper, k=4 if far else 6, n=5 if far else 7)
 
+# the high-top
+HW = ([-.04, 0, .045, .08, .115, .15, .185, .215, .26], [.0385, .0410, .0430, .0422, .0428, .0462, .0468, .0445, .041]); HEND = (.182, .2455, .006, -.0385)
+HTOP = ([-.04, .05, .075, .09, .105, .13, .16, .19, .215, .25], [.22, .20, .160, .127, .1065, .0870, .0750, .0680, .0640, .0605]); HBASE = ([-.05, .02, .09, .15, .19, .22, .26], [.030, .024, .028, .028, .030, .034, .038]); HLEAN = ([.02, .045, .07, .10, .14], [0, .0002, .0030, .0070, .0110])
+floor_h = lambda z: curve(z, [-.06, -.035, -.005, .02, .15, .19, .225, .262], [.0095, .0030, .0002, 0, 0, .0022, .0085, .0185])
+rail_h = lambda z: curve(z, [-.06, -.03, .01, .05, .10, .14, .19, .225, .262], [.0530, .0480, .0375, .0350, .0395, .0355, .0345, .0385, .0440])
+CUP_G = lambda s, z: .0048 + .0016 * np.sin(np.pi * clip(s, 0, 1)) + .0024 * heel_r(z) * (1 - s) + .0022 * bell(z, .255, .035) + .0014 * bell(z, .13, .04) - .0016 * clip(s, 0, 1.3)**2
+def outline_h(q): return plan(q[:, 0], q[:, 2], HW, RC, HEND)
+def cup_h(p):
+    q = shoe(p); x, y, z = q.T; d2 = outline_h(q); lo, hi = floor_h(z) + .0026, rail_h(z); s = clip((y - lo) / (hi - lo), -.3, 1.3); g = CUP_G(s, z)
+    return cut(both(both(d2 - g, y - hi, .0028), lo - y, .0030), np.maximum(abs(y - hi + .0078) - .0008, g - .0012 - d2), .0008)
+def mesh_cup(far):
+    def rows(z):
+        lo, hi = floor_h(z) + .0026, rail_h(z); r = rows_of(CUP_G, lambda z: (lo, hi), .0030, .0028, (.45,) if far else (.30, .52))(z)
+        if far: return r
+        g = lambda d, i: (CUP_G((hi - d - lo) / (hi - lo), z) - i, hi - d); at = 6; return r[:at] + [g(.0092, 0), g(.0086, .0011), g(.0070, .0011), g(.0064, 0)] + r[at:]
+    return sweep(HW, RC, HEND, 38 if far else 68, rows)
+def tread_h(p):
+    q = shoe(p); x, y, z = q.T; lo = floor_h(z); d = both(outline_h(q) - CUP_G(.05, z) + .0014, np.maximum(lo - y, y - lo - .0042), .0014)
+    ring = np.sqrt((x + .004)**2 + (z - .165)**2); ring2 = np.sqrt(x**2 + (z - .005)**2); r = np.where(z > .085, ring, ring2); c = np.mod(r, .011) - .0055; return cut(d, np.maximum(abs(c) - .0010, y - lo - .0014), .0006)
+MID = lambda y: np.interp(y, [.05, .09, .12, .15, .18], [.0005, -.0030, -.0060, -.0095, -.0127]); DEEP = lambda y: np.interp(y, [.05, .09, .12, .15, .18], [.0456, .047, .048, .050, .0517])
+def collar(q):
+    """The tube round the ankle: deeper behind, for the padding."""
+    def k(q):
+        x, y, z = q.T; x = x - MID(y); z = z - DEEP(y); f = curve(y, [.05, .10, .13, .16], [.0450, .0445, .0450, .0475]); b = curve(y, [.05, .08, .11, .135, .16], [.080, .0745, .0665, .0640, .0690]); r = f + (b - f) * ss(.014, -.014, z)
+        return ((abs(x) / curve(y, [.05, .10, .13, .16], [.0440, .0440, .0445, .0470]) + 1e-9)**2.3 + (abs(z) / r + 1e-9)**2.3)**(1 / 2.3) - 1
+    return true(k, q)
+def skin_h(q):
+    x, y, z = q.T; pad = .0020 * ss(.050, .010, z) * ss(.098, .106, y) * (.5 - .5 * np.cos((y - .098) * 2 * np.pi / .0135)); return un(hull(q, HW, RC, HTOP, HBASE, HEND, HLEAN), both(collar(q), .066 - y, .01), .020) - pad
+mouth_h = lambda z: curve(z, [-.03, -.01, .02, .045, .07, .10], [.1440, .1405, .1375, .1385, .1465, .1580])
+gap_h = lambda y: np.interp(y, [.06, .10, .15], [.0092, .0135, .0185])
+def throat_h(q): x, y, z = q.T; e = np.maximum(z - .156, 0); return np.maximum(np.sqrt((x - MID(y))**2 + e * e) - gap_h(y), .074 - z)
+def upper_h(p):
+    q = shoe(p); x, y, z = q.T; u = skin_h(q); m = mouth_h(z); d = both(u, y - m, .0060); d = cut(d, throat_h(q), .0022); d = cut(d, both(u + .0085, m - .016 - y, .005), .003); return both(d, .026 - y, .003)
+def lining_h(p): q = shoe(p); x, y, z = q.T; return both(both(skin_h(q) + .0070, y - mouth_h(z) + .0075, .006), .070 - y, .003)
+def tongue_h(p):
+    q = shoe(p); x, y, z = q.T; u = skin_h(q); c = abs(x - MID(y)); d = both(np.maximum(u + .0030 - .0022 * np.cos(np.minimum(c / .019, 1) * np.pi / 2), -(u + .0110)), c - gap_h(y) - .0045, .004); return both(d, np.maximum(y - .1720 + 10 * c * c, .080 - z), .0045)
+def quarter_h(p):
+    """The smooth panel that carries the laces and holds the side."""
+    q = shoe(p); x, y, z = q.T; u = skin_h(q); side = both(y - curve(z, [-.04, -.01, .03, .06, .09], [.0900, .0930, .0985, .1130, .1420]), z - .128 - .55 * np.maximum(y - .035, -.02), .010)
+    return cut(both(both(abs(u - .0002) - .0012, un(throat_h(q) - .0115, side, .012), .0010), np.maximum(.031 - y, y - mouth_h(z) + .004), .001), throat_h(q), .001)
+def bumper_h(p):
+    q = shoe(p); x, y, z = q.T; return both(both(abs(skin_h(q) - .0001) - .0012, y - rail_h(z) - .0165 * ss(.150, .225, z) + .0034, .0010), np.maximum(rail_h(z) - .0065 - y, .145 - z), .001)
+def clip_h(p):
+    q = shoe(p); x, y, z = q.T; return both(both(abs(skin_h(q) - .0010) - .0017, both(y - curve(z, [-.05, -.03, 0, .03], [.0890, .0840, .0660, .044]), z - .024, .008), .0012), rail_h(z) - .006 - y, .001)
+def strap_at(q): x, y, z = q.T; return y - .1195 - .16 * (z - .09)
+def strap_h(p): q = shoe(p); return both(both(abs(skin_h(q) - .0024) - .0014, abs(strap_at(q)) - .0118, .0011), .000 - q[:, 2], .002)
+def keeper_h(p):
+    q = shoe(p); u, s, z = skin_h(q), strap_at(q), q[:, 2] - .058; frame = both(both(abs(u - .0036) - .0014, abs(s) - .0148, .0011), abs(z) - .0062, .0011); return both(cut(frame, np.maximum(abs(s) - .0122, np.maximum(abs(z) - .0032, .0042 - u)), .0006), -q[:, 0], .001)
+def cast_h(x, turn, lift):
+    a, b = .03, .16; o, d = np.array([x, .040, .055]), np.array([0, np.sin(turn), np.cos(turn)])
+    for _ in range(36): m = (a + b) / 2; a, b = (m, b) if skin_h((o + d * m)[None])[0] < lift else (a, m)
+    return o + d * a
+def lace_h(far):
+    def at(u, turn, lift): y = cast_h(0, turn, 0)[1]; return cast_h(MID(y) + u * (gap_h(y) + .0062), turn, lift)
+    out = []; rows = np.radians([17, 21.5, 27, 33.5, 41, 49.5])
+    for a, b in zip(rows[:-1], rows[1:]):
+        for s in (-1, 1): out.append(([at(s * u, (a + b) / 2 + (b - a) / 2 * u, .0028 + (.0015 if s > 0 else 0) * (1 - u * u) - .0048 * ss(.80, 1., abs(u))) for u in np.linspace(-1, 1, 5 if far else 7)], .0024, .6, 4 if far else 6))
+    return ropes(out, skin_h)
+def w_high(P): q = shoe(P * [1, 1, 1]); u = ss(.060, .126, q[:, 1]) * ss(.150, .098, q[:, 2]); return {'shin.L': u, 'foot.L': 1 - u}
+
+# ---- headphones
+EAR = on_head((1, -.02), 1.585); OUT_ = unit(np.stack([F.head((EAR + d)[None]) - F.head((EAR - d)[None]) for d in np.eye(3) * 5e-4])[:, 0] * [1, .35, .35]); UP_ = unit(Y - OUT_ * OUT_[1]); FWD = np.cross(UP_, OUT_) * -1
+if FWD[2] < 0: FWD = -FWD
+def cupxyz(q): v = q - EAR; return v @ FWD, v @ UP_, v @ OUT_
+def oval(f, u, grow=0.):
+    a, b = .0290 + grow, .0360 + grow; k = ((abs(f) / a + 1e-9)**2.35 + (abs(u) / b + 1e-9)**2.35)**(1 / 2.35); r = np.sqrt(f * f + u * u); return np.where(k > .05, r * (1 - 1 / np.maximum(k, .05)), -a)
+def cushion(q): f, u, o = cupxyz(q); e = oval(f, u, .0015); d = both(both(e, -(e + .0165), .0075), o - .0150, .0065); return both(d, .0006 - F.head(q), .001)
+def rim(q): f, u, o = cupxyz(q); return both(oval(f, u, -.0008), abs(o - .0158) - .0016, .0007)
+def cup(q):
+    f, u, o = cupxyz(q); e = oval(f, u, -.0002 - 0.); top = .0318 - 1.6 * (f * f + u * u); d = both(e + 10 * np.maximum(o - .017, 0)**2, o - top, .0050); d = both(d, .0172 - o, .0008); r = np.sqrt(f * f + (u + .002)**2)
+    return cut(d, np.maximum(r - .0205, top - .0011 - .9 * np.maximum(.0205 - r, 0) * .045 - o), .0006)
+def dial(q): f, u, o = cupxyz(q); r = np.sqrt(f * f + (u + .002)**2); return both(abs(r - .0196) - .00065, abs(o - .0304) - .0011, .0004)
+ARCH = []
+for a in np.radians([-1, 8, 20, 34, 50, 70, 90, 110, 130, 146, 160, 172, 181]):
+    d = np.array([np.cos(a), np.sin(a), 0]); o = np.array([0, 1.628, .0165]); s0, s1 = 0., .3
+    lift = np.interp(abs(np.sin(a)), [0, .35, .8, 1], [.0195, .0170, .0118, .0112])
+    for _ in range(40): m = (s0 + s1) / 2; s0, s1 = (m, s1) if F.head((o + d * m)[None])[0] < lift else (s0, m)
+    ARCH.append(o + d * s0 + [0, 0, -.004 * abs(np.cos(a))])
+ARCH = np.array(ARCH)
+def arch(p): return ribbon(p, ARCH, [Z] * len(ARCH), [.0042, .0052, .0072, .0085, .0088, .0085, .0072, .0052, .0042], .00125, .0011, 72)
+def pad(p):
+    c = ARCH[2:-2] * 1.; n = np.stack([F.head(c + d) - F.head(c - d) for d in np.eye(3) * 5e-4], 1); n /= L(n, axis=1, keepdims=True); return both(ribbon(p, c - n * .0052, [Z] * len(c), [.0050, .0088, .0100, .0102, .0100, .0088, .0050], [.0014, .0030, .0036, .0037, .0036, .0030, .0014], .0034, 48), .0006 - F.head(p), .0008)
+STEM = EAR + OUT_ * .0232 + UP_ * .030
+def stem(q): d = cone(q, ARCH[1] * [1, 1, 1], STEM, .0023, .0026); return un(d, cone(q, STEM + UP_ * .0100, STEM + UP_ * .0030, .0040, .0046), .002)
+
+# ---- the running cap
+def capline(p): return p[:, 1] - 1.6935 - .27 * (p[:, 2] - .11)
+CROWN = np.array([0, 1.735, .016])
+def capface(p):
+    h, s = on_skin(p, capline); v = p - CROWN; a = abs(np.arctan2(v[:, 0], v[:, 2])); r = np.sqrt(v[:, 0]**2 + v[:, 2]**2); return h, s, a, r
+def crown(p):
+    h, s, a, r = capface(p); front = ss(1.1, .2, a) * ss(.0, .02, s) * ss(.055, .03, s); lift = .0036 + .0040 * ss(.004, .05, s) + .0034 * front
+    seam = np.min([abs(a - k) for k in (.66, 1.80, np.pi)], 0) * r; lift = lift - .0008 * np.exp(-(seam / .0010)**2) + .0005 * np.exp(-((seam - .0032) / .0014)**2) - .0006 * np.exp(-((s - .0115) / .0009)**2)
+    d = both(both(h - lift, -s, .0022), .0006 - h, .0005); back = np.maximum(np.sqrt((p[:, 0] / .0275)**2 + ((s - .002) / .0285)**2) * .0275 - .0275, p[:, 2]); return cut(d, back, .0016)
+def strap_c(p): h, s, a, r = capface(p); return both(both(abs(h - .0028) - .0013, abs(s - .0078) - .0058, .0009), np.maximum(abs(p[:, 0]) - .036, p[:, 2]), .001)
+def slide_c(p): h, s, a, r = capface(p); x = p[:, 0] - .008; return both(cut(both(both(abs(h - .0040) - .0016, abs(s - .0078) - .0082, .0010), abs(x) - .0055, .0010), np.maximum(np.maximum(abs(s - .0078) - .0058, abs(abs(x) - .0002) - .0026), .0044 - h), .0005), p[:, 2], .001)
+def button(p): return ell(p, CROWN + [0, .0078, 0], (.0068, .0034, .0068))
+def peakrow(p, t0, t1, grow=0.):
+    x, y, z = p.T; y0 = 1.6945 - .13 * (z - .11) - 1.1 * np.maximum(z - .11, 0)**2 - 4.4 * x * x - 90 * x**4; c = np.maximum(z - .050, 0); k = ((abs(x) / (.0725 + grow) + 1e-9)**2.35 + (c / (.128 + grow) + 1e-9)**2.35)**(1 / 2.35); r = np.sqrt(x * x + c * c); e = np.where(k > .05, r * (1 - 1 / np.maximum(k, .05)), -.07)
+    v = (y - y0) / np.sqrt(1 + (8.8 * x)**2); return both(both(e, abs(v - (t0 + t1) / 2) - (t1 - t0) / 2, min(.0012, (t1 - t0) * .45)), np.maximum(.056 - z, .0008 - F.head(p)), .0008)
+def peak(p): return peakrow(p, 0, .0030)
+def under(p): return peakrow(p, -.0012, .0008, -.0022)
+
 one = F.one; head, foot = one('head'), one('foot.L')
-# choice, piece, look, shape, corners of its box, grid, triangles near and far, bone, both sides. A shoe's box is in the shoe's own directions.
+# choice, piece, look, shape, corners of its box, grid, triangles near and far (or what draws them), bone, both sides. A shoe's box is in the shoe's own directions.
 S_ = 'shoe'
 PARTS = [
     ('band', 'strip', 'cloth', band, (-.11, 1.63, -.09), (.11, 1.74, .15), .0017, (5200, 1700), head, 0),
     ('band', 'knot', 'cloth', knot, KNOT - [.022, .020, .016], KNOT + [.022, .020, .016], .0010, (900, 300), head, 0),
     ('band', 'tails', 'cloth', tails, KNOT - [.05, .10, .045], KNOT + [.05, .012, .02], .0010, (1500, 500), head, 0),
-    ('runner', 'foam', 'foam', foam_top, (-.065, .006, -.065), (.068, .066, .275), .0015, (1300, 420), foot, S_),
-    ('runner', 'cushion', 'foam', foam_low, (-.065, -.004, -.065), (.068, .044, .275), .0015, (1300, 420), foot, S_),
-    ('runner', 'plate', 'shell', plate_r, (-.065, .004, -.065), (.068, .048, .275), .0012, (620, 220), foot, S_),
-    ('runner', 'tread', 'tread', tread_r, (-.065, -.004, -.065), (.068, .036, .275), .0012, (900, 260), foot, S_),
-    ('runner', 'upper', 'joint', upper_r, (-.055, .02, -.055), (.058, .126, .262), .0017, (1500, 520), foot, S_),
-    ('runner', 'tongue', 'joint', tongue_r, (-.034, .036, .056), (.034, .128, .182), .0015, (420, 150), foot, S_),
-    ('runner', 'sock', 'joint', sock_r, (-.052, .034, -.045), (.052, .096, .110), .0017, (400, 150), F.w_ankle, S_),
-    ('runner', 'saddle', 'black', saddle_r, (-.056, .026, .055), (.058, .118, .182), .0011, (700, 240), foot, S_),
-    ('runner', 'counter', 'black', counter_r, (-.052, .028, -.055), (.052, .096, .040), .0011, (320, 110), foot, S_),
-    ('runner', 'loop', 'accent', loop_r, (-.012, .066, -.050), (.012, .126, -.016), .0008, (220, 90), foot, S_),
-    ('runner', 'laces', 'foam', lace_r, None, None, 0, None, foot, S_),
+    ('runner', 'top', 'foam', foam_top, (-.065, .006, -.065), (.068, .068, .275), 0, mesh_top, foot, S_),
+    ('runner', 'low', 'foam', foam_low, (-.065, -.004, -.065), (.068, .046, .275), 0, mesh_low, foot, S_),
+    ('runner', 'plate', 'accent', plate_r, (-.065, .004, -.065), (.068, .048, .275), 0, mesh_plate, foot, S_),
+    ('runner', 'tread', 'tread', tread_r, (-.065, -.004, -.065), (.068, .042, .275), .0012, (680, 230), foot, S_),
+    ('runner', 'upper', 'joint', upper_r, (-.055, .02, -.055), (.058, .126, .262), .0016, (1300, 480), foot, S_),
+    ('runner', 'tongue', 'joint', tongue_r, (-.034, .036, .056), (.034, .128, .200), .0015, (340, 130), foot, S_),
+    ('runner', 'sock', 'joint', sock_r, (-.052, .034, -.045), (.052, .096, .125), .0017, (380, 150), F.w_ankle, S_),
+    ('runner', 'saddle', 'black', saddle_r, (-.056, .026, -.055), (.058, .118, .195), .0011, (820, 280), foot, S_),
+    ('runner', 'bumper', 'black', bumper_r, (-.056, .026, .140), (.058, .070, .262), .0011, (240, 90), foot, S_),
+    ('runner', 'loop', 'accent', loop_r, (-.012, .066, -.050), (.012, .126, -.016), .0008, (200, 90), foot, S_),
+    ('runner', 'laces', 'foam', None, None, None, 0, lambda far: ropes(lace_r(far), upper_hull), foot, S_),
+    ('high', 'cup', 'foam', cup_h, (-.065, -.004, -.065), (.068, .062, .275), 0, mesh_cup, foot, S_),
+    ('high', 'tread', 'tread', tread_h, (-.065, -.004, -.065), (.068, .034, .275), .0012, (620, 200), foot, S_),
+    ('high', 'upper', 'joint', upper_h, (-.062, .02, -.055), (.062, .172, .262), .0017, (1650, 560), w_high, S_),
+    ('high', 'lining', 'joint', lining_h, (-.062, .062, -.045), (.050, .160, .112), .0018, (420, 160), w_high, S_),
+    ('high', 'tongue', 'joint', tongue_h, (-.045, .040, .066), (.040, .180, .200), .0016, (420, 150), w_high, S_),
+    ('high', 'quarter', 'black', quarter_h, (-.062, .024, -.055), (.062, .165, .200), .0012, (820, 280), w_high, S_),
+    ('high', 'bumper', 'black', bumper_h, (-.058, .022, .135), (.060, .080, .262), .0012, (240, 90), foot, S_),
+    ('high', 'clip', 'shell', clip_h, (-.058, .026, -.056), (.058, .100, .034), .0011, (420, 150), foot, S_),
+    ('high', 'strap', 'cloth', strap_h, (-.066, .085, -.010), (.050, .150, .115), .0011, (420, 150), w_high, S_),
+    ('high', 'keeper', 'metal', keeper_h, (.005, .088, .040), (.055, .140, .076), .0009, (260, 90), w_high, S_),
+    ('high', 'laces', 'foam', None, None, None, 0, lace_h, w_high, S_),
+    ('phones', 'cushion', 'joint', cushion, EAR - [.030, .046, .042], EAR + [.030, .046, .042], .0014, (900, 300), head, 1),
+    ('phones', 'rim', 'metal', rim, EAR - [.012, .044, .040], EAR + [.036, .044, .040], .0009, (420, 140), head, 1),
+    ('phones', 'cup', 'shell', cup, EAR - [.012, .044, .040], EAR + [.046, .044, .040], .0010, (1100, 360), head, 1),
+    ('phones', 'dial', 'accent', dial, EAR - [.004, .030, .028], EAR + [.044, .030, .028], .0006, (420, 140), head, 1),
+    ('phones', 'arch', 'shell', arch, (-.125, 1.60, -.010), (.125, 1.765, .040), .0010, (1500, 480), head, 0),
+    ('phones', 'pad', 'joint', pad, (-.095, 1.66, -.012), (.095, 1.760, .042), .0014, (900, 300), head, 0),
+    ('phones', 'stem', 'metal', stem, np.minimum(ARCH[1], STEM) - .010, np.maximum(ARCH[1], STEM) + .012, .0008, (260, 90), head, 1),
+    ('cap', 'crown', 'cotton', crown, (-.105, 1.625, -.095), (.105, 1.765, .150), .0015, (5600, 1800), head, 0),
+    ('cap', 'strap', 'joint', strap_c, (-.045, 1.62, -.090), (.045, 1.700, -.020), .0010, (420, 140), head, 0),
+    ('cap', 'slide', 'metal', slide_c, (-.004, 1.62, -.090), (.020, 1.700, -.030), .0007, (300, 100), head, 0),
+    ('cap', 'button', 'accent', button, CROWN - [.012, .004, .012], CROWN + [.012, .016, .012], .0010, (160, 60), head, 0),
+    ('cap', 'peak', 'cotton', peak, (-.080, 1.625, .040), (.080, 1.715, .190), .0011, (1500, 500), head, 0),
+    ('cap', 'under', 'accent', under, (-.080, 1.625, .040), (.080, 1.715, .190), .0009, (700, 240), head, 0),
 ]
-LOOKS = ['shell', 'black', 'joint', 'metal', 'accent', 'foam', 'cloth', 'tread']
+LOOKS = ['shell', 'black', 'joint', 'metal', 'accent', 'foam', 'cloth', 'cotton', 'tread']
 HIDDEN = {'boot', 'instep', 'line', 'sole'}      # the body's own shoe, put away when another is worn
 BODY = {'head': [p for p in F.PARTS if p[0] in ('helmet', 'visor', 'ear', 'neck')], 'foot': [p for p in F.PARTS if p[0] in ('ankle', 'anklering', 'shin', 'shincore')]}
 def shade(choice, P, N):
     """Dark in the gaps: how close the other pieces and the body stand, read from their formulas."""
     mine = [p for p in PARTS if p[0] == choice]; body = BODY['foot' if any(p[9] == S_ for p in mine) else 'head']; occ = np.zeros(len(P)); tot = 0; two = lambda q: q
     for t, w in ((.0025, .8), (.006, 1.), (.014, 1.), (.032, .6)):
-        q = P + N * t; d = np.min([p[3](sym(q) if p[9] == 1 else q) for p in mine if p[4] is not None] + [b[2](sym(q) if b[7] else q) for b in body], 0); occ += w * clip(1 - d / t, 0, 1); tot += w
+        q = P + N * t; d = np.min([p[3](sym(q) if p[9] == 1 else q) for p in mine if p[3]] + [b[2](sym(q) if b[7] else q) for b in body], 0); occ += w * clip(1 - d / t, 0, 1); tot += w
         if any(p[9] == S_ for p in mine): occ += .6 * w * clip(1 - q[:, 1] / t, 0, 1) * (N[:, 1] < 0)
     return clip(1 - occ / tot, 0, 1)
 def volume(P, T): return np.einsum('ij,ij->i', P[T[:, 0]], np.cross(P[T[:, 1]], P[T[:, 2]])).sum() / 6
 def build(name):
     choice, piece, look, f, lo, hi, h, goals, bone, kind = next(p for p in PARTS if p[0] + '/' + p[1] == name); out = []
-    if lo is None:
-        for far in (0, 1):
-            P, N, T = [], [], []; n = 0
-            for pts, r, flat, k in f(far):
-                C = np.array(pts); D = np.gradient(C, axis=0); up = np.stack([(upper_hull(C + d) - upper_hull(C - d)) for d in np.eye(3) * 4e-4], 1); p, m, t = cord(C, r, flat, k, up / L(up, axis=1, keepdims=True)); P.append(p); N.append(m); T.append(t + n); n += len(p)
-            out.append((np.concatenate(P), np.concatenate(N), np.concatenate(T)))
+    if callable(goals): out = [goals(0), goals(1)]
     else:
         g = (lambda q: f(world(q))) if kind == S_ else f; P, N, T = nets(g, lo, hi, h); box = np.array([lo, hi], float); edge = min((P.min(0) - box[0]).min(), (box[1] - P.max(0)).min())
         if edge < h * .5: print('CHECK', name, 'reaches the side of its box', (P.min(0) - box[0]).round(4), (box[1] - P.max(0)).round(4))
@@ -262,7 +419,7 @@ def check(done):
     for choice in dict.fromkeys(r[0] for r in done):
         P = np.concatenate([r[3] for r in done if r[0] == choice]); q = sym(P)
         if any(p[9] == S_ for p in PARTS if p[0] == choice):
-            solid = lambda p: np.min([s[3](p) for s in PARTS if s[0] == choice and s[4] is not None], 0); low = P[:, 1].min(); out = {}
+            solid = lambda p: np.min([s[3](p) for s in PARTS if s[0] == choice and s[3]], 0); low = P[:, 1].min(); out = {}
             for b in BODY['foot']:
                 B_, _, _ = nets(b[2], b[3], b[4], .003); d = solid(B_); out[b[0]] = [mm(q[:, 1].min()) if len(q := B_[d < -.0005]) else None, mm(q[:, 1].max()) if len(q) else None]
             print(choice, 'lowest point', mm(low), '| body heights inside the shoe', out, '| size', ((shoe(P[P[:, 0] > 0]).max(0) - shoe(P[P[:, 0] > 0]).min(0)) * 1000).round(1))

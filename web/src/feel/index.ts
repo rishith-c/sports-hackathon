@@ -1,6 +1,7 @@
-import { NUMBERS, WORDS } from './clips';
-import { Lane, type Line, RANK } from './lane';
-import { Player } from './player';
+import { type Line, RANK } from './lane';
+import { cueKey, has, lane, player, quietly, SAVED, sound } from './out';
+import type { Player } from './player';
+import { hush, until } from './speak';
 
 /**
  * What the player hears, from 3 to 4 metres away: recorded hits and a coach who says one short line at a time.
@@ -9,18 +10,6 @@ import { Player } from './player';
  * milliseconds. Give it early and the sound lands with the picture. Left out, the sound plays now.
  */
 
-const SAVED = 'somatic.sound';
-const player = new Player();
-
-function quietly<T>(run: () => T): T | undefined {
-  try {
-    return run();
-  } catch {
-    return undefined;
-  }
-}
-
-let on = quietly(() => localStorage.getItem(SAVED)) !== 'off';
 let prepared = false;
 let counting: ((finished: boolean) => void) | null = null;
 let lastCantSee = -Infinity;
@@ -28,35 +17,20 @@ let lastXp = -Infinity;
 /** Lines waiting for a moment in the replay. */
 const planned = new Set<ReturnType<typeof setTimeout>>();
 
-const lengthOf = (clip: string) => (WORDS[clip] ?? NUMBERS[clip])[1];
-const has = (clip: string) => Object.hasOwn(WORDS, clip) || Object.hasOwn(NUMBERS, clip);
-const lane = new Lane({
-  now: () => performance.now(),
-  after(ms, fn) {
-    const t = setTimeout(() => quietly(fn), ms);
-    return () => clearTimeout(t);
-  },
-  length: lengthOf,
-  play: (clip) => player.say(clip),
-  hush: () => player.hush(),
-});
-
 const hit = (name: Parameters<Player['hit']>[0], when?: number) => {
-  if (on) quietly(() => player.hit(name, when));
+  if (sound.on) quietly(() => player.hit(name, when));
 };
 const say = (line: Line, when?: number) => {
-  if (!on || !has(line.clip)) return;
-  const wait = when === undefined ? 0 : when - performance.now();
+  if (!sound.on || sound.live || !has(line.clip)) return;
+  const now = performance.now(), wait = Math.max(when === undefined ? 0 : when - now, until() - now);
   if (wait <= 0) return void quietly(() => lane.say(line));
   const t = setTimeout(() => {
     planned.delete(t);
-    if (on) quietly(() => lane.say(line));
+    if (sound.on) quietly(() => lane.say(line));
   }, wait);
   planned.add(t);
 };
 const moment = (clip: string, then?: Line): Line => ({ clip, rank: RANK.moment, patience: 5000, lead: 280, then });
-/** Cues are filed by their own sentence. */
-const cueKey = (text: string) => text.toLowerCase().replace(/[^a-z ]/g, '').trim();
 
 export const feel = {
   /** Loads the recordings and opens the sound at the first click or key. Call it once when the page loads. */
@@ -70,13 +44,18 @@ export const feel = {
     });
   },
   get on() {
-    return on;
+    return sound.on;
   },
   /** The one switch. It is remembered. */
   setOn(next: boolean) {
     if (!next) quietly(silence);
-    on = next;
+    sound.on = next;
     quietly(() => localStorage.setItem(SAVED, next ? 'on' : 'off'));
+  },
+  /** True while the live coach (speak.ts) talks. The sounds stay, the words are his, so nothing is said twice. */
+  setLive(next: boolean) {
+    sound.live = next;
+    if (next) quietly(() => lane.stop());
   },
   /** Silence at once: what is sounding, what is planned, and a countdown. */
   stop() {
@@ -102,7 +81,8 @@ export const feel = {
       counting = end;
       const tick = (n: 3 | 2 | 1 | 0) => {
         hit(n ? 'count' : 'number');
-        if (on) quietly(() => lane.cutIn(moment(n ? `n${n}` : 'go')));
+        if (sound.on) quietly(hush);
+        if (sound.on) quietly(() => lane.cutIn(moment(n ? `n${n}` : 'go')));
         quietly(() => onTick?.(n));
         if (!n) end(true);
       };
@@ -191,6 +171,7 @@ function silence() {
   planned.forEach(clearTimeout);
   planned.clear();
   lane.stop();
+  hush();
   player.clear();
 }
 

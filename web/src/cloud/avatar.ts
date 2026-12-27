@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 /** Everything a player can change on their athlete. The names are what the player reads. */
+export const BODIES = { machine: { name: 'Machine' }, human: { name: 'Human' } } as const;
 export const SHELLS = {
   titanium: { name: 'Titanium', color: '#cebfad' }, graphite: { name: 'Graphite', color: '#4b4e55' }, pearl: { name: 'Pearl', color: '#efece6' },
   cobalt: { name: 'Cobalt', color: '#2f5fd0' }, copper: { name: 'Copper', color: '#c9744a' }, moss: { name: 'Moss', color: '#6f8a62' },
@@ -13,9 +14,17 @@ export const BUILDS = { lean: { name: 'Lean' }, even: { name: 'Even' }, strong: 
 export const VISORS = { oval: { name: 'Oval' }, wide: { name: 'Wide' }, full: { name: 'Full' } } as const;
 export const HEADS = { none: { name: 'Nothing' }, band: { name: 'Headband' }, phones: { name: 'Headphones' }, cap: { name: 'Cap' } } as const;
 export const SHOES = { slip: { name: 'Slim' }, runner: { name: 'Runner' }, high: { name: 'High-top' } } as const;
+/** Only for the human. The shell colour is the jersey, the accent its trim, the base the shoes. */
+export const SKINS = {
+  light: { name: 'Light', color: '#efc9ae' }, fair: { name: 'Fair', color: '#dfae87' }, medium: { name: 'Medium', color: '#c9925f' },
+  tan: { name: 'Tan', color: '#a66f45' }, brown: { name: 'Brown', color: '#82522f' }, deep: { name: 'Deep', color: '#553321' },
+} as const;
+export const HAIRS = { short: { name: 'Short' }, shaved: { name: 'Shaved' } } as const;
+export const HAIR_COLORS = { black: { name: 'Black', color: '#14110f' }, brown: { name: 'Brown', color: '#38241a' }, chestnut: { name: 'Chestnut', color: '#64391f' }, copper: { name: 'Copper', color: '#8f4320' }, blond: { name: 'Blond', color: '#b38f5c' }, silver: { name: 'Silver', color: '#8f8d8a' } } as const;
 
 const one = <T extends object>(o: T, d: keyof T & string) => z.enum(Object.keys(o) as [keyof T & string, ...(keyof T & string)[]]).catch(d as never);
 const Shape = z.object({
+  body: one(BODIES, 'machine'), skin: one(SKINS, 'medium'), hair: one(HAIRS, 'short'), hairColor: one(HAIR_COLORS, 'black'),
   shell: one(SHELLS, 'titanium'), base: one(BASES, 'black'), light: one(LIGHTS, 'white'), accent: one(ACCENTS, 'orange'),
   build: one(BUILDS, 'even'), visor: one(VISORS, 'oval'), head: one(HEADS, 'none'), shoes: one(SHOES, 'slip'),
   /** On the chest and the back. Null is no number. */
@@ -30,5 +39,5 @@ export function loadAvatar(): Avatar { try { return readAvatar(JSON.parse(localS
 export function saveAvatar(a: Avatar): boolean { try { localStorage.setItem(KEY, JSON.stringify(a)); return true; } catch { return false; } }
 
 const pick = (o: object) => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; };
-/** A whole new look at once. */
-export const surprise = (): Avatar => readAvatar({ shell: pick(SHELLS), base: pick(BASES), light: pick(LIGHTS), accent: pick(ACCENTS), build: pick(BUILDS), visor: pick(VISORS), head: pick(HEADS), shoes: pick(SHOES), number: Math.floor(Math.random() * 100) });
+/** A whole new look at once, on the same body. */
+export const surprise = (body: Avatar['body'] = 'machine'): Avatar => readAvatar({ body, skin: pick(SKINS), hair: pick(HAIRS), hairColor: pick(HAIR_COLORS), shell: pick(SHELLS), base: pick(BASES), light: pick(LIGHTS), accent: pick(ACCENTS), build: pick(BUILDS), visor: pick(VISORS), head: pick(HEADS), shoes: pick(SHOES), number: Math.floor(Math.random() * 100) });

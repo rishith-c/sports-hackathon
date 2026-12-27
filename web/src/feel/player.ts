@@ -10,6 +10,13 @@ const UNDER_VOICE = 0.3;
 /** Small sounds that may lie under another one. Any other hit fades out when the next one starts. */
 const SMALL = new Set<Hit>(['tap', 'xp']);
 
+/** A piece of speech on its way out, on the performance.now() clock. */
+export interface Uttered {
+  from: number;
+  to: number;
+  stop(): void;
+}
+
 interface Playing {
   source: AudioBufferSourceNode;
   gain: GainNode;
@@ -22,6 +29,8 @@ export class Player {
   private ctx: AudioContext | null = null;
   private hitsOut!: GainNode;
   private voiceOut!: GainNode;
+  private meter!: AnalyserNode;
+  private wave = new Float32Array(1024);
   private files: { hits?: AudioBuffer; words?: AudioBuffer; numbers?: AudioBuffer } = {};
   private hits: Playing[] = [];
   private voice: Playing | null = null;
@@ -45,6 +54,8 @@ export class Player {
       this.voiceOut = new GainNode(this.ctx, { gain: 0.8 });
       this.hitsOut.connect(this.ctx.destination);
       this.voiceOut.connect(this.ctx.destination);
+      this.meter = new AnalyserNode(this.ctx, { fftSize: 1024 });
+      this.voiceOut.connect(this.meter);
     }
     if (this.ctx.state !== 'running') void this.ctx.resume().catch(() => {});
   }
@@ -99,10 +110,38 @@ export class Player {
     if (!this.ready || !file || !place) return;
     const at = this.ctx!.currentTime;
     this.voice = this.start(file, place, at, this.voiceOut);
+    this.duck(at, this.voice.to);
+  }
+
+  /** The hits step back while someone speaks. */
+  private duck(from: number, to: number) {
     const level = this.hitsOut.gain;
-    level.cancelScheduledValues(at);
-    level.setTargetAtTime(UNDER_VOICE, at, 0.01);
-    level.setTargetAtTime(1, this.voice.to, 0.05);
+    level.cancelScheduledValues(from);
+    level.setTargetAtTime(UNDER_VOICE, from, 0.01);
+    level.setTargetAtTime(1, to, 0.05);
+  }
+
+  /** One of the recordings, for speak(). */
+  recording(clip: string): AudioBuffer | undefined {
+    return clip in WORDS ? this.files.words : this.files.numbers;
+  }
+
+  /** Plays a piece of speech, at `when` or now. Gives null while the browser has not allowed sound yet. */
+  utter(buffer: AudioBuffer, place: readonly [number, number], when?: number): Uttered | null {
+    if (!this.ready) return null;
+    const ctx = this.ctx!, at = Math.max(this.at(when) ?? 0, ctx.currentTime), p = this.start(buffer, place, at, this.voiceOut);
+    this.duck(at, p.to);
+    const from = performance.now() + (at - ctx.currentTime) * 1000;
+    return { from, to: from + place[1], stop: () => { const now = ctx.currentTime; if (p.to > now) this.fade(p, now); this.duck(now, now); } };
+  }
+
+  /** How loud the voice is right now, 0 to 1. */
+  level(): number {
+    if (!this.ready) return 0;
+    this.meter.getFloatTimeDomainData(this.wave);
+    let sum = 0;
+    for (const v of this.wave) sum += v * v;
+    return Math.min(1, Math.sqrt(sum / this.wave.length) * 5);
   }
 
   hush() {

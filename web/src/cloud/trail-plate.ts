@@ -4,10 +4,8 @@ import { BIG, R, radius, TOP, type Mark, type Spot } from './trail-shot';
 
 /** The floor, the plates and the line of light between them. Light is in the gym's own units: about 3 is as bright as a lamp. */
 
-const RIM = 0.11, LAMP = 0.02, MOST = 8;
-/** The mirror cannot see this layer, because the glass reads the mirror's picture. */
-export const GLASS = 1;
-const WARM = new THREE.Color(1, 0.8, 0.55), ORANGE = new THREE.Color(1, 0.17, 0.012);
+const RIM = 0.1, LAMP = 0.02, MOST = 8;
+const WARM = new THREE.Color(1, 0.86, 0.68), ORANGE = new THREE.Color(1, 0.135, 0.005);
 
 /** What a plate shows now, each from 0 to 1 and eased by the trail. */
 export interface Lit { done: number; now: number; /** How far the ring has closed. */ ring: number; hover: number; open: number; flash: number; stars: [number, number, number] }
@@ -30,7 +28,8 @@ function turned(points: [number, number][], round = 160) {
   return g;
 }
 
-const rimShape = (r: number) => turned([[r, 0], [r, 0.014], [r - 0.004, 0.019], [r - RIM + 0.007, TOP + 0.004], [r - RIM + 0.002, TOP + 0.003], [r - RIM, TOP - 0.001], [r - RIM, TOP - 0.008]]);
+const EDGE = 0.025; // where the slope with the stars begins
+const rimShape = (r: number) => turned([[r, 0], [r, 0.016], [r - 0.009, EDGE], [r - RIM + 0.007, TOP + 0.004], [r - RIM + 0.002, TOP + 0.003], [r - RIM, TOP - 0.001], [r - RIM, TOP - 0.008]]);
 const flat = (inside: number, outside: number) => new THREE.RingGeometry(inside, outside, 160, 1).rotateX(-Math.PI / 2);
 
 function starShape(r: number, thick: number) {
@@ -46,10 +45,10 @@ float soft(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
 const WORLD = 'varying vec3 at; void main() { at = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.); }';
 
 /** A dark floor of big slabs over the gym's own, which takes the light of the rings. */
-function floor(spots: { value: THREE.Vector3[] }, light: { value: THREE.Color[] }, n: { value: number }) {
+function floor(spots: { value: THREE.Vector3[] }, light: { value: THREE.Color[] }, n: { value: number }, see: Record<string, THREE.IUniform>) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(14.8, 13.8).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
-    uniforms: { spots, light, n }, vertexShader: WORLD,
-    fragmentShader: `varying vec3 at; uniform vec3 spots[${MOST}], light[${MOST}]; uniform int n; ${NOISE}
+    uniforms: { spots, light, n, ...see }, vertexShader: WORLD,
+    fragmentShader: `varying vec3 at; uniform vec3 spots[${MOST}], light[${MOST}]; uniform int n; uniform sampler2D tex; uniform mat4 map; uniform float has; ${NOISE}
       void main() {
         vec2 p = at.xz; float near = 1. - smoothstep(.002, .012, fwidth(p.x) + fwidth(p.y));
         float grain = mix(1., .72 + .56 * soft(p * 260.), near) * (.86 + .28 * soft(p * 1.3 + 4.) * soft(p * 5.));
@@ -60,9 +59,14 @@ function floor(spots: { value: THREE.Vector3[] }, light: { value: THREE.Color[] 
         for (int i = 0; i < ${MOST}; i++) { if (i >= n) break;
           float d = max(0., length(p - spots[i].xy) - spots[i].z);
           c *= mix(.25, 1., smoothstep(0., .16, d));
-          glow += light[i] * (.085 / (1. + d * d * 130.) + .034 / (1. + d * d * 9.)) * smoothstep(-.01, .05, d);
+          glow += light[i] * mix(.55, 1.7, smoothstep(.3, .9, (light[i].r - light[i].b) / max(light[i].r, .01))) * (.085 / (1. + d * d * 130.) + .034 / (1. + d * d * 9.)) * smoothstep(-.01, .05, d);
         }
-        gl_FragColor = vec4((c + glow) * grain * (1. - .7 * seam), 1.);
+        // What the floor mirrors: soft, and the lamps and windows held back so the plates stay the brightest thing.
+        vec4 q = map * vec4(p.x, 0., p.y, 1.); vec2 uv = q.xy / q.w; vec3 m = vec3(0.); float sum = 0.;
+        for (int y = -3; y <= 3; y++) for (int x = -1; x <= 1; x++) { float k = exp(-.16 * float(y * y) - .5 * float(x * x)); m += k * min(texture2D(tex, uv + vec2(x, y) * vec2(.0026, .0044), 3.).rgb, vec3(1.6)); sum += k; }
+        m /= sum; float grey = dot(m, vec3(.3, .55, .15)); m = mix(vec3(grey), m, m.b > m.r * 1.15 ? .25 : .8);
+        c += m * has * (.012 + .42 * pow(1. - normalize(cameraPosition - at).y, 3.6));
+        gl_FragColor = vec4((c + glow) * grain * (1. - .5 * seam), 1.);
       }`,
   }));
   m.position.set(1.3, 0.0015, 0);
@@ -95,7 +99,7 @@ function line(marks: Mark[], far: { value: number }, level: { value: number }) {
 }
 
 export class Plates {
-  readonly group = new THREE.Group();
+  readonly group = new THREE.Group(); private solid = new THREE.Group();
   /** How far the line is lit, in plates, and how bright. */
   readonly far = { value: 0 }; readonly level = { value: 1 };
   private spots = { value: Array.from({ length: MOST }, () => new THREE.Vector3()) };
@@ -107,19 +111,20 @@ export class Plates {
   private made: { dispose(): void }[] = [];
   private tint = new THREE.Color();
   /** The light of the current ring on his legs. */
-  readonly lamp = new THREE.PointLight(ORANGE, 0, 2.6, 2);
+  readonly lamp = new THREE.PointLight(ORANGE, 0, 1.7, 2);
 
   constructor(readonly at: Spot[], marks: Mark[], /** Where the camera is, so the stars face it. */ eye: Spot, mirror: Reflector | null) {
     const n = at.length; this.n.value = n;
     const shapes = new Map<number, { rim: THREE.BufferGeometry; lamp: THREE.BufferGeometry; glass: THREE.BufferGeometry }>();
     for (const r of [R, BIG]) shapes.set(r, { rim: rimShape(r), lamp: flat(r - RIM - LAMP, r - RIM), glass: flat(0, r - RIM - LAMP) });
     const see = { tex: { value: mirror?.getRenderTarget().texture ?? null }, map: { value: new THREE.Matrix4() }, has: { value: mirror ? 1 : 0 }, plane: { value: mirror?.position.y ?? 0 } };
+    mirror?.updateWorldMatrix(true, false); // before the first picture it does not know its place yet
     const back = mirror ? mirror.matrixWorld.clone().invert() : new THREE.Matrix4(), seen = mirror && (mirror.material as THREE.ShaderMaterial).uniforms.textureMatrix.value as THREE.Matrix4;
 
     at.forEach((p, i) => {
       const r = radius(i, n), g = shapes.get(r)!, one = new THREE.Group(); one.position.set(p.x, 0, p.z);
       this.spots.value[i].set(p.x, p.z, r);
-      const rim = new THREE.MeshPhysicalMaterial({ color: '#cfbca4', metalness: 1, roughness: 0.36, anisotropy: 0.7 });
+      const rim = new THREE.MeshPhysicalMaterial({ color: '#cfbca4', metalness: 1, roughness: 0.3, anisotropy: 0.8 });
       this.rims.push(rim);
       const glow = { value: this.light.value[i] }, ring = { glow, ring: { value: 1 }, from: { value: new THREE.Vector2(eye.x - p.x, eye.z - p.z).normalize() } };
       this.rings.push(ring);
@@ -127,40 +132,54 @@ export class Plates {
       const lamp = new THREE.Mesh(g.lamp, new THREE.ShaderMaterial({
         uniforms: ring, vertexShader: 'varying vec2 p; void main() { p = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
         fragmentShader: `varying vec2 p; uniform vec3 glow; uniform float ring; uniform vec2 from;
-          void main() { float a = acos(clamp(dot(normalize(p), from), -1., 1.)) / 3.14159, on = smoothstep(ring * 1.06, ring * 1.06 - .06, a);
-            gl_FragColor = vec4(vec3(.016, .0165, .018) + glow * on, 1.); }`,
+          void main() {
+            // Light runs round once, with a bright head, and stays.
+            float a = fract(atan(from.x * p.y - from.y * p.x, dot(p, from)) / 6.28318 + .5), far = ring * 1.04, on = smoothstep(far, far - .03, a);
+            float head = exp(-abs(far - .03 - a) * 16.) * step(ring, .999) * 2.4;
+            gl_FragColor = vec4(vec3(.02, .021, .023) + glow * (on + head), 1.);
+          }`,
       }));
       lamp.position.y = TOP - 0.003;
       const glass = new THREE.Mesh(g.glass, new THREE.ShaderMaterial({
         uniforms: { ...ring, ...see, edge: { value: r - RIM - LAMP }, mid: { value: new THREE.Vector2(p.x, p.z) } }, vertexShader: WORLD,
         fragmentShader: `varying vec3 at; uniform sampler2D tex; uniform mat4 map; uniform float has, plane, edge; uniform vec3 glow; uniform vec2 mid;
           void main() {
-            float up = normalize(cameraPosition - at).y, f = clamp(.1 + 1.15 * pow(1. - up, 3.5), 0., .8), d = edge - length(at.xz - mid);
+            float up = normalize(cameraPosition - at).y, f = clamp(.16 + 1.2 * pow(1. - up, 3.2), 0., .85), d = edge - length(at.xz - mid);
             // The mirror lies a little lower than the glass, so look the same bit lower in it.
             vec4 q = map * vec4(at.x, at.y - 2. * (at.y - plane), at.z, 1.);
-            vec3 m = has > .5 ? min(texture2D(tex, q.xy / q.w).rgb, vec3(4.)) : vec3(0.);
-            gl_FragColor = vec4(vec3(.0035, .0037, .0045) + m * f + glow * (.2 * exp(-d * 70.) + .022 * exp(-d * 11.)), 1.);
+            vec2 uv = q.xy / q.w; vec3 sharp = texture2D(tex, uv, .5).rgb, m = vec3(0.);
+            for (int y = -2; y <= 2; y++) for (int x = -2; x <= 2; x++) m += min(texture2D(tex, uv + vec2(x, y) * .006, 3.5).rgb, vec3(1.2)) / 25.;
+            // He is seen clearly in it; the big lamps only as a soft light.
+            m = mix(sharp, m * .55, smoothstep(.9, 1.8, max(sharp.r, m.r * 2.4))) * has;
+            // A broad soft light lies across the far half, as on a polished stone.
+            float far = dot(at.xz - mid, normalize(mid - cameraPosition.xz)) / edge;
+            gl_FragColor = vec4(vec3(.0035, .0037, .0045) + vec3(.05, .052, .058) * f * smoothstep(-.35, 1.1, far) + m * 1.8 * f + vec3(.16, .15, .14) * smoothstep(.0045, .002, abs(d - .004)) + glow * (.2 * exp(-d * 70.) + .022 * exp(-d * 11.)), 1.);
           }`,
       }));
-      glass.position.y = TOP; glass.layers.set(GLASS);
-      if (!i && seen) glass.onBeforeRender = () => { see.map.value.multiplyMatrices(seen, back); };
-      one.add(metal, lamp, glass); this.group.add(one); this.made.push(rim, lamp.material, glass.material);
+      glass.position.y = TOP;
+      one.add(metal, lamp, glass); this.solid.add(one); this.made.push(rim, lamp.material, glass.material);
       // Three pockets for stars in the rim, on the side of the camera.
-      const tilt = Math.atan2(TOP + 0.004 - 0.019, RIM - 0.011), mid = r - RIM / 2, high = 0.019 + (RIM / 2 - 0.004) * Math.tan(tilt), face = Math.atan2(eye.z - p.z, eye.x - p.x);
+      const tilt = Math.atan2(TOP + 0.004 - EDGE, RIM - 0.016), mid = r - RIM / 2, high = EDGE + (RIM / 2 - 0.009) * Math.tan(tilt), face = Math.atan2(eye.z - p.z, eye.x - p.x);
       for (const k of [-1, 0, 1]) {
         const a = face - k * (0.125 / mid);
         this.places.push(new THREE.Matrix4().makeTranslation(p.x + Math.cos(a) * mid, high, p.z + Math.sin(a) * mid).multiply(new THREE.Matrix4().makeRotationY(-a)).multiply(new THREE.Matrix4().makeRotationZ(-tilt)).multiply(new THREE.Matrix4().makeRotationY(Math.PI)));
       }
     });
-    const pocket = new THREE.MeshStandardMaterial({ color: '#060607', roughness: 0.6, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    const star = new THREE.MeshPhysicalMaterial({ color: '#ffe9c9', metalness: 1, roughness: 0.2, emissive: '#ffcf8f', emissiveIntensity: 0.55 });
+    const pocket = new THREE.MeshLambertMaterial({ color: '#ffffff', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const star = new THREE.MeshPhysicalMaterial({ color: '#ffe9c9', metalness: 1, roughness: 0.2, emissive: '#ffd9a6', emissiveIntensity: 1.5 });
     const flatStar = starShape(0.05, 0.0004), fullStar = starShape(0.041, 0.004);
     this.pockets = new THREE.InstancedMesh(flatStar, pocket, n * 3); this.stars = new THREE.InstancedMesh(fullStar, star, n * 3);
     this.places.forEach((m, i) => this.pockets.setMatrixAt(i, m));
     this.pockets.frustumCulled = this.stars.frustumCulled = false;
-    const ground = floor(this.spots, this.light, this.n), path = line(marks, this.far, this.level);
-    this.lamp.position.y = 0.16;
-    this.group.add(ground, path, this.pockets, this.stars, this.lamp);
+    const ground = floor(this.spots, this.light, this.n, see), path = line(marks, this.far, this.level);
+    this.solid.add(ground, path, this.pockets, this.stars); this.group.add(this.solid, this.lamp);
+    // The mirror looks up from under the floor, where plates and lines would only stand in its way.
+    if (mirror) {
+      const first = mirror.onBeforeRender;
+      mirror.onBeforeRender = (...a) => { this.solid.visible = false; first.apply(mirror, a); this.solid.visible = true; if (seen) see.map.value.multiplyMatrices(seen, back); };
+      mirror.geometry.setDrawRange(0, 0); // its picture is still made, but this floor lays it on itself
+      this.made.push({ dispose: () => { mirror.onBeforeRender = first; mirror.geometry.setDrawRange(0, Infinity); } });
+    }
     this.made.push(pocket, star, flatStar, fullStar, ground.geometry, ground.material as THREE.Material, path.geometry, path.material as THREE.Material, ...[...shapes.values()].flatMap((s) => [s.rim, s.lamp, s.glass]));
   }
 
@@ -169,18 +188,21 @@ export class Plates {
     const m = new THREE.Matrix4();
     let most = 0;
     lit.forEach((l, i) => {
-      const lift = 1 + 0.55 * l.hover, now = l.now * (2.7 + 1.1 * breath + 5 * l.flash), done = l.done * 2.6 + l.open * 0.5;
-      this.light.value[i].copy(WARM).multiplyScalar(done * lift).add(this.tint.copy(ORANGE).multiplyScalar(now * 1.5 * lift));
+      const lift = 1 + 0.55 * l.hover, now = l.now * (2.9 + 1.1 * breath + 5 * l.flash), done = l.done * 2.6 + l.open * 0.5 + (1 - l.done) * (1 - l.now) * 0.35 * l.hover;
+      this.light.value[i].copy(WARM).multiplyScalar(done * lift).add(this.tint.copy(ORANGE).multiplyScalar(now * lift));
       this.rings[i].ring.value = l.ring;
-      const awake = Math.min(1, Math.max(l.done, l.now, l.open * 0.5) + 0.3 * l.hover);
-      this.rims[i].color.setRGB(0.62, 0.5, 0.37).multiplyScalar(0.3 + 0.7 * awake);
+      // Asleep a rim is graphite, awake it is champagne titanium.
+      const awake = Math.min(1, Math.max(l.done, l.now, l.open * 0.6) + 0.35 * l.hover);
+      this.rims[i].color.setRGB(0.045, 0.047, 0.053).lerp(this.tint.setRGB(0.5, 0.41, 0.31), awake);
       most = Math.max(most, now * lift);
-      l.stars.forEach((s, k) => this.stars.setMatrixAt(i * 3 + k, m.copy(this.places[i * 3 + k]).scale(new THREE.Vector3().setScalar(Math.max(0.0001, s)))));
+      this.tint.copy(this.rims[i].color).multiplyScalar(0.16); // dull, so a star not won yet never shines
+      l.stars.forEach((s, k) => { this.pockets.setColorAt(i * 3 + k, this.tint); this.stars.setMatrixAt(i * 3 + k, m.copy(this.places[i * 3 + k]).scale(new THREE.Vector3().setScalar(Math.max(0.0001, s)))); });
     });
-    this.stars.instanceMatrix.needsUpdate = true;
+    this.stars.instanceMatrix.needsUpdate = this.pockets.instanceColor!.needsUpdate = true;
     const l = Math.hypot(eye.x - on.x, eye.z - on.z);
-    this.lamp.position.set(on.x + ((eye.x - on.x) / l) * 0.42, 0.16, on.z + ((eye.z - on.z) / l) * 0.42);
-    this.lamp.intensity = most * 0.22;
+    // High enough that the rim does not throw it straight at the camera.
+    this.lamp.position.set(on.x + ((eye.x - on.x) / l) * 0.32, 0.32, on.z + ((eye.z - on.z) / l) * 0.32);
+    this.lamp.intensity = most * 0.36;
   }
 
   dispose() { for (const d of this.made) d.dispose(); this.pockets.dispose(); this.stars.dispose(); this.group.removeFromParent(); }

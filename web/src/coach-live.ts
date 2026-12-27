@@ -1,0 +1,534 @@
+import { isJump, type Exercise, type JumpClip, type Rep, type RepMetrics, type Rule } from './contract';
+import { SIDE_ON, viewOf } from './jump';
+import { MOVES, notReady, type Move } from './moves';
+import { inPosition, jointAngle, lineOff } from './moves/body';
+import { jumpCm } from './screens/stats';
+import { J, sideJoints, type PoseFrame, type Side } from './types';
+
+/**
+ * The coach who talks while you move. Every tracked frame goes in, and now and then one short line comes out, early enough
+ * to act on. Pure code: no sound and no network in here. Most of the time the right answer is to say nothing.
+ *
+ * All times are on the performance.now() clock, in milliseconds. A frame's own time is when the camera took it.
+ */
+export interface Spoken {
+  /** The words. Empty means: be quiet now, the player is about to leave the floor. */
+  text: string;
+  /** Has to be heard this instant. It takes the place of anything still waiting. */
+  urgent: boolean;
+  /** When the coach decided it. */
+  at: number;
+  /** What the body did, and when it did it, for the time line. */
+  why: string;
+  seen: number;
+}
+
+export type Phase = 'framing' | 'ready' | 'jumping' | 'replay' | 'rest' | 'done';
+
+/** Where the body is in the picture, as shares of it. 0, 0 is the top left. Frames in metres do not show the picture's edges. */
+export interface Box { left: number; right: number; top: number; bottom: number }
+export function boxOf(points: readonly { x: number; y: number }[]): Box {
+  const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+  return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+}
+
+export interface Lesson {
+  exercise: Exercise;
+  /** The lesson's own rules. The coach corrects what the game scores, and nothing else. */
+  rules: Rule[];
+  /** For a movement that is not one of the four. */
+  move?: Move | null;
+  repsPerSet?: number;
+  /** The player's best jump before today, in centimetres. */
+  best?: number | null;
+}
+
+type Metric = keyof RepMetrics;
+interface Sample { t: number; hip: number; knee: number; arm: number; bend: number; line: number; lift: number }
+type Reading = Exclude<keyof Sample, 't' | 'lift'>;
+/** A value now, how fast it changes in a second, and how fast that changes. */
+interface Now { v: number; d: number }
+
+/** The voice needs this long from the decision to the first sound, so what the body will do by then is what counts. */
+const AHEAD = 0.12;
+/** Knee angle at the bottom of the dip, and how far the arms go back, when the lesson has no rule for them. */
+const DEEP = 110, ARMS = 40;
+/** Faster down than this, in metres a second, or with the knees bending faster than this, in degrees a second, is a jumper with a rhythm of their own. No word can come in time, so none is said. */
+const OWN_RHYTHM = 0.5, QUICK_KNEES = 170;
+/** A dip in one go is over by then. Only a player who takes longer, or who was told to go lower, is waiting for a word. */
+const ONE_GO = 750;
+/**
+ * Slower than this share of the fastest moment, a repetition is about to turn. Set with made-up players and tracker noise:
+ * none of 150 good repetitions was told to go lower, and 7 of 10 short ones were, before they turned. The others hear it on the next one.
+ */
+const BRAKING = 0.5;
+/** Share of the full way a repetition must go to count. The same as in moves/counter.ts. */
+const COUNTS = 0.4;
+/** Two jumps closer than this are the same, when the camera cannot tell them apart any better. */
+const SAME_CM = { broadjump: 5, highjump: 2 };
+
+/** Several ways to say the same thing. The next one is taken each time. */
+const WAYS = {
+  gone: ["I can't see you. Move back a little", 'Step into the picture'],
+  close: ['Step back a little', 'A bit further back', 'One more step back'],
+  far: ['Come a little closer', 'One step closer'],
+  middle: ['Move to the middle'],
+  room: ['Start further back, so I see you land'],
+  side: ['Turn side on', 'Turn a bit more, side on to me'],
+  stand: ['Stand up tall', 'Stand up straight'],
+  position: ['Get into position'],
+  all: ['I see all of you. Hold still', 'Good, all of you. Hold still'],
+  got: ['Got you. Hold still', 'Good. Hold still'],
+  arms: ['Arms back', 'Swing them back'],
+  lower: ['Lower', 'A little lower', 'Lower'],
+  go: ['Good, now go', "That's it, go", 'There, now go'],
+  goAnyway: ['Now go', 'Go'],
+  start: ['Go when you are ready', 'Your turn'],
+  first: ['One to beat', 'Now you have one to beat'],
+  same: ['About the same as last time', 'Right around your last one'],
+  clean: ['All on target', 'That one was clean', 'Keep that'],
+  /** Every rule met, and still less far. */
+  push: ['The form was good. Give it more', 'Good form. Now with more power'],
+  noNumber: ["I couldn't measure that one", 'No number for that one'],
+  there: ['There', "That's it", 'Good'],
+  slower: ['Slower', 'Slow down', 'Take your time'],
+  up: ['Up', 'Drive up'],
+  slowUp: ['Slow on the way up', 'Easy coming up'],
+  hipsUp: ['Hips up', 'Lift your hips'],
+  hipsDown: ['Hips down', 'Hips in line'],
+  better: ['Better'],
+  last: ['Last one'],
+  set: ['Nice set. Rest'],
+  done: ["That's the lesson. Good work", 'Done. Good work'],
+} as const;
+
+/** The same correction in other words, a short form for right before the next jump, and what to say when it got better. */
+const FIX: Record<string, { ways: string[]; short: string; better: string }> = {
+  'armSwing atLeast': { ways: ['Swing your arms further back', 'Big arm swing this time'], short: 'Arms back', better: 'Better arm swing' },
+  'lowAngle atMost': { ways: ['Dip a little deeper', 'Sit into it before you jump'], short: 'Sit into it', better: 'Better dip' },
+  'lowAngle atLeast': { ways: ['Shorter dip, then go'], short: 'Short dip', better: 'Better dip' },
+  'extendAngle atLeast': { ways: ['Push until your legs are straight', 'Finish the push, all the way'], short: 'Push all the way', better: 'Better push' },
+  'landAngle atMost': { ways: ['Land softer, bend your knees', 'Sink into the landing'], short: 'Soft landing', better: 'Softer landing' },
+  'takeoffAngle atLeast': { ways: ['Jump up and out'], short: 'Up and out', better: 'Better angle' },
+  'takeoffAngle atMost': { ways: ['More forward, less up'], short: 'Out, not up', better: 'Better angle' },
+};
+
+const DEGREES = 180 / Math.PI;
+const broken = (rule: Rule, rep: RepMetrics) => {
+  const v = rep[rule.metric];
+  return v != null && Number.isFinite(v) && (rule.is === 'atMost' ? v > rule.value : v < rule.value);
+};
+/** How long a line takes to say, when the voice does not tell. */
+const guess = (text: string) => 220 + text.length * 58;
+
+export class LiveCoach {
+  private lesson: Lesson = { exercise: 'highjump', rules: [] };
+  private move: Move | null = null;
+  private stage: Phase = 'framing';
+  private now = 0;
+  /** The voice is busy until then. */
+  private until = -Infinity;
+  private turnOf = new Map<string, number>();
+
+  private frames: PoseFrame[] = [];
+  private samples: Sample[] = [];
+  private lookAt = -Infinity;
+  private view: { side: Side; facing: 1 | -1 | 0; turned: number } | null = null;
+  private lastSeen = -Infinity;
+
+  // Getting into place
+  private problem: { name: string; since: number; said: number; times: number } | null = null;
+  private fineSince: number | null = null;
+  private welcomed = false;
+
+  // One jump
+  private standing: number | null = null;
+  /** How far behind the back the arms hang when this player just stands. */
+  private hang = Infinity;
+  private calmSince: number | null = null;
+  private body: 'still' | 'loading' | 'push' | 'air' | 'landed' = 'still';
+  private bodySince = -Infinity;
+  private load = { deepest: 0, fastest: 0, arms: 0, heldSince: null as number | null, lowers: 0, lowerAt: -Infinity, armsAt: -Infinity, went: false };
+  private invited = false;
+  private jumps: number[] = [];
+  private best: number | null = null;
+  private last: Rep | null = null;
+  /** The one thing being worked on, from the last measured jump or repetition. */
+  private focus: Rule | null = null;
+
+  // Repetitions
+  private out = false;
+  private base = 0;
+  private peak = 0;
+  private quickest = 0;
+  private slowing = 0;
+  private outAt = 0;
+  private turned = false;
+  private reached = false;
+  private corrected = false;
+  private askedLower = false;
+  private inSet = 0;
+  private total = 0;
+  private confirmed = 0;
+  /** Corrections in a row for the same thing. Nobody listens to the third one. */
+  private nags = 0;
+  private lineSince: number | null = null;
+
+  /** `say` may give back how long the line takes, in milliseconds. */
+  constructor(private readonly say: (line: Spoken) => number | void) {}
+
+  /** Call it when a lesson starts, before the first frame of it. */
+  begin(lesson: Lesson) {
+    this.lesson = lesson;
+    this.move = isJump(lesson.exercise) ? null : lesson.move ?? MOVES[lesson.exercise as 'pushup' | 'squat'] ?? null;
+    this.best = lesson.best ?? null;
+    this.jumps = [];
+    this.last = this.focus = null;
+    this.welcomed = this.invited = false;
+    this.inSet = this.total = this.confirmed = this.nags = 0;
+    this.forget();
+    this.phase('framing');
+  }
+
+  phase(p: Phase) {
+    if (p === this.stage) return;
+    const was = this.stage;
+    this.stage = p;
+    this.problem = null;
+    this.fineSince = null;
+    if (p === 'ready' && was !== 'jumping') { this.invited = false; this.becomes('still', this.now); this.out = false; }
+    if (p === 'rest' || p === 'done') this.inSet = 0;
+    // After a jump the coach is still talking about that jump, and that matters more.
+    if (p === 'rest' && this.free) this.talk(this.way('set'), 'the set is over', this.now);
+    if (p === 'done' && this.free) this.talk(this.way('done'), 'the lesson is over', this.now);
+  }
+
+  /** Every tracked frame with a body in it. `box` is where the body is in the picture: without it nobody knows if all of it is in view. */
+  frame(f: PoseFrame, now: number, box?: Box) {
+    if (!Number.isFinite(f.t) || (this.frames.length && f.t <= this.frames[this.frames.length - 1].t)) return;
+    this.now = now;
+    if (f.t - this.lastSeen > 400) this.forget();
+    this.lastSeen = f.t;
+    this.frames.push(f);
+    while (this.frames[0].t < f.t - 1000) this.frames.shift();
+    if (f.t >= this.lookAt && this.frames.length > 4) { this.view = viewOf(this.frames); this.lookAt = f.t + 200; }
+    if (!this.view || !this.read(f)) return;
+    if (this.stage === 'framing') return this.place(f, box);
+    if (this.stage !== 'ready' && this.stage !== 'jumping') return;
+    if (this.move) { if (this.move.kind === 'reps') this.repetition(f); } else this.jumping(f, box);
+  }
+
+  /** About ten times a second, so the coach notices when nobody is there. */
+  tick(now: number) {
+    this.now = now;
+    if ((this.stage === 'framing' || this.stage === 'ready') && this.frames.length && now - this.lastSeen > 1500) this.wrong('gone', this.lastSeen);
+  }
+
+  /** A measured jump: the number, how it compares, and at most one thing to change. */
+  jump({ exercise, rep, heightError }: Pick<JumpClip, 'exercise' | 'rep'> & Partial<JumpClip>) {
+    const cm = jumpCm(exercise, rep), off = Math.max(SAME_CM[exercise], (exercise === 'highjump' && heightError) || 0);
+    const before = this.jumps[this.jumps.length - 1] ?? null, parts: string[] = [], wasFocus = this.focus, wrong = this.lesson.rules.find((r) => broken(r, rep)) ?? null;
+    if (cm === null) parts.push(this.way('noNumber'));
+    else {
+      const n = Math.round(cm);
+      parts.push(`${n}`);
+      if (this.best !== null && n > Math.round(this.best)) parts.push(cm - this.best > off ? `Your best, by ${n - Math.round(this.best)}` : 'Your best so far');
+      else if (before === null) { if (this.best === null) parts.push(this.way('first')); }
+      else if (Math.abs(cm - before) <= off) parts.push(this.way('same'));
+      else { const by = Math.abs(n - Math.round(before)); parts.push(cm > before ? `${by} more than last time` : `${by} less than last time`); }
+      this.jumps.push(cm);
+      this.best = Math.max(this.best ?? -Infinity, cm);
+    }
+    // What was asked for last time got done: that is worth more than a comparison.
+    const fixed = wasFocus && rep[wasFocus.metric] != null && !broken(wasFocus, rep) ? FIX[`${wasFocus.metric} ${wasFocus.is}`]?.better : null;
+    if (fixed) { if (parts.length > 1 && !parts[1].startsWith('Your best')) parts.pop(); parts.push(fixed); }
+    if (wrong) parts.push(this.fix(wrong));
+    else if (!fixed && cm !== null && this.lesson.rules.some((r) => rep[r.metric] != null)) parts.push(this.way(before !== null && before - cm > off ? 'push' : 'clean'));
+    this.focus = wrong;
+    this.last = rep;
+    this.talk(parts.join('. '), `measured ${cm === null ? 'nothing' : `${cm} cm`}${wrong ? `, ${wrong.metric} ${rep[wrong.metric]} and the rule is ${wrong.is} ${wrong.value}` : ''}`, this.now, true);
+  }
+
+  /** A repetition the game counted. It is the truth: the coach's own count follows it. */
+  rep(r: Rep) {
+    this.confirmed++;
+    // The coach counts a moment earlier than the game does. When they disagree, the game is right.
+    if (this.total !== this.confirmed) { this.inSet = Math.max(0, this.inSet + this.confirmed - this.total); this.total = this.confirmed; }
+    const wrong = this.lesson.rules.find((x) => broken(x, r)) ?? null;
+    if (!wrong || wrong.metric !== this.focus?.metric) this.nags = 0;
+    this.focus = wrong;
+    this.last = r;
+  }
+
+  // Reading the body
+
+  private forget() {
+    this.frames = []; this.samples = []; this.view = null; this.lookAt = -Infinity;
+    this.standing = this.calmSince = this.lineSince = null;
+    this.hang = Infinity;
+    this.out = false;
+    if (this.body !== 'still') this.becomes('still', this.now);
+  }
+
+  private read(f: PoseFrame): boolean {
+    const { side, facing } = this.view!, s = sideJoints(side), at = (i: number, k: number) => f.joints[i * 3 + k], old = this.samples[this.samples.length - 1];
+    const hip = (at(J.leftHip, 1) + at(J.rightHip, 1)) / 2;
+    // In fast movement the tracker sometimes puts a whole body upside down for a frame or two.
+    if (at(s.ankle, 1) > at(s.hip, 1) + 0.1 || (old && f.t - old.t < 80 && Math.abs(hip - old.hip) > 0.35)) return false;
+    // The arm against the line of the back, seen from the side: more than 0 is behind the body, as in jump.ts.
+    const x = (i: number) => at(i, 0) * (facing || 1), arm = [(x(s.elbow) + x(s.wrist)) / 2 - x(s.shoulder), (at(s.elbow, 1) + at(s.wrist, 1)) / 2 - at(s.shoulder, 1)];
+    let back = (Math.atan2(at(s.hip, 1) - at(s.shoulder, 1), x(s.hip) - x(s.shoulder)) - Math.atan2(arm[1], arm[0])) * DEGREES;
+    if (back > 180) back -= 360;
+    if (back < -180) back += 360;
+    const { move } = this;
+    this.samples.push({
+      t: f.t, hip, lift: f.footHeight, arm: back < 110 ? back : -180, knee: jointAngle(f, 'knee', side) ?? old?.knee ?? 180,
+      bend: move ? jointAngle(f, move.joint, side) ?? old?.bend ?? move.rest : 0, line: move?.straight ? lineOff(f, side) ?? 0 : 0,
+    });
+    while (this.samples[0].t < f.t - 1500) this.samples.shift();
+    return this.samples.length > 3;
+  }
+
+  /** A straight line through the last moments, read at its end, so nothing waits for frames that have yet to come. */
+  private at(key: Reading, ms = 140, ago = 0): Now {
+    const all = this.samples, end = all[all.length - 1].t - ago, near = all.filter((s) => s.t > end - ms && s.t <= end);
+    if (near.length < 3) return { v: all[all.length - 1][key], d: 0 };
+    const mt = near.reduce((a, s) => a + s.t, 0) / near.length, mv = near.reduce((a, s) => a + s[key], 0) / near.length;
+    let up = 0, down = 0;
+    for (const s of near) { up += (s.t - mt) * (s[key] - mv); down += (s.t - mt) ** 2; }
+    const d = up / down;
+    return { v: mv + d * (end - mt), d: d * 1000 };
+  }
+
+  // Getting into place
+
+  private place(f: PoseFrame, box?: Box) {
+    const wrong = this.misplaced(f, box);
+    if (wrong) { this.fineSince = null; return this.wrong(wrong, f.t); }
+    this.fineSince ??= f.t;
+    if (f.t - this.fineSince < 350) return;
+    const had = this.problem;
+    this.problem = null;
+    if (this.welcomed && !had?.times) return;
+    if (!this.free) return;
+    this.welcomed = true;
+    this.talk(this.way(box ? 'all' : 'got'), box ? 'the whole body is in the picture' : 'the body is tracked', this.fineSince);
+  }
+
+  /** What is wrong with where the player stands, the most important first. */
+  private misplaced(f: PoseFrame, box?: Box): keyof typeof WAYS | null {
+    if (box) {
+      if (box.bottom - box.top > 0.92 || box.bottom > 0.985 || box.top < 0.015) return 'close';
+      if (box.left < 0.01 || box.right > 0.99) return 'middle';
+      // The tracker needs the body at half of the picture's height. At a third it sees nobody.
+      if (box.bottom - box.top < 0.5 && !this.lying) return 'far';
+    }
+    const { view, move } = this;
+    if (view && view.turned > SIDE_ON + 6 && (move?.view ?? 'side') === 'side') return 'side';
+    if (move ? notReady(f, move) : inPosition(f, 'standing') === false || this.at('knee').v < 145) return !move || move.position === 'standing' ? 'stand' : 'position';
+    if (box && this.lesson.exercise === 'broadjump' && view?.facing) {
+      // Two metres of flight need about one body height of picture in front of the toes.
+      const ahead = view.facing > 0 ? 1 - box.right : box.left;
+      if (ahead < 0.3) return 'room';
+    }
+    return null;
+  }
+
+  private get lying() { return !!this.move && this.move.position !== 'standing' && this.move.position !== 'hanging'; }
+
+  /** Says what is wrong once it has lasted, again after five seconds in other words, and then less and less often. */
+  private wrong(name: keyof typeof WAYS, since: number) {
+    if (this.problem?.name !== name) this.problem = { name, since, said: -Infinity, times: this.problem?.times ?? 0 };
+    const p = this.problem;
+    if (!this.free || this.now - p.since < 600 || this.now - p.said < 5000 * Math.max(1, p.times)) return;
+    p.said = this.now;
+    p.times++;
+    this.talk(this.way(name), `${name}, for ${Math.round(this.now - p.since)} ms`, p.since);
+  }
+
+  // One jump, from standing still to standing still
+
+  private becomes(body: typeof this.body, t: number) {
+    this.body = body;
+    this.bodySince = t;
+    this.calmSince = null;
+    if (body === 'loading' || body === 'still') this.load = { deepest: 0, fastest: 0, arms: 0, heldSince: null, lowers: 0, lowerAt: -Infinity, armsAt: this.load.armsAt, went: false };
+  }
+
+  private jumping(f: PoseFrame, box?: Box) {
+    const t = f.t, hip = this.at('hip'), knee = this.at('knee'), arm = this.at('arm');
+    const calm = Math.abs(this.at('hip', 350).d) < 0.08 && Math.abs(hip.d) < 0.3 && knee.v > 148 && f.footHeight === 0;
+    if (!calm) this.calmSince = null;
+    else {
+      this.calmSince ??= t;
+      if (t - this.calmSince > 250) { this.standing = hip.v; this.hang = Math.min(this.hang, Math.max(0, arm.v)); }
+    }
+    if (this.standing === null) return;
+    const size = this.standing / 0.9, drop = (this.standing - hip.v) / size, up = hip.d / size, air = drop < -0.09 || (f.footHeight > 0.07 * size && up > -0.5 && drop < 0.1);
+
+    if (this.body === 'air') { if (f.footHeight < 0.03 && t - this.bodySince > 200) this.becomes('landed', t); return; }
+    // The landing and the seconds after it belong to the measured number.
+    if (this.body === 'landed') { if (t - this.bodySince > 1500 && this.calmSince !== null) this.becomes('still', t); return; }
+    if (air && this.body !== 'still') { this.hush(); this.becomes('air', t); return; }
+    if (this.body === 'push') { if (this.calmSince !== null && t - this.calmSince > 300) this.becomes('still', t); return; }
+    if (this.body === 'still') {
+      if (drop > 0.05 || (arm.v > this.hang + 25 && drop > -0.03)) this.becomes('loading', t);
+      else return this.standingStill(f, box);
+    }
+
+    const l = this.load;
+    l.deepest = Math.max(l.deepest, drop); l.fastest = Math.max(l.fastest, -up); l.arms = Math.max(l.arms, arm.v);
+    if (up > 0.45 && drop < l.deepest - 0.03) { this.hush(); this.becomes('push', t); return; }
+    if (drop < 0.03 && arm.v < this.hang + 15 && t - this.bodySince > 400) { this.becomes('still', t); return; }
+    if (-knee.d > QUICK_KNEES) l.fastest = Infinity;
+    if (l.fastest > OWN_RHYTHM) return;
+
+    const { hi, lo } = this.deep, swing = this.lesson.rules.find((r) => r.metric === 'armSwing' && r.is === 'atLeast')?.value ?? ARMS;
+    const held = Math.abs(up) < 0.1 && Math.abs(arm.d) < 70;
+    l.heldSince = held ? l.heldSince ?? t : null;
+    const heldFor = l.heldSince === null ? 0 : t - l.heldSince, deep = knee.v + Math.min(0, knee.d) * AHEAD <= hi, back = Math.max(l.arms, arm.v + Math.max(0, arm.d) * AHEAD) >= swing - 10;
+    if (l.went) return;
+    if (deep) {
+      if (knee.v < lo || (!l.lowers && t - this.bodySince < ONE_GO)) return;
+      if (back) { l.went = true; return this.talk(this.way('go'), `knees at ${Math.round(knee.v)}, arms ${Math.round(l.arms)} behind`, t, true); }
+      if (t - l.armsAt > 2500) { if (heldFor >= 60 && this.free) { l.armsAt = t; this.talk(this.way('arms'), `deep enough, but the arms are only ${Math.round(arm.v)} behind`, l.heldSince!); } }
+      else if (heldFor > 900 && this.free) { l.went = true; this.talk(this.way('goAnyway'), 'waiting at the bottom', t, true); }
+      return;
+    }
+    // Still going down: nothing to say. Stopped too high: that is the moment.
+    if (heldFor >= 60 && l.lowers < 3 && t - l.lowerAt > 1000 && this.free) {
+      l.lowers++; l.lowerAt = t;
+      this.talk(this.way('lower'), `stopped with the knees at ${Math.round(knee.v)}, wants ${hi}`, l.heldSince!);
+    }
+  }
+
+  private standingStill(f: PoseFrame, box?: Box) {
+    if (!this.free || this.calmSince === null) return;
+    if (this.jumps.length === 0 || !this.focus) {
+      // Someone who walked out of place since the last jump hears that first.
+      const wrong = this.misplaced(f, box);
+      if (wrong) return this.wrong(wrong, f.t);
+    }
+    this.problem = null;
+    if (this.invited || f.t - this.calmSince < 500) return;
+    this.invited = true;
+    const short = this.focus && FIX[`${this.focus.metric} ${this.focus.is}`]?.short;
+    if (!this.last) { this.load.armsAt = f.t; this.talk('Arms back', 'standing still, first jump', this.calmSince); }
+    else this.talk(short ?? this.way('start'), short ? `standing still, last time ${this.focus!.metric} was ${this.last[this.focus!.metric]}` : 'standing still, nothing to fix', this.calmSince);
+    if (short === 'Arms back') this.load.armsAt = f.t;
+  }
+
+  /** The knee angles a good dip ends between. */
+  private get deep() {
+    const of = (is: Rule['is']) => this.lesson.rules.find((r) => r.metric === 'lowAngle' && r.is === is)?.value, lo = of('atLeast') ?? 0;
+    return { lo, hi: of('atMost') ?? (lo ? lo + 25 : DEEP) };
+  }
+
+  // Push-ups, squats and other repetitions
+
+  private repetition(f: PoseFrame) {
+    const move = this.move!, t = f.t, range = move.turn - move.rest || 1, bend = this.at('bend'), pace = this.at('bend', 360).d / range;
+    /** 0 at rest, 1 at the far end, whichever way the joint bends. */
+    const u = (bend.v - move.rest) / range, du = bend.d / range;
+    if (!this.out) {
+      this.base = Math.min(this.base, u);
+      if (u - this.base < 0.2 || du < 0.15) { if (this.inSet && this.total) this.line(f, u); return; }
+      if (Math.abs(this.base) > Math.max(0.45, 30 / Math.abs(range)) || inPosition(f, move.position) === false) { this.base = u; return; }
+      Object.assign(this, { out: true, outAt: t, peak: u, quickest: pace, slowing: 0, turned: false, reached: false, corrected: false, askedLower: false });
+      const { focus } = this;
+      if (focus?.metric === 'downMs' && focus.is === 'atLeast' && this.may()) this.correct('slower', `last time ${Math.round(this.last!.downMs!)} ms down, wants ${focus.value}`, t);
+      return;
+    }
+    this.peak = Math.max(this.peak, u);
+    this.quickest = Math.max(this.quickest, pace);
+    const goalRule = this.lesson.rules.find((r) => r.metric === 'lowAngle' && r.is === (range < 0 ? 'atMost' : 'atLeast')), goal = goalRule ? (goalRule.value - move.rest) / range : null;
+    if (!this.turned && this.peak - u < 0.07) {
+      if (goal !== null) {
+        const asked = this.askedLower && !this.reached;
+        if (u + Math.max(0, du) * AHEAD >= goal) {
+          if (asked && this.free) this.talk(this.way('there'), `reached ${Math.round(bend.v)}, wants ${goalRule!.value}`, t);
+          this.reached = true;
+        } else if (!this.corrected && t - this.outAt > 150) {
+          // People slow down over the last tenth of the way. Half the speed gone means the end is near, and there is still time to go on.
+          this.slowing = pace < BRAKING * this.quickest ? this.slowing + 1 : 0;
+          const stop = this.base + (u - this.base) / 0.93, again = this.focus === goalRule && u - this.base > 0.5 * (goal - this.base);
+          if ((again || (this.slowing > 2 && pace > 0.25 * this.quickest && stop < goal - 0.16)) && this.may('lowAngle'))
+            this.correct('lower', again ? `last time only ${Math.round(this.last!.lowAngle!)}, now half way down` : `slowing down near ${Math.round(bend.v)}, wants ${goalRule!.value}`, t);
+        }
+      }
+      return this.line(f, u);
+    }
+    if (!this.turned) {
+      this.turned = true;
+      const { focus } = this;
+      if (focus?.metric === 'upMs' && this.may()) this.correct(focus.is === 'atMost' ? 'up' : 'slowUp', `last time ${Math.round(this.last!.upMs!)} ms up, wants ${focus.value}`, t);
+    }
+    const size = this.peak - this.base, left = u - this.base;
+    // The number belongs on the top of the movement, so it is said a moment before the body gets there.
+    if (left > 0.12 * size && !(du < 0 && left < 0.4 * size && left / -du < AHEAD + 0.03)) {
+      if (du > 0.15 && size - left > size / 2) this.out = false; else return;
+    }
+    this.out = false;
+    this.base = u;
+    if (size < COUNTS || size * Math.abs(range) < 15 || t - this.outAt < 350) return;
+    this.total++;
+    this.inSet++;
+    const { repsPerSet } = this.lesson, better = this.askedLower && this.reached;
+    const more = repsPerSet && this.inSet === repsPerSet - 1 ? this.way('last') : better && this.nags > 0 ? this.way('better') : null;
+    this.talk(more ? `${this.inSet}. ${more}` : `${this.inSet}`, `back at the top, repetition ${this.inSet}`, t, true);
+  }
+
+  /** The hips out of line, live. */
+  private line(f: PoseFrame, u: number) {
+    const rule = this.lesson.rules.find((r) => r.metric === 'lineOff' && r.is === 'atMost');
+    if (!rule || !this.move?.straight || inPosition(f, this.move.position) === false) return;
+    if (this.at('line', 200).v < rule.value + 3) { this.lineSince = null; return; }
+    this.lineSince ??= f.t;
+    if (f.t - this.lineSince < 200 || this.corrected || u > 1.4 || !this.may('lineOff')) return;
+    const s = sideJoints(this.view!.side), y = (i: number) => f.joints[i * 3 + 1], x = (i: number) => f.joints[i * 3];
+    const share = (x(s.hip) - x(s.ankle)) / (x(s.shoulder) - x(s.ankle) || 1), straight = y(s.ankle) + (y(s.shoulder) - y(s.ankle)) * share;
+    this.correct(y(s.hip) < straight ? 'hipsUp' : 'hipsDown', `hips ${Math.round(this.at('line', 200).v)} degrees out of line, wants ${rule.value}`, this.lineSince);
+  }
+
+  /** One correction for each repetition, about the one thing being worked on, and after two in a row a break. */
+  private may(metric?: Metric) {
+    if (!this.free || (metric && this.focus && this.focus.metric !== metric)) return false;
+    if (this.nags >= 2) { if (!this.corrected) this.nags = this.nags >= 3 ? 0 : this.nags + 1; this.corrected = true; return false; }
+    return true;
+  }
+
+  private correct(way: keyof typeof WAYS, why: string, seen: number) {
+    this.corrected = true;
+    this.askedLower ||= way === 'lower';
+    this.nags++;
+    this.talk(this.way(way), why, seen);
+  }
+
+  // Talking
+
+  private get free() { return this.now >= this.until; }
+
+  private way(name: keyof typeof WAYS): string { return this.next(name, WAYS[name]); }
+
+  private next(name: string, ways: readonly string[]) {
+    const n = this.turnOf.get(name) ?? 0;
+    this.turnOf.set(name, n + 1);
+    return ways[n % ways.length];
+  }
+
+  private fix(rule: Rule) {
+    const own = rule.cue.replace(/\.$/, ''), known = FIX[`${rule.metric} ${rule.is}`]?.ways ?? [];
+    return this.next(`fix ${rule.metric} ${rule.is}`, [own, ...known.filter((w) => w !== own)]);
+  }
+
+  private talk(text: string, why: string, seen: number, urgent = false) {
+    const ms = this.say({ text, urgent, at: this.now, why, seen });
+    this.until = this.now + (typeof ms === 'number' ? ms : guess(text)) + 120;
+  }
+
+  private hush() {
+    if (this.free) return;
+    this.say({ text: '', urgent: true, at: this.now, why: 'about to leave the floor', seen: this.now });
+    this.until = this.now;
+  }
+}

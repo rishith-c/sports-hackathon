@@ -82,12 +82,12 @@ function details(spec: GameSpec, reps: Rep[]) {
 
 export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState, reps: Rep[], opts: ResultOptions): void {
   const v = resultView(spec, state, reps, opts.earned);
-  const value = el('strong', '', v.big.value), seats = [0, 1, 2].map((i) => star(i < v.stars)), row = el('div', 'sp-stars', ...seats);
+  const value = el('div', '', el('strong', '', v.big.value), el('small', '', v.big.unit));
+  const won = Array.from({ length: v.stars }, () => star(true)), row = el('div', 'sp-stars', ...[0, 1, 2].map((i) => el('span', '', star(false), ...won.slice(i, i + 1))));
   row.setAttribute('role', 'img');
   row.setAttribute('aria-label', `${v.stars} of 3 stars`);
-  const words = /[a-z]/i.test(v.big.value);
-  const heading = el('h1', words ? 'sp-best sp-words' : 'sp-best', el('span', '', v.big.name), value, el('small', '', v.big.unit));
-  const panel = el('div', 'so-glass sp-panel', el('p', 'sp-title', el('span', '', spec.title), ...(opts.saved ? [el('span', '', 'Saved game')] : [])), heading);
+  const name = `${v.big.name ? `${v.big.name} in ` : ''}${spec.title}${opts.saved ? ' · Saved game' : ''}`;
+  const panel = el('div', 'so-glass sp-panel', el('h1', /[a-z]/i.test(v.big.value) ? 'sp-best sp-words' : 'sp-best', el('span', '', name), value));
   if (v.measured) {
     panel.append(row, el('p', 'sp-facts', ...v.facts.map(([n, name]) => el('span', '', el('b', '', n), ` ${name}`))));
     if (v.news.length) panel.append(el('p', 'sp-news', v.news.join(' · ')));
@@ -104,10 +104,10 @@ export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState
   // The best jump lands first, then each star drops into its seat with its own recorded hit.
   drop(value, 120);
   const FIRST = 900, NEXT = 380;
-  seats.slice(0, v.stars).forEach((s, i) => {
+  won.forEach((s, i) => {
     const at = FIRST + i * NEXT;
     s.animate([
-      { transform: 'translateY(-90%) rotate(-50deg) scale(2.4)', opacity: 0, easing: 'cubic-bezier(.5, 0, .9, .6)' },
+      { transform: 'translateY(-30%) rotate(-50deg) scale(1.9)', opacity: 0, easing: 'cubic-bezier(.5, 0, .9, .6)' },
       { transform: 'none', opacity: 1, offset: 0.36, easing: 'ease-out' }, { transform: 'scale(1.1, .92)', offset: 0.5, easing: 'ease-in-out' },
       { transform: 'scale(.98, 1.03)', offset: 0.75, easing: 'ease-in-out' }, { transform: 'none' },
     ], { duration: 560, delay: at, fill: 'backwards' });
