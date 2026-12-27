@@ -19,11 +19,16 @@ function playerSkills(p: Player, skills: SkillInfo[]) {
   return p.skills.flatMap(id => skills.filter(k => k.id === id));
 }
 
-function watchFor(moment: string, tips: string[]) {
+function watchFor(moment: string, tips: string[], skill: string) {
   const targets: Record<string, [RegExp, string]> = {
-    Dip: [/dip|bend|load/i, 'Watch how the knees bend as the ball comes down.'],
+    Dip: [/dip|bend|load/i, skill === 'shot' ? 'Watch how the knees bend as the ball comes down.' : 'Watch the hips lower as the arms swing back.'],
+    Push: [/push|pound|low/i, 'Watch the wrist press down while the knees stay bent.'],
+    Return: [/return|back up/i, 'Watch how the hand comes back up, ready for the next push.'],
+    Top: [/high|hips/i, skill.includes('jump') ? 'Notice where the arms are at the top of the jump.' : 'Compare the height of the wrist with the hips.'],
+    'Arm back': [/elbow|arm back/i, 'Look at the elbow before the throwing arm comes forward.'],
+    Step: [/step|stride/i, 'Watch the opposite foot step toward the target.'],
     Set: [/elbow|set point|forehead/i, 'Look at the elbow and how the ball lines up above the hand.'],
-    Release: [/release|let go|way up/i, 'Watch when the hand lets go relative to the jump.'],
+    Release: [/release|let go|way up/i, skill === 'shot' ? 'Watch when the hand lets go relative to the jump.' : 'Follow the hand forward as the arm straightens.'],
     Landing: [/land|balance/i, 'Look at where the feet land and how the knees bend.'],
     'Take-off': [/push|swing/i, 'Watch how the arms rise as the legs straighten.'],
   };
@@ -104,7 +109,7 @@ export function library(panel: HTMLElement, path: HTMLElement, s: Home, a: FormA
           court.pause();
           court.seek(mark.t);
           for (const b of row.children) b.setAttribute('aria-pressed',String(b === stop));
-          watch.textContent = watchFor(mark.label, steps);
+          watch.textContent = watchFor(mark.label, steps, k.id);
         },'skill-chip');
         stop.setAttribute('aria-pressed','false');
         row.append(stop);

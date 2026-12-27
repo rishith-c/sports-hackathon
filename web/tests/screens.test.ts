@@ -212,3 +212,15 @@ describe('side-by-side lesson replay', () => {
     expect(coaching(g,coach).cue).toBeFalsy();
   });
 });
+
+it('compares the selected shot model and pauses on the arm correction, not the earlier dip', () => {
+  const release = skillOf('shot')!.stats.find(s => s.id === 'releaseElbow')!;
+  const demo: Comparison = { key:'steph', label:'Steph', column:'Steph', beside:'steph', demoSkill:'shot' };
+  const a: Attempt = { skill:'shot', frames:[], side:'right', values:{ releaseElbow:122 },
+    moments:[{label:'Dip',t:300},{label:'Release',t:810}] };
+  const result = coaching(gradeOne(a,[release]),demo);
+  expect(result.mark?.t).toBe(810);
+  expect(result.difference).toContain('Steph');
+  expect(referenceValue(release,demo)).toBeGreaterThan(140);
+  expect(referenceValue(release,{...demo,beside:'unknown'})).toBeNull();
+});

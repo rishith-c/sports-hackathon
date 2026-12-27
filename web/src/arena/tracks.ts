@@ -73,7 +73,7 @@ export const demoValues = (skill: string) => demoChecks.get(skill);
 // Side-on reveals both elbow depth and body line for a push-up.
 const FAR = ['throw', 'plank', 'climber'];
 /** The named moments of a demonstration are found by the app's own finder, so they carry the same names as the player's. */
-function momentsOf(skill: Skill | undefined, d: Demo) {
+function momentsOf(skill: Skill | undefined, d: Demo, key: string) {
   if (!skill) return [];
   const long = d.long * 1000;
   for (const aside of FAR.includes(skill.id) ? [false, true] : [true, false]) {
@@ -82,7 +82,7 @@ function momentsOf(skill: Skill | undefined, d: Demo) {
       // One out of the middle, moved into the first round.
       const one = all.find((a) => a.moments.length > 1 && a.moments[0].t >= long * 0.98 && a.moments[a.moments.length - 1].t < long * (rounds - 0.5)) ?? all[0];
       if (!one) continue;
-      if (d === DEMOS[skill.id]) demoChecks.set(skill.id, { ...one.values });
+      if (d === DEMOS[skill.id] || key !== skill.id) demoChecks.set(key, { ...one.values });
       const base = Math.floor(one.moments[0].t / long) * long, out = one.moments.map((m) => ({ label: m.label, t: m.t - base }));
       return out[out.length - 1].t <= long ? out : out.map((m) => ({ ...m, t: m.t % long })).sort((a, b) => a.t - b.t);
     } catch { /* Without names it still moves. */ }
@@ -101,7 +101,7 @@ export function demoTrack(id: string, skill: Skill | undefined, demo: Demo | und
       const b = demo.ball?.(s) ?? null, on = demo.hold?.(s) ?? [0, 0];
       return { pose, ball: b?.at ?? null, size: b?.size, axis: [1, 0, 0], spin: b ? s * 9 : 0, hands: b && demo.hold ? { left: { ball: b.at, hold: on[0] }, right: { ball: b.at, hold: on[1] } } : undefined };
     };
-    t = { from: 0, to: long * 1000, moments: momentsOf(skill, demo), at: (ms) => { const s = (((ms / 1000) % long) + long) % long; return held(s, demo.pose(s)); }, props: demo.props, loops: true, hoop: false };
+    t = { from: 0, to: long * 1000, moments: momentsOf(skill, demo, key), at: (ms) => { const s = (((ms / 1000) % long) + long) % long; return held(s, demo.pose(s)); }, props: demo.props, loops: true, hoop: false };
     known.set(key, t);
   }
   return t;

@@ -1,5 +1,8 @@
 import { playerOf, playersFor } from '../form/players';
 import { demoValues } from '../arena/tracks';
+import { filmOf } from '../arena/demos';
+import { hasShot, shotOf } from '../arena/shooters';
+import { findShots } from '../form/find';
 import { measured, target } from './formStats';
 import type { Beside, FormState, Graded, Stat } from '../form/types';
 
@@ -31,7 +34,7 @@ export function comparisonOptions(s: Result, index: number): Comparison[] {
   for (const player of playersFor(movement)) {
     options.push({
       key: player.id, label: player.name, column: player.short,
-      basis: player.name + ' · ' + player.basis, beside: player.id,
+      basis: 'From the 3D demo · ' + player.basis, beside: player.id, demoSkill: movement,
     });
   }
   const noun = skill.noun[0];
@@ -46,6 +49,19 @@ export function comparisonOptions(s: Result, index: number): Comparison[] {
   return options;
 }
 
+// Measure the supplied 3D shot once for comparisons. These values describe
+// the animation, never an unrecorded measurement of the real athlete.
+const shots = new Map<string, Record<string, number | null>>();
+function shotValues(id: string) {
+  if (!hasShot(id)) return;
+  if (!shots.has(id)) {
+    const shot = shotOf(id);
+    const film = filmOf({ long: shot.to - shot.from, pose: t => shot.at(t + shot.from).pose }, 1, true, 30);
+    shots.set(id, findShots(film)[0]?.values ?? {});
+  }
+  return shots.get(id);
+}
+
 /** Never substitute an unmeasured number or a different player. */
 export function referenceValue(stat: Stat, { beside, demoSkill }: Comparison): number | null {
   if (beside === null || stat.from === 'airpods') return null;
@@ -53,7 +69,9 @@ export function referenceValue(stat: Stat, { beside, demoSkill }: Comparison): n
     const n = demoSkill ? demoValues(demoSkill)?.[stat.id] : null;
     return n != null && Number.isFinite(n) ? n : null;
   }
-  const value = typeof beside === 'string' ? stat.pros?.[beside] : beside.values[stat.id];
+  const value = typeof beside === 'string'
+    ? stat.pros?.[beside] ?? (demoSkill === 'shot' ? shotValues(beside) : demoValues(beside + ':' + demoSkill))?.[stat.id]
+    : beside.values[stat.id];
   return value != null && Number.isFinite(value) ? value : null;
 }
 
@@ -82,8 +100,17 @@ export function coaching(g: Graded, choice: Comparison, correction?: string | nu
   const show = fix && (!cue || tip(fix)?.cue === cue) ? fix : undefined;
   const id = show?.stat.id ?? right?.stat.id;
   const marks = g.attempt.moments;
-  const mark = marks.find(m => m.label.toLowerCase() === id?.toLowerCase()) ??
-    marks.find(m => /^(lowest|release|top|dip|bottom|bounce)$/i.test(m.label));
+  const phase: Record<string,string> = {
+    setElbow: 'Set', releaseElbow: 'Release', armUp: 'Release', release: 'Release', follow: 'Release',
+    kneeBend: g.attempt.skill === 'shot' ? 'Dip' : 'Push', lean: g.attempt.skill === 'shot' ? 'Release' : 'Push',
+    cockElbow: 'Arm back', elbowHigh: 'Arm back', stride: 'Step', reach: 'Release',
+    handTop: 'Top', rhythm: 'Push', variation: 'Push', faceDown: 'Push',
+    legs: 'Take-off', arms: 'Dip', height: 'Top', distance: 'Landing', landing: 'Landing',
+  };
+  const wanted = id && phase[id];
+  const mark = wanted ? marks.find(m => m.label === wanted)
+    : marks.find(m => m.label.toLowerCase() === id?.toLowerCase()) ??
+      marks.find(m => /^(lowest|release|top|dip|bottom|bounce)$/i.test(m.label));
   const front = g.attempt.frontDepth != null && Number.isFinite(g.attempt.frontDepth);
   return {
     right: right ? pair(right) : front && !cue && !g.attempt.flaw ? 'You reached the target depth.' : null,
