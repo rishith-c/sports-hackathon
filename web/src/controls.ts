@@ -30,7 +30,7 @@ interface View {
 }
 
 const CSS = `
-#controls { position: fixed; z-index: 20; right: var(--edge, 24px); bottom: 22px; width: min(310px, calc(100vw - 48px)); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: 10px; pointer-events: none; font-size: 15px; }
+#controls { position: fixed; z-index: 20; right: clamp(28px, 3.6vw, 60px); bottom: 22px; width: min(310px, calc(100vw - 48px)); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: 10px; pointer-events: none; font-size: 15px; }
 #controls > * { pointer-events: auto; }
 #controls section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px 16px; width: 100%; border-radius: 18px; }
 #controls div { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; justify-content: end; }

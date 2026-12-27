@@ -1,6 +1,7 @@
 import type { TrailStep } from '../cloud/trail';
 import { type Progress, type Unit, statusOf } from '../learn';
 import type { Climb } from '../course';
+import { GOES } from '../goal';
 import { pathData } from '../screens/learning';
 import { arrive } from './motion';
 import './tokens.css';
@@ -61,7 +62,7 @@ function build(host: HTMLElement, first: HomeOptions) {
   const go = el('button', 'home-send', icon('arrow')); go.type = 'submit'; go.setAttribute('aria-label', 'Build my path');
   const form = el('form', 'home-goal', talk, input, go);
   form.onsubmit = (e) => { e.preventDefault(); const g = input.value.trim(); if (g && !opts.busy) { input.blur(); opts.onGoal(g); } };
-  const ideas = el('div', 'home-ideas', ...IDEAS.map((t) => press('', () => { if (opts.busy) return; input.value = t; input.blur(); opts.onGoal(t); }, t)));
+  const ideas = el('div', 'home-ideas', ...IDEAS.map((t) => press('', () => { if (opts.busy) return; input.value = t; input.blur(); opts.onGoal(t); }, t)), el('small', '', GOES));
   // A click on an idea must not close them before it counts.
   ideas.onpointerdown = (e) => e.preventDefault();
   const status = el('p', 'home-status'); status.setAttribute('role', 'status');

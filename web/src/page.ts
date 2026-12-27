@@ -353,6 +353,8 @@ const game: Shown = {
     gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck, onSample: () => play.sample(), onSitting: sitting, onSkip: () => play.skip() });
   },
 };
+/** The feet stand above the words of this page, however many they are. */
+const overWords = (usual: number) => { const top = host.querySelector('.sp-foot')?.getBoundingClientRect().top; return top ? innerHeight - top + 16 : usual; };
 const places: Record<Place, Shown> = {
   home: {
     view: () => trail,
@@ -416,14 +418,14 @@ const places: Record<Place, Shown> = {
     }),
   },
   lesson: {
-    once: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson; }, inset: () => ({ top: 92, bottom: 250 }),
+    once: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson; }, inset: () => ({ top: 92, bottom: overWords(250) }),
     // The court can show jumps, squats, push-ups and pickleball.
     view: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson.spec.exercise === 'punch' ? boxing : s.phase === 'lesson' && s.move && s.move !== MOVES.squat && s.move !== MOVES.pushup ? company : null; },
-    draw() { const s = play.session.state; if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back(), height: practice ? MADE_UP_HEIGHT : Number(tall()) || null, onHeight: setHeight }); },
+    draw() { const s = play.session.state; if (court && at === 'lesson') stage.show(places.lesson.view!()); if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back(), height: practice ? MADE_UP_HEIGHT : Number(tall()) || null, onHeight: setHeight, onQuestion: () => { if (court) stage.show(floor); } }); },
   },
   framing: game, play: game, replay: { ...game, view: () => replay!.view, inset: () => ({ top: innerHeight * 0.12, bottom: innerHeight * 0.2 }) },
   result: {
-    once: () => play.session.state, inset: () => ({ left: innerWidth * 0.36, top: 92, bottom: 230 }),
+    once: () => play.session.state, inset: () => ({ left: innerWidth * 0.36, top: 92, bottom: overWords(230) }),
     draw() {
       const s = play.session.state, { session } = play;
       if (s.phase !== 'result') return;
@@ -471,7 +473,7 @@ function draw() {
       lead = null;
       onStage?.stop();
       if (next) {
-        const start = (short = false) => { stage.show(next.view); next.start(document.body, short); };
+        const start = (short = false) => { lead = null; stage.show(next.view); next.start(document.body, short); };
         // The best jump: once around it in the air, and then its marks.
         if (next.full && (madeUp() || filming)) lead = sweepFirst(stage, next.clip, madeUp() ? null : filming, () => start(true), { madeUp: madeUp(), long: true });
         else start();
@@ -487,6 +489,8 @@ function draw() {
       if ('lesson' in s) lens.sideOn = !s.move || s.move.view === 'side';
     }
   }
+  // The words of the game make room for the long flight.
+  host.querySelector('.sp-game')?.toggleAttribute('data-sweep', !!lead);
   if (pick) safe('camera choice', () => pick.draw(camera.state, { needed: at === 'framing' && !play.handOnly }));
   safe('bar', () => bar.draw({ page: (!only && at && TAB[at]) || null, air: air.state(performance.now()), worn: WORN[spot], progress: s.progress, now: new Date() }));
   if (playing() && !sample()) coach.phase(at === 'framing' ? 'framing' : at === 'replay' ? 'replay' : at === 'result' ? 'done' : s.phase === 'rest' ? 'rest' : 'ready');

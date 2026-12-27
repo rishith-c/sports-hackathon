@@ -7,7 +7,7 @@ import { arrive } from './motion';
 import { fromFeet, readCm, toFeet } from './start';
 
 /** `height` in cm, null when it is not known. onHeight gets every good height the player gives, and null when the field is empty or wrong. */
-type LessonOptions = { onStart(): void; onBack(): void; height?: number | null; onHeight?(cm: number | null): void };
+type LessonOptions = { onStart(): void; onBack(): void; height?: number | null; onHeight?(cm: number | null): void; /** The quick question comes up. */ onQuestion?(): void };
 const WORN = { waist: 'on your waistband', wrist: 'on your wrist', ears: 'in your ears', foot: 'in your sock', pocket: 'in your pocket' };
 
 /** What the player reads after an answer. It is never a mark: it gives no XP, and the game starts either way. */
@@ -98,6 +98,7 @@ export function lessonScreen(host: HTMLElement, lesson: Lesson, opts: LessonOpti
     // Only the lessons of a goal's path carry a question.
     if (!card || asked.has(card.ask)) return opts.onStart();
     asked.add(card.ask);
+    opts.onQuestion?.();
     question(caption, card, () => opts.onStart());
   }));
   const airpods = lesson.needs === 'airpods' || spec.airpods ? `. AirPods ${WORN[spec.airpods ?? 'ears']}${lesson.needs === 'airpods' ? '. This lesson needs them' : ', if you have them'}` : '';

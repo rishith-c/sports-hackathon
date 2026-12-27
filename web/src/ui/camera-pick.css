@@ -7,7 +7,7 @@
 .cp-line[data-on=true] { opacity: 1; transform: translate(-50%, 0); }
 
 .cp-help, .cp-panel { position: absolute; pointer-events: auto; background: var(--glass-deep); padding: 32px; display: grid; gap: 22px; }
-.cp-help { left: 50%; top: 50%; width: min(560px, calc(100% - 2 * var(--edge))); transform: translate(-50%, -50%); }
+.cp-help { right: var(--edge); top: 92px; width: min(420px, calc(100% - 2 * var(--edge))); }
 .cp-what { color: var(--soft); font-size: 19px; line-height: 1.42; text-wrap: pretty; margin-top: -10px !important; }
 
 .cp-panel { right: var(--edge); bottom: 96px; width: min(640px, calc(100% - 2 * var(--edge))); max-height: calc(100% - 200px); overflow: auto; }
