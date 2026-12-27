@@ -1,11 +1,18 @@
 import { Athlete, KEY, shift } from '../../mobile/src/flow/athlete';
 import { jumpFor, mistakeAt, repFor } from '../../mobile/src/flow/practice';
 import type { SessionState } from './app';
+import { type Demo, DEMOS } from './arena/demos';
 import { isHit, isJump, type Punch, PUNCHES } from './contract';
 import { hitFor, Hitter } from './madeup-hits';
+import { MOVES } from './moves';
 import type { PoseFrame } from './types';
 
 const STEP_MS = 1000 / 30, SLOW_MS = 2500;
+/** The example of an exercise that has no games of its own, such as pull-ups. Jumps, squats, push-ups and hits have a player who also makes mistakes. */
+function demoOf(s: SessionState): Demo | null {
+  const move = 'move' in s ? s.move : null, id = move && move.name !== MOVES.squat.name && move.name !== MOVES.pushup.name && Object.entries(MOVES).find(([, m]) => m.name === move.name)?.[0];
+  return (id && DEMOS[id]) || null;
+}
 
 /**
  * A made-up player for ?practice, with no camera: does what the game asks, first with one mistake of each kind.
@@ -16,6 +23,8 @@ export class MadeUp {
   private sent = 0;
   private asked = -1;
   private hitter: Hitter | null = null;
+  /** When the example of an exercise began. */
+  private from = 0;
   /** What was called out, and the punches still to answer it with. */
   private heard: string | null = null;
   private todo: Punch[] = [];
@@ -24,7 +33,14 @@ export class MadeUp {
 
   step(now: number, s: SessionState, replaying: boolean) {
     if (s.phase !== 'getReady' && s.phase !== 'playing' && s.phase !== 'rest') { this.a = null; return; }
-    const { spec } = s.lesson, done = s.reps.length;
+    const { spec } = s.lesson, done = s.reps.length, demo = demoOf(s);
+    if (demo) {
+      if (now - this.sent > 1500) this.sent = now;
+      // He gets into place, waits there for the start, and then goes on without a pause.
+      if (s.phase !== 'playing') this.from = now;
+      for (; this.sent <= now; this.sent += STEP_MS) this.body({ ...demo.pose((Math.max(0, this.sent - this.from) / 1000) % demo.long), t: this.sent });
+      return;
+    }
     if (!this.a) {
       this.a = new Athlete(spec.exercise, now, shift(KEY.stand, -0.9)).walk(0.9, 1300);
       if (!isJump(spec.exercise)) this.a.intoPosition();
