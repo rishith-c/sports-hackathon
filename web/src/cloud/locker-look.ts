@@ -264,11 +264,20 @@ export function touched(ray: THREE.Ray, f: PoseFrame, human: boolean): keyof Ava
   for (const [a, b, r, machine, man] of LIMBS) hit(at(a), at(b), r, () => (human ? man : machine));
   const hips = at([J.leftHip, J.rightHip]), chest = at([J.leftShoulder, J.rightShoulder]), ears = at([J.leftEar, J.rightEar]), belly = hips.clone().lerp(chest, 0.32);
   hit(hips, chest.clone().lerp(belly, 0.15), 0.15, (h) => (h.y > belly.y ? 'number' : human ? 'jersey' : h.y > hips.y + 0.04 ? 'base' : 'shell'));
-  hit(ears.clone().setY(ears.y - 0.02), ears.clone().setY(ears.y + 0.045), 0.125, (h) => (h.y > ears.y + 0.085 ? (human ? 'hair' : 'head') : human ? 'skin' : 'visor'));
+  hit(ears.clone().setY(ears.y - 0.02), ears.clone().setY(ears.y + 0.06), 0.125, (h) => (h.y > ears.y + 0.085 ? (human ? 'hair' : 'head') : human ? 'skin' : 'visor'));
   return best;
 }
 
 /** Tells the panel what was touched on the body, and the body what the pointer is over in the panel. */
-export const link = Object.assign(new EventTarget(), { /** True once the human is loaded and can be chosen. */ human: false });
+export const link = Object.assign(new EventTarget(), {
+  /** True once the human is loaded and can be chosen. */
+  human: false,
+  /** A still picture of the athlete, while the locker is on show. */
+  picture: null as (() => Promise<Blob | null>) | null,
+});
 export const tell = (kind: 'touch' | 'over', part: keyof Avatar | null) => link.dispatchEvent(new CustomEvent(kind, { detail: part }));
+/** Ends the choosing: he turns to the camera and the light rises. With false he goes back to it. */
+export const finish = (on: boolean) => link.dispatchEvent(new CustomEvent('finish', { detail: on }));
+/** Puts on a whole look from outside, for example one that was said out loud. The panel and the body follow. */
+export const putOn = (a: Avatar) => link.dispatchEvent(new CustomEvent('look', { detail: a }));
 export const canBeHuman = (yes: boolean) => { if (link.human !== yes) { link.human = yes; link.dispatchEvent(new Event('human')); } };

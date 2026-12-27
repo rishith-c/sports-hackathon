@@ -17,6 +17,8 @@ export interface SweepClip extends Pick<JumpClip, 'exercise' | 'takeoff' | 'top'
   cm: number | null;
   /** How many centimetres it can be off, either way. */
   off?: number | null;
+  /** A made-up jump has no film. It starts as points of light, seen from a camera that is made up too, and says so. */
+  madeUp?: boolean;
 }
 /** 'line' is the start of a sweep, for a sound. */
 export type SweepMoment = 'line' | 'takeoff' | 'top' | 'land' | 'end';
@@ -57,12 +59,16 @@ export function filmed(clip: Pick<SweepClip, 'takeoff' | 'land' | 'frames'>, lon
 
 /** The lamps of the empty room: key, from behind, fill. And how much the metal mirrors. */
 const STUDIO = { lamps: [4.4, 9, 0.7], mirror: 1.2 };
+/** Where a phone would stand to film this made-up jump, and what it would see. */
+const standIn = ({ frames, aspect, takeoff, land }: SweepClip): Eye => { const x = (t: number) => { const j = moment(frames, t).joints; return (j[69] + j[72]) / 2; }; return { at: [(x(takeoff) + x(land)) / 2 + 0.15, 1.05, 4.3], yaw: 0, pitch: 0, roll: 0, lens: 1.5, aspect }; };
+const seen = (c: SweepClip) => { const e = standIn(c), a = axes(e); return c.frames.map((f) => ({ ...f, picture: Array.from({ length: 33 }, (_, i) => [...project(e, [f.joints[i * 3], f.joints[i * 3 + 1], f.joints[i * 3 + 2]], a).slice(0, 2), 1]).flat() })); };
+
 const smooth = (u: number) => { const x = Math.min(1, Math.max(0, u)); return x * x * x * (x * (x * 6 - 15) + 10); };
 const mix = THREE.MathUtils.lerp;
 
 /** The words for each look: plain, and few. */
 export function words(l: Look, cm: number | null) {
-  return { film: 'Your film', points: '33 points on your body', bones: 'In 3D', clay: 'Your shape', metal: 'Your athlete', gym: 'In your gym', mark: cm === null ? 'Your jump' : `${Math.round(cm)} cm` }[l];
+  return { film: 'Your film', light: 'A made-up jump', points: '33 points on your body', bones: 'In 3D', clay: 'Your shape', metal: 'Your athlete', gym: 'In your gym', mark: cm === null ? 'Your jump' : `${Math.round(cm)} cm` }[l];
 }
 
 /**
@@ -87,9 +93,9 @@ export class Sweep implements View {
   private cast: Cast | null = null; private label: HTMLElement[] = []; private set: (l: Look) => void = () => {};
 
   constructor(private readonly clip: SweepClip, private readonly cb: { moment?(m: SweepMoment): void } = {}, private readonly options: SweepOptions = {}) {
-    this.plan = options.long ? LONG : SHORT; this.when = clock(clip, !!options.long);
+    const plan = options.long ? LONG : SHORT; this.plan = clip.madeUp ? { ...plan, first: 'light', lines: plan.lines.filter((l) => l.to !== 'points') } : plan; this.when = clock(clip, !!options.long);
     const [from, to] = filmed(clip, !!options.long); this.shots = clip.pictures.filter((p) => p.t >= from && p.t <= to);
-    const used = calm(clip.frames.filter((f) => f.picture && f.t > clip.takeoff - 1300 && f.t < clip.land + 700)), even = steady(used.map((f) => moment(used, f.t))), fit = fitEye(even, clip.aspect);
+    const given = clip.madeUp ? seen(clip) : clip.frames, used = calm(given.filter((f) => f.picture && f.t > clip.takeoff - 1300 && f.t < clip.land + 700)), even = steady(used.map((f) => moment(used, f.t))), fit = clip.madeUp ? { eye: standIn(clip), miss: 0, worst: 0 } : fitEye(even, clip.aspect);
     if (!fit) throw new Error('The film has no tracked points to fit');
     this.fit = { miss: fit.miss, worst: fit.worst }; this.eye = fit.eye;
     this.frames = even.map((f, i) => onto(fit.eye, { ...f, picture: used[i].picture }));
@@ -117,7 +123,7 @@ export class Sweep implements View {
     const keep = <T extends object, K extends keyof T>(o: T, k: K) => { const v = o[k]; this.undo.push(() => { o[k] = v; }); };
     const { composer, renderer, scene, hero } = c, passes = composer.passes as Pass[];
     keep(composer, 'passes'); keep(renderer.shadowMap, 'autoUpdate');
-    this.film = new Film(this.clip.aspect); this.bones = new Bones(); this.empty = emptyRoom(); this.pass = new SweepPass((r, into) => this.draw(r, into)); this.last = new LinePass();
+    this.film = new Film(this.clip.aspect); this.bones = new Bones(); this.empty = emptyRoom(); this.pass = new SweepPass((r, into) => this.draw(r, into)); this.last = new LinePass((e) => this.broke(e));
     if (this.clip.cm === null) this.marks = new Marks(); // not measured: nothing to mark
     else this.marks = this.far ? new Marks().far(this.run > 0 ? 0 : this.far, this.run > 0 ? this.far : 0, 0) : new Marks().high(0.7, 0.1, this.clip.cm / 100);
     this.empty.middle.set(this.far / 2, 0);
@@ -130,7 +136,7 @@ export class Sweep implements View {
     const room: THREE.Object3D[] = [], shades: THREE.Object3D[] = [];
     for (const o of scene.children) { if (o === hero.group || mine.includes(o) || lit(o) || !o.visible) continue; (shadow(o) ? shades : room).push(o); keep(o, 'visible'); }
     keep(hero.group, 'visible');
-    const plain = clay(), skins = (hero.group.children as THREE.Mesh[]).map((m) => ({ m, own: m.material }));
+    const plain = clay(), skins: { m: THREE.Mesh; own: THREE.Material | THREE.Material[] }[] = []; hero.group.traverse((o) => { if (o instanceof THREE.Mesh) skins.push({ m: o, own: o.material }); });
     this.undo.push(() => { for (const { m, own } of skins) m.material = own; plain.dispose(); });
     // The gym sets its light before each picture. In the empty room ours comes instead: the same lamps, more from behind.
     keep(scene, 'onBeforeRender'); keep(scene, 'environmentIntensity');
@@ -161,9 +167,12 @@ export class Sweep implements View {
     for (const o of [this.film, this.bones, this.marks, this.empty, this.last]) o?.dispose();
     for (const e of this.label.splice(0)) e.remove();
     if (this.cast) this.cast.hero.group.position.set(0, 0, 0);
-    if (this.cast && this.options.once) for (const p of this.clip.pictures) if (p.image instanceof ImageBitmap) p.image.close();
     this.cast = null;
+    // The stage may leave and come back at once, when it changes the athlete.
+    if (this.options.once) setTimeout(() => { if (!this.cast) this.free(); }, 50);
   }
+  /** Lets go of the film. */
+  free() { for (const { image } of this.clip.pictures) if ('close' in image) image.close(); }
   private broke(e: unknown) { console.error('The sweep stopped', e); this.back(); this.over = true; this.tell('end'); }
   private tell(m: SweepMoment, id: string = m) { if (!this.told.has(id)) { this.told.add(id); this.cb.moment?.(m); } }
 
@@ -185,7 +194,7 @@ export class Sweep implements View {
       this.bones.group.position.copy(this.shift);
       this.bones.pose(f, project(this.eye, [f.joints[69], f.joints[70], f.joints[71]])[2] / this.eye.lens);
       const shot = this.aim(s, t, c.host);
-      if (this.textures.length) this.picture(t, f);
+      if (this.textures.length || !this.shots.length) this.picture(t, f);
       this.say(s);
       if (this.ready) {
         const { n } = looks(this.plan, s); if (n >= 0) this.tell('line', `line${n}`);
@@ -197,7 +206,8 @@ export class Sweep implements View {
   }
 
   private picture(t: number, f: PoseFrame) {
-    const p = this.shots; let i = 0; while (i < p.length - 2 && p[i + 1].t <= t) i++;
+    const p = this.shots; if (!p.length) return this.film.show(null, null, 0, f.picture!, f.picture!, f.picture!);
+    let i = 0; while (i < p.length - 2 && p[i + 1].t <= t) i++;
     const k = Math.min(i + 1, p.length - 1), u = Math.min(1, Math.max(0, (t - p[i].t) / (p[k].t - p[i].t || 1)));
     const at = (n: number) => this.textures[Math.min(n, this.textures.length - 1)];
     this.film.show(at(i), at(k), u, moment(this.frames, p[i].t).picture!, moment(this.frames, p[k].t).picture!, f.picture!);

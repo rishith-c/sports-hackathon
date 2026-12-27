@@ -15,6 +15,7 @@ import { standing } from './cloud/trail-body';
 import { ask, astraReady, type AskState } from './coach';
 import { LiveCoach } from './coach-live';
 import { controls } from './controls';
+import { climb, loadCourse, newCourse, saveCourse, withJump } from './course';
 import { feel } from './feel';
 import { level, speak } from './feel/speak';
 import { FilmKeeper, type JumpFilm } from './film';
@@ -24,13 +25,15 @@ import { HeadReader, listenToBridge } from './head';
 import { newProgress, UNITS, type Unit } from './learn';
 import { loadProgress, saveProgress } from './learn/storage';
 import { step } from './levels';
-import { type Exercise, type GameSpec, isJump, type JumpClip, type RepMetrics, type Rule } from './contract';
+import { type Exercise, type GameSpec, isJump, type JumpClip, type Rule } from './contract';
 import { MadeUp } from './madeup';
 import { findMove, MOVES } from './moves';
 import { isActive, Play } from './play';
 import { createPoseReader } from './pose';
 import { Replay } from './replay';
 import { assess, jumpCm } from './screens/stats';
+import { nowOf } from './talk';
+import { SPORTS } from './sports';
 import { talkScreen } from './talkbox';
 import type { PoseFrame } from './types';
 import { Upright } from './upright';
@@ -78,9 +81,9 @@ let replay: Replay | null = null, onStage: Replay | null = null, whole = false;
 /** The last jump of a set and the best one get the whole replay, and so does one that the player asks for. */
 function replayOf(clip: JumpClip): Replay {
   const s = play.session.state, reps = 'reps' in s ? s.reps : [], rules = 'lesson' in s ? s.lesson.spec.rules : [], { cue } = assess(rules, clip.rep);
-  const cm = jumpCm(clip.exercise, clip.rep), before = bests[clip.exercise], last = s.phase === 'result' || s.phase === 'rest';
+  const cm = jumpCm(clip.exercise, clip.rep), before = best(clip.exercise), last = s.phase === 'result' || s.phase === 'rest';
   return new Replay(clip, {
-    bad: rules.find((r) => r.cue === cue), best: before === cm ? undefined : before, full: whole || last || (reps.length > 1 && cm !== null && cm > (before ?? 0)),
+    bad: rules.find((r) => r.cue === cue), best: cm !== null && before === Math.round(cm) ? undefined : before, full: whole || last || (reps.length > 1 && cm !== null && cm > (before ?? 0)),
     moment: heard,
   });
 }
@@ -123,11 +126,14 @@ let astra: { ready: boolean; text: string | null } = { ready: false, text: null 
 function forget() { cancel?.(); cancel = null; shot = null; asked = null; }
 
 // The coach's voice. He watches every frame, and the visor shows when he speaks.
-const said: string[] = [], coach = new LiveCoach((l) => { said.push(l.text); return speak(l.text, { urgent: l.urgent }); }), bests: Partial<Record<Exercise, number>> = {};
+const said: string[] = [], coach = new LiveCoach((l) => { said.push(l.text); return speak(l.text, { urgent: l.urgent }); });
 feel.setLive(true);
 const playing = () => 'game' in play.session.state;
-/** The best jump since the page was opened, in centimetres. Nothing is known about the days before. */
-const best = (s: SessionState) => ('lesson' in s && bests[s.lesson.spec.exercise]) || undefined;
+/** The player's own path and every measured jump, kept in this browser. The made-up player leaves nothing behind. */
+let course = practice ? newCourse() : loadCourse();
+function keep(next: typeof course) { course = next; if (!practice) saveCourse(course); }
+const jumped = (kind: Exercise) => (kind === 'broadjump' || kind === 'highjump' ? climb(course, kind) : null);
+const best = (kind: Exercise) => jumped(kind)?.best;
 
 const play: Play = new Play({
   stage: show, sound: feel, draw,
@@ -137,8 +143,7 @@ const play: Play = new Play({
   onJump(clip) {
     forget();
     coach.jump(clip);
-    const cm = jumpCm(clip.exercise, clip.rep);
-    if (cm !== null) bests[clip.exercise] = Math.max(bests[clip.exercise] ?? 0, cm);
+    keep(withJump(course, clip, new Date()));
     if (lens) {
       const s = play.session.state, rules = 'lesson' in s ? s.lesson.spec.rules : [], { cue } = assess(rules, clip.rep), bad = rules.find((r) => r.cue === cue);
       lens.fix = (bad && PART[bad.metric]) ?? null;
@@ -150,11 +155,18 @@ const play: Play = new Play({
 
 /** The jumps come first, and take turns, so that the high jump opens after one game. The ids stay the same: stars are saved under them. */
 const [far, high] = [savedPath('jump further', '', 'start-far'), savedPath('jump higher', '', 'start-high')].map((p) => [p.lessons[0], p.lessons.at(-1)!]);
-const HOME: Unit[] = [{ id: 'start-jumps', title: 'Jump further and higher', lessons: far.flatMap((l, i) => [l, high[i]]) }, ...UNITS], ALL = HOME.flatMap((u) => u.lessons);
-let path: GoalPath | null = null, planning: AbortController | null = null;
-function usePath(p: GoalPath | null) { path = p; play.open(play.session.state.progress, p?.lessons ?? ALL); }
+const HOME: Unit[] = [{ id: 'start-jumps', title: 'Jump further and higher', lessons: far.flatMap((l, i) => [l, high[i]]) }, ...SPORTS, ...UNITS], ALL = HOME.flatMap((u) => u.lessons);
+/** What the home page shows: the player's own path, or one of the sports. Null is every lesson there is. */
+type Way = Unit & Partial<Pick<GoalPath, 'why' | 'note' | 'exercise'>>;
+let path: Way | null = course.path, planning: AbortController | null = null;
+function usePath(p: Way | null) { path = p; play.open(play.session.state.progress, p?.lessons ?? ALL); }
+
+/** Pickleball and boxing are ready-made: nobody has to write a path for them. */
+const sportOf = (goal: string) => SPORTS.find((u) => u.id === (/pickle|\bdink/i.test(goal) ? 'pickleball' : /\b(box|punch|jab)/i.test(goal) ? 'boxing' : ''));
 
 async function onGoal(goal: string) {
+  const sport = sportOf(goal);
+  if (sport) { planning?.abort(); planning = null; return usePath(sport); }
   const found = findMove(goal);
   // A path is written for the four movements the game teaches. The session handles every other goal itself.
   const taught = !found || found.as === 'jump' || (found.as === 'move' && (found.id === 'pushup' || found.id === 'squat'));
@@ -166,6 +178,7 @@ async function onGoal(goal: string) {
   const answer = await plan(goal, undefined, mine.signal);
   if (planning !== mine) return;
   planning = null;
+  keep({ ...course, path: answer });
   usePath(answer);
 }
 
@@ -188,12 +201,12 @@ function begin() {
   const s = play.session.state;
   forget();
   if (lens) { lens.fix = null; lens.clear(); }
-  if ('lesson' in s) coach.begin({ exercise: s.lesson.spec.exercise, rules: s.lesson.spec.rules, move: s.move ?? undefined, repsPerSet: s.lesson.spec.repsPerSet, best: best(s) });
+  if ('lesson' in s) coach.begin({ exercise: s.lesson.spec.exercise, rules: s.lesson.spec.rules, move: s.move ?? undefined, repsPerSet: s.lesson.spec.repsPerSet, best: best(s.lesson.spec.exercise) });
   play.session.start();
 }
 
-/** The last game, for the coach: what it was, and the last repetition as measured. */
-let last: { spec: GameSpec; title: string; move?: string; rep?: RepMetrics } | null = null;
+/** The last game, for the coach: what it was, and what is known about it. */
+let last: { spec: GameSpec; facts: ReturnType<typeof nowOf> } | null = null, told: SessionState | null = null;
 
 /** Where the player is. The session knows most of it. The locker and the talk lie over the home page. */
 type Place = 'home' | 'locker' | 'talk' | 'lesson' | 'framing' | 'play' | 'replay' | 'result';
@@ -226,7 +239,7 @@ const places: Record<Place, Shown> = {
       const s = play.session.state;
       homeScreen(host, {
         units: path ? [path] : HOME, progress: s.progress, now: new Date(), busy: !!planning || (s.phase === 'home' && s.busy), error: s.message ?? (path && [path.why, path.note].filter(Boolean).join(' ')),
-        trail: court ? trail : null, onGoal: (g) => void onGoal(g), onLesson: choose, onAvatar: () => go('locker'), onTalk: () => go('talk'),
+        trail: court ? trail : null, onGoal: (g) => void onGoal(g), onLesson: choose, onTalk: () => go('talk'), climb: jumped(path?.exercise ?? 'broadjump'),
       });
     },
   },
@@ -242,7 +255,7 @@ const places: Record<Place, Shown> = {
   talk: {
     once: () => true, view: () => company, inset: besideWords,
     draw: () => talkScreen(host, {
-      now: () => (last && !practice ? { lesson: last.title, move: last.move ?? last.spec.exercise, rules: last.spec.rules, last: last.rep } : {}),
+      now: () => (practice ? {} : last?.facts ?? nowOf(play.session.state)),
       offer: (a) => a.kind === 'path' ? 'Build this path' : a.kind === 'jump' ? 'Jump now' : a.kind === 'move' ? `Start ${a.move.name}` : last && isJump(last.spec.exercise) ? (a.kind === 'harder' ? 'Make it harder' : 'Make it easier') : null,
       onBack: () => go(null),
       onAct(a) {
@@ -281,7 +294,7 @@ addEventListener('resize', frame);
 function draw() {
   const s = play.session.state;
   camera.hold = isActive(s);
-  if ('game' in s) last = { spec: s.lesson.spec, title: s.lesson.title, move: s.move?.name, rep: s.reps.at(-1) };
+  if ('game' in s && s !== told) { told = s; last = { spec: s.lesson.spec, facts: nowOf(s, play.missed) }; }
   if (!only) {
     const to = where(), place = places[to], key = place.once?.(), moved = to !== at;
     if (moved || !place.once || key !== built) { built = key; place.draw(); }
@@ -364,7 +377,7 @@ addEventListener('keydown', (e) => {
   else if (key === 'f') void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
 });
 
-play.open(practice ? newProgress() : loadProgress(), ALL);
+play.open(practice ? newProgress() : loadProgress(), path?.lessons ?? ALL);
 feel.prepare();
 host.addEventListener('click', (e) => { if ((e.target as Element).closest('button')) feel.tap(); });
 

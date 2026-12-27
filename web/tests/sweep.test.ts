@@ -1,7 +1,10 @@
-import { expect, it } from 'vitest';
+import * as THREE from 'three';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FAKE_JUMPS } from '../src/fixtures';
 import { madeUpJump } from '../src/cloud/moves';
+import type { Cast, View } from '../src/cloud/scene';
 import { clock, LONG, looks, SHORT, Sweep, words } from '../src/cloud/sweep';
+import { sweepFirst } from '../src/cloud/sweep-first';
 import { fitEye, moment, onto, project, type Eye } from '../src/cloud/sweep-camera';
 import type { PoseFrame } from '../src/types';
 
@@ -56,4 +59,64 @@ it('can be made from a jump in either direction', () => {
   const frames = filmed(eye), o = { exercise: 'broadjump' as const, takeoff: jump.takeoff, top: jump.top, land: jump.land, aspect: ASPECT, cm: 200, pictures: [] };
   const back = frames.map((f) => ({ ...f, joints: f.joints.map((v, i) => (i % 3 ? v : -v)), picture: f.picture!.map((v, i) => (i % 3 ? v : ASPECT - v)) }));
   for (const f of [frames, back]) expect(new Sweep({ ...o, frames: f }).fit!.miss).toBeLessThan(0.004);
+});
+
+/** The parts of the stage that the sweep touches, without a graphics chip. */
+function court() {
+  const scene = new THREE.Scene(), group = new THREE.Group(), body = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()), room = new THREE.Group(), hidden = new THREE.Group();
+  const lamps = [new THREE.DirectionalLight('#fff', 3), new THREE.DirectionalLight('#fff', 2), new THREE.DirectionalLight('#fff', 1)]; lamps[0].castShadow = true;
+  const shade = new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.ShadowMaterial()); hidden.visible = false; group.add(body); scene.add(room, hidden, shade, group, ...lamps); scene.onBeforeRender = () => {};
+  let fails = false; const drawn = { n: 0 }, target = new THREE.WebGLRenderTarget(1440, 900);
+  const renderer = { autoClear: true, shadowMap: { autoUpdate: true, needsUpdate: false }, toneMappingExposure: 1, setRenderTarget() {}, clear() {}, initTexture() {}, render() { drawn.n++; if (fails) throw new Error('the graphics chip is gone'); } };
+  const passes = [{}, { render() {} }, {}], composer = { passes, render() { for (let i = 0; i < 3; i++) (this.passes[i] as { render?: (...a: unknown[]) => void }).render?.(renderer, target, target); } }; // reads its list anew for each pass, as the real one does
+  const c = { scene, camera: new THREE.PerspectiveCamera(), hero: { group, pose() {} }, host: { clientWidth: 1440, clientHeight: 900, append() {} }, live: null, pose() {}, renderer, composer } as unknown as Cast;
+  let view: View | null = null;
+  const show = (v: View | null) => { view?.leave?.(c); view = v; v?.enter?.(c); };
+  const state = () => JSON.stringify([scene.children.map((o) => [o.uuid, o.visible]), lamps.map((l) => l.intensity), scene.environmentIntensity, (body.material as THREE.Material).uuid, group.position.toArray(), group.visible, renderer.autoClear, renderer.shadowMap.autoUpdate]);
+  const before = state(), ready = scene.onBeforeRender;
+  return { show, drawn, frame(dt = 1 / 60) { view?.frame(dt, c); composer.render(); }, break() { fails = true; }, get view() { return view; }, same() { expect(state()).toBe(before); expect(composer.passes).toBe(passes); expect(scene.onBeforeRender).toBe(ready); } };
+}
+const measured = { ...jump, rep: { ...jump.rep, distanceCm: 203 } }, normal: View = { frame: () => ({ at: new THREE.Vector3(), yaw: 0, rise: 0, tall: 2, wide: 1 }) };
+
+describe('before the normal replay', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.spyOn(console, 'error').mockImplementation(() => {}); vi.stubGlobal('document', { createElement: () => ({ style: {}, append() {}, remove() {} }) }); });
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+  /** Runs the made-up jump until this second of the sweep. */
+  async function run(to: number) {
+    const s = court(), next = vi.fn(() => s.show(normal)), heard: string[] = [], lead = sweepFirst(s, measured, null, next, { madeUp: true, moment: (m) => heard.push(m) });
+    await vi.waitFor(() => expect(s.view).toBeInstanceOf(Sweep));
+    for (let i = 0; i < 900 && s.view instanceof Sweep && s.view.time < to; i++) { s.frame(); await vi.advanceTimersByTimeAsync(1); }
+    return { s, next, heard, lead };
+  }
+
+  it('plays to the end, tells its moments once, and the replay follows', async () => {
+    const { s, next, heard } = await run(99);
+    expect(next).toHaveBeenCalledTimes(1); expect(s.view).toBe(normal);
+    expect(heard).toEqual(['line', 'takeoff', 'top', 'line', 'land']); s.same();
+  });
+
+  it('can be skipped in every look, and the stage is as it was', async () => {
+    for (const at of [0, 0.4, 1.2, 2.2, 3.2, 4.4]) {
+      const { s, next, lead } = await run(at);
+      lead.stop(); s.show(normal); await vi.advanceTimersByTimeAsync(20_000);
+      expect(next).not.toHaveBeenCalled(); s.same();
+    }
+  });
+
+  it('goes on to the replay when drawing fails in the middle', async () => {
+    for (const at of [0, 0.4, 1.2, 3.2]) {
+      const { s, next } = await run(at);
+      s.break(); s.frame(); await vi.advanceTimersByTimeAsync(20);
+      expect(next).toHaveBeenCalledTimes(1); expect(s.view).toBe(normal); s.same();
+    }
+  });
+
+  it('goes on when there is no film, when it comes too late, and when no picture is drawn any more', async () => {
+    for (const film of [Promise.resolve(null), new Promise<null>(() => {})]) {
+      const s = court(), next = vi.fn(); sweepFirst(s, measured, film, next); await vi.advanceTimersByTimeAsync(2300);
+      expect(next).toHaveBeenCalledTimes(1); expect(s.view).toBeNull();
+    }
+    const { s, next } = await run(1); await vi.advanceTimersByTimeAsync(9000);
+    expect(next).toHaveBeenCalledTimes(1); s.same();
+  });
 });

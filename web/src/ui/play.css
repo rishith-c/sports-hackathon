@@ -73,6 +73,7 @@
 .so .sp-after .so-go { margin: clamp(16px, 2.6vh, 24px) 0 0; min-width: 200px; }
 
 .sp-best b { display: block; margin-bottom: 6px; font-size: clamp(27px, 4vh, 36px); font-weight: 700; letter-spacing: -.015em; line-height: 1.12; }
+.sp-best b ~ div strong { font-size: min(20vh, 17vw); }
 .sp-need { margin-top: 10px; font-size: clamp(22px, 3vh, 26px); font-weight: 650; line-height: 1.2; }
 .sp-best span { display: block; margin-bottom: clamp(8px, 1.8vh, 18px); font-size: 23px; font-weight: 550; letter-spacing: 0; line-height: 1.2; color: var(--titanium); }
 .sp-best div { display: flex; align-items: baseline; gap: 14px; transform-origin: 40% 100%; }

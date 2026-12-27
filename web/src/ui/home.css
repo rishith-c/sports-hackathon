@@ -4,22 +4,6 @@
 .home-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(10 11 12 / .93) 0, rgb(10 11 12 / .84) 27%, rgb(10 11 12 / .4) 43%, transparent 58%), linear-gradient(180deg, rgb(10 11 12 / .7), transparent 150px); }
 .so-i { width: 1.15em; height: 1.15em; flex: none; }
 
-.home-bar { position: absolute; inset: 0 0 auto; display: flex; align-items: center; justify-content: space-between; height: 92px; padding: 0 var(--edge); }
-.home-name { font-size: 27px; font-weight: 720; letter-spacing: -.035em; }
-.home-right { display: flex; align-items: center; gap: 12px; }
-.so .home-stats { display: flex; align-items: center; gap: 26px; height: 48px; padding: 0 20px; border-radius: 24px; color: var(--soft); font-size: 17px; transition: background .2s; }
-.so .home-stats:hover, .so .home-stats[aria-expanded=true] { background: var(--lift); }
-.home-stat { display: inline-flex; align-items: center; white-space: pre; }
-.home-stat b { color: var(--text); font-weight: 650; }
-.home-stat > :first-child { margin-right: 9px; }
-.home-stat .so-i { color: #6f6b64; }
-.home-stat.on .i-flame { color: var(--orange); }
-.home-stat .i-bolt { color: var(--titanium); }
-.home-ring { width: 21px; height: 21px; border-radius: 50%; background: conic-gradient(var(--titanium) calc(var(--part) * 1turn), rgb(244 241 236 / .18) 0); -webkit-mask: radial-gradient(circle 7px, #0000 97%, #000); mask: radial-gradient(circle 7px, #0000 97%, #000); }
-.home-stat.on .home-ring { background: var(--orange); }
-.home-more { position: absolute; z-index: 2; right: var(--edge); top: 88px; display: grid; grid-template-columns: auto auto; gap: 14px 44px; padding: 26px 30px; font-size: 18px; background: var(--glass-deep); }
-.home-more dt { color: var(--soft); } .home-more dd { text-align: right; font-weight: 600; }
-
 .home-left { position: absolute; left: var(--edge); top: 92px; bottom: var(--edge); width: min(40vw, 580px); display: flex; flex-direction: column; justify-content: space-between; gap: 24px; }
 .home h1 { margin-top: clamp(4px, 2.6vh, 34px); font-size: clamp(42px, min(4.9vw, 8.6vh), 78px); font-weight: 720; line-height: .98; letter-spacing: -.042em; text-wrap: balance; }
 .home-goal { display: flex; align-items: center; gap: 6px; height: 74px; margin-top: clamp(18px, 3.4vh, 34px); padding: 0 9px 0 26px; border-radius: 37px; background: rgb(244 241 236 / .1); transition: background .2s; }
@@ -46,6 +30,7 @@
 .home-parts { display: flex; gap: 6px; margin: 18px 0 22px; }
 .home-parts i { flex: 1; height: 6px; border-radius: 3px; background: rgb(244 241 236 / .14); }
 .home-parts .done { background: var(--titanium); } .home-parts .now { background: var(--orange); }
+.home-far { margin: -6px 0 18px; color: var(--soft); font-size: 17px; } .home-far b { color: var(--text); font-weight: 650; }
 .home-next strong { display: block; font-size: 21px; font-weight: 640; letter-spacing: -.01em; }
 .home-next .so-go { flex: none; }
 
@@ -59,5 +44,5 @@
 /* Without the 3D path the names stand in a plain column. */
 .home-names.flat { inset: 120px var(--edge) auto auto; display: grid; justify-items: end; gap: 12px; } .home-names.flat li { position: static; }
 
-@media (max-width: 1180px) { .home-stat:last-child { display: none; } .home-build span { display: none; } }
+@media (max-width: 1180px) { .home-build span { display: none; } }
 @media (max-height: 760px) { .home-ideas .so-quiet:nth-child(n + 5) { display: none; } .home-unit { padding: 18px 22px; } .home-parts { margin: 13px 0 15px; } }

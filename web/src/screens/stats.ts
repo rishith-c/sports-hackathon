@@ -1,5 +1,5 @@
 import type { Exercise, GameSpec, GameState, Rep, RepMetrics, Rule } from '../contract';
-import { isJump } from '../contract';
+import { isHit, isJump } from '../contract';
 
 type Metric = keyof RepMetrics;
 
@@ -57,15 +57,23 @@ export function metricName(key: Metric, exercise: Exercise) {
     takeoffAngle: 'Take-off angle',
     landAngle: 'Knees on landing',
     impact: 'Landing hit',
+    handSpeed: 'Hand speed',
+    speedOff: 'Off your usual speed',
+    gapMs: 'Time between hits',
+    beatOff: 'Off your beat',
+    elbowAngle: 'Arm at full reach',
+    guardMs: 'Back to guard',
   };
   return names[key];
 }
 
 export function formatMetric(key: Metric, value: number | null | undefined) {
   if (value == null || !Number.isFinite(value)) return 'Not seen';
-  if (key === 'downMs' || key === 'upMs' || key === 'flightMs') return `${+(value / 1000).toFixed(2)} s`;
+  if (key === 'downMs' || key === 'upMs' || key === 'flightMs' || key === 'gapMs' || key === 'guardMs') return `${+(value / 1000).toFixed(2)} s`;
   if (key === 'heightCm' || key === 'distanceCm') return `${Math.round(value)} cm`;
   if (key === 'shake' || key === 'impact') return `${+value.toFixed(3)} g`;
+  if (key === 'handSpeed') return `${Math.round(value)}°/s`;
+  if (key === 'speedOff' || key === 'beatOff') return `${Math.round(value)}%`;
   return `${+value.toFixed(1)}°`;
 }
 
@@ -104,7 +112,7 @@ export function feedback(spec: GameSpec, state: GameState): Feedback {
   if (!state.last || state.rep === 0) return { tone: 'ready', text: state.cue || 'Let’s go!', detail: '' };
   const { outcome, cue } = assess(spec.rules, state.last);
   if (outcome === 'unseen') return { tone: outcome, text: 'Form not seen', detail: '' };
-  const praise = isJump(spec.exercise) ? 'Nice jump!' : 'Nice rep!';
+  const praise = isJump(spec.exercise) ? 'Nice jump!' : isHit(spec.exercise) ? 'Nice hit!' : 'Nice rep!';
   return { tone: outcome, text: state.cue || cue || (outcome === 'good' ? praise : 'Try again'), detail: '' };
 }
 
@@ -116,7 +124,7 @@ export function repKey(state: GameState): string | null {
 
 export function movement(exercise: Exercise) {
   const names: Record<string, string> = {
-    pushup: 'Push-ups', squat: 'Squats', broadjump: 'Broad jumps', highjump: 'High jumps',
+    pushup: 'Push-ups', squat: 'Squats', broadjump: 'Broad jumps', highjump: 'High jumps', dink: 'Soft hits', punch: 'Punches',
   };
   return names[exercise] ?? 'Reps';
 }
@@ -139,7 +147,7 @@ export function lastJump(exercise: Exercise, state: GameState) {
 export function detailMetrics(spec: GameSpec, reps: Rep[]) {
   const keys = isJump(spec.exercise)
     ? ['heightCm', 'distanceCm', 'flightMs', 'lowAngle', 'extendAngle', 'armSwing', 'takeoffAngle', 'landAngle', 'impact'] as const
-    : ['lowAngle', 'lineOff', 'downMs', 'upMs', 'shake', 'headTilt'] as const;
+    : isHit(spec.exercise) ? ['handSpeed'] as const : ['lowAngle', 'lineOff', 'downMs', 'upMs', 'shake', 'headTilt'] as const;
   const available = keys.filter(key => {
     if (key === 'lineOff') return spec.exercise === 'pushup';
     if (key === 'distanceCm' || key === 'takeoffAngle') return spec.exercise === 'broadjump';

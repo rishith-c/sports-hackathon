@@ -4,6 +4,7 @@ import { savedPath } from '../src/goal';
 import { currentLesson, newProgress, readProgress, statusOf, streakOn, todayOn, UNITS, type Lesson, type Progress } from '../src/learn';
 import { MadeUp } from '../src/madeup';
 import { Play } from '../src/play';
+import { SPORTS } from '../src/sports';
 
 /** A player who goes through the app like a person would: plays the lesson the path points to, closes the page, comes back. */
 function player(lessons: Lesson[], from: Progress = newProgress()) {
@@ -40,6 +41,7 @@ afterEach(() => { vi.useRealTimers(); });
 const PATHS: [string, Lesson[]][] = [
   ...['jump further', 'jump higher', '20 push-ups', 'stronger squats', 'land softer'].map((g): [string, Lesson[]] => [g, savedPath(g, '', 'test').lessons]),
   ['the built-in units', UNITS.flatMap((u) => u.lessons)],
+  ...SPORTS.map((u): [string, Lesson[]] => [u.title, u.lessons]),
 ];
 describe('a whole path, one lesson after the other, with the page closed in between', () => {
   for (const [name, lessons] of PATHS) it(name, () => {

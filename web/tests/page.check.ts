@@ -182,6 +182,30 @@ it('plays a whole jump game with the made-up player, from the goal to the stars'
   expect(errors).toEqual([]);
 }, 200_000);
 
+it('brings back the own path and the jumps after a reload, and goes to the coach and back', async () => {
+  const { page, errors, shot } = await open('');
+  // No server, as on the public page: then the path is a saved one.
+  await page.route('**/api/**', (r) => r.fulfill({ status: 404, body: '' }));
+  await page.fill('#screens input', 'jump 2 m far');
+  await page.click('#screens form button[type=submit]');
+  const path = () => page.evaluate(() => (window as any).somatic.play.session.lessons.map((l: any) => l.id));
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('somatic.course') ?? '{}').path);
+  const ids = await path();
+  await page.evaluate(() => { const c = JSON.parse(localStorage.getItem('somatic.course')!); c.marks = [{ day: '2026-12-26', exercise: 'broadjump', cm: 181, error: 11 }]; localStorage.setItem('somatic.course', JSON.stringify(c)); });
+  await page.reload();
+  await page.waitForSelector('#screens form');
+  expect(await path()).toEqual(ids);
+  await page.waitForTimeout(3000);
+  await shot('home-again');
+  await page.click('#screens .home-follow');
+  await page.waitForSelector('#coach button', { timeout: 20_000 });
+  await shot('follow');
+  await page.click('a:has-text("Back to Somatic")');
+  await page.waitForSelector('#screens form');
+  expect(await path()).toEqual(ids);
+  console.log('path', ids.length, errors);
+}, 90_000);
+
 it('opens the locker and the talk from the home page, and plays what the coach offers', async () => {
   const { page, errors, shot } = await open('?practice');
   // No words go to an AI in a check.

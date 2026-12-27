@@ -1,4 +1,4 @@
-import type { Exercise, JumpClip, Rep } from '../contract';
+import { type Exercise, isHit, type JumpClip, type Rep } from '../contract';
 import { J, type PoseFrame } from '../types';
 
 /** Made-up movements, to show what a lesson asks for. Nobody did them, and nothing is measured from them. */
@@ -159,13 +159,15 @@ function pushup(down: number, t: number): PoseFrame {
 const ease = (u: number) => u * u * (3 - 2 * u);
 
 /** How long one repetition takes, in milliseconds. */
-const LENGTH: Record<Exercise, number> = { broadjump: 3700, highjump: 3500, squat: 2700, pushup: 2300 };
+const LENGTH: Record<Exercise, number> = { broadjump: 3700, highjump: 3500, squat: 2700, pushup: 2300, dink: 1500, punch: 1500 };
 
 /** One movement, over and over. t is in milliseconds. */
 export function move(exercise: Exercise, t: number): PoseFrame {
   const s = (t % LENGTH[exercise]) / 1000;
   if (exercise === 'broadjump') return at(BROAD, Math.min(s, BROAD.end));
   if (exercise === 'highjump') return at(HIGH, Math.min(s, HIGH.end));
+  // The paddle and the gloves have their own movements. Here he only stands.
+  if (isHit(exercise)) return squat(0, t);
   const u = s / (LENGTH[exercise] / 1000), down = u < 0.45 ? ease(u / 0.45) : u < 0.52 ? 1 : u < 0.86 ? 1 - ease((u - 0.52) / 0.34) : 0;
   return exercise === 'squat' ? squat(down, t) : pushup(down, t);
 }
