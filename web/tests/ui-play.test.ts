@@ -213,6 +213,14 @@ describe('a player who is stuck', () => {
     for (const trouble of ['none', 'busy', 'black', 'frozen', null] as const) expect(doNow({ why: 'camera', trouble })).not.toMatch(/allow/i);
     expect(doNow({ why: 'feet' })).toBe('Step back until I see your feet');
   });
+  it('says what is really wrong: an open question, tracking that loads or failed, a covered lens, and a body too near although its feet are seen', () => {
+    expect(doNow({ why: 'camera', trouble: 'asking' })).toMatch(/^Press Allow/);
+    expect(doNow({ why: 'camera', trouble: null })).toBe('Getting ready to see you');
+    expect(doNow({ why: 'camera', trouble: 'tracker' })).toMatch(/Reload the page$/);
+    expect([doNow({ why: 'nobody', trouble: 'black' }), doNow({ why: 'nobody', trouble: null })]).toEqual(['Uncover the camera', 'Stand in front of the camera']);
+    expect(doNow({ why: 'feet', picture: picture() })).toBe('One step back, you fill the picture');
+    expect(doNow({ why: 'feet', picture: picture(27, 28, 31, 32) })).toBe('Step back until I see your feet');
+  });
   it('names one next step after a lesson', () => {
     const [lesson] = LESSONS, next = { lesson, because: 'Your arms are the biggest gain.' }, fix = { cue: 'Swing your arms further back', metric: 'armSwing' as const, seen: '' };
     expect(nextStep('Swing big', { stars: 2, measured: true, finished: '', fix }, next)).toEqual({ title: `Next: ${lesson.title}`, line: next.because, go: 'next' });

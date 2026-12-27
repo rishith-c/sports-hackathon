@@ -14,7 +14,7 @@ export interface CameraPickOptions {
 }
 
 const HEAD: Partial<Record<NonNullable<CameraState['why']>, string>> = {
-  refused: 'The camera is blocked', dismissed: 'The camera needs your yes', system: 'The Mac blocks the camera',
+  asking: 'The browser asks for the camera', refused: 'The camera is blocked', dismissed: 'The camera needs your yes', system: 'The Mac blocks the camera',
   insecure: 'No camera on this address', none: 'No camera found', busy: 'The camera is taken', black: 'The camera sees only black', frozen: 'The camera stands still',
 };
 const label = (c: CameraInfo) => { const n = cameraName(c); return n === 'your iPhone' ? c.label.replace(/ camera$/i, '') : n[0].toUpperCase() + n.slice(1); };
@@ -88,7 +88,7 @@ export function cameraPick(host: HTMLElement, on: CameraPickOptions) {
     line.hidden = !line.textContent;
     line.dataset.on = String(!!note);
     const why = s.why ?? (s.phase === 'blocked' ? 'refused' : s.phase === 'none' ? 'none' : null);
-    help.hidden = !o.needed || !why || !panel.hidden || s.phase === 'starting';
+    help.hidden = !o.needed || !why || !panel.hidden || (s.phase === 'starting' && why !== 'asking');
     if (why && !help.hidden) {
       const h = HEAD[why] ?? 'No camera found', w = cameraHelp(why);
       if (head.textContent !== h) head.textContent = h;
