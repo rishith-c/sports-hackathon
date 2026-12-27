@@ -3,6 +3,7 @@ import { currentLesson, finishLesson, finishOwnGoal, LESSONS, newProgress, statu
 import { findMove, MoveCounter, type MoveId } from '../moves';
 import type { PoseFrame } from '../types';
 import { Game, type GameEngine } from './game';
+import { readPath, type LessonPath } from './path';
 import { fallback, jumpPlan, lessonPlan, movePlan, plannedGoal, type Plan } from './plans';
 import { HeadReadings, issue, NO_BODY, type Framing } from './sensors';
 import type { Active, Home, Result, SessionOptions, SessionState } from './types';
@@ -21,7 +22,7 @@ type Listener = (state: SessionState) => void;
 /** One player's session. Frame, head, clip and tick timestamps must use the same clock. */
 export class Session {
   private readonly listeners = new Set<Listener>();
-  private readonly lessons;
+  private selectedPath: LessonPath | null = null;
   private current: SessionState;
   private engine: GameEngine | null = null;
   private counter: MoveCounter | null = null;
@@ -33,12 +34,23 @@ export class Session {
   private saving?: Promise<void>;
 
   constructor(private readonly options: SessionOptions) {
-    this.lessons = options.lessons ?? LESSONS;
     this.current = home(options.progress ?? newProgress());
   }
 
   get state() { return this.current; }
+  get path() { return this.selectedPath; }
+  private get lessons() { return this.path?.unit.lessons ?? this.options.lessons ?? LESSONS; }
   get currentLesson() { return currentLesson(this.current.progress, this.lessons); }
+
+  /** Supply the complete /api/path reply, or null after an error. */
+  setPath(input: unknown, goal = ''): LessonPath | null {
+    if (this.current.phase !== 'home') return null;
+    this.cancelPlan?.();
+    const path = readPath(input, goal);
+    this.selectedPath = path;
+    this.publish(home(this.current.progress, path.saved ? 'Saved path' : null));
+    return path;
+  }
 
   subscribe(listener: Listener) {
     this.listeners.add(listener);
@@ -62,7 +74,7 @@ export class Session {
       this.publish(home(this.current.progress, lesson ? 'Finish the previous lesson first.' : 'Lesson not found.'));
       return;
     }
-    this.select(lessonPlan(lesson));
+    this.select(lessonPlan(lesson, 'lesson', this.path?.saved));
   }
 
   private select(plan: Plan) {
@@ -76,10 +88,11 @@ export class Session {
     if (!goal) return this.publish(home(progress, 'Enter a training goal.'));
     const found = findMove(goal);
     if (found?.as === 'no') return this.publish(home(progress, found.why, found.closest));
-    if (found?.as === 'jump') return this.select(jumpPlan(found.exercise, goal));
-    if (found?.as === 'move') return this.select(movePlan(found.move, goal, true));
-    const planner = this.options.planGame;
-    if (!planner) return this.select(fallback());
+    const path = this.options.planPath;
+    if (!path && found?.as === 'jump') return this.select(jumpPlan(found.exercise, goal));
+    if (!path && found?.as === 'move') return this.select(movePlan(found.move, goal, true));
+    const planner = path ?? this.options.planGame;
+    if (!planner) return this.publish({ ...home(progress, 'AI planning is offline. Choose a movement to practise.'), showMoves: true });
 
     // Only the latest request can change the screen. Back also releases the timeout.
     const pending: Home = { ...home(progress), busy: true };
@@ -92,11 +105,15 @@ export class Session {
       if (this.current !== pending) return;
       const answer = await Promise.race([planner(goal), deadline]);
       if (this.current !== pending) return;
+      if (path) { this.setPath(answer, goal); return; }
       const plan = plannedGoal(goal, answer);
       if ('why' in plan) this.publish(home(progress, plan.why));
       else this.select(plan);
     } catch {
-      if (this.current === pending) this.select(fallback());
+      if (this.current === pending) {
+        if (path) this.setPath(null, goal);
+        else this.select(fallback());
+      }
     } finally {
       clearTimeout(timeout);
       if (this.cancelPlan === cancel) this.cancelPlan = undefined;
@@ -265,7 +282,7 @@ export class Session {
     const settled = s.source === 'lesson'
       ? finishLesson(s.progress, s.lesson, s.game, s.reps, today)
       : finishOwnGoal(s.progress, s.lesson.spec, s.game, s.reps, today);
-    if (s.source === 'lesson' && this.options.lessons && settled.earned.measured) {
+    if (s.source === 'lesson' && (this.path || this.options.lessons) && settled.earned.measured) {
       const unlocked = this.lessons.find(l => !l.optional && statusOf(s.progress, l.id, this.lessons) === 'locked'
         && statusOf(settled.progress, l.id, this.lessons) === 'open');
       settled.earned.unlocked = unlocked?.id ?? null;
