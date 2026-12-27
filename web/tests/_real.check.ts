@@ -1,15 +1,16 @@
 // Plays the first broad-jump lesson as the real player does, with a real film as Chrome's camera. Not in the normal tests. The film stays on this Mac.
-// FILM=<.mjpeg with the time code of scratchpad/realfilm/code.py> TIMES=<true times> OUT=<folder> [AT=http://localhost:5190] [FIRST=1 the first visit] [SECONDS=100]
+// FILM=<.mjpeg with the time code of scratchpad/realfilm/code.py> TIMES=<true times> OUT=<folder> [AT=a running server] [DIST=<a built page, shown instead of the server's own>] [FIRST=1 the first visit] [SECONDS=100]
 // [ASTRA=1 lets it send, at most twice for each jump in all] [SAVED=<folder with answer-1.txt, answer-2.txt> nothing is sent, Astra's old answers come back after 6 s] [SPORT=pushups or boxing: that sport's first lesson]
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { it } from 'vitest';
-const { FILM = '', OUT = '', AT = 'http://localhost:5190', ASTRA, FIRST, SAVED = '', SPORT = '', SECONDS = '95', TIMES = '' } = process.env;
+const { FILM = '', OUT = '', AT = 'http://localhost:5190', DIST = '', ASTRA, FIRST, SAVED = '', SPORT = '', SECONDS = '95', TIMES = '' } = process.env;
 const LEDGER = `${OUT}/../astra-ledger.txt`;
 it.runIf(FILM && OUT)('a lesson with the real film', { timeout: 175_000 }, async () => {
   mkdirSync(OUT, { recursive: true });
   const T: { takeoff: number; land: number }[] = JSON.parse(readFileSync(TIMES, 'utf8'));
-  const log = (s: string) => appendFileSync(`${OUT}/log.txt`, `${s}\n`); writeFileSync(`${OUT}/log.txt`, `${new Date().toLocaleTimeString()} ${AT}\n`);
+  const log = (s: string) => appendFileSync(`${OUT}/log.txt`, `${s}\n`); writeFileSync(`${OUT}/log.txt`, `${new Date().toLocaleTimeString()} ${AT}${DIST ? `, page from ${DIST}, built ${statSync(join(DIST, 'index.html')).mtime.toLocaleTimeString()}` : ''}\n`);
   const b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', `--use-file-for-fake-video-capture=${FILM}`, '--use-angle=metal', '--enable-gpu', '--mute-audio', '--autoplay-policy=no-user-gesture-required'] });
   try {
     const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
@@ -18,14 +19,16 @@ it.runIf(FILM && OUT)('a lesson with the real film', { timeout: 175_000 }, async
     let film = -1;
     await p.route('**/api/**', async (r) => {
       const q = r.request(), url = q.url().replace(AT, ''), size = q.postDataBuffer()?.length ?? 0;
-      if (!/note|look|study|body|anymove/.test(url)) { if (q.method() === 'POST') log(`f${film} request ${url} ${size} B`); return r.continue().catch(() => {}); }
-      const n = T.filter((x) => film >= x.takeoff).length - 1, key = `jump ${n + 1}`, used = existsSync(LEDGER) ? readFileSync(LEDGER, 'utf8').split('\n').filter((l) => l.startsWith(key)).length : 0;
-      log(`f${film} PICTURES ${url} ${Math.round(size / 1024)} KB, ${key}, ${SAVED ? 'answered from the file' : `${used} times before, ${ASTRA && n >= 0 && used < 2 ? 'sent' : 'stopped here'}`}`);
-      if (SAVED) { const f = `${SAVED}/answer-${(saved++ % 2) + 1}.txt`; await new Promise((ok) => setTimeout(ok, 6000)); return r.fulfill({ status: 200, contentType: 'application/x-ndjson', body: readFileSync(f, 'utf8') }).catch(() => {}); }
-      if (!ASTRA || n < 0 || used >= 2) return r.abort().catch(() => {});
+      // Only these go on by themselves. Everything else asks an AI somewhere: pictures, films or words.
+      if (/^\/api\/(health|say|airpods)$/.test(url)) { if (q.method() === 'POST') log(`f${film} request ${url} ${size} B`); return r.continue().catch(() => {}); }
+      const n = T.filter((x) => film >= x.takeoff).length - 1, key = `jump ${n + 1}`, used = existsSync(LEDGER) ? readFileSync(LEDGER, 'utf8').split('\n').filter((l) => l.startsWith(key)).length : 0, send = !!ASTRA && !SAVED && url === '/api/look' && n >= 0 && used < 2;
+      log(`f${film} PICTURES ${url} ${Math.round(size / 1024)} KB, ${key}, ${SAVED && url === '/api/look' ? 'answered from the file' : `${used} times before, ${send ? 'sent' : 'stopped here'}`}`);
+      if (SAVED && url === '/api/look') { const f = `${SAVED}/answer-${(saved++ % 2) + 1}.txt`; await new Promise((ok) => setTimeout(ok, 6000)); return r.fulfill({ status: 200, contentType: 'application/x-ndjson', body: readFileSync(f, 'utf8') }).catch(() => {}); }
+      if (!send) return r.abort().catch(() => {});
       appendFileSync(LEDGER, `${key} ${new Date().toLocaleTimeString()} ${url}\n`);
       return r.continue().catch(() => {});
     });
+    if (DIST) await p.route((u) => u.origin === AT && !u.pathname.startsWith('/api/'), (r) => { const path = decodeURIComponent(new URL(r.request().url()).pathname), file = join(DIST, path === '/' ? 'index.html' : path); return existsSync(file) ? r.fulfill({ path: file }) : (log(`not in the built page: ${path}`), r.fulfill({ status: 404 })); });
     let answers = 0, saved = 0; const on = !!ASTRA || !!SAVED;
     p.on('response', (r) => { if (/api\/look/.test(r.url())) void r.text().then((t) => { writeFileSync(`${OUT}/answer-${++answers}.txt`, t); log(`f${film} ANSWER ${answers}: ${t.replace(/\n/g, ' // ').slice(0, 1500)}`); }, () => {}); });
     await p.addInitScript(({ first, astra }) => {
