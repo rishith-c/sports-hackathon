@@ -596,7 +596,7 @@ const places: Record<Place, Shown> = {
       const seen = auto.counted(s.reps, s.lesson.spec.exercise);
       resultScreen(host, s.lesson.spec, s.game, seen.reps, {
         out: seen.line, clean: (r) => auto.verdict(r.n)?.clean, calm: at === 'result',
-        saved: s.saved, earned: s.earned, path: lesson && !plan ? { lessons: path?.lessons ?? ALL, progress: s.progress, id: s.lesson.id } : undefined, onAgain: begin, onNew: () => session.back(),
+        saved: s.saved, earned: auto.won(s.lesson.spec, s.reps, s.earned), path: lesson && !plan ? { lessons: path?.lessons ?? ALL, progress: s.progress, id: s.lesson.id } : undefined, onAgain: begin, onNew: () => session.back(),
         nothing: s.nothing, madeUp: s.madeUp, astra: auto.state, next: up, onNext: plan && !up ? undefined : ahead,
         // Home, where the athlete jumps to the next plate.
         onContinue: plan || (next && next.id !== s.lesson.id) ? () => session.back() : undefined,
