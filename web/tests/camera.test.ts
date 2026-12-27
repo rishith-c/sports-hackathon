@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FrameClock, FrameRate, pickCamera } from '../src/camera';
+import { Failures, FrameClock, FrameRate, browser, cameraHelp, cameraName, judge, nextCamera, pickCamera } from '../src/camera';
 
 const phone = { id: 'p', label: 'Rishith’s iPhone 17 Camera' }, desk = { id: 'd', label: 'Rishith’s iPhone 17 Desk View Camera' };
 const mac = { id: 'm', label: 'MacBook Pro Camera' }, usb = { id: 'u', label: 'OBS Virtual Camera' };
@@ -14,6 +14,69 @@ describe('which camera', () => {
     expect(pickCamera([phone, mac], mac)).toBe(mac);
     expect(pickCamera([phone, { ...mac, id: 'new' }], mac)?.id).toBe('new');
     expect(pickCamera([phone, mac], { id: 'gone', label: 'Old webcam' })).toBe(phone);
+  });
+});
+
+describe('changing the camera by itself', () => {
+  const at = (now: number, o: Partial<Parameters<typeof nextCamera>[1]> = {}) => ({ saved: null, current: null, hold: false, failed: new Failures(), now, ...o });
+  it('goes to the iPhone when it appears, but not in the middle of a game', () => {
+    expect(nextCamera([mac, phone], at(0, { current: mac }))).toBe(phone);
+    expect(nextCamera([mac, phone], at(0, { current: mac, hold: true }))).toBe(mac);
+  });
+  it('takes the next one when the iPhone is locked or taken, although it is still in the list', () => {
+    const failed = new Failures();
+    failed.add(phone.id, 1000);
+    expect(nextCamera([phone, mac], at(1100, { failed }))).toBe(mac);
+    expect(nextCamera([phone, mac], at(1100, { failed, hold: true }))).toBe(mac);
+    // It stays there while the iPhone waits, then tries it again.
+    expect(nextCamera([phone, mac], at(2900, { failed, current: mac }))).toBe(mac);
+    expect(nextCamera([phone, mac], at(3100, { failed, current: mac }))).toBe(phone);
+  });
+  it('waits longer after each failure, at most a minute, and starts again when the camera was away', () => {
+    const f = new Failures(), wait = () => { let t = 0; while (f.waits('p', t)) t += 1000; return t; };
+    const waits = Array.from({ length: 8 }, () => { f.add('p', 0); return wait(); });
+    expect(waits).toEqual([2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000]);
+    f.forget('p');
+    expect(f.waits('p', 0)).toBe(false);
+  });
+  it('does not swap between two equally good cameras', () => {
+    const a = { id: 'a', label: 'Logitech C920' }, b = { id: 'b', label: 'Razer Kiyo' };
+    expect(nextCamera([a, b], at(0, { current: b }))).toBe(b);
+  });
+  it('goes back to the player\'s own choice, not to the iPhone', () => {
+    expect(nextCamera([phone, mac], at(0, { current: phone, saved: mac }))).toBe(mac);
+    expect(nextCamera([phone, mac], at(0, { current: mac, saved: mac }))).toBe(mac);
+  });
+  it('has nothing left when every camera just failed', () => {
+    const failed = new Failures();
+    failed.add(mac.id, 0);
+    expect(nextCamera([mac], at(100, { failed }))).toBeNull();
+    expect(nextCamera([], at(0))).toBeNull();
+  });
+  it('uses the front camera on a phone, and one without a name before permission', () => {
+    const back = { id: 'b', label: 'Back Dual Wide Camera' }, front = { id: 'f', label: 'Front Camera' };
+    expect(pickCamera([back, front], null)).toBe(front);
+    expect(pickCamera([{ id: '', label: '' }], null)).toEqual({ id: '', label: '' });
+    expect([phone, mac, front, { id: 'l', label: 'HD Pro Webcam C920 (046d:082d)' }, null].map(cameraName)).toEqual(['your iPhone', 'the Mac\'s own camera', 'the front camera', 'HD Pro Webcam C920', 'the camera']);
+  });
+});
+
+describe('a bad picture', () => {
+  const grey = (v: number) => Array.from({ length: 16 }, (_, i) => (i % 4 === 3 ? 255 : v));
+  it('knows black and frozen from a dark room with noise', () => {
+    expect(judge(grey(3), null)).toEqual({ black: true, same: false });
+    expect(judge(grey(40), grey(40))).toEqual({ black: false, same: true });
+    expect(judge(grey(20), grey(21))).toEqual({ black: false, same: false });
+  });
+});
+
+describe('help in the words of the browser', () => {
+  const FF = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:162.0) Gecko/20100101 Firefox/162.0', CH = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36', SF = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15';
+  it('tells the browsers apart and says something different in each', () => {
+    expect([FF, CH, SF].map(browser)).toEqual(['Firefox', 'Chrome', 'Safari']);
+    expect(new Set((['Firefox', 'Chrome', 'Safari'] as const).map((b) => cameraHelp('refused', b))).size).toBe(3);
+    expect(cameraHelp('insecure', 'Chrome')).toContain('https');
+    expect(cameraHelp('system', 'Firefox')).toContain('switch Firefox on');
   });
 });
 
