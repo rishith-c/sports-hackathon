@@ -180,11 +180,11 @@ export function gameView(spec: GameSpec, state: GameState, reps: Rep[], landed: 
   const shut = wait || (jump && (!rep || !landed));
   return {
     ...words, slots, fraction, set: spec.sets > 1 ? `Set ${set} of ${spec.sets}` : '',
-    text: wait && told ? words.detail : words.tone === 'unseen' ? `${words.text}.` : words.text,
-    detail: wait && told ? '' : words.tone === 'unseen' ? 'Keep your whole body in view.'
+    text: wait && told ? words.detail : words.tone === 'unseen' ? 'Counted.' : words.text,
+    detail: wait && told ? '' : words.tone === 'unseen' ? 'Keep your whole body in view, and I can say how it was.'
       : about && landed && reps.length > 1 && cm !== null && cm === best ? 'Your best jump so far' : words.detail,
-    number: shut ? '' : !jump ? String(rep * each) : cm === null ? (words.tone === 'unseen' ? 'Not seen' : spec.exercise === 'broadjump' ? 'No distance' : 'No height') : String(Math.round(cm)),
-    unit: shut ? '' : !jump ? `of ${spec.repsPerSet * each}${name === 'Second' ? ' seconds' : ''}` : cm === null ? '' : last?.seenBy === 'airpods' ? `cm, give or take ${OFF_CM}` : 'cm',
+    number: shut ? '' : !jump ? String(rep * each) : cm === null ? (last?.flightMs ? (last.flightMs / 1000).toFixed(2) : `Jump ${rep}`) : String(Math.round(cm)),
+    unit: shut ? '' : !jump ? `of ${spec.repsPerSet * each}${name === 'Second' ? ' seconds' : ''}` : cm === null ? (last?.flightMs ? 'seconds in the air' : '') : last?.seenBy === 'airpods' ? `cm, give or take ${OFF_CM}` : 'cm',
     missing: !shut && jump && cm === null,
   };
 }
