@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { EXERCISES, type Exercise, GameSpec, isJump, PLACES, type Rule } from '../../src/contract';
+import { evidenceOf, isEvidence } from '../know/evidence';
+import { studyFor } from '../know/find';
 import { FACTS, type Fact, type FactId } from './questions';
 import { cueText, GENTLE, skillOf, SKILLS, TAUGHT, type SkillId } from './skills';
 
@@ -18,6 +20,8 @@ const PathLesson = z.object({
   place: z.enum(PLACES), placeWhy: z.string(), card: Card.nullable(),
   /** What it teaches, as the id in skills.ts. */
   skill: z.string(),
+  /** The study behind it, for one quiet line: "Why: {why}, study from {year}", which opens link. Missing on paths from before, and when nobody studied it. */
+  study: z.object({ id: z.string(), why: z.string(), year: z.number(), link: z.string() }).optional(),
 });
 export type PathLesson = z.infer<typeof PathLesson>;
 
@@ -30,6 +34,8 @@ export const GoalPath = z.object({
   source: z.enum(['codex', 'on-device-ai', 'saved']),
   /** Why it is a saved one. Show it. */
   note: z.string().optional(),
+  /** The studies the AI named, as ids in know/evidence.ts. Only ids that are really there. */
+  evidence: z.array(z.string()).optional(),
 });
 export type GoalPath = z.infer<typeof GoalPath>;
 
@@ -40,6 +46,10 @@ export interface RawPath {
   skills?: string[];
   testReps?: number;
   title?: string;
+  /** From here on only Astra sends these. */
+  reps?: number;
+  restSeconds?: number;
+  evidence?: string[];
 }
 
 type Player = 'beginner' | 'regular' | 'athlete';
@@ -95,6 +105,12 @@ function whyFor(goal: string, exercise: Exercise, taught: SkillId[], care: Care)
   if (/long jump|triple jump/i.test(goal)) return `This trains a standing jump, without the run-up. ${plan}`;
   if (noPathFor(goal)) return `There is no path for that one, so this is the closest we have. ${plan}`;
   return plan;
+}
+
+/** How often and how much, from the first study about practice that the AI named. */
+function habit(named: string[]): string {
+  const id = named.find((e) => isEvidence(e) && evidenceOf(e).about === 'practice');
+  return id && isEvidence(id) ? evidenceOf(id).say : '';
 }
 
 const round = (v: number, metric: Rule['metric']) =>
@@ -156,21 +172,29 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
   const player: Player = playerIn(goal) ?? (raw.player === 'beginner' ? 'beginner' : 'regular');
   const [start, end] = ROAD[care.hurts ? 'gentle' : player];
   const jump = isJump(exercise);
+  // Nobody in these studies was in pain, so a gentle path does not lean on them.
+  const named = care.hurts ? [] : [...new Set(raw.evidence ?? [])].filter((e) => {
+    const ok = isEvidence(e) && evidenceOf(e).movement.includes(exercise);
+    if (!ok) fixes.push(`dropped study ${e}`);
+    return ok;
+  });
+  /** What the AI asked for, inside what a person who just started can do. */
+  const within = (v: number | undefined, low: number, high: number, or: number) => (care.hurts || !Number.isFinite(v) ? or : Math.min(high, Math.max(low, Math.round(v!))));
   const lessons: PathLesson[] = [];
   // No question comes up twice in a path. The one for the test is kept for the test.
   const asked = new Set<FactId>([TEST[exercise].fact]);
   const add = (l: { skill: SkillId; title: string; teaches: string; how: string[]; why: string; rules: Rule[]; facts: (FactId | undefined)[]; sets: number; reps: number; xp: number; optional: boolean; exercise: Exercise }) => {
     const n = lessons.length + 1;
     const { airpods } = skillOf(l.skill);
-    const fact = l.facts.find((f) => f && !asked.has(f));
+    const fact = l.facts.find((f) => f && !asked.has(f)), study = care.hurts ? null : studyFor(l.exercise, l.skill, named);
     if (fact) asked.add(fact);
     lessons.push({
       id: `${id}-${n}`, title: l.title, teaches: l.teaches, how: l.how, needs: l.optional ? 'airpods' : 'camera', optional: l.optional, xp: l.xp,
       spec: {
         title: l.title, goal, exercise: l.exercise, sets: l.sets, repsPerSet: l.reps,
-        restSeconds: care.hurts ? 60 : isJump(l.exercise) ? 45 : 30, rules: l.rules, why: l.why, airpods: airpods.place,
+        restSeconds: care.hurts ? 60 : within(raw.restSeconds, 30, 90, isJump(l.exercise) ? 45 : 30), rules: l.rules, why: l.why, airpods: airpods.place,
       },
-      place: airpods.place, placeWhy: airpods.why, card: fact ? cardFor(fact, n) : null, skill: l.skill,
+      place: airpods.place, placeWhy: airpods.why, card: fact ? cardFor(fact, n) : null, skill: l.skill, ...(study ? { study } : {}),
     });
   };
 
@@ -184,7 +208,7 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
       skill, exercise: on, title: s.titles[second ? 1 : 0], teaches: s.teaches, how: s.how, why: s.why,
       rules: [ruleFor(skill, start + ((end - start) * Math.min(i, 7)) / 8, 100, second)],
       facts: s.facts, sets: 1,
-      reps: isJump(on) ? 3 : player === 'beginner' || care.hurts ? 3 : 5, xp: 20, optional: !!s.needsAirpods,
+      reps: isJump(on) ? within(raw.reps, 3, 5, 3) : player === 'beginner' || care.hurts ? 3 : within(raw.reps, 3, 8, 5), xp: 20, optional: !!s.needsAirpods,
     });
   });
 
@@ -209,10 +233,10 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
   return {
     fixes,
     path: {
-      id, goal, exercise, lessons, source, ...(note ? { note } : {}),
+      id, goal, exercise, lessons, source, ...(note ? { note } : {}), ...(named.length ? { evidence: named } : {}),
       // The AI called a path of squats "Hold a plank steady", so its title only counts when the goal is one we can train.
       title: care.hurts ? 'Small and easy' : (noPathFor(goal) ? null : title) ?? TEST[exercise].name,
-      why: whyFor(goal, exercise, taught, care),
+      why: [whyFor(goal, exercise, taught, care), habit(named)].filter(Boolean).join(' '),
     },
   };
 }

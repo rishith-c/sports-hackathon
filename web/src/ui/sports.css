@@ -1,7 +1,7 @@
 /* Seven big names under each other, the athlete at the right. One plate and one orange arrow glide to the name that is looked at. */
 .sports { position: fixed; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; --row: clamp(72px, calc((100vh - 98px - clamp(70px, 11vh, 104px) - 28px) / 7), 118px); }
 .sports-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(var(--ground) / .94) 0, rgb(var(--ground) / .88) 38%, rgb(var(--ground) / .6) 52%, transparent 68%); }
-.sports h1 { position: absolute; left: var(--edge); top: 98px; font-size: clamp(42px, 7vh, 62px); font-weight: 720; line-height: 1.1; letter-spacing: -.042em; }
+.sports h1 { position: absolute; left: var(--edge); top: 98px; font-size: clamp(42px, 7vh, 62px); font-weight: 580; line-height: 1.1; letter-spacing: -.025em; }
 .sports-list { position: absolute; left: calc(var(--edge) - 24px); top: calc(98px + clamp(70px, 11vh, 104px)); width: min(50vw, 760px); }
 .sports-plate { position: absolute; inset: 0 0 auto; height: var(--row); border-radius: var(--r-l); background: var(--solid); transition: transform .32s var(--out); }
 .sports-go { position: absolute; right: 18px; top: 50%; display: grid; place-items: center; width: 52px; height: 52px; margin-top: -26px; border-radius: 50%; background: var(--orange); color: var(--on-orange); }
@@ -10,7 +10,7 @@
 .so .sports-row { position: relative; display: grid; grid-template-columns: 1fr auto; align-content: center; column-gap: 24px; width: 100%; height: var(--row); padding: 0 94px 0 24px; border-radius: var(--r-l); text-align: left; pointer-events: auto; transition: transform .2s var(--out); }
 .so .sports-row:active { transform: scale(.985); transition-duration: .09s; }
 .so .sports-row:focus-visible { outline-offset: -3px; }
-.sports-row strong { font-size: clamp(29px, 4.4vh, 47px); font-weight: 700; line-height: 1.12; letter-spacing: -.035em; color: var(--soft); transition: color .2s; white-space: nowrap; }
+.sports-row strong { font-size: clamp(29px, 4.4vh, 47px); font-weight: 580; line-height: 1.12; letter-spacing: -.025em; color: var(--soft); transition: color .2s; white-space: nowrap; }
 .sports-row.on strong { color: var(--text); }
 :is(.sports-line, .sports-with) { grid-row: 2; color: var(--soft); font-size: clamp(16px, 2vh, 18px); line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sports-with { grid-column: 2; text-align: right; }
@@ -20,3 +20,9 @@
 .sports-steps i { width: 16px; height: 5px; border-radius: 3px; background: rgb(var(--fore) / .2); }
 .sports-steps .done { background: var(--titanium); }
 @media (max-width: 1300px) { .sports-steps { display: none; } }
+/* Beside another window the list takes more of it, and the dark or white behind the words goes with it. */
+@media (max-width: 1100px) {
+  .sports-list { width: max(58vw, 560px); } .so .sports-row { column-gap: 16px; padding-right: 86px; } .sports-go { right: 16px; }
+  :is(.sports-line, .sports-with, .sports-done) { font-size: 16px; }
+  .sports-shade { background: linear-gradient(90deg, rgb(var(--ground) / .94) 0, rgb(var(--ground) / .9) 46%, rgb(var(--ground) / .62) 60%, transparent 80%); }
+}
