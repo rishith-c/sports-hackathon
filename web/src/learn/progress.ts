@@ -124,17 +124,21 @@ const met = (rule: Rule, value: number) => (rule.is === 'atMost' ? value <= rule
 
 /**
  * Adds up the points won and the points that could be measured. A value no sensor saw counts in neither. A jump or a hit wins the points
- * of each rule it keeps. Every other repetition counts as done, and wins its points only when it was clean: every rule kept.
+ * of each rule it keeps. Every other repetition counts as done, and wins its points only when it was clean: every rule kept, and no flaw
+ * that its counter saw. A counter that sees no angle, as from the front, judges the whole repetition itself: `flaw` is null for a clean one.
  */
 export function judge(spec: GameSpec, reps: Rep[]): Judged {
   let won = 0, seen = 0;
   const parts = isJump(spec.exercise) || isHit(spec.exercise), planned = spec.sets * spec.repsPerSet * spec.rules.reduce((a, r) => a + r.points, 0);
   for (const rep of reps.slice(0, spec.sets * spec.repsPerSet)) {
     const read = spec.rules.filter((r) => Number.isFinite(rep[r.metric] ?? NaN)), kept = read.filter((r) => met(r, rep[r.metric]!)), sum = (rules: Rule[]) => rules.reduce((a, r) => a + r.points, 0);
+    if (rep.flaw !== undefined && !read.length) { seen += sum(spec.rules); if (rep.flaw === null) won += sum(spec.rules); continue; }
     seen += sum(read);
-    if (parts || kept.length === read.length) won += sum(kept);
+    if (parts || (kept.length === read.length && !rep.flaw)) won += sum(kept);
   }
-  return score(won, seen, planned);
+  const judged = score(won, seen, planned);
+  // "Jump at all" is no form: such a game gives its XP and keeps the streak, and wins no stars.
+  return spec.rules.some((r) => r.is === 'atMost' || r.value > 1) ? judged : { ...judged, quality: null, stars: 0 };
 }
 
 export interface Judged { quality: number | null; stars: Stars; /** Points won out of all that were planned. It decides the XP. */ share: number }
@@ -154,7 +158,7 @@ export function finishLesson(p: Progress, lesson: Lesson, state: GameState, reps
 
 /** Tries with at least one measured rule, how many of them met every rule that was measured, and the best jump. */
 function triedIn(spec: GameSpec, reps: Rep[]): Tried {
-  const seen = reps.slice(0, spec.sets * spec.repsPerSet).map((rep) => spec.rules.flatMap((r) => { const v = rep[r.metric]; return v == null || !Number.isFinite(v) ? [] : [met(r, v)]; })).filter((x) => x.length);
+  const seen = reps.slice(0, spec.sets * spec.repsPerSet).map((rep) => [...spec.rules.flatMap((r) => { const v = rep[r.metric]; return v == null || !Number.isFinite(v) ? [] : [met(r, v)]; }), ...(rep.flaw === undefined ? [] : [!rep.flaw])]).filter((x) => x.length);
   const cm = Math.max(0, ...reps.map((r) => (spec.exercise === 'broadjump' ? r.distanceCm : spec.exercise === 'highjump' ? r.heightCm : 0) ?? 0));
   return { good: seen.filter((x) => x.every(Boolean)).length, tries: seen.length, cm: cm > 0 ? Math.round(cm) : null };
 }
@@ -175,7 +179,7 @@ export function finishOwnGoal(p: Progress, spec: GameSpec, state: GameState, rep
 }
 
 function settle(p: Progress, id: string, most: number, { quality, stars, share }: Judged, finished: boolean, points: number, now: Date, lesson: Pick<Lesson, 'optional'> | null, path: Lesson[], tried: Tried = { good: 0, tries: 0, cm: null }): { progress: Progress; earned: Earned } {
-  const today = dayOf(now), before = levelOf(p.xp).level, measured = quality !== null;
+  const today = dayOf(now), before = levelOf(p.xp).level, measured = quality !== null || share > 0;
   if (!finished || !measured) {
     return {
       progress: p,

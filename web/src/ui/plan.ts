@@ -30,7 +30,7 @@ export function daysOnTrack(plan: DayPlan, world: PlanWorld) {
 /** The words of the black button. Null when there is nothing left to start today. */
 export function startWords({ today }: DayPlan) {
   if (!today.day || !today.step) return null;
-  return today.day.steps.some((s) => s.done) ? `Start ${today.step.name}` : `Start day ${today.day.n}`;
+  return today.day.steps.some((s) => s.done) ? `Continue day ${today.day.n}` : `Start day ${today.day.n}`;
 }
 /** The short words beside a day on the runway, when nobody points at it. */
 export const besideDay = (plan: DayPlan, d: PlanDay) => (isDone(plan, d) ? (d.cm !== null ? metres(d.cm) : '') : d.state === 'today' ? 'Today' : '');
@@ -76,8 +76,7 @@ export function planScreen(host: HTMLElement, first: DayPlan, options: PlanOptio
     write(goal, plan.goal);
     write(line, [plan.goalLine, plan.madeUp ? 'Made-up player' : null].filter(Boolean).map((s) => full(s!)).join(' ')); line.hidden = !line.textContent;
     saw.replaceChildren(...plan.saw.map((s) => el('p', '', full(s))), el('small', '', plan.why));
-    // Room for the longest day, so that nothing under it moves while the days change.
-    steps.style.setProperty('--rows', String(Math.max(2, ...plan.days.map((d) => d.steps.length))));
+    day.style.setProperty('--rows', String(Math.max(2, ...plan.days.map((d) => d.steps.length))));
     spots.clear();
     marks.replaceChildren(...plan.days.map((d) => {
       const b = press('', () => see(d.n), el('span')); b.onfocus = () => see(d.n);
@@ -94,6 +93,7 @@ export function planScreen(host: HTMLElement, first: DayPlan, options: PlanOptio
     if (host.hidden || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || (e.target as Element).matches?.('input, textarea, select')) return;
     const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
     if (by) { e.preventDefault(); const n = Math.min(plan.days.length, Math.max(1, (seen ?? now()) + by)); see(n); if (marks.contains(document.activeElement)) spots.get(n)!.focus({ preventScroll: true }); }
+    else if (e.key === 'Enter' && !e.repeat && document.activeElement === document.body && !start.hidden) { e.preventDefault(); start.click(); }
     else if (e.key === 'Escape') { e.preventDefault(); if (seen !== null) see(null); else opts.onBack(); }
   }
 
@@ -109,7 +109,7 @@ export function planScreen(host: HTMLElement, first: DayPlan, options: PlanOptio
 
   host.classList.remove('somatic-screens'); host.replaceChildren(view); host.hidden = false;
   draw(first, options); follow(); addEventListener('keydown', keys);
-  if (!start.hidden) start.focus({ preventScroll: true });
+  (document.activeElement as HTMLElement | null)?.blur?.(); // the keys belong to this page now, not to the bar
   return {
     draw,
     /** The pointer is over this day on the runway. Give it to `over` of the world. */

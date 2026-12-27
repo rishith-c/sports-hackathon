@@ -60,6 +60,8 @@ const CSS = `
 #controls > div .so-quiet { background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--edge-light); color: var(--strong); }
 #controls > div .so-quiet:hover { background: var(--glass-deep); }
 #controls section .watch { gap: 2px 10px; font-size: 14px; } #controls .watch button { height: auto; padding: 0; background: none; box-shadow: none; color: var(--text); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+/* In a game it is one plain line at the bottom left, away from the coach's words. */
+#controls > .watching { position: fixed; left: clamp(28px, 3.6vw, 60px); bottom: 34px; font-size: 14px; } #controls > .watching[hidden] { display: none; }
 #controls svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #controls input { width: 72px; }
 `;
@@ -123,7 +125,8 @@ export function controls(on: On) {
   warn.setAttribute('role', 'status');
   more.append(first, state);
   notes.append(warn, choice, astraText, askButton, watch);
-  box.append(notes, more, row, label);
+  const aside = make('div', '', 'watching');
+  box.append(aside, notes, more, row, label);
   document.head.append(make('style', CSS));
   document.body.append(box);
 
@@ -147,6 +150,9 @@ export function controls(on: On) {
       // The line that says pictures leave this Mac stands as long as they can.
       write(watching, l?.on ? `Astra watches ${v.look ? 'you' : 'your jumps'}. Pictures go to OpenAI.` : null);
       watch.hidden = !l?.on;
+      const place = v.active ? aside : notes;
+      if (watch.parentElement !== place) place.append(watch);
+      aside.hidden = !v.active || watch.hidden;
       askButton.hidden = !a?.ready || !a.done || !a.can || !(l!.k === 'idle' || l!.k === 'no');
       // What Astra says stands on the page itself. Here is only what the player can decide.
       write(astraText, waits && !l!.on ? (!a!.ready ? a!.text : a!.can ? 'The pictures are still only on this Mac. If you ask Astra, up to 36 small pictures of this jump go to OpenAI.' : null) : null);

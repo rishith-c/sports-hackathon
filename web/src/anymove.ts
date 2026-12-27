@@ -18,7 +18,7 @@ export interface Measured {
   turn: Maybe<{ degrees: number; to: Side }>;
   airMs: Maybe;
   heightCm: Maybe;
-  /** Along the floor, from start to end. */
+  /** How far the hips went along the floor, from start to end. Never for a jump: with one camera and a body in full flight it came out up to 50 cm apart. */
   travelCm: Maybe;
   highestFoot: Maybe<{ level: Level; side: Side }>;
   highestHand: Maybe<{ level: Level; side: Side }>;
@@ -42,6 +42,8 @@ export interface AnyMove {
   side: Side | null;
   measured: Measured;
   frames: PoseFrame[];
+  /** The camera lost the body before the movement was over. */
+  lost?: boolean;
 }
 
 type V = [number, number, number];
@@ -304,7 +306,7 @@ function judge(all: Look[], heightCm: number | null, contact = flight(all)): Omi
       turn: followed && Math.abs(turned) >= 25 ? { value: { degrees: Math.round(Math.abs(turned) / 5) * 5, to: turned > 0 ? 'left' : 'right' }, from: words.turn } : null,
       airMs: air ? { value: Math.round(T), from: words.air } : null,
       heightCm: air ? { value: Math.round((9.81 * (T / 1000) ** 2 * 100) / 8), from: words.high } : null,
-      travelCm: heightCm && far > 0.1 ? { value: Math.round((far * heightCm) / 5) * 5, from: words.far } : null,
+      travelCm: heightCm && far > 0.1 && !contact ? { value: Math.round((far * heightCm) / 5) * 5, from: words.far } : null,
       highestFoot: foot && { value: { level: foot.level, side: foot.side }, from: words.foot },
       highestHand: hand && { value: { level: hand.level, side: hand.side }, from: words.hand },
       fastestFoot: speed(feet, (s) => of[s].ankle), fastestHand: speed(hands, (s) => of[s].wrist),
@@ -354,7 +356,7 @@ export class AnyWatcher {
     const { all } = this, last = all.at(-1);
     if (f && last && f.t <= last.t) return [];
     // A body that was gone for a moment is not followed across the gap.
-    const gone = last && t - last.t > 260, out = gone && this.from >= 0 ? this.finish(last.t) : [];
+    const gone = last && t - last.t > 260, out = gone && this.from >= 0 ? this.finish(last.t).map((m) => ({ ...m, lost: true })) : [];
     if (gone) { this.all = []; this.clear(-1); }
     if (!f || !wholeBody(f)) { this.state = f ? 'part' : gone || !last ? 'nobody' : this.state; return out; }
     const l = read(f, this.all.at(-1));
