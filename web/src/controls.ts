@@ -1,5 +1,6 @@
 import type { CameraState } from './camera';
 import type { AskState } from './coach';
+import './ui/tokens.css';
 
 interface On {
   practice: boolean;
@@ -28,24 +29,23 @@ interface View {
 }
 
 const CSS = `
-#controls { position: fixed; z-index: 20; right: 20px; bottom: 20px; width: min(300px, calc(100vw - 40px)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; pointer-events: none; color: #f4f1ec; font: 14px/1.4 -apple-system, "SF Pro Text", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#controls { position: fixed; z-index: 20; right: 24px; bottom: 22px; width: min(310px, calc(100vw - 48px)); display: grid; grid-template-columns: minmax(0, 1fr); justify-items: end; gap: 10px; pointer-events: none; font-size: 15px; }
 #controls > * { pointer-events: auto; }
-#controls section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px 16px; border-radius: 14px; background: rgb(13 14 16 / .88); }
+#controls section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px 16px; width: 100%; border-radius: 18px; }
 #controls div { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; justify-content: end; }
 #controls section div { justify-content: start; }
 #controls section button { justify-self: start; }
 #controls[hidden], #controls [hidden] { display: none; }
-#controls p { margin: 0; color: #cfcac2; white-space: pre-line; }
-#controls p.strong { color: #ffb27a; font-weight: 600; }
-#controls :is(select, input, button) { font: inherit; font-weight: 600; color: #f4f1ec; background: rgb(255 255 255 / .1); border: 0; border-radius: 8px; padding: 7px 11px; }
-#controls > div button { background: rgb(13 14 16 / .88); border-radius: 999px; padding: 9px 15px; }
+#controls p { margin: 0; color: var(--soft); white-space: pre-line; }
+#controls p.strong { color: var(--text); font-weight: 600; }
+#controls .made-up { font-size: 14px; text-shadow: 0 0 6px rgb(8 9 10 / .9), 0 1px 2px rgb(8 9 10 / .9); }
+#controls :is(select, input) { background: var(--lift-more); border-radius: 10px; padding: 8px 12px; }
+#controls .so-quiet { height: 40px; padding: 0 16px; font-size: 15px; }
+#controls > div .so-quiet { background: var(--glass); -webkit-backdrop-filter: blur(26px); backdrop-filter: blur(26px); color: #d5d0c7; }
+#controls > div .so-quiet:hover { background: var(--glass-deep); }
+#controls svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #controls select { max-width: 100%; }
 #controls input { width: 72px; }
-#controls button { cursor: pointer; }
-#controls button.go { background: #ff7a1f; color: #1b0f05; }
-#controls :focus-visible { outline: 2px solid #ff9d4d; outline-offset: 2px; }
-/* A narrow window has the menu along the bottom. */
-@media (max-width: 960px) { #controls { bottom: 84px; } }
 `;
 
 function make<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = ''): HTMLElementTagNameMap[K] {
@@ -55,15 +55,29 @@ function make<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', cls = ''
   return e;
 }
 const write = (e: HTMLElement, text: string | null) => { if (e.textContent !== (text ?? '')) e.textContent = text ?? ''; e.hidden = !text; };
-const button = (text: string, click: () => void, cls = '') => { const b = make('button', text, cls); b.type = 'button'; b.onclick = click; return b; };
+const ICONS = {
+  stop: '<rect x="5" y="5" width="14" height="14" rx="3"/>',
+  camera: '<path d="M3 8.500a2 2 0 0 1 2-2h2.500L9 4h6l1.500 2.500H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><circle cx="12" cy="13" r="3.500"/>',
+  on: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500ZM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
+  off: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500ZM16 10l4.500 4.500M20.500 10 16 14.500"/>',
+};
+const button = (text: string, click: () => void, icon?: keyof typeof ICONS) => {
+  const b = make('button', '', 'so-quiet');
+  b.type = 'button';
+  b.onclick = click;
+  if (icon) b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg>`;
+  b.append(make('span', text));
+  return b;
+};
 
 /**
  * What the screens do not have yet. The camera, the player's height and the sound sit behind one small button. What the player
  * has to know now stays out: that something is made up, what is wrong, and Astra.
  */
 export function controls(on: On) {
-  const box = make('aside'), pick = make('select'), cm = make('input'), sound = button('', on.onSound), stop = button('Stop', on.onStop, 'go');
+  const box = make('aside'), pick = make('select'), cm = make('input'), sound = button('Sound', on.onSound, 'on'), stop = button('Stop', on.onStop, 'stop');
   box.id = 'controls';
+  box.className = 'so';
   pick.setAttribute('aria-label', 'Camera');
   pick.onchange = () => on.onCamera(pick.value);
   Object.assign(cm, { type: 'number', min: '90', max: '240', step: '1', placeholder: 'cm', value: on.height() ?? '' });
@@ -76,20 +90,20 @@ export function controls(on: On) {
   height.append(cm);
   const row = make('div'), first = make('div');
   first.append(pick, height);
-  const more = make('section'), notes = make('section'), open = button('Camera', () => { more.hidden = !more.hidden; open.setAttribute('aria-expanded', String(!more.hidden)); });
+  const more = make('section', '', 'so-glass'), notes = make('section', '', 'so-glass'), open = button('Camera', () => { more.hidden = !more.hidden; open.setAttribute('aria-expanded', String(!more.hidden)); }, 'camera');
   more.hidden = true;
   open.setAttribute('aria-expanded', 'false');
-  const label = make('p', on.practice ? 'Practice with a made-up player. Nothing here is a real person, and nothing is saved.' : '', 'strong');
+  open.hidden = on.practice;
+  const label = make('p', 'Practice with a made-up player', 'made-up');
   label.hidden = !on.practice;
   const state = make('p'), warn = make('p', '', 'strong'), all = button('All lessons', on.onAll);
-  const astraText = make('p'), askButton = button('Ask Astra about this jump', on.onAsk, 'go');
-  row.append(all, stop, open);
+  const astraText = make('p'), askButton = button('Ask Astra about this jump', on.onAsk);
+  row.append(all, stop, sound, open);
   astraText.setAttribute('role', 'status');
   warn.setAttribute('role', 'status');
-  first.hidden = on.practice;
-  more.append(first, state, sound);
-  notes.append(label, warn, astraText, askButton);
-  box.append(notes, more, row);
+  more.append(first, state);
+  notes.append(warn, astraText, askButton);
+  box.append(notes, more, row, label);
   document.head.append(make('style', CSS));
   document.body.append(box);
 
@@ -104,9 +118,9 @@ export function controls(on: On) {
       // A jump is measured with the height the game started with.
       cm.disabled = v.active;
       write(state, on.practice ? null : c.phase === 'live' ? (v.tracking ? `Camera ${c.arriving ?? '…'} a second, tracked ${c.read ?? '…'}, 3D ${v.fps}, ${c.delay} ms late` : 'Loading body tracking') : c.text);
-      write(sound, v.sound ? 'Sound on' : 'Sound off');
+      if (sound.ariaPressed !== String(v.sound)) { sound.ariaPressed = String(v.sound); sound.querySelector('svg')!.innerHTML = ICONS[v.sound ? 'on' : 'off']; }
       stop.hidden = !v.active;
-      write(open, on.practice ? 'Sound' : c.phase === 'live' || c.phase === 'starting' ? 'Camera' : 'Camera is off');
+      write(open.querySelector('span')!, c.phase === 'live' || c.phase === 'starting' ? 'Camera' : 'Camera is off');
       write(warn, [...v.lines, !on.practice && c.phase !== 'live' && c.phase !== 'starting' ? c.text : null, v.away && !on.practice ? 'Nobody in the picture. Come closer, until you fill more than half of its height, and stand side on.' : null].filter(Boolean).join('\n'));
       all.hidden = !v.path;
 

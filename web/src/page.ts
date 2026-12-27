@@ -16,6 +16,7 @@ import { plan, savedPath, type GoalPath } from './goal';
 import { HeadReader, listenToBridge } from './head';
 import { newProgress, UNITS, type Unit } from './learn';
 import { loadProgress, saveProgress } from './learn/storage';
+import { step } from './levels';
 import { type GameSpec, isJump, type JumpClip, type RepMetrics } from './contract';
 import { MadeUp } from './madeup';
 import { findMove, MOVES } from './moves';
@@ -54,13 +55,15 @@ const stage = new CourtStage($('stage'), (m: FromStage) => {
 });
 $('stage').querySelector('canvas')!.style.cssText += 'width:100%;height:100%';
 const show = (m: ToStage) => { if (court) stage.take(m); else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
-/** The athlete stands there, or moves with the player. For a place with no movement to show. */
-const company: View = {
+/** The athlete stands there, or moves with the player. For a place with no movement to show, and for a game, where he follows the jump. */
+const athlete = (tall: number): View => ({
   frame(_dt, c) {
-    c.pose(c.live ?? { t: 0, joints: standing(), footHeight: 0 });
-    return { at: new Vector3(0, 0.95, 0), yaw: 0.85, rise: 0.08, tall: 2.5, wide: 1.5 };
+    const f = c.live ?? { t: 0, joints: standing(), footHeight: 0 }, hip = (k: number) => (f.joints[69 + k] + f.joints[72 + k]) / 2;
+    c.pose(f);
+    return { at: new Vector3(hip(0), Math.max(0.95, hip(1) + 0.02), 0), yaw: 0.85, rise: 0.06, tall, wide: 1.5 };
   },
-};
+});
+const company = athlete(2.5), player = athlete(2.45);
 const trail = new Trail({ pick: (id) => choose(id) });
 let locker = new Locker();
 void stage.load().then(() => { court = true; stage.wear(loadAvatar()); waiting.forEach((m) => stage.take(m)); if (at) stage.show(places[at].view?.() ?? null); draw(); });
@@ -136,13 +139,13 @@ function go(to: typeof over) { over = to; draw(); }
 
 /** What each place shows. `once` is for a screen that must not be built again under the player's hand: only when its value changes. */
 interface Shown { draw(): void; once?(): unknown; view?(): View | null; inset?: () => { top?: number; bottom?: number; left?: number; right?: number } }
-const besideWords = () => ({ left: innerWidth * 0.44, right: innerWidth * 0.1 }), underGame = () => ({ top: innerHeight * 0.15, bottom: innerHeight * 0.23 });
+const besideWords = () => ({ left: innerWidth * 0.44, right: innerWidth * 0.1 });
 const game: Shown = {
-  inset: underGame,
+  view: () => player,
   draw() {
     const s = play.session.state;
     if (!('game' in s)) return;
-    const { spec } = s.lesson, why = play.facing ? TURN : s.phase === 'getReady' ? s.message : null;
+    const { spec } = s.lesson, why = play.facing ? TURN : s.phase !== 'getReady' ? null : performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
     gameScreen(host, s.phase === 'getReady' && why ? { ...spec, why } : spec, s.game, { saved: s.saved });
   },
 };
@@ -170,14 +173,14 @@ const places: Record<Place, Shown> = {
     once: () => true, view: () => company, inset: besideWords,
     draw: () => talkScreen(host, {
       now: () => (last && !practice ? { lesson: last.title, move: last.move ?? last.spec.exercise, rules: last.spec.rules, last: last.rep } : {}),
-      offer: (a) => a.kind === 'path' ? 'Build this path' : a.kind === 'jump' ? 'Jump now' : a.kind === 'move' ? `Start ${a.move.name}` : last && isJump(last.spec.exercise) ? 'Play it' : null,
+      offer: (a) => a.kind === 'path' ? 'Build this path' : a.kind === 'jump' ? 'Jump now' : a.kind === 'move' ? `Start ${a.move.name}` : last && isJump(last.spec.exercise) ? (a.kind === 'harder' ? 'Make it harder' : 'Make it easier') : null,
       onBack: () => go(null),
       onAct(a) {
         go(null);
         if (a.kind === 'path') void onGoal(a.goal);
         else if (a.kind === 'jump') void play.session.goal(a.exercise === 'broadjump' ? 'broad jump' : 'high jump');
         else if (a.kind === 'move') void play.ask(a.move);
-        else if (last) void play.ask({ ...last.spec, repsPerSet: Math.max(1, last.spec.repsPerSet + (a.kind === 'harder' ? 2 : -1)) });
+        else if (last) void play.ask(step(last.spec, a.kind === 'harder'));
       },
     }),
   },
@@ -187,7 +190,7 @@ const places: Record<Place, Shown> = {
     view: () => { const s = play.session.state; return s.phase === 'lesson' && s.move && s.move !== MOVES.squat && s.move !== MOVES.pushup ? company : null; },
     draw() { const s = play.session.state; if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back() }); },
   },
-  framing: game, play: game, replay: game,
+  framing: game, play: game, replay: { draw: game.draw, inset: () => ({ top: innerHeight * 0.15, bottom: innerHeight * 0.23 }) },
   result: {
     once: () => play.session.state, inset: besideWords,
     draw() {
@@ -228,7 +231,7 @@ function corner(s: typeof play.session.state) {
   panel.update({
     hidden: at === 'locker',
     camera: camera.state, fps, sound: feel.on, active: isActive(s), tracking: !!read,
-    away: isActive(s) && performance.now() - seenAt > 1000,
+    away: isActive(s) && performance.now() - seenAt > 1000 && performance.now() - lookedAt < 700,
     path: at === 'home' && !!path,
     lines: [
       play.missed, 'saveError' in s ? s.saveError : null,
@@ -242,21 +245,37 @@ function corner(s: typeof play.session.state) {
 }
 
 // The camera, and the body in it.
-let read: Awaited<ReturnType<typeof createPoseReader>> | null = null, seenAt = 0, bodies = 0;
+let read: Awaited<ReturnType<typeof createPoseReader>> | null = null, seenAt = 0, lookedAt = -Infinity, bodies = 0;
 function body(f: PoseFrame) {
-  seenAt = performance.now();
+  seenAt = lookedAt = performance.now();
   bodies++;
   play.body(f);
 }
 const camera = new Camera(video, (t) => {
   film.saw(t);
   const f = read?.(video, t);
+  if (read) lookedAt = performance.now();
   if (f) body(f);
 }, (c) => {
   if (c.phase !== 'live') { if (c.phase !== 'starting') play.session.cameraLost(); film.stop(); filmed = null; }
   else if (camera.stream && camera.stream !== filmed && film.start(camera.stream)) filmed = camera.stream;
   $('camera-status').textContent = c.text;
   draw();
+});
+
+function home() {
+  planning?.abort();
+  planning = null;
+  over = null;
+  if (isActive(play.session.state)) play.session.stop();
+  if (play.session.state.phase === 'home') draw(); else play.session.back();
+}
+addEventListener('keydown', (e) => {
+  if (only || e.metaKey || e.ctrlKey || e.altKey || e.repeat || (e.target as Element).closest?.('input, select, textarea')) return;
+  const key = e.key.toLowerCase();
+  if (key === 'h') home();
+  else if (key === 'r') play.again();
+  else if (key === 'f') void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
 });
 
 play.open(practice ? newProgress() : loadProgress(), ALL);

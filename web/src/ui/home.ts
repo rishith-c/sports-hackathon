@@ -124,7 +124,7 @@ function build(host: HTMLElement, first: HomeOptions) {
     if (!view.isConnected) return;
     if (opts.trail && !host.hidden) {
       const left = unit.getBoundingClientRect().right + 24;
-      Object.assign(opts.trail.free, { left, right: 24, top: 96, bottom: 24 });
+      Object.assign(opts.trail.free, { left, right: 24, top: 96, bottom: 84 });
       for (const l of opts.trail.labels()) {
         const s = spots.get(l.id);
         if (s) { s.style.transform = `translate(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px) translate(-50%, 0) scale(${Math.min(1.15, Math.max(0.72, l.size)).toFixed(3)})`; s.style.opacity = l.front ? '1' : '0'; }
