@@ -9,6 +9,7 @@ import { better, centre, flight, instant, joint, look, sample, says, steady, typ
 import { machined, numeral } from './marks-digits';
 import { eyes, glide, ramp, score, smooth, type Moment, type Score } from './marks-time';
 import type { Cast, Shot, View } from './scene';
+import { Track } from './trail-runway';
 
 export type { Fix } from './marks-body';
 export type { Moment } from './marks-time';
@@ -20,15 +21,16 @@ export type WordName = 'unit' | 'best' | 'angle' | 'example';
 
 const V = THREE.Vector3;
 /** Lit things that are not lamps: under what the bloom picks up, so they are bright and never flare. */
-const WARM = new THREE.Color('#ffe9d0'), ORANGE = new THREE.Color('#ff7a1f');
+const WHITE = globalThis.document?.documentElement?.dataset.look !== 'dark';
+const WARM = new THREE.Color(WHITE ? '#17181a' : '#ffe9d0'), ORANGE = WHITE ? new THREE.Color(0.8, 0.088, 0.012) : new THREE.Color('#ff7a1f');
 
-/** Light held in a solid: the edges carry more of it than the faces, so a thin thing still shows its thickness. */
+/** Light held in a solid: the edges carry more of it than the faces, so a thin thing still shows its thickness. In the white studio nothing glows: there it is flat ink, and a path fades toward its start. */
 function lit(color: THREE.Color, power: number, see = 1) {
   return new THREE.ShaderMaterial({
-    uniforms: { color: { value: color }, power: { value: power }, see: { value: see }, tip: { value: -1 } }, transparent: see < 1, depthWrite: see >= 1,
+    uniforms: { color: { value: color }, power: { value: power }, see: { value: see }, tip: { value: -1 } }, transparent: WHITE || see < 1, depthWrite: !WHITE && see >= 1,
     vertexShader: `attribute float along; varying vec3 vN, vV; varying float vAlong; void main() { vAlong = along; vec4 p = viewMatrix * modelMatrix * vec4(position, 1.); vN = normalize(mat3(viewMatrix) * mat3(modelMatrix) * normal); vV = -p.xyz; gl_Position = projectionMatrix * p; }`,
     fragmentShader: `uniform vec3 color; uniform float power, see, tip; varying vec3 vN, vV; varying float vAlong;
-      void main() { float f = abs(dot(normalize(vN), normalize(vV))), g = tip < 0. ? 0. : exp(-max(0., tip - vAlong) * 9.);
+      ${WHITE ? 'void main() { gl_FragColor = vec4(color, see * (tip < 0. ? 1. : mix(.12, .9, smoothstep(0., 1., vAlong / max(tip, .02))) / max(1., tip))); } void glow()' : 'void main()'} { float f = abs(dot(normalize(vN), normalize(vV))), g = tip < 0. ? 0. : exp(-max(0., tip - vAlong) * 9.);
         gl_FragColor = vec4(color * power * (.5 + .65 * pow(1. - f, 1.5) + .55 * g), see); }`,
   });
 }
@@ -63,6 +65,7 @@ function glass(show: { value: number }, solidFirst: boolean, tube = false) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float show;')
       .replace('#include <opaque_fragment>', tube ? `float face = abs(dot(normal, normalize(vViewPosition))), rim = pow(1. - face, 1.5);
         gl_FragColor = vec4(min(outgoingLight, vec3(1.2)) * .22 + vec3(1., .9, .76) * (.5 * rim + .2 * pow(face, 40.)), .1 + .4 * rim) * show;`
+        : WHITE ? `float a = (.05 + .5 * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.)) * show; gl_FragColor = vec4(vec3(.12, .125, .14) * a, a);`
         : `float rim = pow(1. - saturate(dot(normal, normalize(vViewPosition))), 2.4);
         outgoingLight = min(outgoingLight, vec3(2.4)) + vec3(.92, .96, 1.) * (.018 + .55 * rim);
         gl_FragColor = vec4(outgoingLight, .16 + .5 * rim) * show;`);
@@ -123,7 +126,7 @@ export class Marks implements View {
   private twin: Twin | null = null;
   private built: { dispose(): void }[] = [];
   private ribbon!: { show(u: number): void; mesh: THREE.Mesh; from: number; to: number };
-  private line: THREE.Mesh | null = null;
+  private line: THREE.Mesh | null = null; private track: Track | null = null;
   private ticks: { m: THREE.InstancedMesh; x: number[]; tall: number }[] = [];
   private ends: THREE.Mesh[] = [];
   private mast: THREE.Mesh | null = null;
@@ -173,7 +176,7 @@ export class Marks implements View {
   }
 
   leave(c: Cast) {
-    c.scene.remove(this.root); this.root.clear();
+    c.scene.remove(this.root); this.root.clear(); this.track?.clear(); this.track = null;
     for (const b of this.built) b.dispose();
     this.built = []; this.ticks = []; this.ends = []; this.c = null;
   }
@@ -186,13 +189,13 @@ export class Marks implements View {
     // The path of the body's centre: a light inside a clear body, wider where he was faster.
     const from = takeoff, to = this.high ? top : land, way = flight(this.frames, takeoff, land), part = (to - from) / (land - takeoff), line = Array.from({ length: 161 }, (_, i) => new V(...way((i / 160) * part)));
     const pace = line.map((p, i) => p.distanceTo(line[Math.max(0, i - 1)])), most = Math.max(...pace), wide = (u: number) => (0.35 + 0.65 * (pace[Math.max(1, Math.round(u * 160))] / most) ** 2) * (0.2 + 0.8 * smooth(u / 0.1) * smooth((1 - u) / 0.07));
-    const fine = this.high ? 0.55 : 1, core = band(line, (u) => 0.009 * fine * wide(u), 0.006), skin = band(line, (u) => 0.05 * fine * wide(u), 0.018), whole = { value: 1 };
+    const fine = this.high ? 0.55 : 1, core = band(line, (u) => WHITE ? 0.009 : 0.009 * fine * wide(u), 0.006), skin = band(line, (u) => 0.05 * fine * wide(u), 0.018), whole = { value: 1 };
     this.keep(core.g); this.keep(skin.g);
-    const clear = this.add(new THREE.Mesh(skin.g, this.keep(glass(whole, false, true)))); clear.renderOrder = 1;
+    const clear = this.add(new THREE.Mesh(skin.g, this.keep(glass(whole, false, true)))); clear.renderOrder = 1; clear.visible = !WHITE;
     this.ribbon = { show: (u) => { core.show(u); skin.show(u); }, mesh: this.add(new THREE.Mesh(core.g, this.keep(lit(WARM, 2.6)))), from, to };
 
     const box = (x: number, y: number, z: number, r: number, m: THREE.Material) => { const o = new THREE.Mesh(this.keep(solid(new RoundedBoxGeometry(x, y, z, 2, r))), m); return this.add(o); };
-    this.mast = this.bar = this.bestMark = this.line = null; this.number = this.small = null; this.arc = null;
+    this.mast = this.bar = this.bestMark = this.line = this.track = null; this.number = this.small = null; this.arc = null;
     if (this.high) this.buildUp(box, metal, light, faint); else this.buildAlong(box, metal, light, faint);
     if (this.far !== null) {
       const text = String(Math.round(this.far * 100)), tall = this.high ? 0.5 : Math.min(this.error === null ? 0.6 : 0.55, D * 0.29);
@@ -209,6 +212,7 @@ export class Marks implements View {
     const D = this.span;
     // No measured distance, no line either: its length would be a guess.
     if (this.far === null) return;
+    if (WHITE) { this.track = Track.floor; if (this.track) { this.track.held = true; if (this.best) this.track.best.value = this.best / 100; } return; }
     this.line = box(1, 0.006, 0.011, 0.0028, light); this.line.geometry.translate(0.5, 0, 0); this.line.position.y = 0.0105;
     this.ends = [0, D].map((x) => { const o = box(0.011, 0.006, 0.6, 0.0028, light); o.position.set(x, 0.0105, 0); return o; });
     // Machined marks: small at every 10 cm, taller at the half metre, tallest at the metre.
@@ -285,8 +289,9 @@ export class Marks implements View {
     const r = this.ribbon, u = (reach - r.from) / (r.to - r.from), x = centre(f)[0], m = new THREE.Matrix4();
     // The end stays just inside him while he flies, and comes out behind him when he has landed.
     r.show(cold ? 1 : u - 0.06 * (1 - (over || reach === Infinity || this.high ? 1 : 0))); ((r.mesh.material as THREE.ShaderMaterial).uniforms.tip.value as number) = u < 1 ? Math.max(0, u) : 1 + ramp(s, (over ? beat.landing! : beat.top!), 1.2) * 0.6;
-    if (this.line) {
-      const flown = reach === Infinity ? D : reach < takeoff ? 0 : Math.min(D, Math.max(0.001, D * Math.min(1, (reach - takeoff) / (land - takeoff))));
+    const flown = reach === Infinity ? D : reach < takeoff ? 0 : Math.min(D, Math.max(0.001, D * Math.min(1, (reach - takeoff) / (land - takeoff))));
+    if (this.track) this.track.roll(flown, smooth((reach - land + 5) / 60));
+    else if (this.line) {
       this.line.scale.x = Math.max(0.001, flown); this.line.visible = cold || flown > 0.001;
       this.ends[0].visible = cold || (again && reach > takeoff - 60); this.ends[1].visible = cold || (again && reach >= land - 5);
       this.ends[0].scale.z = cold ? 1 : Math.max(0.001, smooth((reach - takeoff + 60) / 110)); this.ends[1].scale.z = cold ? 1 : Math.max(0.001, smooth((reach - land + 5) / 60));
@@ -307,7 +312,7 @@ export class Marks implements View {
       this.number.digits.forEach(stand); this.small?.digits.forEach((d, i) => stand(d, i + this.number!.digits.length));
       const p = this.number.group.position; this.spots.unit = { at: new V(p.x + this.number.wide + 0.045 + (this.small ? this.small.wide + 0.07 : 0), 0, p.z + 0.06), on: ramp(s, n0 + 0.55, 0.4) };
     }
-    if (this.bestMark && this.best) this.spots.best = { at: this.high ? new V(-0.72, this.best / 100, -0.36) : new V(this.best / 100, 0.01, 0.37), on: this.high ? Math.max(ramp(s, 0.1, 0.5) - ramp(s, beat.rewind!, 0.3), ramp(s, n0 + 0.3, 0.4) - ramp(s, beat.close ?? Infinity, 0.4)) : ramp(s, 0.1, 0.5) };
+    if ((this.bestMark || this.track) && this.best) this.spots.best = { at: this.high ? new V(-0.72, this.best / 100, -0.36) : new V(this.best / 100, 0.01, 0.37), on: this.high ? Math.max(ramp(s, 0.1, 0.5) - ramp(s, beat.rewind!, 0.3), ramp(s, n0 + 0.3, 0.4) - ramp(s, beat.close ?? Infinity, 0.4)) : ramp(s, 0.1, 0.5) };
     this.drawFix(s, cold);
   }
 
@@ -325,7 +330,7 @@ export class Marks implements View {
     const R = arm ? 0.66 : 0.6, z = p.z + 0.13, on = (r: number, u: number) => new V(p.x + Math.cos(from + turn * u) * r, p.y + Math.sin(from + turn * u) * r, z);
     if (this.arc?.key !== key) {
       for (const o of this.arc?.all ?? []) o.removeFromParent();
-      const deep = new THREE.Color(ORANGE.r, ORANGE.g * 0.62, ORANGE.b * 0.25), hot = this.keep(lit(deep, 2.0)), pale = this.keep(lit(deep, 0.6, 0.16)); pale.side = THREE.DoubleSide;
+      const deep = WHITE ? ORANGE : new THREE.Color(ORANGE.r, ORANGE.g * 0.62, ORANGE.b * 0.25), hot = this.keep(lit(deep, 2.0)), pale = this.keep(lit(deep, 0.6, 0.16)); pale.side = THREE.DoubleSide;
       const a = band(Array.from({ length: 81 }, (_, i) => on(R, i / 80)), () => 0.012, 0.012), side = () => { const l = band([0.05, 0.3, R + 0.05].map((r) => new V(r, 0, 0)), () => 0.007, 0.006); this.keep(l.g); const o = this.add(new THREE.Mesh(l.g, hot)); o.position.set(p.x, p.y, z); return o; };
       const at: number[] = [], tri: number[] = []; for (let i = 0; i <= 80; i++) { const o = on(R - 0.004, i / 80); at.push(p.x, p.y, z, o.x, o.y, z); if (i) tri.push(i * 2 - 2, i * 2 - 1, i * 2 + 1); }
       const g2 = solid(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(at, 3))); g2.setIndex(tri); g2.computeVertexNormals();

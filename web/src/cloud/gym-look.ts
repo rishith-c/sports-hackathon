@@ -88,7 +88,7 @@ export function roomMaterial(light: THREE.Texture, dirt: THREE.Texture) {
 export const LANE = { from: -1.3, to: 4.1, half: 0.61 };
 
 /** Marks on the lane: a fine line every 10 cm, longer at 50, a number at each metre. */
-export function marks(anisotropy: number) {
+function marks(anisotropy: number) {
   const px = 400, c = document.createElement('canvas'), g = c.getContext('2d')!, wide = LANE.to - LANE.from; c.width = wide * px; c.height = LANE.half * 2 * px;
   g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.font = `600 ${0.13 * px}px -apple-system, "SF Pro Display", system-ui, sans-serif`;
   for (let i = 1; i <= 38; i++) {
