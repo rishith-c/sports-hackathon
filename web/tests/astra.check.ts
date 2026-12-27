@@ -38,7 +38,7 @@ it.skipIf(!FILM)('asks once, sends nothing before a yes, says the advice, and st
       if (!advised && /at the wall|far wall/.test(n.words)) { advised = n.words; await picture(page, 'advice'); }
       await page.waitForTimeout(60);
     }
-    await page.waitForFunction('somatic.said.some((t) => t.includes("far wall as you leave"))', null, { timeout: 8000 });
+    await page.waitForFunction('somatic.said.some((t) => t.includes("Throw your hands at the wall"))', null, { timeout: 8000 });
     const said = await page.evaluate('somatic.said');
     console.log('#', JSON.stringify({ waited, advised, asked, said }));
     await page.waitForSelector('text=Astra watches your tries. Pictures go to OpenAI.');

@@ -288,7 +288,13 @@ async function onGoal(goal: string) {
   const mine = (planning = new AbortController());
   asking = { goal, lessons: [] };
   draw();
-  const answer = await plan(goal, (part) => { if (planning === mine) { asking = { goal, lessons: part.lessons.map((l) => l.title) }; draw(); } }, mine.signal);
+  const answer = await plan(goal, (part) => { if (planning === mine && part.source === 'codex') { asking = { goal, lessons: part.lessons.map((l) => l.title) }; draw(); } }, mine.signal);
+  // Astra's answer often comes whole. Its lessons still come in one after the other, so that he sees what was written for him.
+  for (let n = asking.lessons.length + 1; answer.source === 'codex' && planning === mine && n <= answer.lessons.length; n++) {
+    asking = { goal, lessons: answer.lessons.slice(0, n).map((l) => l.title) };
+    draw();
+    await new Promise((r) => setTimeout(r, n < answer.lessons.length ? 230 : 800));
+  }
   if (planning !== mine) return;
   planning = null;
   keep({ ...course, path: answer });
@@ -309,7 +315,7 @@ const panel = controls({
 /** What Astra writes just now: his own words, and the lessons as they come. */
 let asking: { goal: string; lessons: string[] } | null = null;
 /** Who wrote this plan, and for which words. A saved one says so itself. */
-const writtenBy = (p: Way | null) => (!p?.goal ? null : p.source === 'codex' ? `Astra wrote this for “${p.goal}”` : p.source === 'on-device-ai' ? `The AI on this Mac wrote this for “${p.goal}”` : p.note ?? null);
+const writtenBy = (p: Way | null) => (!p?.goal ? null : p.source === 'codex' ? `Astra wrote this for “${p.goal}”` : p.source === 'on-device-ai' ? `The AI on this Mac wrote this for “${p.goal}”` : p.note ?? 'Astra did not answer, so this is a saved path.');
 
 function choose(id: string) { planning?.abort(); planning = null; play.session.choose(id); }
 function begin() { follow(); play.session.start(); }
