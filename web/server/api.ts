@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Plugin } from 'vite';
+import type { Plugin, PreviewServer, ViteDevServer } from 'vite';
 import type { CoachNote } from '../src/contract';
 import { askAstra, astraState, check, MEASURED, type AstraState, type Job } from './astra';
 import { cutFilm } from './cut';
@@ -189,12 +189,15 @@ function sweep() {
 }
 
 export function somatic(): Plugin {
-  const start = () => {
+  const start = (server: ViteDevServer | PreviewServer) => {
     sweep();
-    process.once('exit', () => { stopAll(); for (const dir of folders) rmSync(dir, { recursive: true, force: true }); });
-    for (const s of ['SIGINT', 'SIGHUP'] as const) process.once(s, () => process.exit(0));
+    const clean = () => { stopAll(); for (const dir of folders) rmSync(dir, { recursive: true, force: true }); };
+    const quit = () => process.exit(0);
+    process.on('exit', clean).on('SIGINT', quit).on('SIGHUP', quit);
+    // Vite starts a new server whenever a file of this one is saved.
+    server.httpServer?.once('close', () => { clean(); process.off('exit', clean).off('SIGINT', quit).off('SIGHUP', quit); });
     warmPath();
-    return api();
+    server.middlewares.use(api());
   };
   // Only this Mac can reach it, and no other page gets to read an answer.
   const own = { host: '127.0.0.1', cors: false };
@@ -202,7 +205,7 @@ export function somatic(): Plugin {
     name: 'somatic',
     apply: (_, { mode }) => mode !== 'test',
     config: () => ({ server: own, preview: own }),
-    configureServer: (s) => { s.middlewares.use(start()); },
-    configurePreviewServer: (s) => { s.middlewares.use(start()); },
+    configureServer: start,
+    configurePreviewServer: start,
   };
 }

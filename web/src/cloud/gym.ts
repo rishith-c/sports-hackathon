@@ -7,6 +7,33 @@ import roomUrl from '../game/assets/arena-room.webp?url';
 import gymUrl from '../game/assets/arena.glb?url';
 import hdrUrl from '../game/assets/arena.hdr?url';
 
+/**
+ * The baked light is stored as a square root, so bright lamps fit in 8 bits. That leaves blocks in the dark walls, so the
+ * walls are read softly and get real concrete grain, pores and trowel marks on top. Things standing in the room stay sharp.
+ */
+const CONCRETE = /* glsl */ `
+float h3(vec3 p) { p = fract(p * .3183099 + .1); p *= 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float n3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f);
+  return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
+             mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
+vec3 surface(sampler2D t, vec2 uv, vec3 p) {
+  vec3 c = texture2D(t, uv).rgb;
+  vec3 n = normalize(cross(dFdx(p), dFdy(p)));
+  float side = abs(n.x) > .7 ? abs(p.x) - 7.17 : abs(n.z) > .7 ? max(-5.19 - p.z, p.z - 7.9) : -1.;
+  float wall = step(0., side) * step(max(c.r, max(c.g, c.b)), .6);
+  if (wall > 0.) {
+    // One dot is a centimetre and the blocks are 16 wide, so this looks half a metre around, but never across a seam.
+    vec2 px = 7. / vec2(textureSize(t, 0)); vec3 s = c * .02; float w = .02;
+    for (int x = -3; x <= 3; x++) for (int y = -3; y <= 3; y++) { vec3 q = textureLod(t, uv + vec2(x, y) * px, 2.5).rgb; float k = exp(-float(x * x + y * y) * .14) * (1. - smoothstep(.05, .13, abs(dot(q - c, vec3(.33))))); s += q * k; w += k; }
+    s /= w; c = mix(c, mix(vec3(dot(s, vec3(.3, .5, .2))), s, .72), wall);
+    float cloud = n3(p * 1.7) * .6 + n3(p * 4.3) * .4, grain = n3(p * 55.) * .5 + n3(p * 140.) * .5, pore = smoothstep(.83, .9, n3(p * 34. + 7.)) * .5;
+    float trowel = n3(vec3(p.x * 9., p.y * 2.2, p.z * 9.));
+    c *= mix(1., (.9 + .2 * cloud) * (.93 + .14 * grain) * (.96 + .08 * trowel) * (1. - .22 * pore), wall);
+  }
+  return c * c * 7. + (h3(vec3(gl_FragCoord.xy, 1.)) - .5) * .0012;
+}
+`;
+
 /** Mario's gym, read from his files in game/assets, so a better one of his shows up here by itself. */
 export async function gym(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   const tex = async (url: string) => { const t = await new THREE.TextureLoader().loadAsync(url); t.flipY = false; t.anisotropy = 8; return t; };
@@ -20,8 +47,10 @@ export async function gym(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   glb.scene.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const m = new THREE.MeshBasicMaterial({ map: (o.material as THREE.Material).name === 'floor' ? floor : room });
-    // The baked light is stored as a square root, so bright lamps fit in 8 bits.
-    m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'vec3 lit = texture2D(map, vMapUv).rgb; diffuseColor.rgb = lit * lit * 7.;'); };
+    m.onBeforeCompile = (s) => {
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vAt;\n${CONCRETE}`).replace('#include <map_fragment>', 'diffuseColor.rgb = surface(map, vMapUv, vAt);');
+    };
     o.material = m;
   });
   all.add(glb.scene);
@@ -35,10 +64,12 @@ export async function gym(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
       vertexShader: 'uniform mat4 textureMatrix; varying vec4 vUv; varying vec3 vAt; void main() { vUv = textureMatrix * vec4(position, 1.); vAt = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
       fragmentShader: `uniform sampler2D tDiffuse; varying vec4 vUv; varying vec3 vAt;
         void main() { vec2 uv = vUv.xy / vUv.w; vec3 c = vec3(0.); float w = 0.;
-          for (int x = -2; x <= 2; x++) for (int y = -3; y <= 3; y++) { float k = exp(-.35 * float(x * x) - .18 * float(y * y)); c += k * min(texture2D(tDiffuse, uv + vec2(x, y) * vec2(.0016, .0034)).rgb, vec3(3.)); w += k; }
+          for (int x = -2; x <= 2; x++) for (int y = -3; y <= 3; y++) { float k = exp(-.35 * float(x * x) - .18 * float(y * y)); c += k * min(texture2D(tDiffuse, uv + vec2(x, y) * vec2(.0018, .0036), 2.).rgb, vec3(3.)); w += k; }
           float up = normalize(cameraPosition - vAt).y; gl_FragColor = vec4(c / w * (.05 + .5 * pow(1. - up, 4.)), 1.); }`,
     },
   });
+  // Smaller copies of the picture make the reflection soft with no dots in it.
+  const seen = shine.getRenderTarget().texture; seen.generateMipmaps = true; seen.minFilter = THREE.LinearMipmapLinearFilter;
   const gloss = shine.material as THREE.ShaderMaterial;
   gloss.transparent = true; gloss.blending = THREE.AdditiveBlending; gloss.depthWrite = false;
   shine.rotation.x = -Math.PI / 2; shine.position.set(1.4, 0.006, 0);

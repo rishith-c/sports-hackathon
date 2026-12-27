@@ -9,6 +9,7 @@ import { FAKE_JUMPS } from '../fixtures';
 import { Athlete, type Look } from '../game/athlete';
 import { COLD, type Heat } from '../stage';
 import { J, type PoseFrame } from '../types';
+import { Contact, Ground } from './ground';
 import { gym, Strip } from './gym';
 import { madeUpJump, move } from './moves';
 
@@ -16,7 +17,7 @@ import { madeUpJump, move } from './moves';
 const WALL = { x: 7.8, z: 7 };
 const FOV = 30;
 /** What the player wears on screen. A generic body, not a likeness of anyone. */
-const KIT: Look = { shirt: '#e4e0d8', shorts: '#23262b', trim: '#ff7a1f', shoe: '#e8e5de', sole: '#ff7a1f', lace: '#2a2c30', skin: '#a87552', hair: '#17100c' };
+const KIT: Look = { shirt: '#b4b1ab', shorts: '#23262b', trim: '#ff7a1f', shoe: '#c4c1ba', sole: '#ff7a1f', lace: '#2a2c30', skin: '#a87552', hair: '#17100c' };
 const dim = (k: number) => Object.fromEntries(Object.entries(KIT).map(([n, c]) => [n, '#' + new THREE.Color(c).multiplyScalar(k).getHexString()])) as unknown as Look;
 type SceneName = Extract<ToStage, { k: 'scene' }>['name'];
 type Moment = Extract<FromStage, { k: 'moment' }>['at'];
@@ -59,13 +60,17 @@ export class CourtStage {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 60);
   // The gym's own light is baked. These light only the athlete and throw the shadows.
-  private sun = new THREE.DirectionalLight('#fff1de', 2.3);
-  private edge = new THREE.DirectionalLight('#ffd2a1', 2.2);
+  private sun = new THREE.DirectionalLight('#fff1de', 2.0);
+  private edge = new THREE.DirectionalLight('#ffd2a1', 1.5);
   /** Sits by the camera, so the face is never in the dark. */
   private fill = new THREE.DirectionalLight('#dfe6ff', 0.7);
   private strip!: Strip;
   private hero!: Athlete;
   private stills: Athlete[] = [];
+  private feet = new Map<Athlete, Ground>();
+  private contact = new Contact();
+  /** What is on the floor in this picture, for the soft shadows under it. */
+  private standing: [PoseFrame, Athlete][] = [];
   private name: SceneName = 'home';
   private sample: Exercise | null = null;
   private live: { f: PoseFrame; at: number } | null = null;
@@ -100,7 +105,7 @@ export class CourtStage {
     this.scene.add(s, s.target, this.edge, this.edge.target, this.fill, this.fill.target, this.pole);
     const c = this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
     c.addPass(new RenderPass(this.scene, this.camera));
-    c.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.22, 0.5, 1.1));
+    c.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.55, 3.2));
     c.addPass(new OutputPass());
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
@@ -109,9 +114,10 @@ export class CourtStage {
   async load() {
     const STILLS = 5, [hero, ...stills] = await Promise.all([Athlete.load(KIT), ...Array.from({ length: STILLS }, (_, i) => Athlete.load(dim(0.34 + 0.09 * i))), gym(this.renderer, this.scene)]);
     this.hero = hero as Athlete; this.stills = stills.slice(0, STILLS) as Athlete[];
+    for (const a of [this.hero, ...this.stills]) this.feet.set(a, new Ground(a));
     for (const s of this.stills) s.group.visible = false;
     this.strip = new Strip(this.renderer.capabilities.getMaxAnisotropy());
-    this.scene.add(this.strip.group, this.hero.group, ...this.stills.map((s) => s.group));
+    this.scene.add(this.contact.mesh, this.strip.group, this.hero.group, ...this.stills.map((s) => s.group));
     this.renderer.setAnimationLoop((t) => this.frame(t));
   }
 
@@ -154,6 +160,8 @@ export class CourtStage {
     this.last = now; this.clock += dt * 1000;
     const want = this.play ? this.replay(dt) : this.loop(dt);
     this.aim({ ...want, ...this.fixed }, dt);
+    this.contact.clear();
+    for (const [f, a] of [...this.standing].reverse()) if (a.group.visible) this.contact.add(f, a.group);
     this.composer.render();
     this.cut = false;
     this.drawn++;
@@ -173,7 +181,7 @@ export class CourtStage {
     this.strip.group.visible = name !== 'squat' && name !== 'pushup';
     if (!f) return { at: new THREE.Vector3(1.1, 0.7, 0), yaw: 0.5, rise: 0.2, tall: 2.6, wide: 1.8 };
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity();
-    this.hero.pose(f, real ? this.heat : COLD);
+    this.pose(this.hero, f, real ? this.heat : COLD);
     const hip = this.hips(f);
     if (name === 'pushup') return { at: new THREE.Vector3(-0.15, 0.3, 0), yaw: 0.72, rise: 0.2, tall: 1.2, wide: 1.95 };
     if (name === 'broadjump') return { at: new THREE.Vector3(hip.x + 0.16, 0.92, 0), yaw: 0.78, rise: 0.12, tall: 2.5, wide: 1.5 };
@@ -193,13 +201,13 @@ export class CourtStage {
     this.strip.group.visible = true;
     // Each instant stays behind as a still figure once the player has moved out of it.
     while (p.shown < r.stills.length && p.t > r.stills[p.shown] + 70) {
-      const s = this.stills[p.shown]; set(s); s.pose(sampleAt(r.frames, r.stills[p.shown]), COLD); s.group.visible = true; p.shown++;
+      const s = this.stills[p.shown]; set(s); this.pose(s, sampleAt(r.frames, r.stills[p.shown]), COLD); s.group.visible = true; p.shown++;
     }
     const ended = p.t >= r.stop;
     if (ended) { p.done += this.frozen !== null ? 9 : dt; if (!p.said.has('end')) { p.said.add('end'); this.say({ k: 'moment', at: 'end' }); } }
     const hold = !broad && ended ? top : p.t;
     const now = sampleAt(r.frames, hold);
-    this.hero.pose(now, COLD);
+    this.pose(this.hero, now, COLD);
     const hip = this.hips(now);
     if (!broad) {
       if (ended) { this.pole.visible = true; const y = Math.max(0.02, sampleAt(r.frames, top).footHeight) * smooth(p.done / 0.7); this.pole.children[0].scale.y = y; this.pole.children[1].position.y = y; const a = this.at(now, J.leftFoot, J.rightFoot); this.pole.position.set(a.x + 0.08, 0, a.z); }
@@ -234,6 +242,11 @@ export class CourtStage {
     this.fill.position.copy(this.camera.position).add(new THREE.Vector3(0, 0.4, 0)); this.fill.target.position.copy(s.at);
     this.sun.target.position.set(s.at.x, 0.8, 0); this.sun.position.set(s.at.x + 2.6, 5.8, 2.2);
     this.edge.target.position.set(s.at.x, 0.9, 0); this.edge.position.set(s.at.x - 3.5, 3.2, -3);
+  }
+
+  private pose(a: Athlete, f: PoseFrame, heat: Heat) {
+    this.feet.get(a)!.pose(f, heat);
+    this.standing = [...this.standing.filter(([, b]) => b !== a), [f, a]];
   }
 
   /** The middle of two joints, where it is in the gym. */

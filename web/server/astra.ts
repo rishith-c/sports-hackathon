@@ -35,11 +35,20 @@ const SCHEMA = {
   },
 };
 
-const JUMP: Record<JumpClip['exercise'], { name: string; helps: string }> = {
-  broadjump: { name: 'a standing broad jump: both feet, no run-up, as far forward as possible', helps:
-    'arms swinging back and then up and forward as the legs push; hips, knees and ankles all straight at take-off; leaning forward as they leave; knees coming up in the air and feet reaching out in front; landing on both feet with bent knees and moving forward over them instead of falling back' },
-  highjump: { name: 'a standing jump straight up, as high as possible', helps:
-    'a quick dip that is neither shallow nor a full squat; arms swinging from behind the hips to overhead as the legs push; hips, knees and ankles all straight at take-off; going up, not forward; landing on both feet together, with knees that bend' },
+/** What helps, the most important first: then the same jump gets the same advice twice. */
+const JUMP: Record<JumpClip['exercise'], { name: string; helps: string[] }> = {
+  broadjump: { name: 'a standing broad jump: both feet, no run-up, as far forward as possible', helps: [
+    'staying up after the landing: moving forward over the feet, not falling or stepping back',
+    'arms swinging back in the dip, then up and forward as the legs push',
+    'knees coming up in the air and both feet reaching well out in front before they land, together',
+    'hips, knees and ankles all straight at take-off, leaning forward',
+    'landing on bent knees'] },
+  highjump: { name: 'a standing jump straight up, as high as possible', helps: [
+    'arms swinging from behind the hips to overhead as the legs push, not hanging, not out to the sides, not starting in front',
+    'hips, knees and ankles all straight at take-off',
+    'a quick dip that is neither shallow nor a full squat',
+    'going up, not forward',
+    'landing on both feet together, with knees that bend'] },
 };
 
 const NAMES = { heightCm: 'height, cm', distanceCm: 'distance, cm', flightMs: 'time in the air, ms', lowAngle: 'knee angle at the bottom of the dip, degrees (180 is straight)',
@@ -73,9 +82,10 @@ First decide "clear". It is false when any of these is true:
 When it is false: "why" says in one sentence what is wrong with the film, "fix" says in one sentence how to film the next one, and "good", "cue" and "moments" are empty. Do not coach the jump.
 
 When it is true, fill "seen" first with what the body really does, then choose.
-What helps this kind of jump: ${jump.helps}.
+What helps this kind of jump, the most important first:
+${jump.helps.map((h, i) => `  ${i + 1}. ${h}`).join('\n')}
 - "good": the best thing you can really see. Name the body part and the moment.
-- "fix": the one change that would help this goal most, and that you can point to in a picture. Say what they do now and what to do instead. If two things are wrong, choose the one that costs the most and is plainest to see. If the jump is already good, give the next small step and do not make up a fault.
+- "fix": the one change that would help this goal most, and that you can point to in a picture. Go down the list above and take the first thing that these pictures clearly show falling short, not a small detail of something that is fine. Say plainly what falls short, then what to do instead, and do not open with praise. If nothing on the list falls short, say so and give one small next step: never make up a fault.
 - "why": one plain reason, tied to going ${exercise === 'broadjump' ? 'further' : 'higher'}.
 - "cue": what you would shout just before the next jump. At most six words. It must be about the same thing as "fix".
 - "moments": one or two pictures from the list. The first shows the fix. A second one may show the good thing. The text must be true of that exact picture.

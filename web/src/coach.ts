@@ -5,7 +5,7 @@ import type { CoachNote, JumpClip } from './contract';
 export interface JumpFilm {
   /** An MP4. */
   blob: Blob;
-  /** The time of its first picture, on the same clock as JumpClip.takeoff. For a MediaRecorder that is when start() is called, not its start event. */
+  /** The time of its first picture, on the same clock as JumpClip.takeoff. For a MediaRecorder that is the first camera picture after start() was called, not its start event. */
   start: number;
 }
 
