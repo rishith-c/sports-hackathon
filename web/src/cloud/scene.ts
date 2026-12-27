@@ -115,6 +115,7 @@ export class CourtStage {
     c.addPass(new RenderPass(this.scene, this.camera));
     c.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.55, 3.2));
     c.addPass(new OutputPass());
+    if (location.search.includes('practice')) Object.assign(window, { stage: this });
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
   }

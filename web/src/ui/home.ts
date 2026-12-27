@@ -86,7 +86,7 @@ function build(host: HTMLElement, first: HomeOptions) {
   function update(o: HomeOptions) {
     opts = o;
     view.classList.toggle('busy', o.busy); form.setAttribute('aria-busy', String(o.busy)); input.readOnly = go.disabled = o.busy;
-    write(label, o.busy ? 'Building' : 'Build my path'); write(status, o.busy ? 'Writing your lessons on this Mac' : o.error ?? '');
+    write(label, o.busy ? 'Building' : 'Build my path'); write(status, o.busy ? 'Astra is writing your lessons' : o.error ?? '');
     talk.hidden = !o.onTalk; me.hidden = !o.onAvatar;
     const data = pathData(o.units, o.progress, o.now), ids = o.units.map((u) => u.id).join();
     if (ids !== sent) { sent = ids; at = Math.max(0, data.path.findIndex((u) => u.steps.some((s) => s.current))); key = ''; }

@@ -4,10 +4,11 @@ import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { chooseWithCodex, warmCodex } from './goal/codex';
 import { buildPath, careFor, type GoalPath, hintFor, type RawPath } from './goal/path';
 import { movementHint, newId, NOTES, savedPath, tidyGoal, type Why } from './goal/saved';
 
-/** A goal in, a path of lessons out, written with Apple's on-device model by a small Mac program. api.ts serves it as POST /api/path. */
+/** A goal in, a path of lessons out. Astra chooses the lessons, and Apple's on-device model does when Astra cannot. api.ts serves it as POST /api/path. */
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -51,7 +52,7 @@ async function take(): Promise<ChildProcess | null> {
 
 /** Compiles and loads everything early, so the first goal is not slow. Returns at once and never throws. */
 export function warmPath(): void {
-  waiting.somaticGoal ??= start();
+  waiting.somaticGoal ??= start(); warmCodex();
 }
 
 const LIMIT_MS = 12_000;
@@ -107,5 +108,8 @@ export async function planPath(goal: string, onPart: (soFar: GoalPath) => void, 
 export async function writePath(ask: unknown, onPart: (soFar: unknown) => void, signal: AbortSignal): Promise<unknown> {
   const goal = (ask as { goal?: unknown } | null)?.goal;
   if (typeof goal !== 'string') throw new Error('bad-request');
-  return planPath(goal, onPart, signal);
+  // Both start at once. Apple's answer waits in case Astra has none, so nobody waits longer than before.
+  const words = tidyGoal(goal), local = planPath(goal, () => {}, signal), raw = words ? await chooseWithCodex(words, 9000, signal) : null;
+  try { const path = raw && buildPath(raw, words, newId(), true, 'codex')?.path; if (path) return path; } catch { /* It did not pass the checks. */ }
+  const path = await local; onPart(path); return path;
 }
