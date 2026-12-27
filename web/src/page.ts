@@ -109,7 +109,7 @@ function replayOf(clip: JumpClip): Replay {
   });
 }
 function heard(m: Parameters<typeof play.moment>[0]) { moments.push(m); play.moment(m); if (m === 'number') numberLands(host); }
-const show = (m: ToStage) => { if (!practice) m = m.k === 'pose' ? { ...m, f: upright.fix(m.f) } : m.k === 'replay' ? { ...m, jump: { ...m.jump, frames: m.jump.frames.map(upright.fix) } } : m; if (court) { if (m.k === 'replay') replay = replayOf(m.jump); else stage.take(m); } else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
+const show = (m: ToStage) => { if (!madeUp()) m = m.k === 'pose' ? { ...m, f: upright.fix(m.f) } : m.k === 'replay' ? { ...m, jump: { ...m.jump, frames: m.jump.frames.map(upright.fix) } } : m; if (court) { if (m.k === 'replay') replay = replayOf(m.jump); else stage.take(m); } else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
 /** The athlete stands there, or moves with the player. For a place with no movement to show, and for a game, where he follows the jump. */
 const athlete = (tall: number): View => ({
   frame(_dt, c) {
@@ -153,7 +153,7 @@ const said: string[] = [], coach = new LiveCoach((l) => { said.push(l.text); ret
 feel.setLive(true);
 const playing = () => 'game' in play.session.state;
 /** A try by the made-up player that a stuck player asked for. The coach has nothing to say about it. */
-const sample = () => { const s = play.session.state; return 'madeUp' in s && !!s.madeUp; };
+const sample = () => { const s = play.session.state; return 'madeUp' in s && !!s.madeUp; }, madeUp = () => practice || sample();
 /** The player's own path and every measured jump, kept in this browser. The made-up player leaves nothing behind, and starts with the path of the first visit. */
 const FIRST = 'somatic.first';
 /** What the first visit hands to practice: the course, the path or sport to begin with, and whether its first lesson was opened already. */
@@ -340,7 +340,7 @@ const game: Shown = {
   draw() {
     const s = play.session.state;
     if (!('game' in s)) return;
-    const { spec } = s.lesson, dark = !practice && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
+    const { spec } = s.lesson, dark = !madeUp() && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
     gameScreen(host, s.phase === 'getReady' && why ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck, onSample: () => play.sample(), onSitting: sitting, onSkip: () => play.skip() });
   },
 };
@@ -462,13 +462,13 @@ function draw() {
       if (next) {
         const start = (short = false) => { stage.show(next.view); next.start(document.body, short); };
         // The best jump: once around it in the air, and then its marks.
-        if (next.full && (practice || filming)) lead = sweepFirst(stage, next.clip, filming, () => start(true), { madeUp: practice, long: true });
+        if (next.full && (madeUp() || filming)) lead = sweepFirst(stage, next.clip, madeUp() ? null : filming, () => start(true), { madeUp: madeUp(), long: true });
         else start();
       }
       onStage = next;
     }
     if (lens) {
-      const game = isActive(s) || to === 'replay';
+      const game = !sample() && (isActive(s) || to === 'replay');
       if (!game || camera.state.phase !== 'live') lens.state = 'off';
       else if (lens.state === 'off') lens.state = 'looking';
       // The help for a player who is not seen stands where the big film would be, and says the same words.
@@ -485,9 +485,9 @@ function draw() {
 function corner(s: typeof play.session.state) {
   const spec = 'lesson' in s ? s.lesson.spec : null, clip = 'lastJump' in s ? s.lastJump : null, cm = tall();
   panel.update({
-    hidden: at === 'locker' || at === 'start',
+    hidden: at === 'locker' || at === 'start', madeUp: madeUp(),
     camera: camera.state, fps, sound: feel.on, active: isActive(s), tracking: !!read,
-    away: isActive(s) && performance.now() - seenAt > 1000 && performance.now() - lookedAt < 700,
+    away: isActive(s) && !sample() && !play.stuck && performance.now() - seenAt > 1000 && performance.now() - lookedAt < 700,
     path: at === 'home' && !!path,
     lines: [
       play.missed, 'saveError' in s ? s.saveError : null,
