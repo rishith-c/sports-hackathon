@@ -71,7 +71,10 @@ export class Court implements CourtView {
   private last = performance.now();
   private tell = new Set<(t: number, from: number, to: number) => void>();
   private watch: ResizeObserver;
-  private crisp = Math.min(devicePixelRatio, 2);
+  /** How many dots a point gets: never more than 1.5, and never more than 2 million dots in all. The meter lowers it on a slow laptop. */
+  private crisp = Math.min(devicePixelRatio, 1.5);
+  private size = '';
+  private lying = false;
 
   constructor(private host: HTMLElement) {
     const { renderer, scene, camera, sun } = this;
@@ -195,8 +198,9 @@ export class Court implements CourtView {
       b.holder.position.set(-start.x, 0, -start.z);
       return { min: [r.min[0] - start.x, 0, r.min[2] - start.z] as V, max: [r.max[0] - start.x, r.max[1], r.max[2] - start.z] as V };
     });
+    this.lying = this.long(reach);
     if (bodies.length > 1) {
-      const long = this.long(reach), across = hoops ? this.right() : this.angle === 'side' && !long ? new V3(0, 0, 1) : new V3(1, 0, 0), half = (i: number) => {
+      const long = this.lying, across = hoops ? this.right() : this.angle === 'side' && !long ? new V3(0, 0, 1) : new V3(1, 0, 0), half = (i: number) => {
         const { min, max } = reach[i]; return Math.abs(across.x) * Math.max(-min[0], max[0]) + Math.abs(across.z) * Math.max(-min[2], max[2]);
       };
       // The one who shoots at the basket stays in front of it.
@@ -211,7 +215,7 @@ export class Court implements CourtView {
     Object.assign(cam, { left: -wide, right: wide, top: wide, bottom: -wide, near: 0.5, far: 11 }); cam.updateProjectionMatrix();
   }
 
-  private long(reach = this.bodies.map((b) => (b.track ? reachOf(b.track, b.holder.rotation.y) : null))) { return reach.some((r) => r && (r.max[2] - r.min[2] > 1.35 || r.max[0] - r.min[0] > 1.7)); }
+  private long(reach: { min: V; max: V }[]) { return reach.some((r) => r.max[2] - r.min[2] > 1.35 || r.max[0] - r.min[0] > 1.7); }
 
   /** Where the hips of a body are at the start, on the floor and as turned. */
   private start(b: Body) {
@@ -245,7 +249,7 @@ export class Court implements CourtView {
       return { from: from.clone().add(between), to: to.clone().add(between), zoom: Math.min(1, freeH * 1.12, freeW / (this.bodies.length > 1 ? 1.02 : 0.62)) };
     }
     const live = this.bodies.some((b) => !b.track), size = this.box.getSize(new V3()).multiplyScalar(0.5), to = this.box.getCenter(new V3());
-    const d = new V3(...(live && this.angle === 'follow' ? [0, 0.05, 1] as V : (this.long() ? LONG : TURNS)[this.angle])).normalize(), right = new V3(0, 1, 0).cross(d).normalize(), up = d.clone().cross(right);
+    const d = new V3(...(live && this.angle === 'follow' ? [0, 0.05, 1] as V : (this.lying ? LONG : TURNS)[this.angle])).normalize(), right = new V3(0, 1, 0).cross(d).normalize(), up = d.clone().cross(right);
     const along = (v: THREE.Vector3) => Math.abs(v.x) * size.x + Math.abs(v.y) * size.y + Math.abs(v.z) * size.z;
     const far = Math.max(along(up) / (TAN * freeH * 0.9), along(right) / (TAN * freeW * 0.9)) + along(d) * 0.72, room = Math.min(far, d.x < 0 ? (6.7 + to.x) / -d.x : Infinity, d.z < 0 ? (4.9 + to.z) / -d.z : (7 - to.z) / Math.max(0.01, d.z));
     return { from: to.clone().addScaledVector(d, room), to, zoom: Math.min(1, room / far) };
@@ -258,14 +262,16 @@ export class Court implements CourtView {
     if (Math.abs(zoom - this.zoom) > 0.0005) { this.zoom += (zoom - this.zoom) * k; this.camera.zoom = this.zoom; this.camera.updateProjectionMatrix(); }
   }
 
-  /** Moves the picture so the athletes stand in the middle of the space the panels leave free. */
+  /** Moves the picture so the athletes stand in the middle of the space the panels leave free. New pictures are only made for a new size. */
   private fit() {
     const { clientWidth: w, clientHeight: h } = this.host, p = this.pad;
     if (!w || !h) return;
     this.camera.aspect = w / h; this.camera.zoom = this.zoom;
     this.camera.setViewOffset(w, h, -(p.left - p.right) / 2, -(p.top - p.bottom) / 2, w, h);
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(this.crisp); this.renderer.setSize(w, h, false); this.composer.setPixelRatio(this.crisp); this.composer.setSize(w, h);
+    const crisp = Math.max(0.75, Math.min(this.crisp, Math.sqrt(2e6 / (w * h)))), size = `${w} ${h} ${crisp.toFixed(3)}`;
+    if (size === this.size) return;
+    this.size = size; this.renderer.setPixelRatio(crisp); this.renderer.setSize(w, h, false); this.composer.setPixelRatio(crisp); this.composer.setSize(w, h);
   }
 
   private pace() {
@@ -277,6 +283,7 @@ export class Court implements CourtView {
 
   private frame(now: number) {
     const dt = Math.min(50, now - this.last), long = now - this.last; this.last = now;
+    if (document.hidden || this.renderer.getContext().isContextLost()) return;
     if (this.playing && this.to > this.from) {
       this.t += dt * this.pace();
       if (this.t > this.to) this.t = this.bodies[0]?.track?.loops ? this.from + ((this.t - this.from) % (this.to - this.from)) : this.from;
@@ -319,7 +326,10 @@ export class Court implements CourtView {
     const s = this.seen; s.n++; if (long > 200) s.slow++;
     if (now - s.from < 2500) return;
     const fps = (s.n * 1000) / (now - s.from);
-    if (fps < 33 && s.n > 20 && !s.slow && this.crisp > 1 && !document.hidden) { this.crisp = Math.max(1, this.crisp * 0.8); this.fit(); }
+    if (fps < 38 && s.n > 20 && !s.slow && !document.hidden) {
+      if (this.crisp > 1) { this.crisp = Math.max(1, this.crisp * 0.8); this.fit(); }
+      else for (const o of this.scene.children) if ((o as { isReflector?: boolean }).isReflector) o.visible = false; // then the floor stops to mirror
+    }
     if (import.meta.env.DEV && location.search.includes('stats')) console.log(`fps ${fps.toFixed(0)} calls ${this.renderer.info.render.calls} textures ${this.renderer.info.memory.textures} dots ${this.renderer.domElement.width}x${this.renderer.domElement.height}`);
     Object.assign(s, { n: 0, from: now, slow: 0 });
   }
