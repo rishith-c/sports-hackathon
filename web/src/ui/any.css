@@ -1,0 +1,22 @@
+/* The athlete is the page. Under him stands one caption, and below it the last movements as plain words. */
+.any { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+.any button { pointer-events: auto; }
+
+.any-foot { position: absolute; left: 50%; bottom: 26px; width: min(760px, calc(100vw - 48px)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; text-align: center; }
+.any-foot::before { content: ''; position: absolute; z-index: -1; inset: -46px -150px -60px; background: radial-gradient(closest-side, rgb(var(--ground) / .97) 52%, rgb(var(--ground) / .8) 70%, transparent); }
+.any h1 { font-size: clamp(30px, 4.6vh, 42px); font-weight: 550; line-height: 1.08; letter-spacing: -.022em; text-wrap: balance; }
+.any-numbers { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 22px; margin-top: 8px; font-size: 18px; color: var(--strong); }
+.any-numbers span { pointer-events: auto; cursor: help; }
+.any-fix { margin-top: 6px; font-size: 18px; line-height: 1.4; text-wrap: balance; }
+.any-by { margin-top: 4px; font-size: 15px; color: var(--soft); }
+.any-numbers:empty, .any-fix:empty, .any-by:empty { display: none; }
+
+.any-row { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.so .any-lesson { height: 48px; padding: 0 24px; border-radius: 24px; background: var(--text); color: var(--on-text); font-size: 17px; font-weight: 550; transition: transform .35s var(--spring), opacity .15s; }
+.so .any-lesson:hover { opacity: .86; } .so .any-lesson:active { transform: scale(.965); transition-duration: .09s; }
+
+.any-last { display: flex; justify-content: center; gap: 0 24px; max-width: 100%; margin-top: 12px; overflow: hidden; list-style: none; }
+.any-last li { flex: none; }
+.so .any-last button { height: 36px; font-size: 16px; color: var(--soft); white-space: nowrap; transition: color .15s; } .so .any-last button:hover { color: var(--text); }
+
+@media (max-height: 720px) { .any-foot { bottom: 16px; } .any-row { margin-top: 12px; } }
