@@ -236,10 +236,25 @@ export function resultPanel(root: HTMLElement, panel: HTMLElement, s: Result, a:
     const review = coaching(g,choice,s.corrections?.[index]);
     const who = choice.beside ? ' with ' + (choice.column ?? choice.label) : '';
     selectedCue.replaceChildren(el('h2','',name + ' ' + (index + 1) + who));
-    if (review.right) selectedCue.append(el('strong','','On target'),el('p','',review.right));
+    const pair = review.pairCard;
+    if (pair) {
+      const strip = el('div','pair-values');
+      for (const [label, value] of [['You',pair.you],[pair.teacher,pair.example]]) {
+        const cell = el('div');
+        cell.append(el('span','',label),el('b','',value));
+        strip.append(cell);
+      }
+      selectedCue.append(el('p','pair-label',pair.label),strip);
+    }
+    if (review.right) {
+      const match = el('strong','matched','On target');
+      match.prepend(icon('check'));
+      selectedCue.append(match);
+      if (!pair || review.cue) selectedCue.append(el('p','',review.right));
+    }
     if (review.cue) {
       selectedCue.append(el('strong','',review.cue));
-      if (review.difference) selectedCue.append(el('p','',review.difference));
+      if (!pair && review.difference) selectedCue.append(el('p','',review.difference));
     }
     if (review.how) selectedCue.append(el('p','watch',review.how));
     if (!review.right && !review.cue) selectedCue.append(el('p','','This angle didn’t show enough for a comparison.'));

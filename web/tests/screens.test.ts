@@ -203,12 +203,14 @@ describe('side-by-side lesson replay', () => {
     expect(result.mark?.t).toBe(612);
     expect(result.right).toContain('Coach');
     expect(result.difference).toContain('145°');
+    expect(result.pairCard).toMatchObject({you:'145°',teacher:'Coach'});
+    expect(result.pairCard?.example).toMatch(/^\d+°$/);
     expect(result.cue).toBeTruthy();
     expect(referenceValue(depth,shot)).toBeNull();
   });
   it('does not turn missing joints into a match or a correction', () => {
     const g = gradeOne({...attempt, values:{}},skill.stats);
-    expect(coaching(g,coach)).toMatchObject({right:null, difference:null});
+    expect(coaching(g,coach)).toMatchObject({right:null, difference:null, pairCard:null});
     expect(coaching(g,coach).cue).toBeFalsy();
   });
 });

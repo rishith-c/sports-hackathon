@@ -98,6 +98,12 @@ export function coaching(g: Graded, choice: Comparison, correction?: string | nu
   }
   const cue = correction ?? g.cue ?? (fix && tip(fix)?.cue);
   const show = fix && (!cue || tip(fix)?.cue === cue) ? fix : undefined;
+  const focus = show ?? (!cue ? right : undefined);
+  const ref = focus ? referenceValue(focus.stat, choice) : null;
+  const pairCard = focus && ref !== null && choice.column ? {
+    label: focus.stat.label, you: measured(focus.value, focus.stat),
+    teacher: choice.column, example: measured(ref, focus.stat),
+  } : null;
   const id = show?.stat.id ?? right?.stat.id;
   const marks = g.attempt.moments;
   const phase: Record<string,string> = {
@@ -114,7 +120,7 @@ export function coaching(g: Graded, choice: Comparison, correction?: string | nu
   const front = g.attempt.frontDepth != null && Number.isFinite(g.attempt.frontDepth);
   return {
     right: right ? pair(right) : front && !cue && !g.attempt.flaw ? 'You reached the target depth.' : null,
-    cue, difference: show ? pair(show) : null,
+    cue, pairCard, difference: show ? pair(show) : null,
     how: show && tip(show)?.how[0] || (player?.skills[0] === g.attempt.skill ? player.learn[0] : null),
     mark,
   };

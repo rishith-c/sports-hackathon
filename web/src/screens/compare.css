@@ -33,3 +33,10 @@
 .sf-root .sf-coach-review p { margin: 3px 0 0; color: var(--soft); font-size: 15px; line-height: 1.4; }
 .sf-root .sf-coach-review .sf-watch { margin-top: 10px; color: var(--text); }
 .sf-coach-review .sf-button { margin-top: 12px; min-height: 42px; width: 100%; }
+.sf-root .sf-coach-review .sf-pair-label { margin-top: 12px; color: var(--text); }
+.sf-pair-values { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); margin: 10px 0 13px; }
+.sf-pair-values > div + div { border-inline-start: 1px solid var(--line); padding-inline-start: 15px; }
+.sf-pair-values span { display: block; font-size: 14px; color: var(--soft); }
+.sf-pair-values b { display: block; font-size: clamp(21px,2.2vw,32px); line-height: 1.2; letter-spacing: -.035em; font-weight: 560; overflow-wrap: anywhere; }
+.sf-coach-review .sf-matched { display: flex; gap: 6px; align-items: center; }
+.sf-coach-review .sf-matched .sf-icon { width: 17px; height: 17px; }
