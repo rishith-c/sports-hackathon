@@ -119,6 +119,15 @@ function cover(skin: THREE.BufferGeometry, clothes: THREE.BufferGeometry[]) {
   skin.setAttribute('under', new THREE.BufferAttribute(under, 1));
 }
 
+/** His shoes bend at the toes: two bones that only their own skeleton knows, and moves. */
+type Shod = THREE.Skeleton & { toes?: { bone: THREE.Bone; foot: THREE.Bone; side: number }[] };
+/** The same kind of skeleton for another body. `of` gives that body's bone, and bones the body does not have are made new. */
+function same(from: Shod, of: (b: THREE.Bone) => THREE.Bone | undefined): THREE.Skeleton {
+  const bones = from.bones.map((b) => of(b) ?? new THREE.Bone()), made: Shod = new (from.constructor as typeof THREE.Skeleton)(bones, bones.map(() => new THREE.Matrix4()));
+  if (from.toes) made.toes = from.toes.map((t) => ({ side: t.side, foot: of(t.foot)!, bone: bones[from.bones.indexOf(t.bone)] }));
+  return made;
+}
+
 /** Takes in the jersey at the waist. It hangs away from the body there, and blew up like a bag when he bent. */
 function slim(jersey: THREE.BufferGeometry, skin: THREE.BufferGeometry) {
   const p = jersey.getAttribute('position'), n = jersey.getAttribute('normal'), P = skin.getAttribute('position'), out = new Float32Array(p.count * 3), rows = new Map<number, number[]>(), ROW = 0.02;
@@ -243,16 +252,15 @@ export class Human {
     const { player, clothes: from } = await first, near = this.still === undefined;
     const lead = near && free; if (lead) free = false;
     const body = lead ? player.body : await Athlete.load({ ...lookOf(a), hairStyle: near ? 'short' : 'shaved' });
-    const skeletons = new Map<string, THREE.Skeleton>(), nameOf = new Map([...player.body.bones].map(([n, b]) => [b, n]));
+    const skeletons = new Map<THREE.Skeleton, THREE.Skeleton>(), nameOf = new Map([...player.body.bones].map(([n, b]) => [b, n]));
     const clothes = lead ? from : from.map((g) => { const c = new THREE.Group(); c.name = g.name; return c; });
     from.forEach((g, i) => g.children.forEach((o) => {
       const src = o as THREE.SkinnedMesh, kind = src.name === 'jersey' || src.name === 'shorts' ? 'cloth' : 'plain', m = src.material as THREE.MeshPhysicalMaterial;
       if (!his.has(m)) fit(m, kind, 1, this.press);
       if (lead) return;
-      const list = src.skeleton.bones.map((b) => nameOf.get(b)!), id = list.join();
-      if (!skeletons.has(id)) skeletons.set(id, new THREE.Skeleton(list.map((n) => body.bones.get(n)!), list.map(() => new THREE.Matrix4())));
+      if (!skeletons.has(src.skeleton)) skeletons.set(src.skeleton, same(src.skeleton, (b) => body.bones.get(nameOf.get(b)!)));
       const c = new THREE.SkinnedMesh(src.geometry, twin(m, kind, this.dim, this.press));
-      c.bindMode = THREE.DetachedBindMode; c.bind(skeletons.get(id)!, new THREE.Matrix4());
+      c.bindMode = THREE.DetachedBindMode; c.bind(skeletons.get(src.skeleton)!, new THREE.Matrix4());
       c.name = src.name; c.frustumCulled = false; c.castShadow = c.receiveShadow = true; clothes[i].add(c);
     }));
     for (const o of body.group.children as THREE.SkinnedMesh[]) { const m = o.material as THREE.MeshPhysicalMaterial; fit(m, near ? 'skin' : 'far', this.dim, this.press); if (o.name === 'skin') { m.color = worn.skin; o.customDepthMaterial = shadow; } }
@@ -305,10 +313,12 @@ export class Human {
     const sort = (m: THREE.SkinnedMesh, bones: THREE.Bone[], keep: (y: number) => boolean): Touch => {
       const known = found.get(m.geometry)?.get(nameOf.get(bones[0])!); if (known) return known.map(([n, at]) => ({ mesh: m, bone: body.bones.get(n)!, at }));
       const p = m.geometry.getAttribute('position'), si = m.geometry.getAttribute('skinIndex'), sw = m.geometry.getAttribute('skinWeight'), out = new Map<THREE.Bone, number[]>();
-      for (let v = 0; v < p.count; v++) for (let k = 0; k < 4; k++) {
-        const b = m.skeleton.bones[si.getComponent(v, k)];
-        if (sw.getComponent(v, k) < 0.6 || !bones.includes(b) || !keep(p.getY(v))) continue;
-        if (!out.has(b)) out.set(b, []); out.get(b)!.push(p.getX(v), p.getY(v), p.getZ(v));
+      // A toe counts as the foot, so that he stands and lifts his feet exactly as the machine does.
+      const foot = new Map((m.skeleton as Shod).toes?.map((t) => [t.bone, t.foot])), owner = m.skeleton.bones.map((b) => foot.get(b) ?? b);
+      for (let v = 0; v < p.count; v++) {
+        if (!keep(p.getY(v))) continue;
+        const held = new Map<THREE.Bone, number>(); for (let k = 0; k < 4; k++) { const w = sw.getComponent(v, k); if (w) { const b = owner[si.getComponent(v, k)]; held.set(b, (held.get(b) ?? 0) + w); } }
+        for (const [b, w] of held) if (w >= 0.6 && bones.includes(b)) { if (!out.has(b)) out.set(b, []); out.get(b)!.push(p.getX(v), p.getY(v), p.getZ(v)); }
       }
       const all = [...out].map(([bone, at]) => ({ mesh: m, bone, at: Float32Array.from(at) }));
       if (!found.has(m.geometry)) found.set(m.geometry, new Map()); found.get(m.geometry)!.set(nameOf.get(bones[0])!, all.map((t) => [nameOf.get(t.bone)!, t.at]));

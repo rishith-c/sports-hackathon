@@ -5,7 +5,7 @@ import { COLD } from '../stage';
 import { J, type PoseFrame } from '../types';
 import { Figure } from './figure';
 import { Ground } from './ground';
-import { better, centre, flight, instant, joint, look, sample, SENSE, steady, type Fix } from './marks-body';
+import { better, centre, flight, instant, joint, look, sample, says, steady, type Fix } from './marks-body';
 import { machined, numeral } from './marks-digits';
 import { eyes, glide, ramp, score, smooth, type Moment, type Score } from './marks-time';
 import type { Cast, Shot, View } from './scene';
@@ -113,6 +113,8 @@ export class Marks implements View {
   private reach: number;
   private plan!: Score;
   private planned: Fix | undefined | null = null;
+  /** The fix that is shown: the one that was given, unless its number cannot be true. */
+  private change?: Fix;
   private fixAt = 0;
   private said = new Set<Moment>();
   private root = new THREE.Group();
@@ -147,11 +149,18 @@ export class Marks implements View {
   private replan() {
     if (this.planned === this.fix) return;
     this.planned = this.fix;
-    if (this.fix) this.fixAt = instant(this.clip, this.frames, this.fix.metric);
+    this.change = this.fix && this.known(this.fix.metric) ? this.fix : undefined;
+    if (this.change) this.fixAt = instant(this.clip, this.frames, this.change.metric);
     const { takeoff, top, land } = this.clip;
-    this.plan = score({ first: this.frames[0].t, last: this.frames[this.frames.length - 1].t, takeoff, top, land, high: this.high, fix: this.fix ? this.fixAt : null }, this.clock);
-    if (this.fix) this.said.delete('done');
+    this.plan = score({ first: this.frames[0].t, last: this.frames[this.frames.length - 1].t, takeoff, top, land, high: this.high, fix: this.change ? this.fixAt : null }, this.clock);
+    if (this.change) this.said.delete('done');
   }
+
+  /** False where the tracker had lost him: then the dip and the arms were measured on a broken body, and there is nothing to teach. */
+  private known(metric: Fix['metric']) { return metric === 'extendAngle' || metric === 'landAngle' || this.frames.length === this.clip.frames.length || this.clip.rep.bottom >= this.frames[0].t; }
+
+  /** Seconds of show where the slow pass starts, for a short replay. */
+  get slow() { this.replan(); return this.plan.beat.slow!; }
 
   /** Straight to the last picture. Only 'done' is reported. */
   skip() { this.replan(); for (const m of Object.keys(this.plan.beat)) this.said.add(m as Moment); this.said.delete('done'); this.clock = this.plan.long; }
@@ -239,7 +248,7 @@ export class Marks implements View {
       if (beat[m] === undefined || s < beat[m]! || this.said.has(m)) continue;
       this.said.add(m); if (m !== 'number' || this.far !== null) this.on.moment?.(m);
     }
-    const limb = this.fix && this.pivot(sample(this.frames, this.fixAt));
+    const limb = this.change && this.pivot(sample(this.frames, this.fixAt));
     const e = glide(eyes(beat, { high: this.high, far: this.span, reach: this.reach, fix: limb ? this.framed(limb, sample(this.frames, this.fixAt)) : null }), s);
     return { at: new V(e.x, e.y, e.z), yaw: e.yaw, rise: e.rise, tall: e.tall, wide: e.wide };
   }
@@ -254,8 +263,8 @@ export class Marks implements View {
 
   /** What the close picture must hold: both bodies, the angle with its words, and the number. */
   private framed(p: THREE.Vector3, f: PoseFrame) {
-    const x: number[] = [], y: number[] = [], m = this.fix!.metric, n = this.number;
-    for (const q of [f, better(f, this.fix!, 1)]) for (let i = 0; i < q.joints.length; i += 3) { x.push(q.joints[i]); y.push(q.joints[i + 1]); }
+    const x: number[] = [], y: number[] = [], m = this.change!.metric, n = this.number;
+    for (const q of [f, better(f, this.change!, 1)]) for (let i = 0; i < q.joints.length; i += 3) { x.push(q.joints[i]); y.push(q.joints[i + 1]); }
     // The words stand left of the arc, and "Example" right of the glass head.
     const words = m === 'armSwing' ? 1.5 : m === 'lowAngle' ? 1.2 : 0.95, from = Math.min(p.x - words, ...x.map((v) => v - 0.15)), to = Math.max(...x) + (m === 'armSwing' ? 0.3 : 0.5), tall = Math.max(1.7, Math.max(...y) + 0.45);
     if (!n) return { tall, from: from - 0.3, to: to + 0.3 };
@@ -265,7 +274,7 @@ export class Marks implements View {
 
   /** The joint the better version turns about, on the side nearer to the camera. */
   private pivot(f: PoseFrame) {
-    const arm = this.fix!.metric === 'armSwing', a = joint(f, arm ? J.leftShoulder : J.leftKnee), b = joint(f, arm ? J.rightShoulder : J.rightKnee);
+    const arm = this.change!.metric === 'armSwing', a = joint(f, arm ? J.leftShoulder : J.leftKnee), b = joint(f, arm ? J.rightShoulder : J.rightKnee);
     return new V(...(a[2] > b[2] ? a : b));
   }
 
@@ -303,14 +312,14 @@ export class Marks implements View {
   }
 
   private drawFix(s: number, cold: boolean) {
-    const g = this.twin, b = this.plan.beat, go = this.fix && b.fix !== undefined ? ramp(s, b.fix, 0.95) : 0;
+    const g = this.twin, b = this.plan.beat, go = this.change && b.fix !== undefined ? ramp(s, b.fix, 0.95) : 0;
     if (g) {
       g.group.visible = cold || go > 0; g.show.value = Math.min(1, go * 3);
-      if (cold || go > 0) { const f = sample(this.frames, this.fixAt); g.feet.pose(go > 0 ? better(f, this.fix!, go) : f, COLD); }
+      if (cold || go > 0) { const f = sample(this.frames, this.fixAt); g.feet.pose(go > 0 ? better(f, this.change!, go) : f, COLD); }
     }
-    if (!this.fix) { for (const o of this.arc?.all ?? []) o.visible = false; return; }
-    const f = sample(this.frames, this.fixAt), best = better(f, this.fix, 1), arm = this.fix.metric === 'armSwing', p = this.pivot(f), left = p.z === joint(f, arm ? J.leftShoulder : J.leftKnee)[2];
-    const key = `${this.fixAt} ${this.fix.metric} ${this.fix.is} ${this.fix.want}`;
+    if (!this.change) { for (const o of this.arc?.all ?? []) o.visible = false; return; }
+    const f = sample(this.frames, this.fixAt), best = better(f, this.change, 1), arm = this.change.metric === 'armSwing', p = this.pivot(f), left = p.z === joint(f, arm ? J.leftShoulder : J.leftKnee)[2];
+    const key = `${this.fixAt} ${this.change.metric} ${this.change.is} ${this.change.want}`;
     const limb = (q: PoseFrame) => { const a = joint(q, arm ? (left ? J.leftShoulder : J.rightShoulder) : left ? J.leftKnee : J.rightKnee), e = joint(q, arm ? (left ? J.leftElbow : J.rightElbow) : left ? J.leftHip : J.rightHip); return Math.atan2(e[1] - a[1], e[0] - a[0]); };
     const from = limb(f); let turn = limb(best) - from; if (turn > Math.PI) turn -= 2 * Math.PI; if (turn < -Math.PI) turn += 2 * Math.PI;
     const R = arm ? 0.66 : 0.6, z = p.z + 0.13, on = (r: number, u: number) => new V(p.x + Math.cos(from + turn * u) * r, p.y + Math.sin(from + turn * u) * r, z);
@@ -330,14 +339,14 @@ export class Marks implements View {
     for (const o of a.all) o.visible = cold || n > 0;
     a.was.rotation.z = from; a.now.rotation.z = from + turn * go; a.was.scale.x = a.now.scale.x = Math.max(0.01, out);
     // The angle is written past its arc, clear of the body. At the landing the number stands there, so it goes over the upper line.
-    const now = from + turn * go, tip = (a: number, r: number, up: number) => new V(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r + up, z), over = this.fix.metric === 'landAngle' && !!this.number;
-    const side = tip(from + (turn * go) / 2, R + 0.05, 0); if (this.fix.metric === 'extendAngle') side.x = Math.min(...[J.leftHip, J.rightHip, J.leftShoulder, J.rightShoulder].map((i) => joint(f, i)[0])) - 0.24;
+    const now = from + turn * go, tip = (a: number, r: number, up: number) => new V(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r + up, z), over = this.change.metric === 'landAngle' && !!this.number;
+    const side = tip(from + (turn * go) / 2, R + 0.05, 0); if (this.change.metric === 'extendAngle') side.x = Math.min(...[J.leftHip, J.rightHip, J.leftShoulder, J.rightShoulder].map((i) => joint(f, i)[0])) - 0.24;
     // Over the digits too, so the words never touch them.
     const above = tip(Math.sin(from) > Math.sin(now) ? from : now, R - 0.03, 0.075); if (this.number) above.y = Math.max(above.y, this.number.digits[0].scale.y + 0.13);
-    this.spots.angle = { at: over ? above : side, on: Math.min(1, go * 2), value: Math.round(Math.abs(this.fix.want - this.fix.is) * go) };
+    this.spots.angle = { at: over ? above : side, on: Math.min(1, go * 2), value: Math.round(Math.abs(this.change.want - this.change.is) * go) };
     // "Example" stands by the part that is glass only: the head when the whole body moves, the hand when the arms do.
-    const nose = joint(better(f, this.fix, go), J.nose);
-    this.spots.example = { at: arm ? tip(now, R - 0.05, 0.1) : this.fix.metric === 'extendAngle' ? new V(nose[0] + 0.3, nose[1] - 0.16, nose[2]) : new V(nose[0] + 0.08, nose[1] + 0.03, nose[2]), on: ramp(s, b.fix ?? Infinity, 0.6) };
+    const nose = joint(better(f, this.change, go), J.nose);
+    this.spots.example = { at: arm ? tip(now, R - 0.05, 0.1) : this.change.metric === 'extendAngle' ? new V(nose[0] + 0.3, nose[1] - 0.16, nose[2]) : new V(nose[0] + 0.08, nose[1] + 0.03, nose[2]), on: ramp(s, b.fix ?? Infinity, 0.6) };
   }
 
   /** Where the labels go in the picture on screen now, in pixels of the stage. */
@@ -348,7 +357,7 @@ export class Marks implements View {
     const w = c.host.clientWidth, h = c.host.clientHeight;
     for (const [name, p] of Object.entries(this.spots) as [WordName, { at: THREE.Vector3; on: number; value?: number }][]) {
       const v = p.at.clone().applyMatrix4(c.camera.matrixWorldInverse), far = -v.z, q = v.applyMatrix4(c.camera.projectionMatrix);
-      out[name] = { x: ((q.x + 1) / 2) * w, y: ((1 - q.y) / 2) * h, s: h / 2 / Math.tan((c.camera.fov * Math.PI) / 360) / far, align: name === 'best' ? (this.high ? 'end' : 'middle') : name === 'angle' ? 'end' : name === 'example' && this.fix?.metric === 'armSwing' ? 'middle' : 'start', on: far > 0 ? p.on : 0, value: p.value, text: name === 'angle' && this.fix ? `${p.value}° ${SENSE[this.fix.metric]}` : undefined };
+      out[name] = { x: ((q.x + 1) / 2) * w, y: ((1 - q.y) / 2) * h, s: h / 2 / Math.tan((c.camera.fov * Math.PI) / 360) / far, align: name === 'best' ? (this.high ? 'end' : 'middle') : name === 'angle' ? 'end' : name === 'example' && this.change?.metric === 'armSwing' ? 'middle' : 'start', on: far > 0 ? p.on : 0, value: p.value, text: name === 'angle' && this.change ? says(this.change, p.value!) : undefined };
     }
     return out;
   }
