@@ -193,8 +193,8 @@ function platform() {
   x.fillStyle = '#0d0e10'; x.fillRect(0, 0, n, n); x.translate(n / 2, n / 2);
   for (let i = 0; i < 120; i++) { const long = i % 10 === 0; x.save(); x.rotate((i / 120) * Math.PI * 2); x.fillStyle = long ? '#cebfad' : 'rgb(206 191 173 / .42)'; x.fillRect(n * 0.425, long ? -2.6 : -1.5, n * (long ? 0.03 : 0.016), long ? 5.2 : 3); x.restore(); }
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; made.push(map);
-  const top = add(new THREE.CircleGeometry(WIDE - 0.008, 160).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map, roughness: 0.82, metalness: 0, envMapIntensity: 0.22 }), TALL); top.receiveShadow = true;
-  const steel = new THREE.MeshStandardMaterial({ color: '#cebfad', roughness: 0.3, metalness: 1 }), dark = new THREE.MeshStandardMaterial({ color: '#101114', roughness: 0.42, metalness: 0.5, envMapIntensity: 0.6 });
+  const top = add(new THREE.CircleGeometry(WIDE - 0.008, 160).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ map, roughness: 0.62, metalness: 0, envMapIntensity: 0.5, specularIntensity: 0.16 }), TALL); top.receiveShadow = true;
+  const steel = new THREE.MeshStandardMaterial({ color: '#cebfad', roughness: 0.42, metalness: 1 }), dark = new THREE.MeshStandardMaterial({ color: '#101114', roughness: 0.42, metalness: 0.5, envMapIntensity: 0.6 });
   const lathe = (p: [number, number][]) => new THREE.LatheGeometry(p.map(([a, b]) => new THREE.Vector2(a, b)), 200);
   add(lathe([[WIDE, TALL - 0.008], [WIDE - 0.001, TALL - 0.003], [WIDE - 0.004, TALL], [WIDE - 0.009, TALL + 0.0002]]), steel);
   const side = add(lathe([[WIDE - 0.045, 0.001], [WIDE - 0.045, 0.022], [WIDE - 0.004, 0.03], [WIDE, 0.036], [WIDE, TALL - 0.008]]), dark); side.castShadow = true;
@@ -369,20 +369,21 @@ const PORTRAIT = [1.7, 4.2, 0.45], tint = new THREE.Color();
 /** How each kind of piece is looked at: what is in the middle, how much is seen in metres, and from how far round and above. */
 const LOOK = {
   visor: { at: [0.03, 1.568, 0], tall: 0.33, round: 0.5, above: 0.02 }, head: { at: [0.03, 1.57, 0], tall: 0.4, round: 0.7, above: 0.08 },
-  build: { at: [0, 1.06, 0], tall: 1.02, round: 0.32, above: 0 }, shoes: { at: [0.05, 0.05, 0], tall: 0.46, round: 0.62, above: 0.3 },
+  build: { at: [0, 1.16, 0], tall: 0.72, round: 0.32, above: 0 }, shoes: { at: [-0.02, 0.04, 0.138], tall: 0.3, round: 1.05, above: 0.24 },
   // A ball of the material itself.
   shell: { at: [0, 0, 0], tall: 2.04, round: 0.5, above: 0.12 }, base: { at: [0, 0, 0], tall: 2.04, round: 0.5, above: 0.12 }, accent: { at: [0, 0, 0], tall: 2.04, round: 0.5, above: 0.12 },
 } as const;
 const STUFF = { shell: 'shell', base: 'black', accent: 'accent' } as const;
 export type Pictured = keyof typeof LOOK;
 let album: Promise<Album> | null = null;
+type Holder = { geometry: THREE.BufferGeometry };
 
 /** A second, small athlete in a room of its own. It puts a piece on, has its picture taken, and takes it off again. */
 export class Album {
-  static open() { return (album ??= Figure.load().then((f) => new Album(f))); }
+  static open() { return (album ??= Figure.load().then(async (f) => { const a = new Album(f); await a.warm(); return a; })); }
   private renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   private scene = new THREE.Scene(); private camera = new THREE.PerspectiveCamera(16, 1, 0.05, 20);
-  private ball: THREE.Mesh;
+  private shoe: boolean | null = null; private ball: THREE.Mesh; private pieces: { on: Holder; geometry: THREE.BufferGeometry }[]; private cut = new Map<string, Map<THREE.BufferGeometry, THREE.BufferGeometry>>();
   private stuff: Partial<Record<keyof typeof STUFF, THREE.Material>> = {};
 
   private constructor(private figure: Figure) {
@@ -390,14 +391,33 @@ export class Album {
     const lamp = (color: string, power: number, x: number, y: number, z: number) => { const l = new THREE.DirectionalLight(color, power); l.position.set(x, y, z); this.scene.add(l); };
     lamp('#fff1de', 2.2, 2, 3, 2.4); lamp('#ffd2a1', 3.4, -2.6, 1.6, -2); lamp('#dfe6ff', 0.8, 2.4, 0.4, -1.4);
     this.scene.environment = reflections(r); this.scene.add(figure.group);
-    // Builds are cut into the shared model, so this athlete gets a copy of its own.
-    const own = figure as unknown as { parts?: { geometry: THREE.BufferGeometry }[] }, copies = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
-    const copy = (g: THREE.BufferGeometry) => { let c = copies.get(g); if (!c) { c = g.clone(); c.userData = { ...g.userData }; copies.set(g, c); } return c; };
-    for (const m of figure.group.children as THREE.SkinnedMesh[]) m.geometry = copy(m.geometry);
-    if (own.parts) own.parts = own.parts.map((p) => ({ ...p, geometry: copy(p.geometry) }));
+    // All athletes share one list of parts, so this one gets a list of its own.
+    const own = figure as unknown as { parts?: Holder[] }; own.parts &&= own.parts.map((p) => ({ ...p }));
+    this.pieces = [...(figure.group.children as THREE.SkinnedMesh[]), ...(own.parts ?? [])].map((on) => ({ on, geometry: on.geometry }));
     const round = new THREE.SphereGeometry(1, 96, 64); round.setAttribute('ao', new THREE.BufferAttribute(new Float32Array(round.attributes.position.count).fill(1), 1));
     this.ball = new THREE.Mesh(round); this.ball.visible = false; this.scene.add(this.ball);
-    const b = still(); b.outL = b.outR = 16; figure.pose(bodyFrame(b), COLD);
+    this.stand(false);
+  }
+
+  /** Arms a little away from the body. For shoes the left leg goes out of the picture, so one shoe fills it. */
+  private stand(shoe: boolean) {
+    if (this.shoe === shoe) return; this.shoe = shoe;
+    const b = still(); b.outL = b.outR = 16; const f = bodyFrame(b), p = f.joints;
+    if (shoe) for (const [j, back] of [[J.leftKnee, 0.42], [J.leftAnkle, 0.84], [J.leftHeel, 0.86], [J.leftFoot, 0.84]]) { p[j * 3] = p[J.leftHip * 3] - back; p[j * 3 + 1] = p[J.leftHip * 3 + 1] - (j === J.leftFoot ? 0.2 : 0); p[j * 3 + 2] = p[J.leftHip * 3 + 2]; }
+    this.figure.pose(f, COLD);
+  }
+
+  /** Gets everything ready bit by bit, so the big picture never stops for it. */
+  private async warm() {
+    const on = this.renderer.domElement; on.width = on.height = 8; this.ball.visible = true;
+    for (const kind of Object.keys(STUFF) as (keyof typeof STUFF)[]) { this.ball.material = this.stuff[kind] = finish(STUFF[kind]); await this.renderer.compileAsync(this.scene, this.camera); }
+  }
+
+  /** Dresses the small athlete. A build is cut into the model itself, so each build has its own copy, cut once. */
+  private wear(a: Avatar) {
+    let set = this.cut.get(a.build); if (!set) this.cut.set(a.build, (set = new Map()));
+    for (const { on, geometry: g } of this.pieces) { let c = set.get(g); if (!c) { c = g.clone(); c.userData = { ...g.userData }; set.set(g, c); } on.geometry = c; }
+    this.figure.wear(a);
   }
 
   /** Draws the piece on a canvas, on this look, then goes back to the look itself. */
@@ -406,10 +426,10 @@ export class Album {
     r.toneMappingExposure = kind === 'accent' ? 0.62 : 1.2; r.setSize(on.width, on.height, false); c.aspect = on.width / on.height; c.updateProjectionMatrix();
     const d = tall / 2 / Math.tan(8 * DEG), to = new V(...at);
     c.position.set(Math.cos(round) * Math.cos(above), Math.sin(above), Math.sin(round) * Math.cos(above)).multiplyScalar(d).add(to); c.lookAt(to);
-    const stuff = kind in STUFF; this.figure.group.visible = !stuff; this.ball.visible = stuff;
-    if (stuff) this.ball.material = this.stuff[kind as keyof typeof STUFF] ??= finish(STUFF[kind as keyof typeof STUFF]);
-    this.figure.wear({ ...now, ...(kind === 'visor' && { head: 'none' }), [kind]: choice }); r.render(this.scene, c);
+    this.stand(kind === 'shoes'); const stuff = kind in STUFF; this.figure.group.visible = !stuff; this.ball.visible = stuff;
+    if (stuff) this.ball.material = this.stuff[kind as keyof typeof STUFF]!;
+    this.wear({ ...now, ...(kind === 'visor' && { head: 'none' }), [kind]: choice }); r.render(this.scene, c);
     g.clearRect(0, 0, on.width, on.height); g.drawImage(r.domElement, 0, 0);
-    this.figure.wear(now);
+    this.wear(now);
   }
 }

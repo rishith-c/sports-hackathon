@@ -81,7 +81,7 @@ export function lockerScreen(host: HTMLElement, opts: LockerOptions): void {
       b.addEventListener('click', () => { if (!ran) go(by); ran = false; });
     }
     field.addEventListener('focus', () => field.select());
-    field.addEventListener('input', () => change({ number: typedNumber(field.value) }));
+    field.addEventListener('input', () => { at('number'); change({ number: typedNumber(field.value) }); });
     field.addEventListener('keydown', (e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); go(e.key === 'ArrowUp' ? 1 : -1); } });
     draws.push(() => {
       const n = now.number; if (document.activeElement !== field || typedNumber(field.value) !== n) field.value = n === null ? '' : String(n).padStart(2, '0');

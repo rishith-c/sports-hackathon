@@ -7,7 +7,7 @@
 .so .locker-tabs button { position: relative; height: 46px; border-radius: 23px; color: var(--soft); font-size: 18px; font-weight: 600; transition: color .2s; }
 .so .locker-tabs button:hover, .so .locker-tabs [aria-selected=true] { color: var(--text); }
 
-.locker-pages { flex: 1; min-height: 0; margin: 26px 0 22px; }
+.locker-pages { flex: 1; min-height: 0; margin: 24px 0 22px; }
 .locker-page { height: 100%; display: flex; flex-direction: column; justify-content: space-between; animation: locker-in .42s var(--out) both; }
 .locker-page.back { --from: -22px; }
 @keyframes locker-in { from { opacity: 0; transform: translateX(var(--from, 22px)); } }
@@ -23,11 +23,11 @@
 .locker-choice:has(:focus-visible) { outline: 2.5px solid var(--text); outline-offset: 5px; border-radius: 40px; }
 
 /* Materials: a ball of the real thing, photographed in 3D. The plain colour is only there until the picture is. */
-.as-ball .locker-list { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); gap: 12px 0; margin-top: 10px; }
-.of-base { --n: 4; --d: 72px; } .of-accent { --n: 5; --d: 66px; }
+.as-ball .locker-list { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); gap: 12px 0; margin-top: 12px; }
+.of-base { --n: 4; --d: 70px; } .of-accent { --n: 5; --d: 64px; }
 .as-ball .locker-choice { display: grid; justify-items: center; }
 .as-ball .locker-face { width: max-content; text-align: center; }
-.as-ball canvas { display: block; width: var(--d, 80px); height: var(--d, 80px); margin: 6px auto 0; border-radius: 50%; background: radial-gradient(circle at 42% 26%, color-mix(in oklab, var(--c), #fff 24%), var(--c) 45%, color-mix(in oklab, var(--c), #000 55%)); outline: 2px solid transparent; outline-offset: 10px; transition: outline-color .2s, outline-offset .4s var(--spring), transform .35s var(--spring); }
+.as-ball canvas { display: block; width: var(--d, 74px); height: var(--d, 74px); margin: 0 auto; border-radius: 50%; background: radial-gradient(circle at 42% 26%, color-mix(in oklab, var(--c), #fff 24%), var(--c) 45%, color-mix(in oklab, var(--c), #000 55%)); outline: 2px solid transparent; outline-offset: 10px; transition: outline-color .2s, outline-offset .4s var(--spring), transform .35s var(--spring); }
 .as-ball canvas.here { background: none; } .as-ball .locker-choice:hover canvas { transform: scale(1.05); }
 .as-ball .locker-choice:has(:checked) canvas { outline-color: var(--titanium); outline-offset: 4px; }
 .as-ball span span, .as-picture .locker-face span { color: var(--soft); font-size: 16px; font-weight: 560; transition: color .2s; }
@@ -47,6 +47,7 @@
 .locker-choice:has(:checked) .locker-face span { color: var(--text); }
 .as-picture .locker-choice::after, .as-light .locker-choice::after { content: ''; position: absolute; inset: 0; border-radius: 20px; box-shadow: inset 0 0 0 2px var(--titanium); opacity: 0; transition: opacity .2s; pointer-events: none; }
 .as-picture .locker-choice:has(:focus-visible), .as-light .locker-choice:has(:focus-visible) { outline-offset: 2px; border-radius: 20px; }
+.as-picture .locker-choice:has(:checked)::after, .as-light .locker-choice:has(:checked)::after { opacity: 1; }
 
 /* The number, cut into a plate of the metal that is on now. */
 .as-number .locker-list { align-items: center; gap: 12px; }
@@ -60,6 +61,6 @@
 
 .locker-foot { display: flex; gap: 12px; }
 .so .locker-foot .so-quiet { flex: 1; height: 64px; border-radius: 32px; font-size: 19px; } .so .locker-foot .so-go { flex: 1.25; }
-.locker-hint { position: absolute; left: 0; right: 528px; bottom: 36px; width: fit-content; margin: 0 auto; padding: 12px 22px; border-radius: 24px; font-size: 18px; animation: locker-hint .6s 1.4s var(--out) both; transition: opacity .5s; } .locker-hint.gone { opacity: 0 !important; }
+.locker-hint { background: var(--glass-deep); position: absolute; left: 0; right: 528px; bottom: 36px; width: fit-content; margin: 0 auto; padding: 12px 22px; border-radius: 24px; font-size: 18px; animation: locker-hint .6s 1.4s var(--out) both; transition: opacity .5s; } .locker-hint.gone { opacity: 0 !important; }
 @keyframes locker-hint { from { opacity: 0; transform: translateY(8px); } }
 @media (max-height: 800px) { .locker-panel { top: 16px; bottom: 16px; padding: 20px 26px 18px; } .locker h1 { font-size: 34px; } .locker-tabs { margin-top: 14px; } .locker-pages { margin: 16px 0 14px; } .locker-list { margin-top: 8px; } .as-picture .locker-face { height: 116px; } .as-picture canvas { height: 116px; width: 120px; margin-left: -60px; } .locker-plate { height: 84px; } .so .locker-plate input { font-size: 70px; } }
