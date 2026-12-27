@@ -36,8 +36,10 @@ it('Sports, Boxing, Start: counts every punch without a camera, and ends with st
     await page.goto(`${PAGE}?airpod=ws://127.0.0.1:${(wss.address() as AddressInfo).port}`);
     await page.click('.bar-sports', { timeout: 30_000 });
     await page.click('.sports-boxing');
-    await picture('sports');
-    await page.click('.sports-start');
+    // A click on the word opens the lesson.
+    await page.waitForFunction('somatic.play.session.state.phase === "lesson"');
+    await page.waitForTimeout(600);
+    await picture('lesson');
     for (let i = 0; i < 6 && (await now()).phase === 'lesson'; i++) {
       await page.click('#screens .sm-primary', { timeout: 1500 }).catch(() => {});
       await page.waitForTimeout(500);
