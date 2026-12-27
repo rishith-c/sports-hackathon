@@ -31,7 +31,7 @@ export const WORDS: Record<SkillId, Words> = {
     easy: ['Push your hips back, as if you close a car door.', 'Bounce out at once.', 'A small jump is enough.'],
     warmUp: SIT, seen: (v, to) => `your knees only bent to ${v}° before you went, and this lesson asks for ${to}°` },
   quickDip: { names: ['A short, fast dip', 'Shorter and faster', 'Barely dip, just go'], good: 'a short dip', easy: ['Bend your knees only a little.', 'Go at once.'] },
-  angle: { names: ['Fall, then push', 'Out, not up', 'Tip, then jump'], good: 'a jump that goes out more than up',
+  angle: { names: ['Fall, then push', 'Out, not up', 'Tip, then jump'], good: 'a take-off that goes out more than up',
     easy: ['Put something soft on the floor two steps ahead.', 'Tip forward until your toes grip.', 'Only then push, straight at it.'],
     warmUp: 'Lean forward from your ankles until you have to take a step, five times.', seen: (v, to) => `you left the floor at ${v}°, and this lesson asks for ${to}° or flatter` },
   jumpUp: { names: ['Up and out', 'A bit more air', 'Over a low box'], good: 'a jump that gets off the floor first', easy: ['Think of a low box in front of you.', 'Jump over it, not into it.'] },
