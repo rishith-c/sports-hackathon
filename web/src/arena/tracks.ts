@@ -65,7 +65,13 @@ export function attemptTrack(a: Attempt): Track {
   return { from: a.frames[0].t, to: a.frames[a.frames.length - 1].t, moments: a.moments, at: (t) => ({ pose: replayAt(a.frames, t) }), loops: false, hoop: a.skill === 'shot' };
 }
 
-const FAR = ['throw', 'pushup', 'plank', 'climber'];
+// Reuse the exact simulated attempt the court uses to align the two bodies.
+// Player-specific variants must never overwrite the generic teacher.
+const demoChecks = new Map<string, Attempt['values']>();
+export const demoValues = (skill: string) => demoChecks.get(skill);
+
+// Side-on reveals both elbow depth and body line for a push-up.
+const FAR = ['throw', 'plank', 'climber'];
 /** The named moments of a demonstration are found by the app's own finder, so they carry the same names as the player's. */
 function momentsOf(skill: Skill | undefined, d: Demo) {
   if (!skill) return [];
@@ -76,6 +82,7 @@ function momentsOf(skill: Skill | undefined, d: Demo) {
       // One out of the middle, moved into the first round.
       const one = all.find((a) => a.moments.length > 1 && a.moments[0].t >= long * 0.98 && a.moments[a.moments.length - 1].t < long * (rounds - 0.5)) ?? all[0];
       if (!one) continue;
+      if (d === DEMOS[skill.id]) demoChecks.set(skill.id, { ...one.values });
       const base = Math.floor(one.moments[0].t / long) * long, out = one.moments.map((m) => ({ label: m.label, t: m.t - base }));
       return out[out.length - 1].t <= long ? out : out.map((m) => ({ ...m, t: m.t % long })).sort((a, b) => a.t - b.t);
     } catch { /* Without names it still moves. */ }

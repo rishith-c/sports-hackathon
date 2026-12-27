@@ -175,3 +175,40 @@ describe('Somatic review controls', () => {
     expect(matchingSkills(list,'')).toEqual(list);
   });
 });
+
+import { coaching, teacherKey, referenceValue, type Comparison } from '../src/screens/compare';
+import { demoTrack } from '../src/arena/tracks';
+import { skillOf } from '../src/form/skills';
+import { gradeOne } from '../src/form/grade';
+import type { Attempt } from '../src/form/types';
+
+describe('side-by-side lesson replay', () => {
+  const coach: Comparison = { key: 'demo', label: '3D coach', beside: 'demo', column: 'Coach', demoSkill: 'pushup' };
+  const alone: Comparison = { key:'', label:'Just me', beside:null };
+  const shot: Comparison = { key: 'steph', label:'Steph', beside:'steph', column:'Steph' };
+  const skill = skillOf('pushup')!;
+  const attempt: Attempt = { skill: 'pushup', side:'left', frames:[], values:{ range:145, line:4, tempo:1.2 },
+    moments:[{label:'Lowest',t:612}] };
+  it('keeps a coach beside the player, including after changing sports', () => {
+    expect(teacherKey([alone,coach],null,'steph')).toBe('demo');
+    expect(teacherKey([alone,coach,shot],null,'steph')).toBe('steph');
+    expect(teacherKey([alone,coach,shot],null,null)).toBe('steph');
+  });
+  it('reads the displayed coach movement and explains a visible match and miss', () => {
+    demoTrack('pushup',skill);
+    const depth = skill.stats.find(s => s.id === 'range')!;
+    expect(referenceValue(depth, coach)).toBeGreaterThan(70);
+    expect(referenceValue(depth, coach)).toBeLessThan(100);
+    const result = coaching(gradeOne(attempt,skill.stats),coach);
+    expect(result.mark?.t).toBe(612);
+    expect(result.right).toContain('Coach');
+    expect(result.difference).toContain('145°');
+    expect(result.cue).toBeTruthy();
+    expect(referenceValue(depth,shot)).toBeNull();
+  });
+  it('does not turn missing joints into a match or a correction', () => {
+    const g = gradeOne({...attempt, values:{}},skill.stats);
+    expect(coaching(g,coach)).toMatchObject({right:null, difference:null});
+    expect(coaching(g,coach).cue).toBeFalsy();
+  });
+});

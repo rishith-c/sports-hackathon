@@ -1,5 +1,5 @@
 import { PLAYERS, playerOf, type Player } from '../form/players';
-import type { FormActions, FormState, SkillInfo } from '../form/types';
+import type { CourtView, FormActions, FormState, SkillInfo } from '../form/types';
 import { button, el, icon } from './formUI';
 import './library.css';
 
@@ -19,6 +19,18 @@ function playerSkills(p: Player, skills: SkillInfo[]) {
   return p.skills.flatMap(id => skills.filter(k => k.id === id));
 }
 
+function watchFor(moment: string, tips: string[]) {
+  const targets: Record<string, [RegExp, string]> = {
+    Dip: [/dip|bend|load/i, 'Watch how the knees bend as the ball comes down.'],
+    Set: [/elbow|set point|forehead/i, 'Look at the elbow and how the ball lines up above the hand.'],
+    Release: [/release|let go|way up/i, 'Watch when the hand lets go relative to the jump.'],
+    Landing: [/land|balance/i, 'Look at where the feet land and how the knees bend.'],
+    'Take-off': [/push|swing/i, 'Watch how the arms rise as the legs straighten.'],
+  };
+  const target = targets[moment];
+  return target ? tips.find(t => target[0].test(t)) ?? target[1] : 'Notice the hand position and knee bend here. Match this position before moving on.';
+}
+
 function matches(p: Player, skills: SkillInfo[], query: string) {
   const clean = (v: string) => v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]/g,'');
   const index = [p.name, p.short, p.number, p.known, ...p.teaches, ...p.skills, ...skills.map(k => k.name)].map(clean);
@@ -26,7 +38,7 @@ function matches(p: Player, skills: SkillInfo[], query: string) {
 }
 
 /** Keep the path and list mounted. Returning from a profile restores search and scroll. */
-export function library(panel: HTMLElement, path: HTMLElement, s: Home, a: FormActions, demo: Demo) {
+export function library(panel: HTMLElement, path: HTMLElement, s: Home, a: FormActions, demo: Demo, court: CourtView) {
   const tabs = el('nav','tabs');
   tabs.setAttribute('aria-label','Explore Somatic');
   const learn = button('Learn',() => navigate(false),'tab','target');
@@ -73,11 +85,38 @@ export function library(panel: HTMLElement, path: HTMLElement, s: Home, a: FormA
     const heading = el('div','player-heading');
     heading.append(jersey(p),el('h1','',p.name));
     const movements = el('div','player-skills');
+    const lesson = el('section','watch-steps');
+    const watch = el('p','watch-tip');
+    watch.setAttribute('role','status');
     let selected = first;
     function select(k: SkillInfo) {
       selected = k;
       for (const b of movements.children) b.setAttribute('aria-pressed',String(b.getAttribute('data-id') === k.id));
       demo(p,k.id);
+      const stages = court.moments.filter(m => m.label !== 'Rim');
+      lesson.replaceChildren();
+      if (!stages.length) return;
+      const row = el('div','player-skills');
+      const steps = k.id === p.skills[0] ? p.learn : [];
+      watch.textContent = 'Pick a moment to pause the demo.';
+      for (const mark of stages.slice(0, 5)) {
+        const stop = button(mark.label, () => {
+          court.pause();
+          court.seek(mark.t);
+          for (const b of row.children) b.setAttribute('aria-pressed',String(b === stop));
+          watch.textContent = watchFor(mark.label, steps);
+        },'skill-chip');
+        stop.setAttribute('aria-pressed','false');
+        row.append(stop);
+      }
+      row.append(button('Replay', () => {
+        for (const b of row.children) b.setAttribute('aria-pressed','false');
+        court.seek(0);
+        court.play();
+        watch.textContent = 'Watch the whole movement, then try it yourself.';
+      },'skill-chip'));
+      lesson.append(el('h2','','Watch ' + p.short + ' step by step'),row,watch);
+
     }
     for (const k of skills) {
       const choice = button(k.name,() => select(k),'skill-chip');
@@ -107,7 +146,7 @@ export function library(panel: HTMLElement, path: HTMLElement, s: Home, a: FormA
       line.append(el('span','muted',fact.label),source);
       facts.append(line);
     }
-    profile.replaceChildren(back,heading,el('p','player-known',p.known),movements,copy,
+    profile.replaceChildren(back,heading,el('p','player-known',p.known),movements,lesson,copy,
       el('h2','','What to try'),tips,facts,el('p','basis',p.basis));
     panel.scrollTop = 0;
     select(first);
