@@ -1,4 +1,4 @@
-import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
+import { type ChildProcessWithoutNullStreams, execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -9,16 +9,19 @@ import { fileURLToPath } from 'node:url';
  * The coach's voice for sentences that nobody could make ahead: a sentence in, a WAV out. VoiceStudio's own program runs here on
  * the Mac, offline. It stays loaded and says one sentence at a time.
  *
- * The voice was invented by the model from a description, voice/coach.wav is a piece of it. It is nobody's real voice.
+ * The voice is the narrator of Rishith's films (voice/coach.wav), which he approved. The model invented it from a description, so it is
+ * nobody's real voice. The settings are those of his films too, only a little faster and livelier.
  * The model's licence is CC-BY-NC: not for anything that is sold, and not for adverts.
  */
 const STUDIO = process.env.VOICE_STUDIO ?? join(homedir(), 'Developer/motion-remix/remake/voice/studio');
-/** With these the Mac's speech recogniser heard 19 of 20 coach sentences right, and with fewer 18. A sentence takes 1.2 to 1.7 s on a busy Mac. */
-const STEPS = 16;
+/** As in the films. Half of them, with a shorter sample of the voice, was twice as fast, and he found it robotic. */
+const STEPS = 32, SEED = 42;
+/** The films' sound: warm below, clear above, even. And 1.1 times faster, which is how a coach talks. */
+const SOUND = 'atempo=1.1,highpass=f=65,equalizer=f=130:t=q:w=1:g=2.5,equalizer=f=4200:t=q:w=1:g=2,acompressor=threshold=.12:ratio=3:attack=8:release=120';
 /** A sentence is about 20 words at most. The page splits longer lines. */
 export const MAX_WORDS = 45;
-/** Nobody asked for so long: the program ends and gives back its 1.6 GB. */
-const IDLE_MS = 15 * 60_000;
+/** Nobody asked for so long: the program ends and gives back its 1.6 GB. A page where the coach speaks keeps it awake. */
+const IDLE_MS = 60 * 60_000;
 const RATE = 24000;
 
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
@@ -51,6 +54,14 @@ export function finish(pcm: Buffer): Buffer {
   return wav;
 }
 
+/** Through the films' sound chain. Without ffmpeg it is the same voice, slower and duller. */
+const shaped = (pcm: Buffer) => new Promise<Buffer>((done) => {
+  const raw = ['-f', 's16le', '-ar', String(RATE), '-ac', '1'];
+  const p = execFile('ffmpeg', ['-v', 'error', ...raw, '-i', 'pipe:0', '-af', SOUND, ...raw, 'pipe:1'], { encoding: 'buffer', maxBuffer: 16e6 }, (e, out) => done(e ? pcm : out));
+  p.stdin!.on('error', () => {});
+  p.stdin!.end(pcm);
+});
+
 interface Running { program: ChildProcessWithoutNullStreams; sound: Buffer[]; done: ((error?: Error) => void) | null }
 let running: Running | null = null, idle: ReturnType<typeof setTimeout> | undefined, last: Promise<unknown> = Promise.resolve();
 
@@ -62,7 +73,7 @@ export function stopVoice() {
 
 function start(): Running {
   const model = (f: string) => join(STUDIO, f);
-  const program = spawn(model('ov'), ['--model', model('omnivoice-base-BF16.gguf'), '--codec', model('omnivoice-tokenizer-BF16.gguf'), '--lang', 'en', '--seed', '7',
+  const program = spawn(model('ov'), ['--model', model('omnivoice-base-BF16.gguf'), '--codec', model('omnivoice-tokenizer-BF16.gguf'), '--lang', 'en', '--seed', String(SEED),
     '--ref-wav', here('./voice/coach.wav'), '--ref-text', here('./voice/coach.txt'), '--steps', String(STEPS), '--stream-by-line', '-o', '-']);
   const me: Running = { program, sound: [], done: null };
   const over = (e: Error) => { if (running === me) running = null; me.done?.(e); };
@@ -81,18 +92,19 @@ export function sayLine(text: string, signal?: AbortSignal): Promise<Buffer> {
   const mine = last.then(async () => {
     signal?.throwIfAborted();
     clearTimeout(idle);
-    const me = running ??= start();
+    // The first sentence also waits for the voice to load, which can take long on a busy Mac.
+    const most = running ? 25_000 : 60_000, me = running ??= start();
     me.sound = [];
     let slow: ReturnType<typeof setTimeout> | undefined;
     try {
       await new Promise<void>((resolve, reject) => {
         me.done = (e) => (e ? reject(e) : resolve());
-        slow = setTimeout(() => { stopVoice(); reject(new Error('the voice is too slow')); }, 25_000);
+        slow = setTimeout(() => { stopVoice(); reject(new Error('the voice is too slow')); }, most);
         // An empty line makes it start now, not when the next text comes.
         me.program.stdin.write(`${text}\n\n`);
       });
       // It writes a WAV header without a length first.
-      return finish(Buffer.concat(me.sound).subarray(44));
+      return finish(await shaped(Buffer.concat(me.sound).subarray(44)));
     } finally {
       clearTimeout(slow);
       me.done = null;

@@ -3,10 +3,10 @@ import { fact } from '../server/talk/facts';
 import { SENTENCES } from '../src/coach-live';
 import { STUDIO } from '../src/feel/studio-clips';
 
-/** Every number up to 299 has a place in these tests, recorded or not. */
+/** Every number up to 299 and one cue have a place in these tests, recorded or not. */
 vi.mock('../src/feel/studio-clips', async (real) => {
   const { STUDIO } = await real<typeof import('../src/feel/studio-clips')>();
-  return { STUDIO: { ...Object.fromEntries(Array.from({ length: 299 }, (_, i) => [`n${i + 1}`, [1e6 + i * 1000, 700]])), ...STUDIO } };
+  return { STUDIO: { ...Object.fromEntries(Array.from({ length: 299 }, (_, i) => [`n${i + 1}`, [1e6 + i * 1000, 700]])), 'dip a little deeper': [2e6, 900], ...STUDIO } };
 });
 
 /** The real speak(), with a stand-in for Web Audio that writes down what was heard, and from when to when. */

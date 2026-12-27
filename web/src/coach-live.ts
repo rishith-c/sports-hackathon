@@ -50,9 +50,8 @@ export interface Lesson {
   repsPerSet?: number;
   /** The player's best jump before today, in centimetres. */
   best?: number | null;
-  /** What this lesson and the one after it are called. The coach begins with the one and ends with the other. */
+  /** What this lesson is called. The coach begins with it. */
   title?: string;
-  next?: string | null;
 }
 
 type Metric = keyof RepMetrics;
@@ -87,6 +86,7 @@ const SAME_CM = { broadjump: 5, highjump: 2 };
 const WAYS = {
   hello: ['Here we go', 'Right', 'Okay'],
   next: ['Next up', 'Up next'],
+  again: ["Let's go again", 'One more time'],
   gone: ["I can't see you. Move back a little", 'Step into the picture'],
   close: ['Step back a little', 'A bit further back', 'One more step back'],
   far: ['Come a little closer', 'One step closer'],
@@ -111,6 +111,8 @@ const WAYS = {
   push: ['The form was good. Give it more', 'Good form. Now with more power'],
   /** Astra has the pictures and gives the advice. */
   looking: ["Got it. Walk back, I'm looking at it"],
+  /** After the last jump of a set nobody walks back. */
+  lookingLast: ["Got it. I'm looking at it"],
   noNumber: ["I couldn't measure that one", 'No number for that one'],
   /** A try that nobody could measure: the camera lost him, or it did not see all of it. */
   lost: ["I couldn't measure that one. Let's go again", "No number for that one. Let's go again"],
@@ -243,6 +245,7 @@ export class LiveCoach {
     this.last = this.focus = null;
     this.welcomed = this.invited = this.open = false;
     this.lastSeen = -Infinity;
+    this.problem = null;
     // Whatever is still being said is about the game before.
     if (this.now) this.hush(true);
     this.inSet = this.total = this.confirmed = this.nags = 0;
@@ -252,7 +255,8 @@ export class LiveCoach {
     this.named = null;
   }
 
-  phase(p: Phase) {
+  /** `offer` is the heading of the result screen, "Next: Load your legs" or "Once more: Best jump", so that the voice and the screen agree. */
+  phase(p: Phase, offer?: string | null) {
     if (p === this.stage) return;
     const was = this.stage;
     this.stage = p;
@@ -263,9 +267,9 @@ export class LiveCoach {
     if (p === 'replay' || p === 'rest' || p === 'done') this.open = false;
     // The next set begins with a word again.
     if (p === 'rest') this.welcomed = false;
-    const { next } = this.lesson, over = this.now + 20_000;
-    this.closing = p === 'rest' ? { text: this.way('set'), why: 'the set is over', over } : p === 'done' ? { text: [this.way('done'), ...(next ? [this.way('next'), next] : [])].join('. '), why: 'the lesson is over', over } : null;
-    if (p === 'done') this.named = next ?? null;
+    const next = /^Next: (.+)/.exec(offer ?? '')?.[1] ?? null, over = this.now + 20_000;
+    this.closing = p === 'rest' ? { text: this.way('set'), why: 'the set is over', over } : p === 'done' ? { text: [this.way('done'), ...(next ? [this.way('next'), next] : offer?.startsWith('Once more') ? [this.way('again')] : [])].join('. '), why: 'the lesson is over', over } : null;
+    if (p === 'done') this.named = next;
     this.close();
   }
 
@@ -273,7 +277,7 @@ export class LiveCoach {
   private close() {
     if (!this.closing || !this.free) return;
     if (this.now > this.closing.over || this.talk(this.closing.text, this.closing.why, this.now)) this.closing = null;
-    else this.until = this.now + 400;
+    else this.until = this.now + 1000;
   }
 
   /** Every tracked frame with a body in it. */
@@ -339,7 +343,8 @@ export class LiveCoach {
     const why = `measured ${cm === null ? 'nothing' : `${cm} cm`}${error ? `, up to ${error} off` : ''}${wrong ? `, ${wrong.metric} ${rep[wrong.metric]} and the rule is ${wrong.is} ${wrong.value}` : ''}`;
     this.kept = this.eyes ? { text: parts.splice(own).join('. '), focus: wrong, why } : null;
     this.focus = this.eyes ? null : wrong;
-    if (this.eyes) parts.push(this.way('looking'));
+    const { repsPerSet } = this.lesson, last = cm !== null && !!repsPerSet && this.jumps.length % repsPerSet === 0;
+    if (this.eyes) parts.push(this.way(last ? 'lookingLast' : 'looking'));
     this.talk(parts.join('. '), why, this.now, true);
   }
 
@@ -364,7 +369,7 @@ export class LiveCoach {
     this.focus = wrong;
     this.last = r;
     // Hits, push-ups and holds get their number from the game. Where punches are called out, only the calls are heard.
-    if (isPushup(this.move) || this.move?.kind === 'hold' || (isHit(this.lesson.exercise) && !this.lesson.rules.some((x) => x.metric === 'callMs'))) this.counted(r, wrong, early);
+    if (this.move?.kind === 'hold' || isPushup(this.move) || (isHit(this.lesson.exercise) && !this.lesson.rules.some((x) => x.metric === 'callMs'))) this.counted(r, wrong, early);
   }
 
   /**

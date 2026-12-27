@@ -131,22 +131,22 @@ describe('before a jump', () => {
   });
 
   it('begins with the name of the lesson, ends with the next one, and waits with that until the last jump is talked about', () => {
-    const said: string[] = [], busy = { voice: false }, coach = new LiveCoach((l) => { if (busy.voice) return 0; said.push(l.text); HEARD.add(l.text); return 1000; });
+    const said: string[] = [], busy = { voice: false }, coach = new LiveCoach((l) => { if (busy.voice) return 0; if (l.text) { said.push(l.text); HEARD.add(l.text); } return 1000; });
     const from = (t: number, ms: number) => { for (let i = 0; i < ms; i += 100) coach.tick(t + i); return t + ms; };
-    coach.begin({ exercise: 'broadjump', rules: [], title: 'Best jump', next: 'Load your legs' });
+    coach.begin({ exercise: 'broadjump', rules: [], title: 'Best jump' });
     let t = from(0, 2000);
     coach.phase('replay'); coach.jump({ exercise: 'broadjump', rep: { ...BROAD_GOOD } });
     const jump = said.length;
-    coach.phase('done');
+    coach.phase('done', 'Next: Load your legs');
     expect(said).toHaveLength(jump);
     busy.voice = true; t = from(t, 5000);
     busy.voice = false; t = from(t, 3000);
     expect([said[0], ...said.slice(jump)]).toEqual(['Here we go. Best jump', "That's the lesson. Good work. Next up. Load your legs"]);
     // He just heard the name, so it does not come twice.
     coach.begin({ exercise: 'broadjump', rules: [], title: 'Load your legs' });
-    coach.phase('done');
+    coach.phase('done', 'Once more: Load your legs');
     from(t, 3000);
-    expect(said.slice(jump + 1)).toEqual(['Done. Good work']);
+    expect(said.slice(jump + 1)).toEqual(["Done. Good work. Let's go again"]);
   });
 
   it('says so when nobody is there, and does not nag', () => {
