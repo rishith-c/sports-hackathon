@@ -147,6 +147,8 @@ export interface JumpClip {
   distanceErrorCm?: number | null;
   /** The film on the phone. null for practice jumps. */
   video: string | null;
+  /** True for a sample by the made-up player. The screen must say so, and it never enters the best numbers. */
+  madeUp?: boolean;
 }
 
 /** What Astra says after watching the clip. Words only: every number on screen comes from our own measuring. */

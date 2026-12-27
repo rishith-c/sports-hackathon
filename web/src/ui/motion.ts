@@ -59,10 +59,12 @@ function leave(page: HTMLElement, held: Held[], host: HTMLElement, direction: Di
   const top = page.scrollTop;
   exit.replaceChildren(page);
   page.scrollTop = top;
-  const all = held.map(({ el, ground, opacity, transform }) => play(el,
-    ground ? [{ opacity }, { opacity: 0 }] : [{ opacity, transform }, { opacity: 0, transform: moved(-direction * NEAR) }],
-    // The shade behind the words goes slower, so the lamps do not flash up before the new glass is there.
-    { duration: ground ? TIME.page : TIME.answer, easing: ground ? 'linear' : OUT, fill: 'forwards' }));
+  const all = held.map(({ el, ground, opacity, transform }) => {
+    // A shade behind the words goes slower, so the lamps do not flash up before the new glass is there. Words over the whole page, like the names on the path, go with the rest.
+    const shade = ground && !el.textContent?.trim();
+    return play(el, ground ? [{ opacity }, { opacity: 0 }] : [{ opacity, transform }, { opacity: 0, transform: moved(-direction * NEAR) }],
+      { duration: shade ? TIME.page : TIME.answer, easing: shade ? 'linear' : OUT, fill: 'forwards' });
+  });
   const gone = () => { if (page.parentNode === exit) page.remove(); all.forEach((a) => a.cancel()); };
   Promise.allSettled(all.map((a) => a.finished)).then(gone);
   if (!all.length) gone();
