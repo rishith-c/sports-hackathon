@@ -10,6 +10,7 @@ import farMap from './assets/figure-far.json';
 import nearBin from './assets/figure.bin?url';
 import nearMap from './assets/figure.json';
 import { dress, finish, signal, type Part } from './finish';
+import { loadGear, type Gear } from './gear';
 
 /** `only` names the choice a piece belongs to: a visor, or the body's own slim shoe. Empty is always there. */
 type Made = { look: Part; only: string; geometry: THREE.BufferGeometry }[];
@@ -90,11 +91,11 @@ export class Figure implements BodyView {
   static async load(still?: number) {
     const near = still === undefined, url = near ? nearBin : farBin;
     if (!files.has(url)) files.set(url, read(url, near ? nearMap : farMap));
-    const [parts, rig] = await Promise.all([files.get(url)!, Athlete.load({ shirt: '#fff', shorts: '#fff', trim: '#fff', shoe: '#fff', sole: '#fff', lace: '#fff', skin: '#fff', hair: '#fff' })]);
-    return new Figure(rig, parts, still);
+    const [parts, gear, rig] = await Promise.all([files.get(url)!, loadGear(), Athlete.load({ shirt: '#fff', shorts: '#fff', trim: '#fff', shoe: '#fff', sole: '#fff', lace: '#fff', skin: '#fff', hair: '#fff' })]);
+    return new Figure(rig, parts, gear, still);
   }
 
-  private constructor(private rig: Athlete, private parts: Made, private still?: number) {
+  private constructor(private rig: Athlete, private parts: Made, private gear: Gear, private still?: number) {
     const skeleton = (rig.group.children[0] as THREE.SkinnedMesh).skeleton;
     for (const { look, only, geometry } of parts) {
       const m = new THREE.SkinnedMesh(geometry, finish(look, still ?? 0));
@@ -103,6 +104,7 @@ export class Figure implements BodyView {
       m.frustumCulled = false; m.castShadow = look === 'shell' || look === 'black' || look === 'joint'; m.receiveShadow = look !== 'light';
       this.group.add(m);
     }
+    for (const m of gear.meshes(skeleton, still)) this.group.add(m);
   }
 
   pose(f: PoseFrame, heat: Heat) {
@@ -111,8 +113,8 @@ export class Figure implements BodyView {
   }
   /** Puts on the look the player chose. */
   wear(a: Avatar) {
-    dress(a); shape(this.parts, a.build);
-    for (const m of this.group.children) if (m.userData.only && m.userData.only !== 'slip') m.visible = m.userData.only === a.visor;
+    dress(a); shape(this.parts, a.build); this.gear.wear(a);
+    for (const m of this.group.children) if (m.userData.only) m.visible = m.userData.only === a.visor || m.userData.only === a.shoes;
   }
   setForm() {}
   dispose() { this.rig.dispose(); for (const m of this.group.children) ((m as THREE.SkinnedMesh).material as THREE.Material).dispose(); }

@@ -1,4 +1,8 @@
-import { atOnce, fromWords, lastWord, type Message, type Now, readAsk, TalkAnswer } from '../server/talk/coach';
+import { atOnce, fromWords, lastWord, type Message, type Now, opener, readAsk, TalkAnswer } from '../server/talk/coach';
+import type { SessionState } from './app';
+import { isJump, type Rep } from './contract';
+import { streakOn } from './learn';
+import { jumpCm } from './screens/stats';
 
 export type { Message, Now, TalkAnswer } from '../server/talk/coach';
 
@@ -7,10 +11,12 @@ const LIMIT_MS = 16_000;
 
 /**
  * The player says something, the coach answers and says what to do next. Send the whole conversation each time, newest last.
- * onSay gets the words so far while the coach is still talking: always replace all of them, and at the end with `say` of what comes back.
+ * onSay gets the words so far, whole sentences, the first of them within a tenth of a second when it is about the last jump. Every later
+ * one, and `say` at the end, begins with the same words, so they can be spoken as they come: say only what was added.
  * `act` is an offer for a button. Never rejects: without the server it answers with what can be told from the words alone.
  */
 export async function talk(messages: Message[], now: Now = {}, onSay?: (say: string) => void, signal?: AbortSignal): Promise<TalkAnswer> {
+  let given = '';
   try {
     const limit = AbortSignal.timeout(LIMIT_MS);
     const answer = await fetch('/api/talk', {
@@ -26,14 +32,30 @@ export async function talk(messages: Message[], now: Now = {}, onSay?: (say: str
         for (const line of lines.filter(Boolean)) {
           const said = JSON.parse(line) as { say?: string; talk?: unknown };
           if (said.talk) return TalkAnswer.parse(said.talk);
-          if (said.say) onSay?.(said.say);
+          if (said.say) onSay?.(given = said.say);
         }
       }
     }
   } catch { /* No server, too slow, or not an answer. */ }
-  return withoutServer(messages, now);
+  // Heard already, so it stays the answer.
+  return given.includes(' ') ? { say: given, act: null, source: 'saved' } : withoutServer(messages, now);
 }
 
 function withoutServer(messages: Message[], now: Now): TalkAnswer {
-  try { const asked = readAsk({ messages, now }); return atOnce(asked.messages, asked.now) ?? fromWords(asked.messages, asked.now) ?? lastWord(asked.messages); } catch { return lastWord([]); }
+  try { const asked = readAsk({ messages, now }); const first = opener(asked.messages, asked.now); return atOnce(asked.messages, asked.now) ?? (first.fact ? { say: first.say, act: null, source: 'saved' } : null) ?? fromWords(asked.messages, asked.now) ?? lastWord(asked.messages); } catch { return lastWord([]); }
+}
+
+/**
+ * What the coach has to know, from the session: talk(messages, nowOf(session.state, play.missed)).
+ * `missed` is why the newest jump did not count, or null. The session does not know about that one.
+ */
+export function nowOf(s: SessionState, missed: string | null = null, today = new Date()): Now {
+  const streak = streakOn(s.progress, today);
+  if (s.phase === 'home') return { streak };
+  const { spec, title } = s.lesson, exercise = isJump(spec.exercise) ? spec.exercise as Now['exercise'] : undefined, reps: Rep[] = 'reps' in s ? s.reps : [];
+  return {
+    streak, lesson: title, move: s.move?.name, exercise, rules: spec.rules, last: reps.at(-1),
+    jumps: exercise && reps.map((r) => jumpCm(exercise, r)), error: ('lastJump' in s && exercise === 'highjump' && s.lastJump?.heightError) || undefined,
+    missed: missed ?? undefined, left: 'reps' in s ? Math.max(0, spec.sets * spec.repsPerSet - reps.length) : undefined,
+  };
 }

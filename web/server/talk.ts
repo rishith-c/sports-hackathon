@@ -1,10 +1,11 @@
-import { answerFrom, atOnce, fromWords, INSTRUCTIONS, lastWord, type Message, type Now, question, readAsk, SCHEMA, settled, SMALL_INSTRUCTIONS, smallAnswer, type TalkAnswer } from './talk/coach';
+import { answerFrom, atOnce, fromWords, INSTRUCTIONS, lastWord, type Message, type Now, opener, question, readAsk, SCHEMA, settled, SMALL_INSTRUCTIONS, smallAnswer, type TalkAnswer } from './talk/coach';
 import { askApple, buildApple } from './talk/apple';
 import { Codex } from './talk/codex';
 
 /**
  * The player talks, the coach answers and says what to do next. api.ts serves it as POST /api/talk.
- * First what code knows by itself, then Astra, then the certain things in their words, then Apple's model on this Mac.
+ * First what code knows by itself. For the rest code says the first sentence at once and Astra goes on from there, or else
+ * the certain things in their words, or Apple's model on this Mac.
  */
 
 /** One way to get the form filled in. onText gets all of the answer so far. */
@@ -42,7 +43,11 @@ const ASTRA_MS = 8000, APPLE_MS = 5000;
 export async function answer(messages: Message[], now: Now, onSay: (say: string) => void, signal: AbortSignal, ai: { astra: Ask; apple: Ask } = { astra, apple }): Promise<TalkAnswer> {
   const known = atOnce(messages, now);
   if (known) return known;
-  const q = question(messages, now);
+  const first = opener(messages, now), q = question(messages, now, first);
+  // By the time the rest is here this has been spoken, so from now on every answer begins with what was given out.
+  const after = (say: string) => [first.say, say].filter(Boolean).join(' ');
+  let given = first.say;
+  if (given) onSay(given);
   const from = async (ask: Ask, ms: number, read: (form: unknown) => TalkAnswer | null, onText: (text: string) => void) => {
     try {
       const a = read(JSON.parse(await ask(q, onText, AbortSignal.any([signal, AbortSignal.timeout(ms)]))));
@@ -53,14 +58,17 @@ export async function answer(messages: Message[], now: Now, onSay: (say: string)
       return null;
     }
   };
-  let shown = '';
-  return await from(ai.astra, ASTRA_MS, (form) => answerFrom(form, messages, now, 'astra'), (text) => {
-    const say = settled(text, messages, now);
-    if (say && say !== shown) onSay(shown = say);
-  }) ?? fromWords(messages, now)
-    ?? (signal.aborted ? null : await from(ai.apple, APPLE_MS, (form) => smallAnswer(form, messages, now), () => {}))
-    ?? lastWord(messages);
+  const a = await from(ai.astra, ASTRA_MS, (form) => answerFrom(form, messages, now, 'astra', first.fact), (text) => {
+    const say = after(settled(text, messages, now, first.fact));
+    if (say !== given && say.startsWith(given)) onSay(given = say);
+  });
+  if (a) return begins({ ...a, say: after(a.say) }, given);
+  // What code knew was an answer already, or Astra broke off in the middle of one.
+  if (first.fact || given !== first.say) return { say: given, act: null, source: 'saved' };
+  const other = fromWords(messages, now) ?? (signal.aborted ? null : await from(ai.apple, APPLE_MS, (form) => smallAnswer(form, messages, now), () => {})) ?? lastWord(messages);
+  return { ...other, say: after(other.say) };
 }
+const begins = (a: TalkAnswer, given: string): TalkAnswer => (a.say.startsWith(given) ? a : { ...a, say: given });
 
 /** For api.ts. `body` is the request, from anyone. */
 export async function writeTalk(body: unknown, onSay: (say: string) => void, signal: AbortSignal): Promise<TalkAnswer> {

@@ -25,11 +25,18 @@ export interface Spoken {
 
 export type Phase = 'framing' | 'ready' | 'jumping' | 'replay' | 'rest' | 'done';
 
-/** Where the body is in the picture, as shares of it. 0, 0 is the top left. Frames in metres do not show the picture's edges. */
-export interface Box { left: number; right: number; top: number; bottom: number }
-export function boxOf(points: readonly { x: number; y: number }[]): Box {
-  const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
-  return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+/** Where the body is in the picture. All in picture heights, 0, 0 is the top left. `sure` is how well the least visible part is seen. */
+export interface Box { left: number; right: number; top: number; bottom: number; sure: number }
+/** The right edge of the picture. A phone lying on its side films 16:9, as jump.ts takes it too. */
+const EDGE = 16 / 9;
+/** From head to toes, without the face and the fingers. */
+const WHOLE = [J.nose, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
+export function boxOf({ picture: p }: PoseFrame): Box | null {
+  if (!p) return null;
+  const of = (k: number) => WHOLE.map((i) => p[i * 3 + k]), x = of(0), y = of(1);
+  // One leg hides the other from the side, so the better seen foot and hip are enough.
+  const seen = (...i: number[]) => Math.max(...i.map((j) => p[j * 3 + 2]));
+  return { left: Math.min(...x), right: Math.max(...x), top: Math.min(...y), bottom: Math.max(...y), sure: Math.min(seen(J.nose), seen(11, 12), seen(23, 24), seen(27, 28), seen(31, 32)) };
 }
 
 export interface Lesson {
@@ -67,25 +74,26 @@ const COUNTS = 0.4;
 /** Two jumps closer than this are the same, when the camera cannot tell them apart any better. */
 const SAME_CM = { broadjump: 5, highjump: 2 };
 
-/** Several ways to say the same thing. The next one is taken each time. */
+/** Several ways to say the same thing. The next one is taken each time, so no line comes twice in a row. */
 const WAYS = {
   gone: ["I can't see you. Move back a little", 'Step into the picture'],
   close: ['Step back a little', 'A bit further back', 'One more step back'],
   far: ['Come a little closer', 'One step closer'],
-  middle: ['Move to the middle'],
-  room: ['Start further back, so I see you land'],
+  middle: ['Move to the middle', 'A step to the middle'],
+  room: ['Start further back, so I see you land', 'A step further back from the landing'],
   side: ['Turn side on', 'Turn a bit more, side on to me'],
   stand: ['Stand up tall', 'Stand up straight'],
-  position: ['Get into position'],
+  position: ['Get into position', 'Into position'],
   all: ['I see all of you. Hold still', 'Good, all of you. Hold still'],
   got: ['Got you. Hold still', 'Good. Hold still'],
-  arms: ['Arms back', 'Swing them back'],
-  lower: ['Lower', 'A little lower', 'Lower'],
+  arms: ['Arms back', 'Swing them back', 'Arms behind you'],
+  lower: ['Lower', 'A little lower', 'Down a bit more'],
   go: ['Good, now go', "That's it, go", 'There, now go'],
   goAnyway: ['Now go', 'Go'],
-  start: ['Go when you are ready', 'Your turn'],
-  first: ['One to beat', 'Now you have one to beat'],
-  same: ['About the same as last time', 'Right around your last one'],
+  start: ['Go when you are ready', 'Your turn', 'Whenever you like'],
+  first: ['One to beat', 'Now you have one to beat', "That's your mark"],
+  same: ['About the same as last time', 'Right around your last one', 'Level with the last one'],
+  nearBest: ['Right around your best', 'Level with your best'],
   clean: ['All on target', 'That one was clean', 'Keep that'],
   /** Every rule met, and still less far. */
   push: ['The form was good. Give it more', 'Good form. Now with more power'],
@@ -96,22 +104,31 @@ const WAYS = {
   slowUp: ['Slow on the way up', 'Easy coming up'],
   hipsUp: ['Hips up', 'Lift your hips'],
   hipsDown: ['Hips down', 'Hips in line'],
-  better: ['Better'],
-  last: ['Last one'],
-  set: ['Nice set. Rest'],
+  better: ['Better', 'Much better'],
+  last: ['Last one', 'One more'],
+  set: ['Nice set. Rest', 'Good set. Rest'],
   done: ["That's the lesson. Good work", 'Done. Good work'],
-} as const;
-
-/** The same correction in other words, a short form for right before the next jump, and what to say when it got better. */
-const FIX: Record<string, { ways: string[]; short: string; better: string }> = {
-  'armSwing atLeast': { ways: ['Swing your arms further back', 'Big arm swing this time'], short: 'Arms back', better: 'Better arm swing' },
-  'lowAngle atMost': { ways: ['Dip a little deeper', 'Sit into it before you jump'], short: 'Sit into it', better: 'Better dip' },
-  'lowAngle atLeast': { ways: ['Shorter dip, then go'], short: 'Short dip', better: 'Better dip' },
-  'extendAngle atLeast': { ways: ['Push until your legs are straight', 'Finish the push, all the way'], short: 'Push all the way', better: 'Better push' },
-  'landAngle atMost': { ways: ['Land softer, bend your knees', 'Sink into the landing'], short: 'Soft landing', better: 'Softer landing' },
-  'takeoffAngle atLeast': { ways: ['Jump up and out'], short: 'Up and out', better: 'Better angle' },
-  'takeoffAngle atMost': { ways: ['More forward, less up'], short: 'Out, not up', better: 'Better angle' },
 };
+/** The ways that carry a number of centimetres. */
+const BY = {
+  best: ['Your best, by #', 'A new best, # more'],
+  more: ['# more than last time', 'Up # from the last one'],
+  less: ['# less than last time', 'Down # from the last one'],
+  error: ['Give or take #'],
+};
+
+/** The same correction in other words, short forms for right before the next jump, and what to say when it got better. */
+const FIX: Record<string, { ways: string[]; short: string[]; better: string }> = {
+  'armSwing atLeast': { ways: ['Swing your arms further back', 'Big arm swing this time', 'Get the arms way back first'], short: ['Arms back', 'Big arm swing'], better: 'Better arm swing' },
+  'lowAngle atMost': { ways: ['Dip a little deeper', 'Sit into it before you jump', 'Bend the knees more first'], short: ['Sit into it', 'Deeper dip'], better: 'Better dip' },
+  'lowAngle atLeast': { ways: ['Shorter dip, then go', 'Not so deep this time'], short: ['Short dip', 'Not so deep'], better: 'Better dip' },
+  'extendAngle atLeast': { ways: ['Push until your legs are straight', 'Finish the push, all the way', 'Push the floor away to the end'], short: ['Push all the way', 'Finish the push'], better: 'Better push' },
+  'landAngle atMost': { ways: ['Land softer, bend your knees', 'Sink into the landing', 'Give with the knees when you land'], short: ['Soft landing', 'Land soft'], better: 'Softer landing' },
+  'takeoffAngle atLeast': { ways: ['Jump up and out', 'A bit higher on the way out'], short: ['Up and out', 'Up more'], better: 'Better angle' },
+  'takeoffAngle atMost': { ways: ['More forward, less up', 'Send it forward'], short: ['Out, not up', 'More forward'], better: 'Better angle' },
+};
+/** Every sentence the coach can say, so the voice can have them ready. Lines with # take any number of centimetres. */
+export const SENTENCES = [...new Set([...Object.values(WAYS).flat(), ...Object.values(FIX).flatMap((f) => [...f.ways, ...f.short, f.better]), ...Object.values(BY).flat()].flatMap((l) => l.split('. ')))];
 
 const DEGREES = 180 / Math.PI;
 const broken = (rule: Rule, rep: RepMetrics) => {
@@ -129,6 +146,7 @@ export class LiveCoach {
   /** The voice is busy until then. */
   private until = -Infinity;
   private turnOf = new Map<string, number>();
+  private lastText = '';
 
   private frames: PoseFrame[] = [];
   private samples: Sample[] = [];
@@ -152,6 +170,8 @@ export class LiveCoach {
   private invited = false;
   private jumps: number[] = [];
   private best: number | null = null;
+  /** How far off a number can be is said once, with the first one. */
+  private toldError = false;
   private last: Rep | null = null;
   /** The one thing being worked on, from the last measured jump or repetition. */
   private focus: Rule | null = null;
@@ -203,8 +223,8 @@ export class LiveCoach {
     if (p === 'done' && this.free) this.talk(this.way('done'), 'the lesson is over', this.now);
   }
 
-  /** Every tracked frame with a body in it. `box` is where the body is in the picture: without it nobody knows if all of it is in view. */
-  frame(f: PoseFrame, now: number, box?: Box) {
+  /** Every tracked frame with a body in it. */
+  frame(f: PoseFrame, now: number) {
     if (!Number.isFinite(f.t) || (this.frames.length && f.t <= this.frames[this.frames.length - 1].t)) return;
     this.now = now;
     if (f.t - this.lastSeen > 400) this.forget();
@@ -213,6 +233,7 @@ export class LiveCoach {
     while (this.frames[0].t < f.t - 1000) this.frames.shift();
     if (f.t >= this.lookAt && this.frames.length > 4) { this.view = viewOf(this.frames); this.lookAt = f.t + 200; }
     if (!this.view || !this.read(f)) return;
+    const box = boxOf(f);
     if (this.stage === 'framing') return this.place(f, box);
     if (this.stage !== 'ready' && this.stage !== 'jumping') return;
     if (this.move) { if (this.move.kind === 'reps') this.repetition(f); } else this.jumping(f, box);
@@ -225,28 +246,32 @@ export class LiveCoach {
   }
 
   /** A measured jump: the number, how it compares, and at most one thing to change. */
-  jump({ exercise, rep, heightError }: Pick<JumpClip, 'exercise' | 'rep'> & Partial<JumpClip>) {
-    const cm = jumpCm(exercise, rep), off = Math.max(SAME_CM[exercise], (exercise === 'highjump' && heightError) || 0);
-    const before = this.jumps[this.jumps.length - 1] ?? null, parts: string[] = [], wasFocus = this.focus, wrong = this.lesson.rules.find((r) => broken(r, rep)) ?? null;
+  jump({ exercise, rep, heightError, distanceErrorCm }: Pick<JumpClip, 'exercise' | 'rep'> & Partial<JumpClip>) {
+    const cm = jumpCm(exercise, rep), error = exercise === 'highjump' ? heightError : distanceErrorCm, off = Math.max(SAME_CM[exercise], error ?? 0);
+    const before = this.jumps[this.jumps.length - 1] ?? null, wasFocus = this.focus, wrong = this.lesson.rules.find((r) => broken(r, rep)) ?? null;
+    const n = Math.round(cm ?? 0), by = (than: number) => Math.abs(n - Math.round(than)), parts: string[] = [];
+    let compare: string | null = null, best = false;
     if (cm === null) parts.push(this.way('noNumber'));
     else {
-      const n = Math.round(cm);
       parts.push(`${n}`);
-      if (this.best !== null && n > Math.round(this.best)) parts.push(cm - this.best > off ? `Your best, by ${n - Math.round(this.best)}` : 'Your best so far');
-      else if (before === null) { if (this.best === null) parts.push(this.way('first')); }
-      else if (Math.abs(cm - before) <= off) parts.push(this.way('same'));
-      else { const by = Math.abs(n - Math.round(before)); parts.push(cm > before ? `${by} more than last time` : `${by} less than last time`); }
+      if (error && !this.toldError) { this.toldError = true; parts.push(this.count('error', Math.ceil(error))); }
+      // A change smaller than the camera's own error is no change.
+      if (this.best !== null && cm - this.best > off) { best = true; compare = this.count('best', by(this.best)); }
+      else if (before !== null) compare = Math.abs(cm - before) <= off ? this.way('same') : this.count(cm > before ? 'more' : 'less', by(before));
+      else if (this.best === null) compare = this.way('first');
+      else if (this.best - cm <= off) compare = this.way('nearBest');
       this.jumps.push(cm);
       this.best = Math.max(this.best ?? -Infinity, cm);
     }
     // What was asked for last time got done: that is worth more than a comparison.
     const fixed = wasFocus && rep[wasFocus.metric] != null && !broken(wasFocus, rep) ? FIX[`${wasFocus.metric} ${wasFocus.is}`]?.better : null;
-    if (fixed) { if (parts.length > 1 && !parts[1].startsWith('Your best')) parts.pop(); parts.push(fixed); }
+    if (compare && (best || !fixed)) parts.push(compare);
+    if (fixed) parts.push(fixed);
     if (wrong) parts.push(this.fix(wrong));
     else if (!fixed && cm !== null && this.lesson.rules.some((r) => rep[r.metric] != null)) parts.push(this.way(before !== null && before - cm > off ? 'push' : 'clean'));
     this.focus = wrong;
     this.last = rep;
-    this.talk(parts.join('. '), `measured ${cm === null ? 'nothing' : `${cm} cm`}${wrong ? `, ${wrong.metric} ${rep[wrong.metric]} and the rule is ${wrong.is} ${wrong.value}` : ''}`, this.now, true);
+    this.talk(parts.join('. '), `measured ${cm === null ? 'nothing' : `${cm} cm`}${error ? `, up to ${error} off` : ''}${wrong ? `, ${wrong.metric} ${rep[wrong.metric]} and the rule is ${wrong.is} ${wrong.value}` : ''}`, this.now, true);
   }
 
   /** A repetition the game counted. It is the truth: the coach's own count follows it. */
@@ -302,7 +327,7 @@ export class LiveCoach {
 
   // Getting into place
 
-  private place(f: PoseFrame, box?: Box) {
+  private place(f: PoseFrame, box: Box | null) {
     const wrong = this.misplaced(f, box);
     if (wrong) { this.fineSince = null; return this.wrong(wrong, f.t); }
     this.fineSince ??= f.t;
@@ -312,24 +337,25 @@ export class LiveCoach {
     if (this.welcomed && !had?.times) return;
     if (!this.free) return;
     this.welcomed = true;
-    this.talk(this.way(box ? 'all' : 'got'), box ? 'the whole body is in the picture' : 'the body is tracked', this.fineSince);
+    this.talk(this.way(box && box.sure > 0.5 ? 'all' : 'got'), box ? 'the whole body is in the picture' : 'the body is tracked', this.fineSince);
   }
 
   /** What is wrong with where the player stands, the most important first. */
-  private misplaced(f: PoseFrame, box?: Box): keyof typeof WAYS | null {
+  private misplaced(f: PoseFrame, box: Box | null): keyof typeof WAYS | null {
     if (box) {
-      if (box.bottom - box.top > 0.92 || box.bottom > 0.985 || box.top < 0.015) return 'close';
-      if (box.left < 0.01 || box.right > 0.99) return 'middle';
-      // The tracker needs the body at half of the picture's height. At a third it sees nobody.
-      if (box.bottom - box.top < 0.5 && !this.lying) return 'far';
+      // The nose is not the top of the head, so there has to be a little room above it.
+      if (box.bottom > 0.99 || box.top < 0.05) return 'close';
+      if (box.left < 0.01 || box.right > EDGE - 0.01) return 'middle';
+      // The tracker wants the body at half of the picture's height. At a third it sees nobody.
+      if (box.bottom - box.top < 0.44 && !this.lying) return 'far';
     }
     const { view, move } = this;
     if (view && view.turned > SIDE_ON + 6 && (move?.view ?? 'side') === 'side') return 'side';
     if (move ? notReady(f, move) : inPosition(f, 'standing') === false || this.at('knee').v < 145) return !move || move.position === 'standing' ? 'stand' : 'position';
     if (box && this.lesson.exercise === 'broadjump' && view?.facing) {
-      // Two metres of flight need about one body height of picture in front of the toes.
-      const ahead = view.facing > 0 ? 1 - box.right : box.left;
-      if (ahead < 0.3) return 'room';
+      // A jump of one body height and a third still has to land in the picture.
+      const ahead = view.facing > 0 ? EDGE - box.right : box.left;
+      if (ahead < 1.33 * (box.bottom - box.top)) return 'room';
     }
     return null;
   }
@@ -355,7 +381,7 @@ export class LiveCoach {
     if (body === 'loading' || body === 'still') this.load = { deepest: 0, fastest: 0, arms: 0, heldSince: null, lowers: 0, lowerAt: -Infinity, armsAt: this.load.armsAt, went: false };
   }
 
-  private jumping(f: PoseFrame, box?: Box) {
+  private jumping(f: PoseFrame, box: Box | null) {
     const t = f.t, hip = this.at('hip'), knee = this.at('knee'), arm = this.at('arm');
     const calm = Math.abs(this.at('hip', 350).d) < 0.08 && Math.abs(hip.d) < 0.3 && knee.v > 148 && f.footHeight === 0;
     if (!calm) this.calmSince = null;
@@ -402,20 +428,17 @@ export class LiveCoach {
     }
   }
 
-  private standingStill(f: PoseFrame, box?: Box) {
+  private standingStill(f: PoseFrame, box: Box | null) {
     if (!this.free || this.calmSince === null) return;
-    if (this.jumps.length === 0 || !this.focus) {
-      // Someone who walked out of place since the last jump hears that first.
-      const wrong = this.misplaced(f, box);
-      if (wrong) return this.wrong(wrong, f.t);
-    }
+    // Someone out of place hears that first: a jump that leaves the picture cannot be measured.
+    const wrong = this.misplaced(f, box);
+    if (wrong) return this.wrong(wrong, f.t);
     this.problem = null;
     if (this.invited || f.t - this.calmSince < 500) return;
     this.invited = true;
-    const short = this.focus && FIX[`${this.focus.metric} ${this.focus.is}`]?.short;
-    if (!this.last) { this.load.armsAt = f.t; this.talk('Arms back', 'standing still, first jump', this.calmSince); }
-    else this.talk(short ?? this.way('start'), short ? `standing still, last time ${this.focus!.metric} was ${this.last[this.focus!.metric]}` : 'standing still, nothing to fix', this.calmSince);
-    if (short === 'Arms back') this.load.armsAt = f.t;
+    const { focus } = this, about = focus && `${focus.metric} ${focus.is}`, short = about && FIX[about] ? this.next(`short ${about}`, FIX[about].short) : null;
+    if (!this.last || focus?.metric === 'armSwing') this.load.armsAt = f.t;
+    this.talk(short ?? this.way(this.last ? 'start' : 'arms'), short ? `standing still, last time ${focus!.metric} was ${this.last![focus!.metric]}` : this.last ? 'standing still, nothing to fix' : 'standing still, first jump', this.calmSince);
   }
 
   /** The knee angles a good dip ends between. */
@@ -512,9 +535,12 @@ export class LiveCoach {
 
   private next(name: string, ways: readonly string[]) {
     const n = this.turnOf.get(name) ?? 0;
-    this.turnOf.set(name, n + 1);
-    return ways[n % ways.length];
+    const again = ways.length > 1 && this.lastText.split('. ').includes(ways[n % ways.length]) ? 1 : 0;
+    this.turnOf.set(name, n + 1 + again);
+    return ways[(n + again) % ways.length];
   }
+
+  private count(name: keyof typeof BY, cm: number) { return this.next(name, BY[name]).replace('#', `${cm}`); }
 
   private fix(rule: Rule) {
     const own = rule.cue.replace(/\.$/, ''), known = FIX[`${rule.metric} ${rule.is}`]?.ways ?? [];
@@ -522,6 +548,7 @@ export class LiveCoach {
   }
 
   private talk(text: string, why: string, seen: number, urgent = false) {
+    this.lastText = text;
     const ms = this.say({ text, urgent, at: this.now, why, seen });
     this.until = this.now + (typeof ms === 'number' ? ms : guess(text)) + 120;
   }

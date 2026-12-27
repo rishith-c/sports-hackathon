@@ -39,10 +39,10 @@ export interface Twin {
 /** Later than this and the page keeps the tracker's version. */
 const PATIENCE = 8000;
 
-/** Never throws. null when anything goes wrong or takes too long: then use the clip's own frames. */
-export async function twin(film: JumpFilm, clip: JumpClip): Promise<Twin | null> {
+/** Never throws. null when anything goes wrong, takes too long or is called off for the next jump: then use the clip's own frames. */
+export async function twin(film: JumpFilm, clip: JumpClip, gone?: AbortSignal): Promise<Twin | null> {
   try {
-    const r = await fetch('/api/body', { method: 'POST', body: film.blob, headers: { 'x-moments': JSON.stringify(momentsOf(clip, film.startMs)) }, signal: AbortSignal.timeout(PATIENCE) });
+    const r = await fetch('/api/body', { method: 'POST', body: film.blob, headers: { 'x-moments': JSON.stringify(momentsOf(clip, film.startMs)) }, signal: AbortSignal.any([AbortSignal.timeout(PATIENCE), ...(gone ? [gone] : [])]) });
     return r.ok ? join(clip.frames, (await r.json()) as BodyFilm, film.startMs) : null;
   } catch { return null; }
 }
