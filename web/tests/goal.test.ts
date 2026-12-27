@@ -1,14 +1,18 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { planPath, writePath } from '../server/path';
 import { CUES } from '../server/goal/cues';
 import { buildPath, careFor, cleanTitle, GoalPath, type RawPath } from '../server/goal/path';
+import { SKILLS as LOCAL } from '../server/goal/local-words.mjs';
 import { FACTS } from '../server/goal/questions';
 import { NOTES, SAVED, savedKey, savedPath } from '../server/goal/saved';
 import { SKILLS, TAUGHT } from '../server/goal/skills';
 import { Game, Session } from '../src/app';
-import { type Exercise, isJump, type Rep, type Rule } from '../src/contract';
+import { isHit, type Exercise, isJump, type Rep, type Rule } from '../src/contract';
 import { plan } from '../src/goal';
 import { finishLesson, newProgress, statusOf } from '../src/learn';
 
@@ -111,6 +115,9 @@ describe('what the AI chose', () => {
     const swift = readFileSync(new URL('../server/goal/PathPlanner.swift', import.meta.url), 'utf8');
     const names = (type: string) => new RegExp(`enum ${type}: String \\{ case ([^}]+) \\}`).exec(swift)![1]!.split(',').map((x) => x.trim()).sort();
     for (const [type, e] of [['HighSkill', 'highjump'], ['FarSkill', 'broadjump'], ['SquatSkill', 'squat'], ['PushupSkill', 'pushup']] as [string, Exercise][]) expect(names(type)).toEqual([...TAUGHT[e]].sort());
+    // Hits are ready-made units: no planner writes them, so it is not told about them.
+    expect(LOCAL).toEqual(Object.fromEntries(Object.entries(TAUGHT).filter(([e]) => !isHit(e as Exercise))));
+    expect([TAUGHT.dink, TAUGHT.punch]).toEqual([[], []]);
     for (const s of Object.values(TAUGHT).flat()) expect(SKILLS).toHaveProperty(s);
   });
   it('keeps lessons as they were while the path grows', () => {
@@ -172,6 +179,50 @@ describe('the server', () => {
   });
   it('refuses a request without a goal', async () => {
     for (const ask of [null, {}, { goal: 5 }, 'jump']) await expect(writePath(ask, () => {}, new AbortController().signal)).rejects.toThrow('bad-request');
+  });
+});
+
+describe('the model in Ollama', () => {
+  /** Stands in for Ollama: a list of models, then an answer in pieces of a few letters. */
+  const ollama = async (models: string[], text: string, status = 200) => {
+    const asked: { model: string; messages: { content: string }[]; format?: unknown }[] = [];
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (d) => { body += d; }).on('end', () => {
+        if (req.url === '/api/tags') return res.end(JSON.stringify({ models: models.map((name) => ({ name })) }));
+        const ask = JSON.parse(body);
+        if (!ask.messages.length) return res.end('{"done":true}');
+        asked.push(ask);
+        res.writeHead(status);
+        for (const piece of text.match(/[^]{1,7}/g) ?? []) res.write(`${JSON.stringify({ message: { content: piece } })}\n`);
+        res.end('{"done":true}\n');
+      });
+    });
+    await new Promise<void>((ok) => { server.listen(0, '127.0.0.1', ok); });
+    const env = { ...process.env, OLLAMA_HOST: `127.0.0.1:${(server.address() as AddressInfo).port}`, SOMATIC_MODEL: '' };
+    const open = async () => spawn(process.execPath, [fileURLToPath(new URL('../server/goal/local.mjs', import.meta.url))], { env, stdio: ['pipe', 'pipe', 'ignore'] });
+    return { asked, open, stop: () => server.close() };
+  };
+  const ANSWER = JSON.stringify({ player: 'regular', training: { exercise: 'squat', skills: ['squatSteady', 'squatSlow', 'squatDeep'] }, testReps: 8, title: 'Strong to the finish' }, null, 2);
+
+  it('writes the path, lesson by lesson', async () => {
+    const { asked, open, stop } = await ollama(['big:70b', 'qwen3:14b', 'qwen3-vl:4b-instruct'], ANSWER), parts: number[] = [];
+    const path = await planPath('train for a marathon', (p) => { parts.push(p.lessons.length); }, undefined, open);
+    stop();
+    check(path, 'train for a marathon');
+    expect([path.source, path.exercise, path.lessons.at(-1)!.spec.repsPerSet, parts]).toEqual(['on-device-ai', 'squat', 8, [1, 2, 3]]);
+    expect(path.lessons.slice(0, 3).map((l) => l.skill)).toEqual(['squatSteady', 'squatSlow', 'squatDeep']);
+    expect([path.title, path.why]).toEqual(['Strong to the finish', expect.stringMatching(/^The camera cannot follow you outside, so this trains your legs for it\. First you learn/)]);
+    expect(asked).toMatchObject([{ model: 'qwen3-vl:4b-instruct', messages: [{}, { content: expect.stringContaining('train for a marathon') }] }]);
+  });
+  it('says so when there is no model, or its answer is cut off or refused', async () => {
+    for (const [models, text, status, why] of [[['big:70b'], ANSWER, 200, 'missing'], [['qwen3:4b'], ANSWER.slice(0, 30), 200, 'failed'], [['qwen3:4b'], ANSWER, 500, 'failed']] as const) {
+      const { open, stop } = await ollama([...models], text, status);
+      const path = await planPath('jump higher', () => {}, undefined, open);
+      stop();
+      check(path, 'jump higher');
+      expect([path.source, path.note]).toEqual(['saved', NOTES[why]]);
+    }
   });
 });
 

@@ -198,14 +198,18 @@ function usePath(p: Way | null) { path = p; play.open(play.session.state.progres
 /** Pickleball and boxing are ready-made: nobody has to write a path for them. */
 const sportOf = (goal: string) => SPORTS.find((u) => u.id === (/pickle|\bdink/i.test(goal) ? 'pickleball' : /\b(box|punch|jab)/i.test(goal) ? 'boxing' : ''));
 
+/** Goals about a whole sport, where one word also names a move: "dunk a basketball" is about jumping, not shooting. */
+const SPORT = /\b(dunk|punch|box(er|ing)?\b)/i;
+
 async function onGoal(goal: string) {
   const door = formDoor(goal);
   if (door) return openForm(door);
   const sport = sportOf(goal);
   if (sport) { planning?.abort(); planning = null; return usePath(sport); }
   const found = findMove(goal);
-  // A path is written for the four movements the game teaches. The session handles every other goal itself.
-  const taught = !found || found.as === 'jump' || (found.as === 'move' && (found.id === 'pushup' || found.id === 'squat'));
+  // A path is written for the four movements the game teaches, and for goals no camera can measure, such as a marathon: then it trains
+  // the legs or arms for it. The session handles every other move itself.
+  const taught = !found || SPORT.test(goal) || found.as === 'jump' || found.as === 'no' || (found.as === 'move' && (found.id === 'pushup' || found.id === 'squat'));
   if (!taught) return play.session.goal(goal);
   planning?.abort();
   const mine = (planning = new AbortController());
@@ -345,10 +349,13 @@ const game: Shown = {
   draw() {
     const s = play.session.state;
     if (!('game' in s)) return;
-    const { spec } = s.lesson, dark = !madeUp() && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
-    gameScreen(host, s.phase === 'getReady' && why ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck, onSample: () => play.sample(), onSitting: sitting, onSkip: () => play.skip() });
+    const { spec } = s.lesson, dark = !madeUp() && !play.handOnly && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && !play.handOnly && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
+    // The help card says it all by itself.
+    gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck, onSample: () => play.sample(), onSitting: sitting, onSkip: () => play.skip() });
   },
 };
+/** The feet stand above the words of this page, however many they are. */
+const overWords = (usual: number) => { const top = host.querySelector('.sp-foot')?.getBoundingClientRect().top; return top ? innerHeight - top + 16 : usual; };
 const places: Record<Place, Shown> = {
   home: {
     view: () => trail,
@@ -412,14 +419,14 @@ const places: Record<Place, Shown> = {
     }),
   },
   lesson: {
-    once: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson; }, inset: () => ({ top: 92, bottom: 250 }),
+    once: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson; }, inset: () => ({ top: 92, bottom: overWords(250) }),
     // The court can show jumps, squats, push-ups and pickleball.
     view: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson.spec.exercise === 'punch' ? boxing : s.phase === 'lesson' && s.move && s.move !== MOVES.squat && s.move !== MOVES.pushup ? company : null; },
-    draw() { const s = play.session.state; if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back(), height: practice ? MADE_UP_HEIGHT : Number(tall()) || null, onHeight: setHeight }); },
+    draw() { const s = play.session.state; if (court && at === 'lesson') stage.show(places.lesson.view!()); if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back(), height: practice ? MADE_UP_HEIGHT : Number(tall()) || null, onHeight: setHeight, onQuestion: () => { if (court) stage.show(floor); } }); },
   },
   framing: game, play: game, replay: { ...game, view: () => replay!.view, inset: () => ({ top: innerHeight * 0.12, bottom: innerHeight * 0.2 }) },
   result: {
-    once: () => play.session.state, inset: () => ({ left: innerWidth * 0.36, top: 92, bottom: 230 }),
+    once: () => play.session.state, inset: () => ({ left: innerWidth * 0.36, top: 92, bottom: overWords(230) }),
     draw() {
       const s = play.session.state, { session } = play;
       if (s.phase !== 'result') return;
@@ -467,7 +474,7 @@ function draw() {
       lead = null;
       onStage?.stop();
       if (next) {
-        const start = (short = false) => { stage.show(next.view); next.start(document.body, short); };
+        const start = (short = false) => { lead = null; stage.show(next.view); next.start(document.body, short); };
         // The best jump: once around it in the air, and then its marks.
         if (next.full && (madeUp() || filming)) lead = sweepFirst(stage, next.clip, madeUp() ? null : filming, () => start(true), { madeUp: madeUp(), long: true });
         else start();
@@ -475,7 +482,7 @@ function draw() {
       onStage = next;
     }
     if (lens) {
-      const game = !sample() && (isActive(s) || to === 'replay');
+      const game = !sample() && !play.handOnly && (isActive(s) || to === 'replay');
       if (!game || camera.state.phase !== 'live') lens.state = 'off';
       else if (lens.state === 'off') lens.state = 'looking';
       // The help for a player who is not seen stands where the big film would be, and says the same words.
@@ -483,7 +490,9 @@ function draw() {
       if ('lesson' in s) lens.sideOn = !s.move || s.move.view === 'side';
     }
   }
-  if (pick) safe('camera choice', () => pick.draw(camera.state, { needed: at === 'framing' }));
+  // The words of the game make room for the long flight.
+  host.querySelector('.sp-game')?.toggleAttribute('data-sweep', !!lead);
+  if (pick) safe('camera choice', () => pick.draw(camera.state, { needed: at === 'framing' && !play.handOnly }));
   safe('bar', () => bar.draw({ page: (!only && at && TAB[at]) || null, air: air.state(performance.now()), worn: WORN[spot], progress: s.progress, now: new Date() }));
   if (playing() && !sample()) coach.phase(at === 'framing' ? 'framing' : at === 'replay' ? 'replay' : at === 'result' ? 'done' : s.phase === 'rest' ? 'rest' : 'ready');
   corner(s);
@@ -494,8 +503,9 @@ function corner(s: typeof play.session.state) {
   panel.update({
     hidden: at === 'locker' || at === 'start', madeUp: madeUp(),
     camera: camera.state, fps, sound: feel.on, active: isActive(s), tracking: !!read,
-    away: isActive(s) && !sample() && !play.stuck && performance.now() - seenAt > 1000 && performance.now() - lookedAt < 700,
     path: at === 'home' && !!path,
+    // Boxing needs no camera while an AirPod in the hand moves.
+    byHand: 'lesson' in s && s.lesson?.spec.exercise === 'punch' && air.state(performance.now()).status === 'moving',
     lines: [
       play.missed, 'saveError' in s ? s.saveError : null,
       !practice && spec?.exercise === 'broadjump' && !cm ? 'No distance without your height. Open Camera and type it before you start.' : null,

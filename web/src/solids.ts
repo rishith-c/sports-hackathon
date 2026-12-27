@@ -21,8 +21,10 @@ interface Solid { bone: string; part: Part; limb: Limb | null; link: number; fro
 type Part = 'trunk' | 'head' | 'upperarm' | 'forearm' | 'hand' | 'thigh' | 'shin' | 'foot';
 interface Pair { p: Solid; q: Solid; squeeze: number }
 
-/** Share of the whole weight, from Winter, Biomechanics and Motor Control of Human Movement. Arms and legs count twice. */
-const WEIGHT: Record<Part, number> = { trunk: 0.497, head: 0.081, upperarm: 0.028, forearm: 0.016, hand: 0.006, thigh: 0.1, shin: 0.0465, foot: 0.0145 };
+/** How heavy a litre of each part is, from Dempster 1955. The trunk is light, because the lungs hold air. */
+const DENSITY: [RegExp, number][] = [[/^(Hips|Spine)/, 1.03], [/Head|Neck/, 1.11], [/Shoulder/, 1.04], [/ForeArm/, 1.13], [/Arm/, 1.07], [/UpLeg/, 1.05], [/Leg/, 1.09], [/Foot|Toe/, 1.1]];
+/** A hand is 0.6 percent of the whole weight. Its spread fingers cannot be measured in slices. */
+const HAND = 0.006;
 
 /** How far a joint can bend, in degrees. 0 is straight. */
 export const LIMITS = { knee: [0, 150], elbow: [0, 150] } as const;
@@ -45,6 +47,10 @@ export class Solids {
   private soles: { bone: string; at: Vec }[] = [];
   private reaches: { bone: string; at: Vec }[] = [];
   private palms: { bone: string; tail: string[]; point: Vec; palm: Vec; length: number }[] = [];
+  /** Which share of the whole weight each bone carries, and where the middle of that weight is, measured from the bone at rest. */
+  readonly weights: { bone: string; share: number; at: Vec }[] = [];
+  private chins: Vec[] = [];
+  private guards: { bone: string; a: Vec; b: Vec; r: number }[] = [];
 
   constructor(skins: THREE.SkinnedMesh[], private rest: (bone: string) => Vec) {
     const skin = this.sort(skins);
@@ -63,6 +69,77 @@ export class Solids {
     this.slab('trunk', 'Neck', skin.get('Neck')!, 1);
     this.slab('head', 'Head', skin.get('Head')!, 2);
     this.pair();
+    this.weigh(skin);
+    this.throat(skin);
+  }
+
+  /** Weighs the body the way it is built: every bone is cut into slices, and each slice has the size of the skin and clothes around it. */
+  private weigh(skin: Map<string, Vec[]>) {
+    const up = V(0, 1, 0), end = (bone: string) => { const next = bone.replace(/UpLeg$|ForeArm$|Arm$|Shoulder$|Leg$/, (m) => ({ UpLeg: 'Leg', ForeArm: 'Hand', Arm: 'ForeArm', Shoulder: 'Arm', Leg: 'Foot' })[m]!); return next === bone ? null : this.rest(next); };
+    // The leg starts at the hip joint, so what the pelvis moves below it still counts as thigh. That is how bodies are weighed.
+    const hip = this.rest('LeftUpLeg').y, low = (v: Vec, S: string) => v.y < hip && v.x > 0 === (S === 'Left');
+    const split = new Map([...skin].map(([bone, points]) => [bone, bone === 'Hips' ? points.filter((v) => v.y >= hip) : /UpLeg/.test(bone) ? [...points, ...skin.get('Hips')!.filter((v) => low(v, bone.replace('UpLeg', '')))] : points]));
+    for (const [bone, points] of split) {
+      if (/Hand/.test(bone) || points.length < 12) continue;
+      const o = this.rest(bone), to = end(bone), along = to ? to.clone().sub(o).normalize() : /Foot|Toe/.test(bone) ? V(0, 0, 1) : up.clone();
+      const x = Math.abs(along.y) > 0.9 ? V(1).cross(along).normalize() : up.clone().cross(along).normalize(), y = along.clone().cross(x), density = DENSITY.find(([k]) => k.test(bone))![1];
+      const at = points.map((v) => { const d = v.clone().sub(o); return [d.dot(along), d.dot(x), d.dot(y)] as const; }), t = at.map((p) => p[0]).sort((p, q) => p - q), lo = middle(t, 0.01), hi = middle(t, 0.99), n = /Foot|Toe|Neck/.test(bone) ? 3 : 8, thick = (hi - lo) / n;
+      let whole = 0;
+      const mid = V();
+      for (let i = 0; i < n; i++) {
+        const c = lo + (i + 0.5) * thick, { area, u, v } = around(at.filter((p) => Math.abs(p[0] - c) < thick * 0.5).map((p) => [p[1], p[2]])), m = area * thick * density;
+        whole += m; mid.addScaledVector(along, c * m).addScaledVector(x, u * m).addScaledVector(y, v * m);
+      }
+      if (whole) this.weights.push({ bone, share: whole, at: mid.divideScalar(whole) });
+    }
+    const rest = this.weights.reduce((sum, w) => sum + w.share, 0) / (1 - 2 * HAND);
+    for (const w of this.weights) w.share /= rest;
+    for (const S of ['Left', 'Right']) this.weights.push({ bone: `${S}Hand`, share: HAND, at: this.rest(`${S}HandMiddle1`).clone().sub(this.rest(`${S}Hand`)) });
+  }
+
+  /** The points of the chin and jaw, and what they can bump into: the chest and the top of the shoulders. */
+  private throat(skin: Map<string, Vec[]>) {
+    const head = this.rest('Head'), jaw = skin.get('Head')!.filter((v) => v.y < head.y + 0.06 && v.z > head.z + 0.05);
+    this.chins = this.corners(jaw, 30, [-30, 0, 30, 60]).map((v) => v.clone().sub(head));
+    for (const S of ['Left', 'Right']) {
+      const a = this.rest(`${S}Shoulder`), b = this.rest(`${S}Arm`), near = [...skin.get(`${S}Shoulder`)!, ...skin.get(`${S}Arm`)!].filter((v) => v.distanceTo(b) < 0.12), top = middle(near.map((v) => v.y).sort((p, q) => p - q), 0.98);
+      this.guards.push({ bone: `${S}Shoulder`, a: a.clone().lerp(b, 0.45).sub(a), b: b.clone().sub(a), r: Math.max(0.03, top - b.y) });
+    }
+    for (const s of this.parts) if (s.bone === 'Spine2') this.guards.push({ bone: s.bone, a: s.a, b: s.b, r: Math.max(s.ra, s.rb) });
+    // On a thick neck the jaw is close to the collar when someone just stands. That is not a bump.
+    for (const g of this.guards) { const o = this.rest(g.bone), a = g.a.clone().add(o), b = g.b.clone().add(o); g.r = Math.min(g.r, ...this.chins.map((c) => apart(c.clone().add(head), a, b, w1) - 0.002)); }
+  }
+
+  /** How deep the chin is in the chest or a shoulder, in metres, and which way is out. */
+  chin(pose: Pose, out: Vec): number {
+    const head = pose.places.get('Head')!, turn = pose.turned.get('Head')!, p = V(), a = V(), b = V();
+    let deep = 0;
+    for (const g of this.guards) {
+      const o = pose.places.get(g.bone)!, q = pose.turned.get(g.bone)!;
+      a.copy(g.a).applyQuaternion(q).add(o); b.copy(g.b).applyQuaternion(q).add(o);
+      for (const c of this.chins) {
+        const under = g.r - apart(p.copy(c).applyQuaternion(turn).add(head), a, b, w1);
+        if (under > deep) { deep = under; out.copy(w1).normalize(); }
+      }
+    }
+    return deep;
+  }
+
+  /** Lifts or turns the head until the chin is out of the chest and shoulders. The neck takes a third of it. Returns how far the head turned, `start` included. */
+  raise(pose: Pose, start = new THREE.Quaternion()): THREE.Quaternion {
+    const neck = pose.turned.get('Neck')!, head = pose.turned.get('Head')!, from = [neck.clone(), head.clone()], by = start.clone(), still = new THREE.Quaternion(), out = V();
+    const over = this.rest('Head').clone().sub(this.rest('Neck'));
+    for (let round = 0; ; round++) {
+      neck.slerpQuaternions(still, by, 0.35).multiply(from[0]); head.copy(by).multiply(from[1]);
+      pose.places.get('Head')!.copy(over).applyQuaternion(neck).add(pose.places.get('Neck')!);
+      const deep = this.chin(pose, out);
+      if (deep < 0.001 || round === 6) return by;
+      const axis = V(0, 0, 1).applyQuaternion(head).cross(out);
+      if (axis.lengthSq() < 1e-6) axis.set(-1, 0, 0).applyQuaternion(head);
+      by.premultiply(new THREE.Quaternion().setFromAxisAngle(axis.normalize(), Math.min(0.25, deep / 0.1)));
+      const far = by.angleTo(still);
+      if (far > 0.7) by.slerp(still, 1 - 0.7 / far);
+    }
   }
 
   /** Which skin points belong to which bone. */
@@ -282,16 +359,29 @@ export class Solids {
 
   /** The point where the whole weight balances. */
   balance(pose: Pose, out = V()): Vec {
-    const count = new Map<string, number>(), key = (s: Solid) => s.part + (s.limb ? this.limbs.indexOf(s.limb) : '');
-    for (const s of this.parts) { this.move(pose, s); count.set(key(s), (count.get(key(s)) ?? 0) + 1); }
     out.set(0, 0, 0);
-    let sum = 0;
-    for (const s of this.parts) { const m = WEIGHT[s.part] / count.get(key(s))!; out.addScaledVector(s.mid, m); sum += m; }
-    return out.divideScalar(sum);
+    for (const w of this.weights) out.addScaledVector(w2.copy(w.at).applyQuaternion(pose.turned.get(w.bone)!).add(pose.places.get(w.bone)!), w.share);
+    return out;
   }
 }
 
 const w1 = V(), w2 = V(), hit = { n: V(), s: 0, t: 0, deep: 0 };
+
+/** How far a point is from the line between two points. `way` becomes the way from the line to the point. */
+function apart(p: Vec, a: Vec, b: Vec, way: Vec): number {
+  const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, t = THREE.MathUtils.clamp(((p.x - a.x) * x + (p.y - a.y) * y + (p.z - a.z) * z) / Math.max(1e-9, x * x + y * y + z * z), 0, 1);
+  return way.set(p.x - a.x - x * t, p.y - a.y - y * t, p.z - a.z - z * t).length();
+}
+
+/** The area inside a ring of points, and its middle. The points may come in any order. */
+function around(points: [number, number][]): { area: number; u: number; v: number } {
+  const p = points.sort((a, b) => a[0] - b[0] || a[1] - b[1]), side = (o: number[], a: number[], b: number[]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list: [number, number][]) => { const h: [number, number][] = []; for (const q of list) { while (h.length > 1 && side(h[h.length - 2], h[h.length - 1], q) <= 0) h.pop(); h.push(q); } h.pop(); return h; };
+  const ring = [...half(p), ...half([...p].reverse())];
+  let area = 0, u = 0, v = 0;
+  ring.forEach((a, i) => { const b = ring[(i + 1) % ring.length], c = a[0] * b[1] - b[0] * a[1]; area += c / 2; u += ((a[0] + b[0]) * c) / 6; v += ((a[1] + b[1]) * c) / 6; });
+  return area > 1e-9 ? { area, u: u / area, v: v / area } : { area: 0, u: 0, v: 0 };
+}
 
 /** How easily a part gives way to the other. */
 function give(s: Solid, to: Solid): number {

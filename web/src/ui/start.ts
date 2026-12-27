@@ -1,5 +1,6 @@
 import './tokens.css';
 import './start.css';
+import { GOES } from '../goal';
 
 /** What the first visit finds out. `heightCm` is null when they skipped it: then a long jump gets no distance. */
 export interface Answers {
@@ -180,7 +181,7 @@ export function startScreen(host: HTMLElement, on: StartOn): { draw(s: StartStat
   const title = el('h1'), about = el('p', 'st-lead'), list = el('ol', 'st-lessons');
   const page = (head: string | HTMLElement, ...rest: (Node | string)[]) => el('div', 'st-page', typeof head === 'string' ? el('h1', '', head) : head, ...rest);
   const pages = [
-    page('What do you want to get better at?', el('div', 'st-words', words, mic), group('Ideas', 'st-ideas', ideas)),
+    page('What do you want to get better at?', el('div', 'st-words', words, mic), group('Ideas', 'st-ideas', ideas), el('p', 'st-goes', GOES)),
     page('How tall are you?', lead('The camera sees you in dots. Your height turns them into centimetres. Without it, a long jump gets no distance.'),
       el('div', 'st-tall', el('div', 'st-row', inCm, inFeet, group('Unit', 'st-units', [metric, foot])), slide, el('div', 'st-ends', low, high))),
     page('How good are you now?', lead('This sets how hard your first lessons are.'), group('How good you are', 'st-picks', levels)),

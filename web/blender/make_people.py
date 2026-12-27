@@ -26,6 +26,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hair  # noqa: E402
 import paint  # noqa: E402
+import shoes  # noqa: E402
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.preferences.addon_enable(module='bl_ext.user_default.mpfb')
@@ -39,34 +40,47 @@ WORK = tempfile.mkdtemp()
 faulthandler.enable()  # Blender can stop without a word.
 BONE = 'mixamorig:'
 SCULPT = os.path.abspath(sys.argv[2])
+# Which shapes of MakeHuman make up each kind of strength.
+STRONG = {'back': ['torso/torso-muscle-dorsi-incr', 'torso/torso-vshape-incr'], 'chest': ['torso/torso-muscle-pectoral-incr'], 'waist': ['torso/measure-waist-circ-decr', 'stomach/stomach-tone-incr'],
+          'shoulders': ['arms/?-upperarm-shoulder-muscle-incr'], 'arms': ['arms/?-upperarm-muscle-incr', 'arms/?-lowerarm-muscle-incr'], 'thighs': ['legs/?-upperleg-muscle-incr'],
+          'calves': ['legs/?-lowerleg-muscle-incr'], 'neck': ['neck/measure-neck-circ-incr']}
 # Where the head sits in the skin picture: left, bottom, right, top. It gets a picture of its own, so that pores fit in.
 HEAD, HEAD_SIZE = (0.6395, 0.1475, 0.9955, 0.8195), (1088, 2048)
 
 # tall: metres. body: gender, age (0.5 is 25), muscle, weight, height and proportions, each from 0 to 1.
+# fit: where this athlete's sport has made them strong, each from 0 to 1. Everyone is lean and trained, and nobody is built the same.
 # face: seed for the features. buzz and beard: how thick the hair is that gets painted on the skin.
 PEOPLE = {
-    'leo': dict(tall=1.84, body=(1, 0.52, 0.78, 0.44, 0.62, 0.8), race=(0.05, 0.1, 0.85), face=11, skin='middleage_african_male', tone='#6b4533', lips='#7a4a41', eyes='brown',
+    # Sprints and long jump.
+    'leo': dict(tall=1.84, body=(1, 0.50, 0.92, 0.36, 0.62, 0.95), fit=dict(back=0.5, chest=0.45, waist=0.45, shoulders=0.35, arms=0.40, thighs=0.65, calves=0.32), race=(0.05, 0.1, 0.85), face=11, skin='middleage_african_male', tone='#6b4533', lips='#7a4a41', eyes='brown',
                 hair=(None, '#15110f'), buzz=0.95, beard=0.8, brows='mindfront_eyebrows_05', shoe='#ff5a36', number='10',
                 kit=dict(main='#dfe5f2', side='#16235f', trim='#ff5a36', ink='#16235f'), shorts=dict(main='#16235f', side='#0d153d', trim='#ff5a36', ink='#ffffff'), sleeve=0.52, leg=0.50),
-    'maya': dict(tall=1.63, body=(0, 0.48, 0.70, 0.42, 0.45, 0.75), race=(0.9, 0.1, 0.0), face=23, skin='young_asian_female', tone='#dfb28f', lips='#c27a6c', eyes='brown',
+    # Gymnastics.
+    'maya': dict(tall=1.63, body=(0, 0.48, 0.86, 0.34, 0.45, 0.95), fit=dict(back=0.35, waist=0.12, shoulders=0.50, arms=0.45, thighs=0.45, calves=0.32), race=(0.9, 0.1, 0.0), face=23, skin='young_asian_female', tone='#dfb28f', lips='#c27a6c', eyes='brown',
                  hair=('ponytail', '#241a17'), brows='mindfront_eyebrows_03', shoe='#1fd0b4', number='7',
                  kit=dict(main='#12a594', side='#0a4f52', trim='#ffd84d', ink='#ffffff'), shorts=dict(main='#142a36', side='#0a4f52', trim='#ffd84d', ink='#ffffff'), sleeve=0.10, leg=1.66, tight=True),
-    'dev': dict(tall=1.75, body=(1, 0.47, 0.52, 0.45, 0.5, 0.6), race=(0.35, 0.6, 0.05), face=37, skin='middleage_asian_male', tone='#a87552', lips='#9c6353', eyes='brown',
+    # Soccer.
+    'dev': dict(tall=1.75, body=(1, 0.47, 0.76, 0.33, 0.5, 0.88), fit=dict(back=0.35, chest=0.25, waist=0.40, shoulders=0.35, arms=0.25, thighs=0.60, calves=0.42), race=(0.35, 0.6, 0.05), face=37, skin='middleage_asian_male', tone='#a87552', lips='#9c6353', eyes='brown',
                 hair=('waves', '#1f1714'), beard=0.42, brows='mindfront_eyebrows_04', shoe='#2b6cff', number='23',
                 kit=dict(main='#f4b41a', side='#1b1d2b', trim='#ffffff', ink='#1b1d2b', sash=True), shorts=dict(main='#1b1d2b', side='#11121c', trim='#f4b41a', ink='#ffffff'), sleeve=0.55, leg=0.58),
-    'nia': dict(tall=1.80, body=(0, 0.5, 0.82, 0.40, 0.6, 0.85), race=(0.0, 0.1, 0.9), face=41, skin='young_african_female', tone='#5d3b2b', lips='#7d4540', eyes='brownlight',
+    # High jump and volleyball.
+    'nia': dict(tall=1.80, body=(0, 0.5, 0.88, 0.32, 0.6, 0.95), fit=dict(back=0.35, waist=0.15, shoulders=0.40, arms=0.35, thighs=0.55, calves=0.40), race=(0.0, 0.1, 0.9), face=41, skin='young_african_female', tone='#5d3b2b', lips='#7d4540', eyes='brownlight',
                 hair=('afro', '#2a1d17'), brows='eyebrow004', shoe='#ffd84d', number='4',
                 kit=dict(main='#e2365b', side='#7a1030', trim='#ffffff', ink='#ffffff'), shorts=dict(main='#7a1030', side='#4c0a1f', trim='#ffffff', ink='#ffffff'), sleeve=0.10, leg=0.42),
-    'sam': dict(tall=1.88, body=(1, 0.60, 0.62, 0.66, 0.6, 0.5), race=(0.0, 1.0, 0.0), face=53, skin='young_caucasian_male', tone='#dfae92', lips='#bf7a6c', freckles=0.6, eyes='blue',
+    # Rowing.
+    'sam': dict(tall=1.88, body=(1, 0.56, 0.90, 0.46, 0.6, 0.85), fit=dict(back=0.55, chest=0.40, waist=0.30, shoulders=0.42, arms=0.55, thighs=0.55, calves=0.30), race=(0.0, 1.0, 0.0), face=53, skin='young_caucasian_male', tone='#dfae92', lips='#bf7a6c', freckles=0.6, eyes='blue',
                 hair=('crop', '#9a5a30'), beard=0.85, brows='mindfront_eyebrows_09', shoe='#2e7d4f', number='31',
                 kit=dict(main='#2e7d4f', side='#e9e6da', trim='#e9e6da', ink='#ffffff', hoops=True), shorts=dict(main='#e9e6da', side='#2e7d4f', trim='#2e7d4f', ink='#2e7d4f'), sleeve=0.58, leg=0.62),
-    'ana': dict(tall=1.71, body=(0, 0.60, 0.58, 0.50, 0.55, 0.7), race=(0.3, 0.6, 0.1), face=67, skin='onlytheghosts_young_eurasian_female', tone='#c08a66', lips='#ad6658', eyes='green',
+    # Swimming.
+    'ana': dict(tall=1.71, body=(0, 0.55, 0.84, 0.36, 0.55, 0.92), fit=dict(back=0.55, waist=0.12, shoulders=0.50, arms=0.45, thighs=0.40, calves=0.30), race=(0.3, 0.6, 0.1), face=67, skin='onlytheghosts_young_eurasian_female', tone='#c08a66', lips='#ad6658', eyes='green',
                 hair=('low', '#4a2e20'), brows='mindfront_eyebrows_12', shoe='#8a5cf0', number='16',
                 kit=dict(main='#5b35c4', side='#23124f', trim='#b9f3ff', ink='#ffffff'), shorts=dict(main='#23124f', side='#160a35', trim='#b9f3ff', ink='#ffffff'), sleeve=0.46, leg=0.42),
-    'tane': dict(tall=1.93, body=(1, 0.56, 0.86, 0.84, 0.6, 0.45), race=(0.55, 0.25, 0.2), face=79, skin='middleage_caucasian_male', tone='#94624a', lips='#8c5648', eyes='brown',
+    # Rugby and shot put.
+    'tane': dict(tall=1.93, body=(1, 0.54, 1.0, 0.60, 0.6, 0.82), fit=dict(back=0.50, chest=0.55, waist=0.25, shoulders=0.45, arms=0.70, thighs=0.65, calves=0.35, neck=0.6), race=(0.55, 0.25, 0.2), face=79, skin='middleage_caucasian_male', tone='#94624a', lips='#8c5648', eyes='brown',
                  hair=('bun', '#231916'), beard=0.9, brows='mindfront_eyebrows_07', shoe='#e23b3b', number='1',
                  kit=dict(main='#1d1f27', side='#b3202c', trim='#f0f0f0', ink='#f0f0f0'), shorts=dict(main='#b3202c', side='#1d1f27', trim='#f0f0f0', ink='#ffffff'), sleeve=0.40, leg=0.52),
-    'rosa': dict(tall=1.58, body=(0, 0.76, 0.42, 0.62, 0.45, 0.45), race=(0.1, 0.85, 0.05), face=97, skin='old_caucasian_female', tone='#deb299', lips='#b97c70', spots=0.22, eyes='grey',
+    # Marathons, at 62.
+    'rosa': dict(tall=1.58, body=(0, 0.74, 0.76, 0.34, 0.45, 0.85), fit=dict(back=0.25, waist=0.12, shoulders=0.25, arms=0.20, thighs=0.40, calves=0.40), race=(0.1, 0.85, 0.05), face=97, skin='old_caucasian_female', tone='#deb299', lips='#b97c70', spots=0.22, eyes='grey',
                  hair=('bob', '#aba59f'), brows='mindfront_eyebrows_02', shoe='#f08a24', number='61',
                  kit=dict(main='#f08a24', side='#253858', trim='#fdf3e4', ink='#ffffff'), shorts=dict(main='#253858', side='#182640', trim='#f08a24', ink='#ffffff'), sleeve=0.82, leg=1.30, tight=True),
 }
@@ -109,13 +123,17 @@ def person(p):
         race=dict(asian=asian, caucasian=caucasian, african=african)))
     # Small changes to the features, the same on both sides, so nobody shares a face.
     r = random.Random(p['face'])
-    for part, count in (('nose', 4), ('mouth', 2), ('chin', 2), ('cheek', 2), ('eyes', 3), ('head', 2), ('forehead', 1), ('ears', 2), ('torso', 1)):
+    for part, count in (('nose', 4), ('mouth', 2), ('chin', 2), ('cheek', 2), ('eyes', 3), ('head', 2), ('forehead', 1), ('ears', 2)):
         files = sorted(os.path.basename(f) for f in glob.glob(os.path.join(TARGETS, part, '*.target.gz')))
         files = [f for f in files if not f.startswith('r-') and not any(k in f for k in ('age', 'angle', 'trans', 'epicanthus', 'bag', 'open', 'expression'))]
         for f in r.sample(files, min(count, len(files))):
             amount = r.uniform(0.12, 0.42)
             for one in ([f, 'r-' + f[2:]] if f.startswith('l-') else [f]):
                 TargetService.load_target(body, os.path.join(TARGETS, part, one), weight=amount)
+    for kind, amount in p['fit'].items():
+        for shape in STRONG[kind]:
+            for one in ([shape.replace('?', s) for s in 'lr'] if '?' in shape else [shape]):
+                TargetService.load_target(body, os.path.join(TARGETS, *one.split('/')) + '.target.gz', weight=amount)
     TargetService.bake_targets(body)
     # The same step for everyone, from the plain MakeHuman body to the sculpted one. What makes each person different stays.
     move = np.load(os.path.join(SCULPT, 'sculpt.npz'))['male' if gender > 0.5 else 'female'] * p.get('sculpt', 0.9)
@@ -130,6 +148,40 @@ def person(p):
         v.co = (v.co - Vector((0, 0, min(heights)))) * p['tall'] / (max(heights) - min(heights))
     rig = HumanService.add_builtin_rig(body, 'mixamo')
     return body, rig
+
+
+def follow_skin(cloth, body):
+    """Cloth moves exactly with the skin under it. With weights of its own it would slide over the body, and skin would show through."""
+    bones = [g for g in body.vertex_groups if g.name.startswith(BONE)]
+    column, skin, me = {g.index: k for k, g in enumerate(bones)}, body.vertex_groups['body'].index, body.data
+    share, real = np.zeros((len(me.vertices), len(bones)), np.float32), np.zeros(len(me.vertices), bool)
+    for v in me.vertices:
+        for g in v.groups:
+            if g.group in column:
+                share[v.index, column[g.group]] = g.weight
+            real[v.index] |= g.group == skin
+    faces = [tuple(f.vertices) for f in me.polygons if real[list(f.vertices)].all()]
+    tree, at = BVHTree.FromPolygons([v.co for v in me.vertices], faces), np.array([v.co for v in me.vertices])
+    mine = np.zeros((len(cloth.data.vertices), len(bones)), np.float32)
+    for v in cloth.data.vertices:
+        near, _, i, _ = tree.find_nearest(v.co)
+        corners = list(faces[i])
+        w = 1 / (np.linalg.norm(at[corners] - np.array(near), axis=1) + 1e-4)
+        mine[v.index] = (share[corners] * (w / w.sum())[:, None]).sum(0)
+    edges = np.array([e.vertices[:] for e in cloth.data.edges])
+    count = np.maximum(1, np.bincount(edges.ravel(), minlength=len(mine)))[:, None]
+    for _ in range(4):
+        total = np.zeros_like(mine)
+        np.add.at(total, edges[:, 0], mine[edges[:, 1]])
+        np.add.at(total, edges[:, 1], mine[edges[:, 0]])
+        mine = 0.5 * mine + 0.5 * total / count
+    mine = np.where(mine < np.sort(mine, 1)[:, -4:-3], 0, mine)  # Four bones for each point, as in the browser.
+    mine /= mine.sum(1, keepdims=True)
+    cloth.vertex_groups.clear()
+    for k, g in enumerate(bones):
+        group = cloth.vertex_groups.new(name=g.name)
+        for i in np.flatnonzero(mine[:, k] > 0.003):
+            group.add([int(i)], float(mine[i, k]), 'REPLACE')
 
 
 def even_rims(bm, times):
@@ -185,8 +237,13 @@ def drape(bm, body, kind, at, frames=50):
     for f in range(1, frames + 1):
         scene.frame_set(f)
     done = cloth.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
-    for v, new in zip(bm.verts, [v.co.copy() for v in done.vertices]):
-        v.co = new
+    hung = [v.co.copy() for v in done.vertices]
+    # Cloth that is close to the body can be thrown off by the simulation. Then it stays the way it was cut.
+    if max((new - v.co).length for v, new in zip(bm.verts, hung)) < 0.06:
+        for v, new in zip(bm.verts, hung):
+            v.co = new
+    else:
+        print(f'{kind} did not hang well and keeps its cut', flush=True)
     scene.frame_set(1)
     for o in made:
         bpy.data.objects.remove(o)
@@ -278,12 +335,12 @@ def garment(body, rig, name, kind, p):
     for v in bm.verts:
         if kind == 'shirt':
             low = min(1, max(0, (top - v.co.z) / (top - crotch)))
-            ease = 0.004 + 0.031 * low ** 1.1
+            ease = 0.004 + 0.012 * low ** 1.1
             if abs(v.co.x) > abs(at['LeftArm'].x):
                 ease = 0.004 + 0.007 * min(1, max(0, (abs(v.co.x) - abs(at['LeftArm'].x)) / 0.09)) * (p['sleeve'] > 0.2)
         else:
             low = min(1, max(0, (hips.z + 0.055 - v.co.z) / 0.30))
-            ease = 0.003 if p.get('tight') else 0.004 + 0.032 * low
+            ease = 0.003 if p.get('tight') else 0.004 + 0.020 * low
         co = v.co + v.normal * ease
         near, normal, _, _ = tree.find_nearest(co)
         # The shirt hangs over the shorts, so it stays further out there.
@@ -320,6 +377,7 @@ def garment(body, rig, name, kind, p):
     bm.free()
     for poly in obj.data.polygons:
         poly.use_smooth = True
+    follow_skin(obj, body)
     obj.parent = rig
     obj.modifiers.new('Armature', 'ARMATURE').object = rig
 
@@ -517,7 +575,7 @@ def build(name, p, size=2048):
     dress(shorts, at, crotch, 'shorts', p, name, size // 2)
     parts = {}
     style, tint = p['hair']
-    wanted = [('eyes', 'high-poly', 'Eyes'), ('eyebrows', p['brows'], 'Eyebrows'), ('eyelashes', 'eyelashes01', 'Eyelashes'), ('clothes', 'shoes06', 'Clothes')]
+    wanted = [('eyes', 'high-poly', 'Eyes'), ('eyebrows', p['brows'], 'Eyebrows'), ('eyelashes', 'eyelashes01', 'Eyelashes')]
     for kind, which, label in wanted :
         parts[kind] = HumanService.add_mhclo_asset(asset(kind, which), body, asset_type=label, subdiv_levels=0, material_type='GAMEENGINE')
         parts[kind].name = f'{name}_{kind}'
@@ -535,11 +593,11 @@ def build(name, p, size=2048):
     if style:
         parts['hair'], color = hair.make(body, rig, f'{name}_hair', style, tint, p['face'], BONE + 'Head')
         material(parts['hair'], f'{name}_hair', color, rough=0.45, alpha=True, shine=0.4)
-    material(parts['clothes'], f'{name}_shoes', picture_of(texture_of('clothes', 'shoes06'), 1024, p['shoe'])[..., :3], rough=0.6)
+    parts['shoes'], sock = shoes.make(body, rig, f'{name}_shoes', BONE, at)
+    material(parts['shoes'], f'{name}_shoes', *shoes.look(p['shoe'], p['shorts']['side']))
     marks, flush = hair_marks(body, at)
     # Feet are never seen. Without this, toes come through the shoes when the foot bends.
-    sock = max(v.co.z for v in parts['clothes'].data.vertices) - 0.03
-    keep = hide_covered(body, at, crotch, p, sock)
+    keep = hide_covered(body, at, crotch, p, sock - 0.016)
     for _ in range(2):
         body.data.materials.append(bpy.data.materials.new('empty'))
     for f in body.data.polygons:
