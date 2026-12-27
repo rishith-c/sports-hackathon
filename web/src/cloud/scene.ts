@@ -15,7 +15,7 @@ import { ready } from './gym-ready';
 import { gym, mood, type Mood, Strip } from './gym';
 import { madeUpJump, move } from './moves';
 import { Pace } from './pace';
-import { drift } from './world-now';
+import { alive, drift } from './world-now';
 
 /** The bright studio, or the dark gym with ?dark. index.html decides before anything is drawn. */
 const WHITE = globalThis.document?.documentElement.dataset.look !== 'dark';
@@ -158,7 +158,7 @@ export class CourtStage {
   private cast(dt: number): Cast {
     const live = this.live && performance.now() - this.live.at < 700 ? this.ease(this.live.f, dt) : null;
     if (!live) this.eased = null;
-    return { scene: this.scene, camera: this.camera, hero: this.hero, host: this.host, live, pose: (f) => this.pose(this.hero, f, COLD), renderer: this.renderer, composer: this.composer, lamp: this.lamp };
+    return { scene: this.scene, camera: this.camera, hero: this.hero, host: this.host, live, pose: (f) => this.pose(this.hero, this.view?.mood ? f : alive(f), COLD), renderer: this.renderer, composer: this.composer, lamp: this.lamp };
   }
 
   /** Hands the athlete and the camera to a view, or takes them back with null. Call it after load(). */

@@ -51,7 +51,7 @@ function floorOf(anisotropy: number, now: Record<string, THREE.IUniform<number>>
           return 1.;
         #endif
       }
-      float gate(vec2 p, float soft) { return smoothstep(soft, -soft, length(p - vec2(${f(GATE.x)}, ${f(GATE.y)})) - ${f(GATE.r)}); }
+      float gate(vec2 p, float soft) { if (kind < .5 && p.x > ${f(GATE.x + ROW / 2)}) p.x = mod(p.x - ${f(GATE.x - ROW / 2)}, ${f(ROW)}) + ${f(GATE.x - ROW / 2)}; return smoothstep(soft, -soft, length(p - vec2(${f(GATE.x)}, ${f(GATE.y)})) - ${f(GATE.r)}); }
       float rect(vec2 p, vec2 c, vec2 b, float r) { vec2 q = abs(p - c) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
       float fill(float d) { return clamp(.5 - d / max(fwidth(d), 1e-4), 0., 1.); }
       float line(float d, float h) { return fill(abs(d) - h); }
@@ -72,11 +72,11 @@ function floorOf(anisotropy: number, now: Record<string, THREE.IUniform<number>>
           c = mix(c, p, cover * .88); c = mix(c, vec3(.985), lines * grow);
           // The light through the gate lies long over the floor, softer the further it goes.
           float t = (h.z - ${f(GATE.z)}) / ${f(RAY.z)}, soft = .05 + .085 * max(t, 0.); vec2 g = vec2(h.x - ${f(RAY.x)} * t + 1.15 + .35 * sin(time * .05), ${f(-RAY.y)} * t - .55); float in1 = gate(g, soft) * step(${f(GATE.z)}, h.z);
-          vec3 warm = mix(vec3(1.), mix(pal[0], pal[1], .35), .46 * smoothstep(9., 0., t) + .05); c *= mix(mix(vec3(.952, .950, .960), vec3(1.), words), warm, in1 * (1. - words * .8)); c += .010 * in1;
+          vec3 warm = mix(vec3(1.), mix(pal[0], pal[1], .35), .46 * smoothstep(9., 0., t) + .05); c *= mix(mix(vec3(.970, .965, .968), vec3(1.), words), warm, in1 * (1. - words * .8)); c += .010 * in1;
           c *= mix(mix(vec3(.80, .79, .85), vec3(1.), .25 * (1. - in1)), vec3(1.), shade);
           // What a polished floor shows of the gate.
           vec3 r = vec3(v.x, -v.y, v.z); float far = (${f(GATE.z)} - h.z) / min(r.z, -.001); vec2 hit = h.xy + r.xy * far; float see = pow(1. - max(0., -v.y), 5.) * step(0., far) * step(${f(GATE.z)}, h.z), seen = gate(hit, .05 + .10 * far);
-          vec3 up = skyAt(normalize(vec3(r.x, r.y + .05, r.z))); c = mix(c, mix(c * .985, up, .72), see * seen * .85 * smoothstep(6., 0., h.z));
+          float much = see * seen * .85 * smoothstep(6., 0., h.z); if (much > .004) c = mix(c, mix(c * .985, skyAt(normalize(vec3(r.x, r.y + .05, r.z))), .72), much);
           if (lane > .001 && abs(at.z) < ${f(LANE.half)} && at.x > ${f(LANE.from)} && at.x < ${f(LANE.to)} && kind < .5) {
             vec2 u = vec2((at.x - (${f(LANE.from)})) / ${f(LANE.to - LANE.from)}, .5 - at.z / ${f(LANE.half * 2)}); c = mix(c, vec3(.10, .09, .11), texture2D(marks, u).g * .85 * lane);
             float w1 = max(fwidth(at.x), .0004); c = mix(c, vec3(1., .353, .122), clamp((.03 - abs(at.x + .03)) / w1 + .5, 0., 1.) * lane);
@@ -94,17 +94,19 @@ function floorOf(anisotropy: number, now: Record<string, THREE.IUniform<number>>
   });
 }
 
-/** The wall with the round gate and a row of doors. Seen from behind it is not there, so a camera can fly round the athlete. */
-function wall() {
-  const s = new THREE.Shape([[-18, 0], [18, 0], [18, 13], [-18, 13]].map(([x, y]) => new THREE.Vector2(x, y))), from = Math.asin(-GATE.y / GATE.r);
-  const g = new THREE.Path(); g.absarc(GATE.x, GATE.y, GATE.r, from, Math.PI - from, false); s.holes.push(g);
-  for (const x of [5.1, 7.2, 9.3, 11.4]) { const p = new THREE.Path(); p.moveTo(x - 0.62, 0); p.lineTo(x + 0.62, 0); p.lineTo(x + 0.62, 1.85); p.absarc(x, 1.85, 0.62, 0, Math.PI, false); s.holes.push(p); }
+/** From one gate to the next, where a jump goes along a whole row of them. */
+const ROW = 5.75;
+/** The wall with the round gate, and beside it a row of doors or more gates. Seen from behind it is not there, so a camera can fly round the athlete. */
+function wall(long: boolean) {
+  const s = new THREE.Shape([[-18, 0], [40, 0], [40, 13], [-18, 13]].map(([x, y]) => new THREE.Vector2(x, y))), from = Math.asin(-GATE.y / GATE.r);
+  for (const x of long ? [0, 1, 2, 3, 4] : [0]) { const g = new THREE.Path(); g.absarc(GATE.x + x * ROW, GATE.y, GATE.r, from, Math.PI - from, false); s.holes.push(g); }
+  for (const x of long ? [] : [5.1, 7.2, 9.3, 11.4]) { const p = new THREE.Path(); p.moveTo(x - 0.62, 0); p.lineTo(x + 0.62, 0); p.lineTo(x + 0.62, 1.85); p.absarc(x, 1.85, 0.62, 0, Math.PI, false); s.holes.push(p); }
   const geometry = new THREE.ExtrudeGeometry(s, { depth: 0.95, bevelEnabled: false, curveSegments: 72 }).translate(0, 0, GATE.z - 0.95);
   const m = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
     uniforms: { ...sky }, vertexShader: 'varying vec3 p, n; void main() { p = position; n = normal; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `varying vec3 p, n; ${SKY} ${MEANT} ${MIST}
       void main() {
-        vec3 c; float d = length(p.xy - vec2(${f(GATE.x)}, ${f(GATE.y)})) - ${f(GATE.r)};
+        vec3 c; float d = length(vec2(${long ? `p.x < ${f(GATE.x)} ? p.x - ${f(GATE.x)} : mod(p.x - ${f(GATE.x - ROW / 2)}, ${f(ROW)}) - ${f(ROW / 2)}` : `p.x - ${f(GATE.x)}`}, p.y - ${f(GATE.y)})) - ${f(GATE.r)};
         if (n.z > .5) { c = vec3(.962, .960, .956) - .022 * smoothstep(1., 9., p.y); c = mix(c, mix(pal[1], vec3(1.), .5), .16 * exp(-p.y * 1.3) + .10 * exp(-max(d, 0.) * 2.2)); c = mix(c, vec3(1.), .8 * smoothstep(.022, .008, abs(d - .014))); }
         else { float in1 = smoothstep(${f(GATE.z - 0.95)}, ${f(GATE.z)}, p.z); vec3 glow = ramp(.12 + .5 * smoothstep(0., 3., p.y) + .1 * n.x); c = mix(glow, mix(glow, vec3(1.), .42), in1); }
         gl_FragColor = vec4(meant(min(mist(c), vec3(.992))), 1.);
@@ -148,14 +150,17 @@ export async function hall(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   const start = performance.now(), him = { value: new THREE.Vector2() }, shown = await shine(mirrorUrl), first = LOOKS[wanted.name], calm = still();
   const now = { ...Object.fromEntries(Object.entries(first).map(([k, v]) => [k, { value: v }])), fresh: { value: 1 } } as Record<keyof Light | 'fresh', THREE.IUniform<number>>;
   sky.noise.value = noise(); const picture = bake(renderer), tint = Object.fromEntries(KINDS.map((k) => [k, SKIES[k].map((c) => { const v = new THREE.Color(c).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace); return new THREE.Vector3(v.r, v.g, v.b); })])) as Record<World, THREE.Vector3[]>;
+  const many: THREE.Mesh[] = [], puffs = (list: Parameters<typeof clouds>[0]) => { const m = clouds(list, picture); m.userData.count = list.length; many.push(m); return m; };
   const all = new THREE.Group(), deck = new THREE.Group(), pier = new THREE.Group(), material = floorOf(Math.min(8, renderer.capabilities.getMaxAnisotropy()), now, him);
   const flat = (x0: number, x1: number, z0: number, z1: number) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, 0, (z0 + z1) / 2), material); m.receiveShadow = true; m.frustumCulled = false; return m; };
   const ground = flat(-22, 22, GATE.z - 1.1, 24), jetty = flat(LINE.x - 1.5, 26, -8.6, 16), kit = things(), specks = dust(), ball = sun();
-  deck.add(ground, wall(), clouds([
+  deck.add(ground, wall(false), wall(true), puffs([
     [-5, -1.1, -9, 3.6, 0, 0.05, 11], [2.6, -1.25, -8.4, 3.4, 1, 0.045, 11], [7, -1.0, -10, 4.2, 2, 0.05, 12], [-1.2, -1.5, -10.5, 4.6, 3, 0.04, 12], [-9, -1.6, -13, 6, 1, 0.05, 15], [5, -1.9, -14, 6.4, 0, 0.05, 15],
     [-3.6, 1.7, -17, 4.2, 2, 0.10, 15], [6.6, 3.4, -20, 4.6, 3, 0.08, 16], [-8, 3.3, -22, 5.4, 0, 0.09, 18], [1.2, -0.7, -19, 7, 2, 0.06, 17], [11, 0.4, -21, 6.6, 1, 0.07, 18], [3.4, 0.6, -13, 2.7, 1, 0.12, 13],
-  ], picture)); deck.rotation.y = pier.rotation.y = specks.rotation.y = TURN;
-  pier.add(islands(), clouds(Array.from({ length: 30 }, (_, i) => { const r = (k: number) => { const v = Math.sin(i * 91.7 + k * 47.3) * 43758.5; return v - Math.floor(v); }, z = 1.5 - i * 1.25; return [(r(1) - 0.62) * (22 + i * 1.3), -4.3 - 1.7 * r(2) + (i > 20 ? 0.6 : 0), z, 4 + 3.6 * r(3) + i * 0.16, i % 4, 0.07 + 0.07 * r(4), 15 + i * 0.7] as [number, number, number, number, number, number, number]; }), picture));
+  ])); deck.rotation.y = pier.rotation.y = specks.rotation.y = TURN;
+  // The other sports hang over the sea like moons.
+  const moons = ([[1, -15.5, -1.9, -21, 1.5], [2, 2.0, -3.1, -21, 1.15], [3, -4.6, -5.2, -14, 0.95], [4, -10.5, -5.4, -9.5, 0.8]] as const).map(([kind, x, y, z, r]) => { const m = sun({ value: kind }); m.position.set(x, y, z); m.scale.setScalar(r); return m; });
+  pier.add(...moons, islands(), puffs(Array.from({ length: 26 }, (_, i) => { const r = (k: number) => { const v = Math.sin(i * 91.7 + k * 47.3) * 43758.5; return v - Math.floor(v); }, z = 1.5 - i * 1.42; return [(r(1) - 0.62) * (22 + i * 1.3), -4.3 - 1.7 * r(2) + (i > 20 ? 0.6 : 0), z, 4 + 3.6 * r(3) + i * 0.16, i % 4, 0.07 + 0.07 * r(4), 15 + i * 0.7] as [number, number, number, number, number, number, number]; })));
   all.add(dome(), ball, deck, pier, jetty, kit.group, specks); for (const w of KINDS) kit.of(w).visible = false;
   const rgb = new THREE.Color(PAPER).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace); scene.background = new THREE.Color().setRGB(meant(rgb.r), meant(rgb.g), meant(rgb.b), THREE.LinearSRGBColorSpace);
   scene.add(all, gloss(renderer, all)); scene.environment = shown;
@@ -172,11 +177,13 @@ export async function hall(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
     tint[w].forEach((c, i) => sky.pal.value[i].lerp(c, u));
     sky.pier.value = home ? 1 : 0; pier.visible = jetty.visible = home; ground.visible = !home;
     // From behind the wall a camera looks through it.
-    const eye = camera.position, near = eye.x * S + eye.z * C; deck.visible = !home; deck.children[1].visible = near > GATE.z + 0.1;
+    const eye = camera.position, near = eye.x * S + eye.z * C; deck.visible = !home; deck.children[1].visible = near > GATE.z + 0.1 && w !== 'jump'; deck.children[2].visible = near > GATE.z + 0.1 && w === 'jump';
     if (home) ball.position.copy(out(-10.5, -5.6, -24)), ball.scale.setScalar(5.4); else ball.position.copy(out(3.4, 2.5, -24)), ball.scale.setScalar(3.5);
-    if (!calm) { const y = sky.time.value; ball.position.y += 0.16 * Math.sin(y * 0.3); ball.rotation.set(0.25, y * 0.09, 0.2); const pop = now.fresh.value; ball.scale.multiplyScalar(0.72 + 0.28 * (1 - (1 - pop) ** 3)); }
+    if (!calm) { const y = sky.time.value; ball.position.y += 0.16 * Math.sin(y * 0.3); ball.rotation.set(0.25, y * 0.09, 0.2); if (home) moons.forEach((m, i) => { m.rotation.set(0.3, y * (0.16 + i * 0.04), 0.25); m.position.y += 0.0032 * Math.cos(y * (0.5 + i * 0.13) + i * 2); }); const pop = now.fresh.value; ball.scale.multiplyScalar(0.72 + 0.28 * (1 - (1 - pop) ** 3)); }
+    // A slow computer gets fewer clouds and no dust: pace.ts says when.
+    const slow = document.documentElement.classList.contains('so-light'); specks.visible = !slow; for (const m of many) (m.geometry as THREE.InstancedBufferGeometry).instanceCount = slow ? Math.ceil(m.userData.count * 0.6) : m.userData.count;
     const mood = wanted.name; kit.show(w, !home && mood !== 'locker' && mood !== 'replay' && mood !== 'win' && mood !== 'bare', dt, sky.time.value, calm);
-    renderer.getDrawingBufferSize(size); sky.page.value.set(size.x, size.y, here.page === 'sports' ? 330 / innerWidth : here.page === 'start' || here.page === 'talk' ? Math.min(0.46, 640 / innerWidth) : 0, home ? 0 : 0.2);
+    renderer.getDrawingBufferSize(size); sky.page.value.set(size.x, size.y, here.page === 'sports' ? 330 / innerWidth : here.page === 'start' || here.page === 'talk' ? Math.min(0.46, 640 / innerWidth) : 0, home ? 0 : here.page === 'sports' || here.page === 'progress' ? 0.2 : 0.07);
     (specks.material as THREE.ShaderMaterial).uniforms.dots.value = size.y / 900; specks.position.set(at.x, 0, at.z);
     const s = sun1.shadow.camera; if (s.right < 4.4 || s.far < 16) { Object.assign(s, { left: -4.4, right: 4.4, top: 4.4, bottom: -4.2, near: 0.5, far: 18 }); s.updateProjectionMatrix(); }
     const set = (l: THREE.DirectionalLight, way: THREE.Vector3 | null, color: THREE.Color, power: number) => { if (way) { l.position.copy(l.target.position).addScaledVector(way, -8); l.updateMatrixWorld(); } l.color.copy(color); l.intensity = power; };

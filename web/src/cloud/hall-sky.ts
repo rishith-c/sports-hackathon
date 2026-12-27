@@ -55,21 +55,21 @@ export const HALL = V;
 
 export function dome() {
   const m = new THREE.Mesh(new THREE.SphereGeometry(48, 32, 24), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: { ...sky, turn: { value: TURN } },
-    vertexShader: 'varying vec3 at; void main() { at = position; gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.); }',
+    side: THREE.BackSide, depthWrite: false, uniforms: { ...sky, turn: { value: TURN } },
+    vertexShader: 'varying vec3 at; void main() { at = position; gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.); gl_Position.z = gl_Position.w * .999999; }',
     fragmentShader: `${V} ${SKY} ${MEANT} ${MIST} void main() { vec3 c = mist(skyAt(normalize(hallOf(at)))); c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.;
       gl_FragColor = vec4(meant(min(c, vec3(.992))), 1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
   }));
-  m.frustumCulled = false; m.renderOrder = -20; return m;
+  m.frustumCulled = false; m.renderOrder = 5; return m; // after all that is solid: only where nothing stands before it is its colour worked out
 }
 
 /** What hangs in each sky as its sun: a sun, a pickleball, a leather ball, a kettle-heavy moon, a weight plate. */
-export function sun() {
+export function sun(kind: { value: number } = sky.kind) {
   const m = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 48), new THREE.ShaderMaterial({
-    uniforms: { ...sky }, depthWrite: true,
+    uniforms: { ...sky, kind }, depthWrite: true,
     vertexShader: 'varying vec3 p, n, v; void main() { p = position; n = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.); v = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }',
     fragmentShader: `varying vec3 p, n, v; uniform vec3 pal[6]; uniform float kind; ${MEANT} ${MIST}
       void main() {

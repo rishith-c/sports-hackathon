@@ -14,6 +14,7 @@ it('looks at the world', async () => {
     await p.addInitScript(() => localStorage.setItem('somatic.height', '178'));
     await p.goto(`${PAGE}/?practice${process.env.QUERY ?? ''}`);
     await p.waitForFunction(() => (window as any).somatic?.stage?.hero && document.getElementById('stage')!.style.opacity === '', null, { timeout: 40000 });
+    console.log('WORLD ready', JSON.stringify(await p.evaluate(() => ({ ms: Math.round(performance.now()), world: Math.round(performance.getEntriesByName('gym')[0]?.duration ?? -1) }))));
     await p.waitForTimeout(3200);
     /** The whole picture drawn many times and then waited for, so that the graphics chip's time counts too. */
     const time = async (n: string) => console.log('WORLD', n, JSON.stringify(await p.evaluate(async () => {
