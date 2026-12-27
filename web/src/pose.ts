@@ -91,8 +91,11 @@ export interface ReaderSetup {
   floor?: FloorTracker;
 }
 
+let opened = 0;
 export async function createReader(model: 'full' | 'lite', { base = '.', thread = false, delegate = 'GPU', floor = new FloorTracker() }: ReaderSetup = {}): Promise<Reader> {
   const files = await FilesetResolver.forVisionTasks(`${base}/wasm`, thread);
+  // A module runs only once per address, and the tracker uses up what it leaves behind. So every reader in a thread needs an address of its own.
+  if (thread) files.wasmLoaderPath += `?reader=${++opened}`;
   const landmarker = await PoseLandmarker.createFromOptions(files, {
     baseOptions: { modelAssetPath: `${base}/models/pose_landmarker_${model}.task`, delegate },
     runningMode: 'VIDEO',

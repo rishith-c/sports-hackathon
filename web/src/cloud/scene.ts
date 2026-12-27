@@ -89,7 +89,8 @@ export class CourtStage {
   private heat: Heat = { ...COLD };
   private last = 0;
   private pace = new Pace(() => Math.min(devicePixelRatio, 2), () => this.simpler());
-  private hidden = false; private looked = 0;
+  private hidden = false; private looked = 0; private began = 0;
+  private glow = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.55, 3.2);
   private clock = 0;
   /** For looking at one instant: ?t= in the address stops time there. */
   private frozen: number | null = null;
@@ -113,7 +114,7 @@ export class CourtStage {
     this.scene.add(s, s.target, this.edge, this.edge.target, this.fill, this.fill.target, this.pole);
     const c = this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
     c.addPass(new RenderPass(this.scene, this.camera));
-    c.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.55, 3.2));
+    c.addPass(this.glow);
     c.addPass(new OutputPass());
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
@@ -176,16 +177,18 @@ export class CourtStage {
   private resize() {
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (!w || !h) return;
-    const { ratio, plain } = this.pace;
+    const { ratio } = this.pace;
     this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h, false);
-    if (!plain) { this.composer.setPixelRatio(ratio); this.composer.setSize(w, h); }
+    this.composer.setPixelRatio(ratio); this.composer.setSize(w, h);
     this.camera.aspect = w / h;
   }
 
   /** What the pace asks for: fewer dots, and later no glow, no smoothed edges and a smaller mirror. */
   private simpler() {
     if (this.pace.plain) {
-      const s = this.sun.shadow;
+      const s = this.sun.shadow, c = this.composer;
+      this.glow.enabled = false;
+      for (const t of [c.renderTarget1, c.renderTarget2]) if (t.samples) { t.samples = 0; t.dispose(); }
       if (s.mapSize.x > 1024) { s.mapSize.set(1024, 1024); s.map?.dispose(); s.map = null; }
       this.scene.traverse((o) => { if (o instanceof Reflector) o.getRenderTarget().setSize(256, 144); });
     }
@@ -196,14 +199,19 @@ export class CourtStage {
     if (!this.pace.due(now)) return;
     // Behind a page that covers it, the gym would only take time away from the body tracker.
     if (now - this.looked > 300) { this.looked = now; this.hidden = covered(this.renderer.domElement); }
-    if (this.hidden) { this.last = now; this.pace.rest(); return; }
+    // It is still drawn a little: at first, and then once a second. Otherwise everything is set up at the moment it comes into view, and that takes a second.
+    this.began ||= now;
+    if (this.hidden && now - this.began > 2000) {
+      this.pace.rest();
+      if (now - this.last < 1000) return;
+    }
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now; this.clock += dt * 1000;
     const want = this.view ? this.view.frame(dt, this.cast()) : this.play ? this.replay(dt) : this.loop();
     this.aim({ ...want, ...this.fixed }, dt);
     this.contact.clear();
     for (const [f, a] of [...this.standing].reverse()) if (a.group.visible) this.contact.add(f, a.group);
-    if (this.pace.plain) this.renderer.render(this.scene, this.camera); else this.composer.render();
+    this.composer.render();
     this.cut = false;
     const v = this.pace.drew(now);
     if (v !== null) this.say({ k: 'fps', v });
