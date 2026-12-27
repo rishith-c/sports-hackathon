@@ -1,0 +1,151 @@
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { Athlete, KEY, squat, type Pose } from '../../mobile/src/flow/athlete';
+import { boxOf, LiveCoach, type Box, type Lesson, type Spoken } from '../src/coach-live';
+import type { JumpClip, Rep, Rule } from '../src/contract';
+import { BROAD_GAME, HIGH_GAME, PUSHUP_GAME, SQUAT_GAME } from '../src/fixtures';
+import { JumpWatcher } from '../src/jump';
+import { MOVES, MoveCounter } from '../src/moves';
+import type { PoseFrame } from '../src/types';
+import { dice } from './flow-noise';
+import { webFilm } from './web-camera';
+
+/** From the picture to the tracked frame. The page takes about this long on this Mac. */
+const TRACKER_MS = 60;
+const WEB = { fps: 30, jitter: 0.02, drop: 0.03 };
+
+interface Run { said: Spoken[]; print(name: string, moments?: [number, string][]): void }
+
+/** Plays frames through the coach as the page would: framing, ready, and a jump or a repetition when the game measures one. */
+function run(frames: PoseFrame[], lesson: Lesson, o: { boxes?: (Box | undefined)[]; readyAt?: number; height?: number } = {}): Run & { clips: JumpClip[]; reps: Rep[]; said: Spoken[] } {
+  const said: Spoken[] = [], coach = new LiveCoach((l) => { said.push(l); }), clips: JumpClip[] = [], reps: Rep[] = [];
+  coach.begin(lesson);
+  const jumping = lesson.exercise === 'broadjump' || lesson.exercise === 'highjump';
+  const watcher = jumping ? new JumpWatcher({ exercise: lesson.exercise as 'broadjump', bodyHeightCm: o.height ?? 178 }) : null, counter = jumping ? null : new MoveCounter(MOVES[lesson.exercise as 'squat']);
+  const start = frames[0].t, readyAt = o.readyAt ?? 1000;
+  let ready = false;
+  frames.forEach((f, i) => {
+    const now = f.t + TRACKER_MS;
+    if (!ready && f.t - start >= readyAt) { ready = true; coach.phase('ready'); watcher?.begin(f.t); }
+    coach.frame(f, now, o.boxes?.[i]);
+    const clip = watcher?.push(f), rep = ready ? counter?.push(f) : null;
+    if (clip) { clips.push(clip); coach.phase('replay'); coach.jump(clip); }
+    else if (clips.length && f.t > clips[clips.length - 1].land + 4500) coach.phase('ready');
+    if (rep) { reps.push(rep); coach.rep(rep); }
+  });
+  return {
+    said, clips, reps,
+    print(name, moments = []) {
+      const rows: [number, string][] = [...moments.map(([t, s]) => [t, `body   ${s}`] as [number, string]), ...said.map((l) => [l.at, `COACH  ${l.text ? `"${l.text}"` : '(quiet)'}   ${Math.round(l.at - l.seen)} ms after: ${l.why}`] as [number, string])];
+      if (process.env.SHOW) appendFileSync(process.env.SHOW, [`== ${name}`, ...rows.sort((a, b) => a[0] - b[0]).map(([t, s]) => `${((t - start) / 1000).toFixed(2).padStart(6)} s  ${s}`)].join('\n') + '\n\n');
+    },
+  };
+}
+const words = (r: Run) => r.said.filter((l) => l.text).map((l) => l.text);
+const during = (r: Run, from: number, to: number) => r.said.filter((l) => l.text && l.at > from && l.at < to).map((l) => l.text);
+
+/** Arms swung this far behind the back, on any pose. */
+function armsBack(p: Pose, deg: number): Pose {
+  const lean = Math.atan2(p.shoulder[0] - p.hip[0], p.shoulder[1] - p.hip[1]), a = -(deg * Math.PI) / 180 - lean;
+  const elbow: [number, number] = [p.shoulder[0] + 0.29 * Math.sin(a), p.shoulder[1] - 0.29 * Math.cos(a)];
+  return { ...p, elbow, wrist: [elbow[0] + 0.26 * Math.sin(a), elbow[1] - 0.26 * Math.cos(a)] };
+}
+
+describe('before a jump', () => {
+  it('builds up in time with a player who follows the coach', () => {
+    const a = new Athlete('highjump', 0, KEY.stand), m: [number, string][] = [], note = (s: string) => m.push([a.end, s]);
+    a.to(null, 2600); note('swings the arms back');
+    a.to(armsBack(KEY.stand, 55), 500).to(null, 700); note('goes down a little');
+    a.to(armsBack(squat(140), 58), 500); note('stops too high'); a.to(null, 700); note('goes lower');
+    a.to(armsBack(squat(98), 60), 700); note('is deep'); a.to(null, 500);
+    const r = run(webFilm(a, a.end, WEB, dice(3)), { exercise: 'highjump', rules: HIGH_GAME.rules });
+    r.print('a player who follows the coach', m);
+    expect(words(r).slice(1)).toEqual(['Arms back', 'Lower', 'A little lower', 'Good, now go']);
+    // Every word answers something the body did, and soon.
+    for (const l of r.said.slice(2)) expect(l.at - l.seen).toBeLessThan(400);
+  });
+
+  it('leaves a jumper with their own rhythm alone, and is silent from the dip to the number', () => {
+    for (const exercise of ['highjump', 'broadjump'] as const) for (let seed = 1; seed <= 12; seed++) {
+      const a = new Athlete(exercise, 0, KEY.stand);
+      // Told apart from the invitation, which comes half a second after the player stands still.
+      for (let i = 0; i < 3; i++) a.to(null, 4300).jump(seed % 2 ? { arms: 20 } : {}).to(null, 3700);
+      const r = run(webFilm(a, a.end, WEB, dice(seed)), { exercise, rules: (exercise === 'highjump' ? HIGH_GAME : BROAD_GAME).rules });
+      if (seed < 5) r.print(`${exercise}${seed % 2 ? ', arms too short' : ''}`, a.jumps.flatMap((j) => [[j.start, 'starts the dip'], [j.bottom, 'lowest'], [j.takeoff, 'leaves the floor'], [j.landed, 'lands']] as [number, string][]));
+      for (const j of a.jumps) expect(during(r, j.start + 130, j.landed + 300), `${exercise} ${seed}`).toEqual([]);
+      expect(r.clips.length).toBe(3);
+      for (const c of r.clips) {
+        const cm = Math.round((exercise === 'highjump' ? c.rep.heightCm : c.rep.distanceCm) ?? 0);
+        expect(words(r).filter((w) => w.startsWith(`${cm}.`)).length).toBeGreaterThan(0);
+      }
+      // The same words never twice in a row.
+      const after = words(r).filter((w) => /^\d/.test(w)).map((w) => w.replace(/^\d+\. /, ''));
+      expect(new Set(after).size).toBe(after.length);
+    }
+  });
+
+  it('gets the player into place, one thing at a time, and says it once they are', () => {
+    const a = new Athlete('highjump', 0, KEY.stand).to(null, 12000), frames = webFilm(a, a.end, WEB, dice(6));
+    const good: Box = { left: 0.42, right: 0.55, top: 0.2, bottom: 0.85 }, t0 = frames[0].t;
+    const boxes = frames.map((f) => (f.t - t0 < 3000 ? { ...good, bottom: 1.02 } : good));
+    const r = run(frames, { exercise: 'highjump', rules: HIGH_GAME.rules }, { boxes, readyAt: 20000 });
+    r.print('too close, then in place', [[t0 + 3000, 'all of the body is in the picture']]);
+    expect(words(r)).toEqual(['Step back a little', 'I see all of you. Hold still']);
+  });
+
+  it('says so when nobody is there, and does not nag', () => {
+    const said: string[] = [], coach = new LiveCoach((l) => { said.push(l.text); }), a = new Athlete('highjump', 0, KEY.stand).to(null, 2000);
+    coach.begin({ exercise: 'highjump', rules: [] });
+    for (const f of webFilm(a, a.end, WEB, dice(7))) coach.frame(f, f.t);
+    for (let t = 2000; t < 32000; t += 100) coach.tick(t);
+    expect(said.slice(1)).toEqual(["I can't see you. Move back a little", 'Step into the picture', "I can't see you. Move back a little"]);
+  });
+});
+
+/** Films of real people that this Mac tracked with the page's own tracker. They are not in the repo, so this runs only where they are. */
+const FILMS = '/private/tmp/claude-501/s/381978212814/scratchpad/tracker/out';
+describe.runIf(existsSync(FILMS))('filmed jumps of real people', () => {
+  it.each(['cut0', 'frog1', 'opat', 'pow1', 'pow2', 'stg0', 'stg1', 'stg2a', 'stg3', 'stg4'])('%s', (name) => {
+    const { out } = JSON.parse(readFileSync(`${FILMS}/${name}-30.json`, 'utf8')) as { out: { frame: PoseFrame; img: [number, number][] }[] };
+    const boxes = out.map(({ img }) => boxOf(img.map(([x, y]) => ({ x, y }))));
+    const r = run(out.map((o) => o.frame), { exercise: 'broadjump', rules: BROAD_GAME.rules }, { boxes, readyAt: 300 });
+    const box = boxes[5];
+    r.print(`${name}: box ${Object.values(box).map((v) => v.toFixed(2))}`, r.clips.flatMap((c) => [[c.rep.bottom, 'lowest'], [c.takeoff, 'leaves the floor'], [c.land, 'lands']] as [number, string][]));
+    for (const c of r.clips) expect(during(r, c.takeoff - 100, c.land)).toEqual([]);
+    expect(words(r).length).toBeLessThan(4);
+  });
+});
+
+describe('repetitions', () => {
+  it('asks to go lower only when the player is about to stop short, and early enough', () => {
+    const d = dice(11);
+    for (const [exercise, goal] of [['squat', 100], ['pushup', 95]] as const) for (const shape of ['swing', 'smooth', 'steady'] as const) {
+      let good = 0, wrong = 0, short = 0, asked = 0, counted = 0, n = 0;
+      const lead: number[] = [], beat: number[] = [], one = [{ metric: 'lowAngle', is: 'atMost', value: goal, cue: 'Go lower', points: 100 }] as Rule[];
+      for (let i = 0; i < 50; i++) {
+        const low = i % 2 ? d.between(goal - 25, goal - 8) : d.between(goal + 12, goal + 35), a = new Athlete(exercise, 0, KEY.stand).intoPosition().to(null, 1500);
+        a.rep({ low, downMs: d.between(700, 1700), upMs: d.between(600, 1200), shape }).to(null, 800);
+        const r = run(webFilm(a, a.end, WEB, d), { exercise, rules: one }, { readyAt: exercise === 'pushup' ? 3500 : 1200 }), [j] = a.truths, cue = r.said.find((l) => /ower/.test(l.text)), num = r.said.find((l) => /^1/.test(l.text));
+        n++;
+        if (low < goal) { good++; if (cue) wrong++; } else { short++; if (cue) { asked++; lead.push(j.bottom - cue.at); } }
+        if (num) { counted++; beat.push(num.at - j.end); }
+      }
+      const mid = (v: number[]) => Math.round([...v].sort((a, b) => a - b)[v.length >> 1]);
+      if (process.env.SHOW) appendFileSync(process.env.SHOW, `${exercise} ${shape}: good ${good}, told to go lower ${wrong}; short ${short}, told ${asked}, ${mid(lead)} ms before the lowest point (least ${Math.round(Math.min(...lead))}); counted ${counted} of ${n}, ${mid(beat)} ms from the top\n`);
+      expect(wrong).toBeLessThanOrEqual(1);
+      expect(counted).toBeGreaterThanOrEqual(n - 1);
+      expect(Math.abs(mid(beat))).toBeLessThan(200);
+    }
+  }, 30000);
+  it('counts squats and push-ups', () => {
+    for (const [exercise, game] of [['squat', SQUAT_GAME], ['pushup', PUSHUP_GAME]] as const) {
+      const a = new Athlete(exercise, 0, KEY.stand).intoPosition().to(null, 1500);
+      a.rep().rep({ low: 125 }).rep({ low: 125 }).rep().rep({ downMs: 550 }).rep().rep({ line: 30 }).rep();
+      const r = run(webFilm(a, a.end, WEB, dice(5)), { exercise, rules: game.rules, repsPerSet: 8 }, { readyAt: exercise === 'pushup' ? 3800 : 1500 });
+      r.print(exercise, a.truths.flatMap((j, i) => [[j.start, `rep ${i + 1} starts, to ${j.low}, ${j.downMs} ms down, line ${j.line}`], [j.bottom, 'lowest'], [j.end, 'top']] as [number, string][]));
+      expect(words(r).filter((w) => /^\d/.test(w)).map((w) => parseInt(w))).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+      expect(words(r)).toContain('Slower');
+      expect(words(r)).toContain('7. Last one');
+    }
+  });
+});

@@ -36,6 +36,11 @@ export class Lane {
 
   constructor(private mouth: Mouth) {}
 
+  /** The line being said ends then. */
+  get until() {
+    return this.busyUntil;
+  }
+
   say(line: Line) {
     if (this.waiting && this.waiting.line.rank > line.rank) return;
     const now = this.mouth.now();
