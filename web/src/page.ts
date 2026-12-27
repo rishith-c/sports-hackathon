@@ -24,11 +24,10 @@ import { FilmKeeper, type JumpFilm } from './film';
 import { FAKE_JUMPS } from './fixtures';
 import { plan, savedPath, type GoalPath } from './goal';
 import { AirLink, type Spot } from './head';
-import type { HitKind } from './hits';
 import { newProgress, UNITS, type Unit } from './learn';
 import { loadProgress, saveProgress } from './learn/storage';
 import { step } from './levels';
-import { type Exercise, type GameSpec, isJump, isHit, type JumpClip, type Rule } from './contract';
+import { type Exercise, type GameSpec, isJump, type JumpClip, type Rule } from './contract';
 import { MadeUp } from './madeup';
 import { Hitter } from './madeup-hits';
 import { findMove, MOVES } from './moves';
@@ -42,6 +41,7 @@ import { talkScreen } from './talkbox';
 import type { PoseFrame } from './types';
 import { Upright } from './upright';
 import { type Page, topBar } from './ui/bar';
+import { cameraPick } from './ui/camera-pick';
 import { gameScreen, numberLands } from './ui/game';
 import { homeScreen } from './ui/home';
 import { Lens, type Part } from './ui/lens';
@@ -116,12 +116,12 @@ const athlete = (tall: number): View => ({
     return { at: new Vector3(hip(0), Math.max(0.95, hip(1) + 0.02), 0), yaw: 0.85, rise: 0.06, tall, wide: 1.5 };
   },
 });
-/** The movement of a sport that hits with the hand, as an example. */
-function swing(kind: HitKind): View {
-  const arm = new Hitter(kind), { frame } = athlete(2.5), body = { t: 0, joints: standing(), footHeight: 0 };
+/** Punches, as an example. The court knows the other movements itself. */
+function boxer(): View {
+  const arm = new Hitter('punch'), { frame } = athlete(2.5), body = { t: 0, joints: standing(), footHeight: 0 };
   return { frame(dt, c) { body.t += dt * 1000; if (body.t > arm.end) arm.hit(body.t); return frame(dt, { ...c, live: arm.on(body) }); } };
 }
-const company = athlete(2.5), player = athlete(2.45), swings = { dink: swing('dink'), punch: swing('punch') };
+const company = athlete(2.5), player = athlete(2.45), boxing = boxer();
 const trail = new Trail({ pick: (id) => choose(id) });
 let locker = new Locker();
 /** Two pictures later, what was asked for has been drawn. A page in the background draws nothing, so it does not wait for ever. */
@@ -165,6 +165,7 @@ const play: Play = new Play({
   height: () => (practice ? MADE_UP_HEIGHT : Number(tall()) || null),
   save: (p) => (practice ? true : saveProgress(p)),
   onRep: (rep) => coach.rep(rep),
+  onCall: (c) => { said.push(c.words); speak(c.words, { urgent: true }); },
   onJump(clip) {
     forget();
     coach.jump(clip);
@@ -209,7 +210,7 @@ async function onGoal(goal: string) {
 
 const panel = controls({
   practice, height: tall,
-  onCamera: (id) => void camera.choose(id),
+  onCamera: () => pick?.open(),
   onHeight(cm) { try { if (cm) localStorage.setItem(HEIGHT, String(cm)); else localStorage.removeItem(HEIGHT); } catch { /* Then it is only for now. */ } draw(); },
   onSound() { feel.setOn(!feel.on); draw(); },
   onStop: () => play.session.stop(),
@@ -279,8 +280,8 @@ function look(kind: Exercise) {
   looks = kind;
   if (!court || at !== 'sports') return;
   show({ k: 'scene', name: 'plan' });
-  show({ k: 'move', name: isHit(kind) ? null : kind });
-  stage.show(isHit(kind) ? swings[kind] : null);
+  show({ k: 'move', name: kind === 'punch' ? null : kind });
+  stage.show(kind === 'punch' ? boxing : null);
 }
 function openSport(id: SportId) {
   if (id === 'coach' || id === 'form') { location.href = id === 'coach' ? './follow.html' : './app.html'; return; }
@@ -346,7 +347,7 @@ const places: Record<Place, Shown> = {
     draw() { starting = startScreen(host, { build: (a) => void write(a), done: started }); starting.draw({ lessons: [], building: false }); },
   },
   sports: {
-    view: () => (isHit(looks) ? swings[looks] : null), inset: () => ({ left: innerWidth * 0.5, right: 24 }), leave() { sports?.leave(); sports = null; },
+    view: () => (looks === 'punch' ? boxing : null), inset: () => ({ left: innerWidth * 0.5, right: 24 }), leave() { sports?.leave(); sports = null; },
     draw() {
       sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, back: () => go(null) });
       sports.draw({ progress: play.session.state.progress, lessons: ALL });
@@ -392,8 +393,8 @@ const places: Record<Place, Shown> = {
   },
   lesson: {
     once: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson; }, inset: besideWords,
-    // The court can show jumps, squats and push-ups.
-    view: () => { const s = play.session.state; return s.phase === 'lesson' && isHit(s.lesson.spec.exercise) ? swings[s.lesson.spec.exercise] : s.phase === 'lesson' && s.move && s.move !== MOVES.squat && s.move !== MOVES.pushup ? company : null; },
+    // The court can show jumps, squats, push-ups and pickleball.
+    view: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson.spec.exercise === 'punch' ? boxing : s.phase === 'lesson' && s.move && s.move !== MOVES.squat && s.move !== MOVES.pushup ? company : null; },
     draw() { const s = play.session.state; if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back() }); },
   },
   framing: game, play: game, replay: { ...game, view: () => replay!.view, inset: () => ({ top: innerHeight * 0.12, bottom: innerHeight * 0.2 }) },
@@ -447,7 +448,7 @@ function draw() {
       if (next) {
         const start = (short = false) => { stage.show(next.view); next.start(document.body, short); };
         // The best jump: once around it in the air, and then its marks.
-        if (next.full && (practice || filming)) lead = sweepFirst(stage, next.clip, filming, () => start(true), { madeUp: practice });
+        if (next.full && (practice || filming)) lead = sweepFirst(stage, next.clip, filming, () => start(true), { madeUp: practice, long: true });
         else start();
       }
       onStage = next;
@@ -460,6 +461,7 @@ function draw() {
       if ('lesson' in s) lens.sideOn = !s.move || s.move.view === 'side';
     }
   }
+  if (pick) safe('camera choice', () => pick.draw(camera.state, { needed: at === 'framing' }));
   safe('bar', () => bar.draw({ page: (!only && at && TAB[at]) || null, air: air.state(performance.now()), worn: WORN[spot], progress: s.progress, now: new Date() }));
   if (playing()) coach.phase(at === 'framing' ? 'framing' : at === 'replay' ? 'replay' : at === 'result' ? 'done' : s.phase === 'rest' ? 'rest' : 'ready');
   corner(s);
@@ -514,11 +516,17 @@ addEventListener('keydown', (e) => {
 
 // Also out of the boxes that keep their keys to themselves. The sports page and the first visit have their own Esc.
 addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || only || at === 'sports' || at === 'start') return;
+  if (e.key !== 'Escape' || only || at === 'sports' || at === 'start' || document.querySelector('.cp-panel:not([hidden]), .locker.ready')) return;
   if (at === 'home') (document.activeElement as HTMLElement | null)?.blur?.();
   else if (isActive(play.session.state)) play.session.stop();
   else visit(null);
 }, true);
+
+// The choice of cameras, the line that says which one is used now, and help when there is none.
+const pick = practice || only ? null : safe('camera choice', () => cameraPick(document.body, {
+  preview: (id) => camera.preview(id), endPreviews: () => camera.endPreviews(), choose: (id) => void camera.choose(id), again: () => void camera.start(),
+  practice: () => { location.search = '?practice'; },
+}));
 
 // Nothing saved: this is the first visit. ?start shows it again.
 if (params.has('start') || (!practice && !only && !course.path && !course.marks.length && !tall() && !loadProgress().xp)) over = 'start';
