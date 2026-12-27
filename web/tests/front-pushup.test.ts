@@ -24,6 +24,9 @@ describe('counts push-ups right in front of the laptop', () => {
         for (const r of reps) { expect(r.flaw).toBeNull(); expect(r.lineOff).toBeNull(); expect(r.front.sag).toBeNull(); }
       }
     });
+  // A tracker can be calmer than these made-up pictures. Trembling must not be what makes a slow one count.
+  for (const noise of [0.05, 1]) for (const [name, n, one] of [['three seconds down', 3, { down: 3000, up: 2000 }], ['five seconds down', 2, { down: 5000, up: 2500 }], ['a third of the way, slowly', 3, { depth: 0.35, down: 2500, up: 2000 }], ['a third of the way', 5, { depth: 0.35 }]] as [string, number, One][])
+    it(`${name}, in a ${noise < 1 ? 'calm' : 'trembling'} picture`, () => { for (const [far, tilt, fps, seed] of [[0.6, 24, 60, 1], [0.8, 14, 30, 2], [1.2, 12, 30, 3]]) expect(play(times(n, one), { far, tilt, fps, seed, noise }).reps, `${far} m`).toHaveLength(n); });
   it('with the screen leaned back so far that the hands are never in the picture', () => { for (const tilt of [20, 28]) expect(play(times(5), { tilt, far: 0.7 }).reps, `${tilt}`).toHaveLength(5); });
   it('with a wrist that gets lost, and both', () => {
     for (const joints of [[J.leftWrist], [J.leftWrist, J.rightWrist], [J.rightElbow], [J.nose, J.leftEar, J.rightEar]]) expect(play(times(5), { lost: [{ joints, from: 3000, to: 8000 }] }).reps, joints.join()).toHaveLength(5);
