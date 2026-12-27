@@ -142,7 +142,7 @@ const LIST: (Omit<Drill, 'move'> & { move: Omit<Move, 'name'> })[] = [
     move: reps({ joint: 'shoulder', rest: 10, turn: 78, first: 'up', sides: 'either', cue: 'Swing further forward', how: ['Bend your knees.', 'Swing one long arm forward.', 'Let go when your hand points at the target.'] }),
     only: { read: 'handAhead', from: 8 },
     checks: [{ id: 'long', read: 'arm', label: 'Arm as you let go', good: [145, 180], points: 25, low: tip('Keep your arm long', 'Long arm', 'Your arm swings like a pendulum.', 'Do not bend your elbow.') }, bent(20)],
-    trains: 'bowling, softball pitch, cornhole, curling, underhand serve in volleyball and pickleball, bocce',
+    trains: 'bowling, softball pitch, cornhole, curling, underhand serve in volleyball, bocce',
   },
   {
     id: 'toetouch', name: 'Forward fold', group: 'Strength', noun: ['fold', 'folds'], far: 'Lowest', main: 'How far you fold', title: 'Fold from your hips',

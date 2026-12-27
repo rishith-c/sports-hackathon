@@ -57,7 +57,7 @@ export const TOPICS: Topic[] = [
   t(/pitch|curve ?-?ball|fast ?-?ball|base ?-?ball|soft ?-?ball/i, 'Pitching and throwing', `Leg up, big step, long arm. ${BODY}`,
     'stork|Leg up|Stand still on one leg', 'throw.elbowHigh|Elbow up|As high as your shoulder', 'throw.cockElbow|Make an L|Bend your arm before the throw', 'throw.stride|Big step|Step at your target', 'throw.reach|Long arm|Reach out as you let go', 'scoop|Field it|Get down with both hands', 'batswing|Hit it|Load, turn, long arms', 'throw|The whole throw|Leg, step, arm'),
   // Rackets
-  t(/tennis|badminton|\bsquash\b|racket|racquet|\bpadel\b|ping ?-?pong|\bserv(e|es|ing)\b|\bfore ?-?hand|\bback ?-?hand|\bpaddle\b|\bpickle/i, 'Racket swing', `Ready, turn, swing and serve. ${BODY}`,
+  t(/tennis|badminton|\bsquash\b|racket|racquet|\bpadel\b|ping ?-?pong|\bserv(e|es|ing)\b|\bfore ?-?hand|\bback ?-?hand|\bpaddle\b/i, 'Racket swing', `Ready, turn, swing and serve. ${BODY}`,
     'ready|Split step|Knees bent, racket up', 'forehand.knees|Stay low|Keep your knees bent', 'forehand.range|Swing through|Finish in front of you', 'batswing|Two-handed backhand|Both arms long', 'sidelunge|Move to the ball|One long step to the side', 'hitup.range|Serve: long arm|Hit it at the top', 'hitup|Serve|Reach up high', 'forehand|The whole forehand|Turn, swing, finish'),
   t(/frisbee|\bdisc\b|\bultimate\b/i, 'Frisbee', `Step, turn and a flat arm. ${BODY}`,
     'ready|Ready stance|Knees bent', 'forehand|Turn and swing|From the side, all the way through', 'lunge|Step into it|One big step', 'catch|Two-hand catch|Reach out and bring it in', 'highcatch|High catch|Both hands up', 'forehand|The whole throw|Turn, swing, finish'),
