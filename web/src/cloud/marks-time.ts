@@ -8,7 +8,7 @@ export interface Times { first: number; last: number; takeoff: number; top: numb
 export interface Score {
   long: number;
   /** When each part begins, in seconds of show. A part that is left out is missing. */
-  beat: Partial<Record<Moment | 'rewind' | 'slow' | 'close' | 'wide', number>>;
+  beat: Partial<Record<Moment | 'rewind' | 'slow' | 'fall' | 'close' | 'wide', number>>;
   clip(s: number): number;
 }
 
@@ -39,7 +39,7 @@ export function score(c: Times, from = 0): Score {
   brake(end, 1000);
   hold(0.06);
   beat.rewind = now();
-  slide(Math.max(c.first, c.takeoff - 260), 0.7);
+  slide(Math.max(c.first, c.takeoff - 260), 0.65);
   beat.slow = now();
 
   // Again. Slow where the feet leave the floor and where they come back.
@@ -52,8 +52,9 @@ export function score(c: Times, from = 0): Score {
     const slowing = c.top - (c.top - c.takeoff) * 0.4;
     run(slowing, speed); mark('takeoff', c.takeoff);
     brake(c.top, speed(slowing)); beat.top = now() - 0.25; beat.number = now() - 0.1;
-    hold(0.95);
-    if (c.fix !== null) { const down = Math.min(c.land - 40, c.top + 90); launch(down, speed(down)); }
+    hold(0.75);
+    // A fix that comes late finds him still up there.
+    if (c.fix !== null) { if (from > now()) hold(from - now()); beat.fall = now(); const down = Math.min(c.land - 40, c.top + 90); launch(down, speed(down)); }
   } else { run(c.top, speed); mark('takeoff', c.takeoff); beat.top = now(); }
   if (!c.high || c.fix !== null) {
     const stop = Math.min(c.last, c.land + 200), slowing = Math.min(stop - 40, c.land + 50);
@@ -68,9 +69,9 @@ export function score(c: Times, from = 0): Score {
     beat.close = now();
     slide(c.fix, 0.75);
     beat.fix = now() - 0.1;
-    hold(1.0);
+    hold(0.95);
     beat.wide = now();
-    hold(0.7);
+    hold(0.6);
   }
   beat.done = now();
   return { long: now(), beat, clip: (s) => { const x = Math.min(t.length - 1, Math.max(0, s / STEP)), i = Math.min(t.length - 2, Math.floor(x)); return t[i] + (t[i + 1] - t[i]) * (x - i); } };
@@ -101,28 +102,30 @@ export function glide(keys: Eye[], s: number): Omit<Eye, 's'> {
   return { x: get('x'), y: get('y'), z: get('z'), yaw: get('yaw'), rise: get('rise'), tall: get('tall'), wide: get('wide') };
 }
 
-/** What the camera needs to know: how long or high the jump was in metres, the highest his hands get, where the limb to fix is, and the left and right end of all that must be seen with it. */
-export interface Scene { high: boolean; far: number; reach: number; fix: { y: number; from: number; to: number } | null }
+/** What the camera needs to know: how long or high the jump was in metres, the highest his hands get, and for the fix the left and right end and the height of all that must be seen. */
+export interface Scene { high: boolean; far: number; reach: number; fix: { tall: number; from: number; to: number } | null }
 
 /** The one camera move: side on, then low and close from behind him round to the front, then back for the number. */
 export function eyes(b: Score['beat'], v: Scene): Eye[] {
   const k = (s: number, x: number, y: number, yaw: number, rise: number, tall: number, wide: number, z = 0): Eye => ({ s, x, y, z, yaw, rise, tall, wide });
-  const D = v.far, out: Eye[] = [], full = v.reach + 0.42, mid = full / 2 - 0.2;
-  // Close on the limb, with the number still whole in the picture. A fix up at the shoulders needs a taller one.
-  const near = (s: number, yaw: number) => { const { y, from, to } = v.fix!, up = Math.max(0, y - 0.6); return k(s, (from + to) / 2, 0.74 + up * 0.36, yaw, 0.03, 1.74 + up * 0.5, to - from); };
+  const D = v.far, out: Eye[] = [], full = v.reach + 0.5, mid = full / 2 - 0.2;
+  // Close on the limb, with his whole pose, the number and the labels in the picture.
+  const near = (s: number, yaw: number) => { const { tall, from, to } = v.fix!; return k(s, (from + to) / 2, tall / 2 - 0.14, yaw, 0.03, tall, to - from); };
+  // The last picture: a wide one that keeps all of that too.
+  const last = (from: number, to: number, y: number, yaw: number) => { const a = Math.min(from, v.fix!.from), c = Math.max(to, v.fix!.to), tall = Math.max(2.5, v.fix!.tall); return k(b.done! + 0.1, (a + c) / 2, y + tall - 2.5, yaw, 0.05, tall, c - a); };
   if (v.high) {
     // With his arms up he is 2.7 m tall at the top, so the picture is tall and its floor low.
     out.push(k(0, 0.1, mid, 0.1, 0.02, full, 1.9), k(b.rewind!, 0.1, mid, 0.14, 0.02, full, 1.9), k(b.slow!, 0.05, 0.86, 0.8, -0.12, 2.15, 1.4), k(b.takeoff!, 0.08, mid - 0.2 - D * 0.25, 0.72, -0.16, full - D * 0.7, 1.5));
     out.push(k(b.top! + 0.1, 0.35, mid, 0.46, -0.13, full, 2.2), k(b.number! + 1.05, 0.62, mid - 0.05, 0.32, -0.04, full - 0.08, 3.1));
+    if (b.fall! > b.number! + 1.06) out.push({ ...out[out.length - 1], s: b.fall! });
     if (b.landing) out.push(k(b.landing, 0.6, 1.05, 0.34, 0.02, 2.75, 3.1));
-    if (b.close && v.fix) out.push(near(b.fix! + 0.1, 0.26), near(b.wide!, 0.16), k(b.done! + 0.1, 0.62, 0.98, 0.3, 0.04, 2.5, 3.3));
+    if (b.close && v.fix) out.push(near(b.fix! + 0.1, 0.26), near(b.wide!, 0.16), last(-1.03, 2.27, 0.98, 0.3));
     return out;
   }
-  // With the number he stands at its right and has room in front of him. At the end he is at its left.
-  const poster = (s: number, x: number) => k(s, D * 0.5 + x, 0.86, 0.26, 0.05, 2.5, D + 1.95);
   out.push(k(0, D * 0.5, mid, 0, 0.02, full, D + 1.9), k(b.rewind!, D * 0.5, mid, 0.05, 0.02, full, D + 1.8));
   out.push(k(b.slow!, 0.02, 0.72, 0.98, -0.12, 1.9, 1.5), k(b.takeoff!, 0.32, mid - 0.1, 0.9, -0.17, full - 0.2, 1.6));
-  out.push(k(b.top!, D * 0.5 + 0.05, mid, 0.74, -0.15, full - 0.05, 1.8), k(b.landing!, D - 0.22, 0.74, 0.62, -0.08, 2.0, 1.6), poster(b.number! + 1.1, 0.42));
-  if (b.close && v.fix) out.push(near(b.fix! + 0.1, 0.24), near(b.wide!, 0.14), poster(b.done! + 0.1, -0.08));
+  out.push(k(b.top!, D * 0.5 + 0.05, mid, 0.74, -0.15, full - 0.05, 1.8), k(b.landing!, D - 0.22, 0.74, 0.62, -0.08, 2.0, 1.6), k(b.number! + 1.1, D * 0.5 + 0.42, 0.86, 0.26, 0.05, 2.5, D + 1.95));
+  // It stays until the film goes back, so it never leaves him alone, however late the fix comes.
+  if (b.close && v.fix) out.push({ ...out[out.length - 1], s: Math.max(b.close, b.number! + 1.11) }, near(b.fix! + 0.25, 0.24), near(b.wide!, 0.14), last(-1.05, D + 0.9, 0.86, 0.26));
   return out;
 }

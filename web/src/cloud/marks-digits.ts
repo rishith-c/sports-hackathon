@@ -72,8 +72,8 @@ function glyph(c: string) {
 }
 
 const TITANIUM = { value: new THREE.Color('#d2bfa6') }, FEEL = { value: new THREE.Vector3(0.25, 1, 0.25) }, NONE = { value: 0 };
-/** Titanium as it comes off a machine: a polished front, one clean bevel that catches the light, and dark brushed sides. */
-export function machined(): THREE.Material {
+/** Titanium as it comes off a machine: a polished front, one clean bevel that catches the light, and dark brushed sides. `lift` turns small digits further up, away from the dark floor. */
+export function machined(lift = 0): THREE.Material {
   const m = finish('shell'), first = m.onBeforeCompile.bind(m);
   m.onBeforeCompile = (s, r) => {
     first(s, r);
@@ -84,12 +84,12 @@ export function machined(): THREE.Material {
       .replace('#include <lights_physical_fragment>', `float flat1 = smoothstep(.9, .97, abs(vfOut.z)), side1 = 1. - smoothstep(.2, .5, abs(vfOut.z));
         float wave = vfAt.z * 260., clear = 1. - smoothstep(.35, 1.2, fwidth(wave));
         // A polished plate is never quite flat. That is what lets the room's light run across it.
-        vec3 bend = vec3((vfAt.x - .33) * .22, (vfAt.y - .02) * .4, 0.) * flat1 + vec3(0., 0., (mLine(wave) - .5) * .3 * clear) * side1;
+        vec3 bend = vec3((vfAt.x - .33) * .22, (vfAt.y + ${(lift - 0.02).toFixed(2)}) * .4, 0.) * flat1 + vec3(0., 0., (mLine(wave) - .5) * .3 * clear) * side1;
         normal = normalize(normal + vfTurn * bend);
         diffuseColor.rgb *= mix(mix(1.12, .82, flat1), .34, side1); roughnessFactor = mix(mix(.2, .24, flat1), .36, side1);
         #include <lights_physical_fragment>`);
   };
-  m.customProgramCacheKey = () => 'marks-machined';
+  m.customProgramCacheKey = () => `marks-machined-${lift}`;
   return m;
 }
 
