@@ -107,7 +107,7 @@ $('stage').querySelector('canvas')!.style.cssText += 'width:100%;height:100%';
 let replay: Replay | null = null, onStage: Replay | null = null, whole = false, lead: ReturnType<typeof sweepFirst> | null = null;
 /** The last jump of a set and the best one get the whole replay, and so does one that the player asks for. */
 function replayOf(clip: JumpClip): Replay {
-  const s = play.session.state, reps = 'reps' in s ? s.reps : [], rules = 'lesson' in s ? s.lesson.spec.rules : [], cue = sureCue({ rules }, clip);
+  const s = play.session.state, rules = 'lesson' in s ? s.lesson.spec.rules : [], cue = sureCue({ rules }, clip);
   const cm = jumpCm(clip.exercise, clip.rep), before = best(clip.exercise), last = s.phase === 'result' || s.phase === 'rest';
   return new Replay(clip, {
     bad: rules.find((r) => r.cue === cue), best: cm !== null && before === Math.round(cm) ? undefined : before, full: whole || last,
