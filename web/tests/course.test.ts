@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { JumpClip } from '../src/contract';
-import { climb, loadCourse, newCourse, saveCourse, wanted, withJump, type Course } from '../src/course';
+import { climb, loadCourse, loadUnit, newCourse, saveCourse, saveUnit, wanted, withJump, type Course } from '../src/course';
 import { savedPath } from '../src/goal';
+import { currentLesson, newProgress, statusOf } from '../src/learn';
+import { SPORTS } from '../src/sports';
 
 const now = new Date(2026, 11, 27, 14);
 const jump = (exercise: 'broadjump' | 'highjump', cm: number | null) => ({ exercise, heightError: 8, distanceErrorCm: 9.6, rep: { distanceCm: exercise === 'broadjump' ? cm : null, heightCm: exercise === 'highjump' ? cm : 30 } }) as unknown as JumpClip;
@@ -53,5 +55,25 @@ describe('keeping it', () => {
     const c = jumps(null, 'broadjump', 150, ...Array.from({ length: 400 }, () => 170));
     expect(c.marks).toHaveLength(301);
     expect(climb(c, 'broadjump')!.first).toBe(150);
+  });
+});
+
+describe('a ready-made unit', () => {
+  it('is still there after a reload, with its next lesson open, until a path takes its place', () => {
+    const kept = new Map<string, string>(), store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); } };
+    expect(loadUnit(SPORTS, store)).toBeNull();
+    const boxing = SPORTS.find((u) => u.id === 'boxing')!, [jab, guard] = boxing.lessons, after = { ...newProgress(), lessons: { [jab.id]: { stars: 2 as const, best: 200, xp: 20, times: 1, lastDay: '2026-12-27' } } };
+    saveUnit(boxing, store);
+    const unit = loadUnit(SPORTS, store)!;
+    expect([unit.id, currentLesson(after, unit.lessons)?.id, statusOf(after, guard.id, unit.lessons)]).toEqual(['boxing', guard.id, 'open']);
+    saveUnit(null, store);
+    expect(loadUnit(SPORTS, store)).toBeNull();
+    kept.set('somatic.unit', 'gone');
+    expect(loadUnit(SPORTS, store)).toBeNull();
+  });
+  it('does not mind a browser that keeps nothing', () => {
+    const no = () => { throw new Error('no storage'); };
+    expect(() => saveUnit(SPORTS[0], { setItem: no })).not.toThrow();
+    expect(loadUnit(SPORTS, { getItem: no })).toBeNull();
   });
 });

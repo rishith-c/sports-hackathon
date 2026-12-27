@@ -1,5 +1,6 @@
 import type { CameraState } from './camera';
 import type { AutoState } from './auto';
+import { AWAY, PICTURES } from './goal';
 import './ui/tokens.css';
 
 interface On {
@@ -148,15 +149,15 @@ export function controls(on: On) {
 
       const a = v.astra, l = v.look ?? a?.look, waits = !!a?.done && l?.k === 'idle';
       // The line that says pictures leave this Mac stands as long as they can.
-      write(watching, l?.on ? `Astra watches ${v.look ? 'you' : 'your jumps'}. Pictures go to OpenAI.` : null);
+      write(watching, l?.on ? `Astra watches ${v.look ? 'you' : 'your jumps'}. ${PICTURES}` : null);
       watch.hidden = !l?.on;
       const place = v.active ? aside : notes;
       if (watch.parentElement !== place) place.append(watch);
       aside.hidden = !v.active || watch.hidden;
       askButton.hidden = !a?.ready || !a.done || !a.can || !(l!.k === 'idle' || l!.k === 'no');
       // What Astra says stands on the page itself. Here is only what the player can decide.
-      write(astraText, waits && !l!.on ? (!a!.ready ? a!.text : a!.can ? 'The pictures are still only on this Mac. If you ask Astra, up to 36 small pictures of this jump go to OpenAI.' : null) : null);
-      write(question, v.ask ? 'Let Astra watch? Pictures go to OpenAI.' : null);
+      write(astraText, waits && !l!.on ? (!a!.ready ? a!.text : a!.can ? `The pictures are still only on this ${AWAY ? 'page' : 'Mac'}. If you ask Astra, up to 36 small pictures of this jump go to OpenAI${AWAY ? ', through our own computer' : ''}.` : null) : null);
+      write(question, v.ask ? `Let Astra watch? ${PICTURES}` : null);
       choice.hidden = !v.ask;
       notes.hidden = [...notes.children].every((e) => (e as HTMLElement).hidden);
     },

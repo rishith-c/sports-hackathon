@@ -1,8 +1,8 @@
 import { isJump, type GameSpec } from '../contract';
 import { feel } from '../feel';
-import type { Card, PathLesson } from '../goal';
+import { type Card, type PathLesson, PICTURES } from '../goal';
 import type { Lesson } from '../learn';
-import { button, drawing, el, mount } from './game';
+import { button, counts, drawing, el, mount } from './game';
 import { arrive } from './motion';
 import { fromFeet, readCm, toFeet } from './start';
 
@@ -93,15 +93,16 @@ export function steps(how: readonly string[]) {
   return view;
 }
 
-/** How many, and what counts as passed: "3 jumps. 2 with both hands well behind you pass." */
-export function amount({ sets, repsPerSet, exercise }: Pick<GameSpec, 'sets' | 'repsPerSet' | 'exercise'>, pass?: string) {
-  const many = `${sets > 1 ? `${sets} × ` : ''}${repsPerSet} ${isJump(exercise) ? 'jumps' : 'reps'}`, [, n, how] = /^(\d+) of \d+ \S+ (with .+)$/.exec(pass ?? '') ?? [];
-  return !pass ? many : `${many}. ${n ? `${n} ${how} ${n === '1' ? 'passes' : 'pass'}` : `To pass: ${pass[0].toLowerCase()}${pass.slice(1)}`}.`;
+/** How many, and what counts as passed: "3 jumps. To pass: 2 with both hands well behind you." The path knows the best word: "10 of 20 jumping jacks with ...". */
+export function amount(spec: Pick<GameSpec, 'sets' | 'repsPerSet' | 'exercise'>, pass?: string) {
+  const [name, each] = counts(spec), { sets } = spec, [, ok, all, unit, how] = /^(\d+) of (\d+) (.+?) with (.+)$/.exec(pass ?? '') ?? [];
+  const many = `${sets > 1 ? `${sets} × ` : ''}${all ? +all / sets : spec.repsPerSet * each} ${unit ?? `${name.toLowerCase()}s`}`;
+  return pass ? `${many}. To pass: ${ok ? `${ok} with ${how}` : pass[0].toLowerCase() + pass.slice(1)}.` : many;
 }
 
 /** Yes and no weigh the same. The lesson starts without an answer too. It stands apart, so the caption keeps its height. */
 function askAstra(set: (on: boolean) => void) {
-  const row = el('div', 'sp-let', el('p', '', 'Let Astra watch your jumps? Pictures go to OpenAI.'));
+  const row = el('div', 'sp-let', el('p', '', `Let Astra watch your jumps? ${PICTURES}`));
   // After a yes the page itself says that Astra watches, with a way to turn it off.
   const say = (on: boolean) => { set(on); row.parentElement?.querySelector<HTMLElement>('.sm-primary')?.focus(); row.remove(); };
   row.append(button('Yes', 'sp-plain', () => say(true)), button('Not now', 'sp-plain', () => say(false)));

@@ -1,6 +1,8 @@
+import { OFF_CM } from '../air/foot';
 import { isJump, type Exercise, type GameSpec, type GameState, type Rep } from '../contract';
 import { assess, bestJump, feedback, jumpCm, progress } from '../screens/stats';
 import type { CameraTrouble } from '../camera';
+import type { PathLesson } from '../goal';
 import type { Verdict } from '../loop';
 import { arrive, still } from './motion';
 import './tokens.css';
@@ -63,6 +65,9 @@ export function replayTimes(exercise: Exercise, rep: Rep) {
   return { ...at, end: ms };
 }
 
+/** How long the number waits for its replay at most. Null: it lands at once, because a jump that only the AirPod on the foot felt has no replay. */
+export const landsAfter = (exercise: Exercise, rep: Rep) => (isJump(exercise) && rep.seenBy !== 'airpods' ? replayTimes(exercise, rep).end + 5000 : null);
+
 /** What the camera is sure of. `picture` is PoseFrame.picture: x, y and how well it was seen, for 33 points. */
 const PARTS = { head: [0, 7, 8], arms: [15, 16], trunk: [11, 12, 23, 24], legs: [25, 26], feet: [27, 28, 31, 32] };
 export type Why = 'nobody' | 'feet' | 'arms' | 'camera';
@@ -81,7 +86,7 @@ export function outline() {
 }
 
 /** The game cannot go on: nobody is in the picture, the feet are outside it, or the camera is off. */
-export interface Stuck { why: Why; picture?: ArrayLike<number> | null; /** camera.state.why, or 'tracker' when body tracking did not load. */ trouble?: CameraTrouble | 'tracker' | null }
+export interface Stuck { why: Why; picture?: ArrayLike<number> | null; /** The AirPod on the foot counted, and then it stopped sending. */ gone?: boolean; /** camera.state.why, or 'tracker' when body tracking did not load. */ trouble?: CameraTrouble | 'tracker' | null }
 export interface GameOptions {
   saved?: boolean;
   /** The feet are not in the picture: only that is said. The last number does not come back after it. */
@@ -103,7 +108,7 @@ const CAMERA: Record<CameraTrouble | 'tracker', string> = {
   none: 'Connect a camera', busy: 'Close the app that uses the camera', black: 'Uncover the camera', frozen: 'Connect the camera again',
 };
 /** What to do now, in one line that can be read from three metres. */
-export const doNow = ({ why, trouble, picture }: Stuck) => (why === 'feet' ? (picture && partsSeen(why, picture).includes('feet') ? 'One step back, you fill the picture' : 'Step back until I see your feet')
+export const doNow = ({ why, trouble, picture, gone }: Stuck) => (gone ? 'Your AirPod stopped. Put it in your ear for a moment' : why === 'feet' ? (picture && partsSeen(why, picture).includes('feet') ? 'One step back, you fill the picture' : 'Step back until I see your feet')
   : why === 'arms' ? "Close the screen a little, I can't see your arms"
   // Nobody is seen through a covered lens. Without a trouble the camera or the tracking is only starting.
   : trouble ? CAMERA[trouble] : why === 'nobody' ? 'Stand in front of the camera' : 'Getting ready to see you');
@@ -149,12 +154,20 @@ function helpLine(press: (way: 'onSample' | 'onSkip') => void, has: GameOptions)
 
 export type Slot = 'good' | 'retry' | 'unseen' | 'done' | 'now' | 'next';
 
+/** What one count is: a jump, a repetition, five seconds of a hold, or a left and a right step. */
+export function counts(spec: Pick<GameSpec, 'exercise'>): [string, number] {
+  const kind = (spec as Partial<PathLesson['spec']>).move?.kind;
+  return isJump(spec.exercise) ? ['Jump', 1] : kind === 'hold' ? ['Second', 5] : kind === 'cycle' ? ['Step', 2] : ['Rep', 1];
+}
+
 /** Everything the game screen says, with no page around it. `reps` are the ones this screen saw, `landed` is false until the replay is over. */
 export function gameView(spec: GameSpec, state: GameState, reps: Rep[], landed: boolean, showing: boolean) {
   const { set, rep, fraction } = progress(spec, state), jump = isJump(spec.exercise), { last } = state;
   // A jump that was just made keeps the words, also when it was the last one of its set.
   const about = last && rep > 0 && (showing || state.phase === 'done');
-  const words = feedback(spec, about ? { ...state, phase: 'playing' } : state);
+  const [name, each] = counts(spec), said = feedback(spec, about ? { ...state, phase: 'playing' } : state);
+  // Five still seconds are no "rep".
+  const words = each > 1 && said.text === 'Nice rep!' ? { ...said, text: 'Nice!' } : said;
   const cm = jumpCm(spec.exercise, last), best = bestJump(spec.exercise, reps);
   const shown = !landed ? rep - 1 : rep, set1 = reps.slice(-rep || reps.length);
   const slots = Array.from({ length: spec.repsPerSet }, (_, i): Slot => {
@@ -170,8 +183,8 @@ export function gameView(spec: GameSpec, state: GameState, reps: Rep[], landed: 
     text: wait && told ? words.detail : words.tone === 'unseen' ? `${words.text}.` : words.text,
     detail: wait && told ? '' : words.tone === 'unseen' ? 'Keep your whole body in view.'
       : about && landed && reps.length > 1 && cm !== null && cm === best ? 'Your best jump so far' : words.detail,
-    number: shut ? '' : !jump ? String(rep) : cm === null ? (words.tone === 'unseen' ? 'Not seen' : spec.exercise === 'broadjump' ? 'No distance' : 'No height') : String(Math.round(cm)),
-    unit: shut ? '' : !jump ? `of ${spec.repsPerSet}` : cm === null ? '' : 'cm',
+    number: shut ? '' : !jump ? String(rep * each) : cm === null ? (words.tone === 'unseen' ? 'Not seen' : spec.exercise === 'broadjump' ? 'No distance' : 'No height') : String(Math.round(cm)),
+    unit: shut ? '' : !jump ? `of ${spec.repsPerSet * each}${name === 'Second' ? ' seconds' : ''}` : cm === null ? '' : last?.seenBy === 'airpods' ? `cm, give or take ${OFF_CM}` : 'cm',
     missing: !shut && jump && cm === null,
   };
 }
@@ -278,9 +291,9 @@ function createGame() {
       if (!first) {
         clearTimeout(timer);
         landed = false; showing = true;
-        const at = isJump(s.exercise) ? replayTimes(s.exercise, g.last!) : null;
+        const wait = landsAfter(s.exercise, g.last!);
         // The page calls numberLands() at the end of the replay. This is only for when that never comes: a busy Mac plays it slower.
-        if (at) timer = setTimeout(land, at.end + 5000); else land();
+        if (wait !== null) timer = setTimeout(land, wait); else land();
       }
     }
     key = now; first = false;

@@ -1,3 +1,4 @@
+import { footCounts } from '../air/foot';
 import { isHit, METRICS, type GameState, type HeadSample, type JumpClip, type Rep } from '../contract';
 import { currentLesson, finishLesson, finishOwnGoal, type Lesson, LESSONS, levelOf, newProgress, passOver, statusOf, streakOn, type Progress } from '../learn';
 import { HitCounter } from '../hits';
@@ -66,6 +67,11 @@ export class Session {
     this.listeners.add(listener);
     listener(this.current);
     return () => { this.listeners.delete(listener); };
+  }
+
+  /** With the AirPod on the foot nobody has to be in the picture. */
+  private words(lesson: Lesson, message: string, move?: Move | null) {
+    return message === NO_BODY && !move && this.options.foot?.() && footCounts(lesson.spec) ? 'Stand still with the AirPod on your foot.' : words(lesson, message, move);
   }
 
   private publish(next: SessionState) {
@@ -172,7 +178,7 @@ export class Session {
     this.lastFrame = -Infinity;
     this.resetTracking();
     this.publish({
-      phase: 'getReady', lesson, move, source, saved, progress, message: words(lesson, NO_BODY, move),
+      phase: 'getReady', lesson, move, source, saved, progress, message: this.words(lesson, NO_BODY, move),
       game: { ...this.engine.state }, reps: [], lastJump: null, heldMs: 0, paused: false, ...(madeUp && { madeUp }),
     });
   }
@@ -185,7 +191,7 @@ export class Session {
 
   private interrupt(s: Active, why: string, paused = false) {
     this.resetTracking();
-    const message = words(s.lesson, why, s.move);
+    const message = this.words(s.lesson, why, s.move);
     const phase = s.phase === 'rest' ? 'rest' : 'getReady';
     if (s.phase !== phase || s.message !== message || s.paused !== paused) {
       const game = phase === 'rest' ? s.game : { ...s.game, phase: 'ready' as const };
@@ -282,7 +288,7 @@ export class Session {
   }
 
   /** Hits, and broad jumps with it on the foot, can be counted by the AirPod alone, with nobody in the picture. */
-  private byAir(s: Active) { const { exercise } = s.lesson.spec; return isHit(exercise) || (exercise === 'broadjump' && !s.move && !!this.options.foot?.()); }
+  private byAir(s: Active) { const { spec } = s.lesson; return isHit(spec.exercise) || (!s.move && !!this.options.foot?.() && footCounts(spec)); }
   private heard(s: Active, t: number) { return this.byAir(s) && t - this.lastAir < AIR_MS; }
 
   /** A jump that only the AirPod on the foot felt. */
@@ -355,7 +361,7 @@ export class Session {
       this.resetTracking();
       const rest = game.phase === 'rest';
       if (!rest) next.game.phase = 'ready';
-      this.publish({ ...next, phase: rest ? 'rest' : 'getReady', message: rest ? 'Rest between sets.' : words(s.lesson, NO_BODY, s.move), heldMs: 0 });
+      this.publish({ ...next, phase: rest ? 'rest' : 'getReady', message: rest ? 'Rest between sets.' : this.words(s.lesson, NO_BODY, s.move), heldMs: 0 });
     } else this.publish({ ...next, message: game.cue });
   }
 

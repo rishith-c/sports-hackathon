@@ -95,7 +95,7 @@ const HOOK: Know = { ...KNOW.punch, name: 'a hook into the air, no opponent: a p
   'a short, tight way round, not a wide swing'] };
 const know = ({ exercise, kind }: Pick<Job, 'exercise' | 'kind'>) => (exercise !== 'punch' || !kind ? KNOW[exercise] : kind === 'hook' ? HOOK : { ...KNOW.punch, name: `a ${kind} into the air, no opponent` });
 
-const NAMES = { lowAngle: 'angle of the knee (of the elbow in a push-up) at the lowest point, degrees, 180 is straight', lineOff: 'how far the hips left the straight line, degrees', downMs: 'time going down, ms', upMs: 'time coming up, ms',
+export const NAMES = { lowAngle: 'angle of the knee (of the elbow in a push-up) at the lowest point, degrees, 180 is straight', lineOff: 'how far the hips left the straight line, degrees', downMs: 'time going down, ms', upMs: 'time coming up, ms',
   shake: 'average shake to the side, g', headTilt: 'how much the head tilted, degrees', heightCm: 'height, cm', distanceCm: 'distance, cm', flightMs: 'time in the air, ms', extendAngle: 'knee angle at take-off, degrees, 180 is straight',
   armSwing: 'how far the arms swung back behind the body, degrees', takeoffAngle: 'direction of travel at take-off, degrees above the floor', landAngle: 'knee angle at the lowest point of the landing, degrees, smaller is softer', impact: 'hardest hit on landing, g',
   handSpeed: 'fastest turn of the forearm, degrees a second', speedOff: 'how far that speed is from their usual one, percent', gapMs: 'time since the hit before, ms', beatOff: 'how far off their own beat, percent',
@@ -214,7 +214,7 @@ function env(): NodeJS.ProcessEnv {
 
 /** One Codex stays open for films. Kept on globalThis, so a restart of the dev server does not leave the old one running. */
 const kept = globalThis as { somaticFilms?: Promise<Codex> };
-async function codex(): Promise<Codex> {
+export async function films(): Promise<Codex> {
   const now = kept.somaticFilms, c = await now?.catch(() => null);
   if (c && !c.dead) return c;
   // Two films at once must not open two.
@@ -225,14 +225,14 @@ async function codex(): Promise<Codex> {
 export function warmAstra(): void {
   void kept.somaticFilms?.then((c) => c.stop(), () => {});
   kept.somaticFilms = undefined;
-  codex().catch((e: Error) => console.warn(`Astra is off: ${e.message}`));
+  films().catch((e: Error) => console.warn(`Astra is off: ${e.message}`));
 }
 
 /** Gives back whatever Astra said: use check(). onFix gets the fix once, early. */
 export async function askAstra(job: Job, film: CutFilm, onFix: (fix: string) => void, signal: AbortSignal): Promise<unknown> {
   let told = false;
   const early = (half: string) => { const fix = told ? null : fixIn(half); if (fix) { told = true; onFix(fix); } };
-  return JSON.parse(await (await codex()).ask(prompt(job, film), SCHEMA, early, signal, film.sheets.map((s) => s.file)));
+  return JSON.parse(await (await films()).ask(prompt(job, film), SCHEMA, early, signal, film.sheets.map((s) => s.file)));
 }
 
 export type AstraState = 'ready' | 'signed-out' | 'no-codex' | 'no-ffmpeg';

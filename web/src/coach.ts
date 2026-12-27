@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { CutSheets } from './sheets';
 import { isJump, METRICS, type CoachNote, type Exercise, type JumpClip, type Rep, type RepMetrics } from './contract';
+import { AWAY } from './goal';
 
 /** What Astra says about one try. Words only, checked on the server: no number in it is ever Astra's. */
 export interface AstraNote extends CoachNote {
@@ -10,6 +11,19 @@ export interface AstraNote extends CoachNote {
   say: string;
   /** What became of the advice from the try before. */
   better: 'first' | 'yes' | 'partly' | 'no';
+  /** Only for a whole set: one verdict for each repetition she got. */
+  reps?: RepVerdict[];
+}
+
+/** One repetition as Astra saw it. Null is what the pictures did not show: there our own judgement stays. */
+export interface RepVerdict {
+  /** Rep.n */
+  n: number;
+  /** False when nobody did one: our tracking was fooled, and it does not count. */
+  real: boolean | null;
+  clean: boolean | null;
+  /** A few words on why it is not real or not clean, or empty. */
+  reason: string;
 }
 
 /** One try at any movement we measure. ofJump and ofRep make it. */
@@ -26,6 +40,8 @@ export interface Try {
   kind?: 'jab' | 'cross' | 'hook' | null;
   /** What the coach said about the tries before this one in the same lesson, the newest last. At most two are sent. */
   before?: { fix: string; cue: string }[];
+  /** A whole set of push-ups or squats. The sheets have two pictures of each one. */
+  reps?: readonly Rep[];
 }
 export const ofJump = (clip: JumpClip, goal: string, teaches?: string): Try =>
   ({ exercise: clip.exercise, goal, teaches, times: { bottom: clip.rep.bottom, takeoff: clip.takeoff, top: clip.top, land: clip.land }, numbers: clip.rep });
@@ -70,8 +86,8 @@ const WHY: Record<NoWhy, [text: string, again: boolean]> = {
   'too-big': ['This film is too long to send.', false],
   busy: ['Astra has a line of films waiting. Try again in a minute.', true],
   'too-slow': ['Astra took too long this time. Try again.', true],
-  'astra-off': ['Astra is not signed in on this Mac.', true],
-  'no-server': ['Astra only works on the Mac that runs Somatic.', true],
+  'astra-off': [AWAY ? 'Astra is not there right now.' : 'Astra is not signed in on this Mac.', true],
+  'no-server': [AWAY ? 'Astra is not there right now.' : 'Astra only works on the Mac that runs Somatic.', true],
   failed: ['Astra could not answer this time. Try again.', true],
 };
 
@@ -79,6 +95,7 @@ const Answer = z.object({
   note: z.object({
     good: z.string(), fix: z.string(), why: z.string(), drill: z.string(), cue: z.string(), say: z.string(), better: z.enum(['first', 'yes', 'partly', 'no']),
     moments: z.array(z.object({ t: z.number(), text: z.string() })), clear: z.boolean(),
+    reps: z.array(z.object({ n: z.number(), real: z.boolean().nullable(), clean: z.boolean().nullable(), reason: z.string() })).optional(),
   }) satisfies z.ZodType<AstraNote>,
 });
 const Early = z.object({ fix: z.string() });
@@ -123,7 +140,10 @@ export function askTry(film: JumpFilm | null, one: Try, on: (s: AskState) => voi
 
 /** The same with sheets that the page has cut itself, for every browser. It cancels nothing: who asks says how many at a time. Never throws. */
 export const askSheets = (cut: CutSheets, one: Try, on: (s: AskState) => void): (() => void) =>
-  post('/api/look', { 'content-type': 'application/json' }, JSON.stringify({ job: tryJob(cut.start, one), sheets: cut.sheets }), cut.start, isJump(one.exercise), on);
+  post(one.reps ? '/api/set' : '/api/look', { 'content-type': 'application/json' }, JSON.stringify({
+    job: { ...tryJob(cut.start, one), reps: one.reps && cut.reps?.flatMap((n) => { const r = one.reps!.find((o) => o.n === n); return r ? [{ n, numbers: { lowAngle: r.lowAngle, lineOff: r.lineOff, downMs: r.downMs, upMs: r.upMs } }] : []; }) },
+    sheets: cut.sheets,
+  }), cut.start, isJump(one.exercise), on);
 
 /** One question to our server. `start` is the time of the first picture, on the page clock. */
 function post(to: string, headers: Record<string, string>, body: Blob | string, start: number, jump: boolean, on: (s: AskState) => void): () => void {
@@ -174,10 +194,12 @@ const OFF: Record<string, string> = {
   'no-ffmpeg': 'Astra is off: ffmpeg is missing on this Mac.',
 };
 
+/** What /api/health says: on this Mac what is missing, and on the public page only whether Astra is there. */
+const Health = z.union([z.object({ ready: z.boolean(), astra: z.string() }), z.object({ online: z.boolean() }).transform((h) => ({ ready: h.online, astra: '' }))]);
 /** If Astra can be asked now, and if not, why. Asks nothing of Astra. Never throws. */
 export async function astraReady(): Promise<{ ready: boolean; text: string | null }> {
   try {
-    const health = z.object({ ready: z.boolean(), astra: z.string() }).parse(await (await fetch('/api/health')).json());
+    const health = Health.parse(await (await fetch('/api/health')).json());
     return { ready: health.ready, text: health.ready ? null : OFF[health.astra] ?? WHY['astra-off'][0] };
   } catch { return { ready: false, text: WHY['no-server'][0] }; }
 }

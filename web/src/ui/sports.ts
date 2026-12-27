@@ -1,4 +1,5 @@
 import type { Exercise } from '../contract';
+import { AWAY } from '../goal';
 import { type Lesson, type Progress, starsFor } from '../learn';
 import { arrive } from './motion';
 import './tokens.css';
@@ -47,7 +48,9 @@ const LIST: Sport[] = [
 /** The free part of the world, in pixels from each side: beside the words and over the line and the button. The line stands under its middle. */
 export const sportsRoom = () => ({ left: 320, right: Math.min(320, Math.max(24, innerWidth - 1120)), top: 92, bottom: 168 });
 
-const shown = (has: Has) => LIST.filter((s) => !s.needs || has[s.needs]);
+/** The form coach teaches these. It is not on the public page, where they would lead to an empty address. */
+const COACHED: Sport['id'][] = ['shot', 'pound', 'throw', 'form'];
+const shown = (has: Has) => LIST.filter((s) => (!s.needs || has[s.needs]) && !(AWAY && COACHED.includes(s.id)));
 /** The words of each sport, and whether it has the second button. One without lessons has no count. */
 export function sportsView({ progress, lessons }: SportsState, has: Has = {}) {
   return shown(has).map((s) => {

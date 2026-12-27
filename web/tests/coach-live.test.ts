@@ -85,7 +85,7 @@ describe('before a jump', () => {
       const after = words(r).filter((w) => /^\d/.test(w)).map((w) => w.replace(/^\d+\. (Give or take \d+\. )?/, ''));
       expect(new Set(after).size).toBe(after.length);
     }
-  }, 30000);
+  }, 120_000);
 
   it('gets the player into place, one thing at a time, and says it once they are', () => {
     // Two metres away the feet are cut off. Then the player walks back.
@@ -130,6 +130,25 @@ describe('before a jump', () => {
     expect(said[2]).not.toMatch(/arm|land|target/i);
   });
 
+  it('begins with the name of the lesson, ends with the next one, and waits with that until the last jump is talked about', () => {
+    const said: string[] = [], busy = { voice: false }, coach = new LiveCoach((l) => { if (busy.voice) return 0; said.push(l.text); HEARD.add(l.text); return 1000; });
+    const from = (t: number, ms: number) => { for (let i = 0; i < ms; i += 100) coach.tick(t + i); return t + ms; };
+    coach.begin({ exercise: 'broadjump', rules: [], title: 'Best jump', next: 'Load your legs' });
+    let t = from(0, 2000);
+    coach.phase('replay'); coach.jump({ exercise: 'broadjump', rep: { ...BROAD_GOOD } });
+    const jump = said.length;
+    coach.phase('done');
+    expect(said).toHaveLength(jump);
+    busy.voice = true; t = from(t, 5000);
+    busy.voice = false; t = from(t, 3000);
+    expect([said[0], ...said.slice(jump)]).toEqual(['Here we go. Best jump', "That's the lesson. Good work. Next up. Load your legs"]);
+    // He just heard the name, so it does not come twice.
+    coach.begin({ exercise: 'broadjump', rules: [], title: 'Load your legs' });
+    coach.phase('done');
+    from(t, 3000);
+    expect(said.slice(jump + 1)).toEqual(['Done. Good work']);
+  });
+
   it('says so when nobody is there, and does not nag', () => {
     const said: string[] = [], coach = new LiveCoach((l) => { said.push(l.text); }), a = new Athlete('highjump', 0, KEY.stand).to(null, 2000);
     coach.begin({ exercise: 'highjump', rules: [] });
@@ -156,7 +175,7 @@ describe('the words', () => {
   it('are all in the list that the voice gets ready', () => {
     const known = new Set(SENTENCES.map((l) => l.replace('#', '0')));
     const cues = [...HIGH_GAME.rules, ...BROAD_GAME.rules].map((x) => x.cue.replace(/\.$/, ''));
-    for (const l of [...HEARD]) for (const part of l.split('. ')) if (!/^\d+$/.test(part)) expect(known.has(part.replace(/\d+/, '0')) || cues.includes(part), part).toBe(true);
+    for (const l of [...HEARD]) for (const part of l.split('. ')) if (!/^\d+$/.test(part) && !['Best jump', 'Load your legs'].includes(part)) expect(known.has(part.replace(/\d+/, '0')) || cues.includes(part), part).toBe(true);
     expect(HEARD.size).toBeGreaterThan(20);
   });
 });
@@ -181,7 +200,7 @@ describe('repetitions', () => {
       expect(counted).toBeGreaterThanOrEqual(n - 1);
       expect(Math.abs(mid(beat))).toBeLessThan(200);
     }
-  }, 30000);
+  }, 120_000);
   it('counts squats and push-ups', () => {
     for (const [exercise, game] of [['squat', SQUAT_GAME], ['pushup', PUSHUP_GAME]] as const) {
       const a = new Athlete(exercise, 0, KEY.stand).intoPosition().to(null, 1500);

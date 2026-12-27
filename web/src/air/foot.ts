@@ -1,4 +1,5 @@
 import type { EvidenceId } from '../../server/know/evidence';
+import type { GameSpec } from '../contract';
 import { down, type AirSample } from '../head';
 
 /**
@@ -40,6 +41,13 @@ const READY_MS = 300, CALM_MS = 450, KEEP_MS = 7000;
 const HEEL = 20, AIR = [220, 900], HIT = 2.2, FAR = 1, PUSH = 350;
 /** Heel to toe. The foot travels this much further than a tape measure says. */
 const SHOE_CM = 28;
+/** No walking stride takes a foot this far, in metres. */
+const STRIDE = 1.6;
+/** How far the distance can be off either way, in centimetres. */
+export const OFF_CM = 15;
+
+/** The foot alone can count this game: a broad jump with a rule about something it measures. Arms and knees need the camera. */
+export const footCounts = ({ exercise, rules }: Pick<GameSpec, 'exercise' | 'rules'>) => exercise === 'broadjump' && rules.some((r) => r.metric === 'distanceCm' || r.metric === 'flightMs');
 
 const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = (a: number[]): V => { const n = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / n, a[1] / n, a[2] / n]; };
@@ -73,6 +81,8 @@ export function travelled(s: AirSample[]): number | null {
 
 export class FootJumps {
   state: 'stand still' | 'ready' | 'jumping' | 'landed' = 'stand still';
+  /** When the jump landed that this reading ended without a number, because the player walked on. Null after a mere step or a stamp. */
+  walked: number | null = null;
   /** What the last jump travelled, in metres, before any correction. */
   private raw: number | null = null;
   private seen: AirSample[] = [];
@@ -85,6 +95,7 @@ export class FootJumps {
 
   push(s: AirSample): FootJump | null {
     const last = this.seen[this.seen.length - 1];
+    this.walked = null;
     if (last && (s.t <= last.t || s.t - last.t > 250 || (s.bud && last.bud && s.bud !== last.bud))) this.start();
     this.seen.push(s);
     while (this.seen[0].t < s.t - KEEP_MS) this.seen.shift();
@@ -96,7 +107,7 @@ export class FootJumps {
       return null;
     }
     if (s.total > HIT && s.t - this.left > 350) this.state = 'landed';
-    if (s.t - this.left > KEEP_MS - 1500) { this.start(); return null; }
+    if (s.t - this.left > KEEP_MS - 1500) { this.quiet = s.t; this.measure(); this.start(); return null; }
     // One second after the landing is needed to see how still it stands.
     if (this.quiet === null || s.t - this.quiet < CALM_MS) return null;
     const jump = this.measure();
@@ -152,11 +163,11 @@ export class FootJumps {
     if (hit < 0 || hit > planted || Math.max(...s.slice(hit - 1, planted + 1).map((x) => x.total)) < HIT) return null;
     const land = (s[hit - 1].t + s[hit].t) / 2, gap = s[hit].t - s[hit - 1].t;
     if (land - takeoff < AIR[0] || land - takeoff > AIR[1]) return null;
-    // Someone who walks on for longer than this did not jump.
-    if (this.quiet! - land > 1600) return null;
     const raw = travelled(s.slice(first - 1, planted + 1));
     // Without the way it went, a stamp or a step looks the same.
     if (raw === null || raw < FAR) return null;
+    // Someone who walks on for longer than this did not hold the landing, or only walked.
+    if (this.quiet! - land > 1600) { if (raw > STRIDE) this.walked = land; return null; }
     this.raw = raw;
     const after = s.map((x, i) => ({ x, tip: tip[i] })).filter(({ x }) => x.t > land + 220);
     const clean = !after.some(({ x, tip: a }) => Math.abs(a) > 15 || Math.abs(x.total - 1) > 0.6);
@@ -168,7 +179,7 @@ export class FootJumps {
       tucked: { value: Math.round(Math.max(...tip.slice(off, hit))), off: 15 },
       toesUp: gap < 90 ? { value: Math.round(-(tip[hit] + tip[hit - 1]) / 2), off: 10 } : null,
       clean, wobble: clean && second.length >= 12 ? { value: Math.round(mean(second)), off: 40 } : null,
-      distanceCm: { value: Math.round(raw * (factor ?? 1) * 100 - shoeCm), off: 15 }, distanceBy: factor ? 'tape' : 'foot', madeUp,
+      distanceCm: { value: Math.round(raw * (factor ?? 1) * 100 - shoeCm), off: OFF_CM }, distanceBy: factor ? 'tape' : 'foot', madeUp,
     };
   }
 }
