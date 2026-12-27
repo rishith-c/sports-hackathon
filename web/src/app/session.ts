@@ -11,6 +11,10 @@ import type { Active, Home, Result, SessionOptions, SessionState } from './types
 
 const READY_MS = 1000, LOST_MS = 600, AIR_MS = 1000, PLAN_MS = 15_000;
 const SAVE_FAILED = 'Progress could not be saved. Your result is still here.';
+/** A punch or a shot needs no legs, and with an AirPod in the hand not even a camera. */
+const words = (lesson: Lesson, message: string) =>
+  message === NO_BODY && isHit(lesson.spec.exercise) ? 'Show the camera your shoulders, or hit with an AirPod in your hand.' : message;
+
 const home = (progress: Progress, message: string | null = null, closest: MoveId | null = null): Home =>
   ({ phase: 'home', progress, message, closest, busy: false });
 
@@ -166,7 +170,7 @@ export class Session {
     this.lastFrame = -Infinity;
     this.resetTracking();
     this.publish({
-      phase: 'getReady', lesson, move, source, saved, progress, message: NO_BODY,
+      phase: 'getReady', lesson, move, source, saved, progress, message: words(lesson, NO_BODY),
       game: { ...this.engine.state }, reps: [], lastJump: null, heldMs: 0, paused: false, ...(madeUp && { madeUp }),
     });
   }
@@ -177,8 +181,9 @@ export class Session {
     this.readings = new HeadReadings();
   }
 
-  private interrupt(s: Active, message: string, paused = false) {
+  private interrupt(s: Active, why: string, paused = false) {
     this.resetTracking();
+    const message = words(s.lesson, why);
     const phase = s.phase === 'rest' ? 'rest' : 'getReady';
     if (s.phase !== phase || s.message !== message || s.paused !== paused) {
       const game = phase === 'rest' ? s.game : { ...s.game, phase: 'ready' as const };
@@ -330,7 +335,7 @@ export class Session {
       this.resetTracking();
       const rest = game.phase === 'rest';
       if (!rest) next.game.phase = 'ready';
-      this.publish({ ...next, phase: rest ? 'rest' : 'getReady', message: rest ? 'Rest between sets.' : NO_BODY, heldMs: 0 });
+      this.publish({ ...next, phase: rest ? 'rest' : 'getReady', message: rest ? 'Rest between sets.' : words(s.lesson, NO_BODY), heldMs: 0 });
     } else this.publish({ ...next, message: game.cue });
   }
 

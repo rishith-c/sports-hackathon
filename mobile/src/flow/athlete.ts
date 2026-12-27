@@ -322,7 +322,7 @@ const between = (a: P, b: P) => Math.atan2(b[1] - a[1], b[0] - a[0]);
 const WORN: Record<Place, (p: Pose) => { at: P; turn: number }> = {
   ears: (p) => ({ at: headCentre(p), turn: rad(p.head) }),
   waist: (p) => ({ at: add(mix(p.hip, p.shoulder, 0.16), [0, 0]), turn: between(p.hip, p.shoulder) - Math.PI / 2 }),
-  ankle: (p) => ({ at: mix(p.ankle, p.knee, 0.08), turn: between(p.ankle, p.knee) - Math.PI / 2 }),
+  foot: (p) => ({ at: mix(p.ankle, p.knee, 0.08), turn: between(p.ankle, p.knee) - Math.PI / 2 }),
   wrist: (p) => ({ at: p.wrist, turn: between(p.elbow, p.wrist) }),
   pocket: (p) => ({ at: mix(p.hip, p.knee, 0.3), turn: between(p.knee, p.hip) - Math.PI / 2 }),
 };
@@ -331,7 +331,7 @@ const tip = (yaw: number, roll: number) => (v: V3): V3 => {
   const [c, s, d, e] = [Math.cos(yaw), Math.sin(yaw), Math.cos(roll), Math.sin(roll)], x = c * v.x - s * v.y, y = s * v.x + c * v.y;
   return { x, y: d * y - e * v.z, z: e * y + d * v.z };
 };
-const MOUNT: Record<Place, (v: V3) => V3> = { ears: (v) => v, waist: tip(0.7, 1.9), ankle: tip(-1.2, 0.6), wrist: tip(2.4, -0.8), pocket: tip(-0.4, 2.7) };
+const MOUNT: Record<Place, (v: V3) => V3> = { ears: (v) => v, waist: tip(0.7, 1.9), foot: tip(-1.2, 0.6), wrist: tip(2.4, -0.8), pocket: tip(-0.4, 2.7) };
 
 /** The joints a phone at the side really sees. The far arm and leg are hidden. */
 export const SIDE_ON = [0, 2, 5, 7, 8, J.leftShoulder, J.rightShoulder, J.rightElbow, J.rightWrist, J.leftHip, J.rightHip, J.rightKnee, J.rightAnkle];

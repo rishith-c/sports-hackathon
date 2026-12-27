@@ -31,7 +31,7 @@ export interface Airpods { place: Place; why: string }
 /** One stays in an ear wherever that works, so the player hears the coach. */
 const HIPS: Airpods = { place: 'waist', why: 'Keep one in your ear and tuck the other in your waistband. It rides with your hips, so it feels the whole push.' };
 const WRIST: Airpods = { place: 'wrist', why: 'Keep one in your ear and tuck the other under a sweatband or a tight sleeve. It feels how hard your arm swings.' };
-const SOCK: Airpods = { place: 'ankle', why: 'Keep one in your ear and tuck the other in your sock. It is closest to the floor, so it feels the landing best.' };
+const SOCK: Airpods = { place: 'foot', why: 'Keep one in your ear and tuck the other in your sock. It is closest to the floor, so it feels the landing best.' };
 const CHEST: Airpods = { place: 'ears', why: 'Keep both in. Your head moves with your chest, so they feel every rep.' };
 const HEAD: Airpods = { place: 'ears', why: 'Keep both in. This one is all about your head, and they feel it move.' };
 

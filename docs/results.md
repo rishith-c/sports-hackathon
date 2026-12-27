@@ -146,3 +146,23 @@ Side on, whole body in view, phone still, 240 frames a second if the phone has i
 ## Credits
 
 The joint positions in `web/tests/recorded.json` were tracked in the videos above. They contain numbers only, no pictures. Interval push-ups, crush grip push-ups and racked squats: Taco Fleur, CC BY-SA 4.0. Squat demonstration: FitnessScape, CC BY 3.0. Hand-release push-up: Army Combat Fitness Test, public domain.
+
+## Four real broad jumps, 27 December, 14:08
+
+One player, filmed by a MacBook Pro camera (1920x1080, about 30 pictures a second) from the floor, with another person in the background. The film is not in the repo.
+
+- **Found:** 4 of 4 jumps, none made up.
+- **Take-off and landing**, against the single pictures of the film (each about 17 ms off at most):
+
+| Jump | Take-off, film | Take-off, app | Landing, film | Landing, app | In the air, film | In the air, app |
+|---|---|---|---|---|---|---|
+| 1 | 1215 ms | 1183 ms | 1690 ms | 1699 ms | 475 ms | 516 ms |
+| 2 | 1250 ms | 1219 ms | 1690 ms | 1698 ms | 440 ms | 479 ms |
+| 3 | 1045 ms | 997 ms | 1390 ms | 1339 ms | 345 ms | 342 ms |
+| 4 | 1005 ms | 926 ms | 1410 ms | 1456 ms | 405 ms | 530 ms |
+
+- **Miss:** jump 4 was 125 ms too long in the air, so its height came out much too high (34 cm instead of about 20). Being fixed.
+- **Miss:** the arm swing was wrong or missing in all four.
+- **Distance:** not checked, nobody measured it with a tape. In body heights the app says 0.82, 1.23, 0.93 and 1.25, each about 0.1 off.
+- **Astra 6.3**, from small pictures of the same film, in 12 s for all four: jump 4 has the best technique (forward take-off, knees high, heels far in front, steady landing), and the one thing to change is a bigger arm swing. That is Astra's opinion, not a measurement.
+

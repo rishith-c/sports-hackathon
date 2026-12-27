@@ -8,10 +8,10 @@ import mirrorUrl from './assets/studio-mirror.jpg?url';
 /** The light of the studio in one mood. `paper` makes all of it a little brighter or darker, `window` is how clear the window's light lies on it. */
 interface Paper { paper: number; window: number; sun: number; edge: number; fill: number; mirror: number; lane: number }
 const LOOKS: Record<Mood, Paper> = {
-  home: { paper: 0, window: 1, sun: 2.4, edge: 0.7, fill: 0.35, mirror: 1, lane: 0 },
+  home: { paper: 0, window: 0.25, sun: 2.4, edge: 0.7, fill: 0.35, mirror: 1, lane: 0 },
   play: { paper: 0.006, window: 0.6, sun: 2.4, edge: 0.7, fill: 0.5, mirror: 1.05, lane: 1 },
   replay: { paper: 0, window: 1, sun: 2.5, edge: 0.8, fill: 0.3, mirror: 1, lane: 1 },
-  locker: { paper: -0.012, window: 0.8, sun: 2.2, edge: 0.9, fill: 0.4, mirror: 1.05, lane: 0 },
+  locker: { paper: -0.012, window: 0.4, sun: 2.2, edge: 0.9, fill: 0.4, mirror: 1.05, lane: 0 },
   win: { paper: 0.012, window: 1.3, sun: 2.8, edge: 0.9, fill: 0.4, mirror: 1.15, lane: 1 },
   bare: { paper: -0.02, window: 0, sun: 2.2, edge: 0.7, fill: 0.3, mirror: 0.95, lane: 0 },
 };
@@ -34,9 +34,9 @@ function sheet() {
   return new THREE.LatheGeometry(line, 96);
 }
 
-function paper(anisotropy: number, now: Record<keyof Paper, THREE.IUniform<number>>) {
+function paper(anisotropy: number, now: Record<keyof Paper, THREE.IUniform<number>>, him: { value: THREE.Vector2 }) {
   return new THREE.ShaderMaterial({
-    lights: true, side: THREE.DoubleSide, uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), marks: { value: marks(anisotropy) }, bright: now.paper, pane: now.window, lane: now.lane },
+    lights: true, side: THREE.DoubleSide, uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), marks: { value: marks(anisotropy) }, bright: now.paper, pane: now.window, lane: now.lane, him },
     vertexShader: `#include <common>
       #include <shadowmap_pars_vertex>
       varying vec3 at;
@@ -47,7 +47,7 @@ function paper(anisotropy: number, now: Record<keyof Paper, THREE.IUniform<numbe
       #include <bsdfs>
       #include <lights_pars_begin>
       #include <shadowmap_pars_fragment>
-      varying vec3 at; uniform sampler2D marks; uniform float bright, pane, lane; ${MEANT}
+      varying vec3 at; uniform sampler2D marks; uniform float bright, pane, lane; uniform vec2 him; ${MEANT}
       /** A large skylight throws soft edges: 16 looks at the shadow in a small round, turned a little from dot to dot. */
       float shadeAt() {
         #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
@@ -64,6 +64,8 @@ function paper(anisotropy: number, now: Record<keyof Paper, THREE.IUniform<numbe
         // A near white floor, a breath of grey where it turns into the wall, and brighter again above. No edge, no corner.
         vec3 c = mix(vec3(.984, .984, .982), vec3(.9647, .9647, .9608), smoothstep(3., 15., far)); c = mix(c, vec3(.980, .980, .978), smoothstep(3., 12., at.y));
         c -= .016 * smoothstep(-2., 13., side);
+        // The light lies on the floor around him and falls off softly behind him.
+        float away = length(at.xz - him); c -= .034 * smoothstep(.8, 6.5, away) * (1. - smoothstep(6., 17., away)) * exp(-at.y * .5);
         // The window: its light runs over the floor and up the wall, softer the further it goes.
         vec3 l = vec3(.60, -.36, -.71); vec2 q = at.xz - l.xz * (at.y / l.y); float along = dot(q, vec2(.645, -.764)), across = dot(q, vec2(.764, .645)), soft = .10 + .035 * max(0., along);
         vec2 g = abs(fract(vec2(across / 1.25, along / 2.6)) - .5) * vec2(1.25, 2.6);
@@ -119,8 +121,8 @@ function gloss(renderer: THREE.WebGLRenderer, room: THREE.Object3D) {
 
 /** A white photo studio, in place of gym(): the same call, the same moods. */
 export async function studio(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
-  const start = performance.now(), shown = await shine(mirrorUrl), now = Object.fromEntries(Object.entries(LOOKS[wanted.name]).map(([k, v]) => [k, { value: v }])) as Record<keyof Paper, THREE.IUniform<number>>;
-  const room = new THREE.Mesh(sheet(), paper(Math.min(8, renderer.capabilities.getMaxAnisotropy()), now)); room.receiveShadow = true; room.frustumCulled = false;
+  const start = performance.now(), him = { value: new THREE.Vector2() }, shown = await shine(mirrorUrl), now = Object.fromEntries(Object.entries(LOOKS[wanted.name]).map(([k, v]) => [k, { value: v }])) as Record<keyof Paper, THREE.IUniform<number>>;
+  const room = new THREE.Mesh(sheet(), paper(Math.min(8, renderer.capabilities.getMaxAnisotropy()), now, him)); room.receiveShadow = true; room.frustumCulled = false;
   room.scale.set(1.5, 1, 1.5); // the camera may stand in the corners of the old gym, which lie outside a smaller round sheet: then nothing but its back was seen
   const rgb = new THREE.Color(PAPER).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
   scene.background = new THREE.Color().setRGB(meant(rgb.r), meant(rgb.g), meant(rgb.b), THREE.LinearSRGBColorSpace);
@@ -132,6 +134,8 @@ export async function studio(renderer: THREE.WebGLRenderer, scene: THREE.Scene) 
     for (const n of Object.keys(to) as (keyof Paper)[]) now[n].value += (to[n] - now[n].value) * k;
     const [sun, edge, fill] = scene.children.filter((o): o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight).sort((a, b) => Number(b.castShadow) - Number(a.castShadow));
     if (!sun) return;
+    // The runway is long, so the light and its shadow go along with what the camera looks at. That is where the light by the camera points.
+    if (fill) { const at = fill.target.position; him.value.set(at.x, at.z); for (const l of [sun, edge]) if (l) { l.target.position.x = at.x; l.target.position.z = at.z; l.target.updateMatrixWorld(); } }
     const set = (l: THREE.DirectionalLight | undefined, way: THREE.Vector3 | null, color: THREE.Color, power: number) => { if (!l) return; if (way) { l.position.copy(l.target.position).addScaledVector(way, -6.5); l.updateMatrixWorld(); } l.color.copy(color); l.intensity = power; };
     set(sun, SUN, white, now.sun.value); set(edge, BACK, cool, now.edge.value); set(fill, null, soft, now.fill.value); scene.environment = shown; scene.environmentIntensity = now.mirror.value;
   };

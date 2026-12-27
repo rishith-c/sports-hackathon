@@ -194,6 +194,16 @@ describe('sentences that Kokoro is still making', () => {
     }
   });
 
+  it('does not wait long for a slow Kokoro', async () => {
+    const { speak } = await load();
+    kokoro.ms = 9000;
+    speak(`34. ${NEW[0]} ${NEW[1]}`);
+    await wait(15_000);
+    expect(what()).toEqual(['n34', `mac: ${NEW[0]} ${NEW[1]}`]);
+    expect(heard.all[1].from - heard.all[0].to).toBeLessThan(2100);
+    oneVoice();
+  });
+
   it('lets the Mac say the rest when Kokoro breaks', async () => {
     const { speak } = await load();
     kokoro.ms = 300; kokoro.fails = true;
@@ -235,7 +245,7 @@ describe('one line, one voice', () => {
     ];
     for (let i = 0; i < 5000; i++) {
       pace = 40 + rnd(50);
-      kokoro.ms = rnd(3) ? 0 : 100 + rnd(900); kokoro.fails = !rnd(5);
+      kokoro.ms = rnd(3) ? 0 : 100 + rnd(4000); kokoro.fails = !rnd(5);
       calls[rnd(calls.length)]();
       await wait(rnd(1200));
     }

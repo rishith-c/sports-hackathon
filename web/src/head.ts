@@ -160,15 +160,15 @@ export function tiltBetween(a: Pick<HeadSample, 'pitch' | 'roll'>, b: Pick<HeadS
  * nobody closed it, as after the Mac slept. Returns the function that stops it.
  */
 export function keepListening(url: string, hear: (text: string) => void, change: (open: boolean) => void = () => {}): () => void {
-  let ws: WebSocket | null = null, again: ReturnType<typeof setTimeout> | undefined, quiet = 0, tries = 0;
+  let ws: WebSocket | null = null, again: ReturnType<typeof setTimeout> | undefined, quiet = 0;
   const lost = () => {
     if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; ws = null; change(false); }
-    again = setTimeout(open, Math.min(6000, 1500 * 1.4 ** tries++));
+    again = setTimeout(open, 1500);
   };
   const open = () => {
     quiet = 0;
     try { ws = new WebSocket(url); } catch { return lost(); } // Some browsers do not let a secure page try at all.
-    ws.onopen = () => { quiet = tries = 0; change(true); };
+    ws.onopen = () => { quiet = 0; change(true); };
     ws.onmessage = (e) => { quiet = 0; hear(String(e.data)); };
     ws.onclose = lost;
   };
@@ -189,6 +189,9 @@ export class AirLink {
       (open) => { this.open = open; if (!open) this.reader.bridge = null; });
   }
 
+  /** Asks our own server on this Mac to open the bridge app. The line above finds it by itself. */
+  async start(): Promise<boolean> { try { return (await fetch('/api/airpods', { method: 'POST' })).ok; } catch { return false; } }
+
   state(now = performance.now()): AirState {
     const { reader: r } = this, last = r.samples.at(-1), moving = this.open && r.status(now) === 'streaming';
     const status = !this.open ? 'no-bridge' : moving ? 'moving' : r.bridge && !r.bridge.allowed ? 'not-allowed' : r.bridge?.connected ? 'paused' : 'no-airpods';
@@ -196,25 +199,33 @@ export class AirLink {
   }
 }
 
-/** Feels two quick taps on the AirPod. A tap is short and stands out from the shaking just before it. Not tried with real AirPods yet. */
+/** What makes two knocks: how hard in g at least, how many times harder than the shaking before, how long one may last, and how far apart they are, in ms. */
+const TAPS = { least: 0.12, over: 5, long: 170, near: 90, far: 650 }, STAMPS: typeof TAPS = { least: 0.8, over: 4, long: 380, near: 200, far: 1500 };
+
+/** Feels two quick taps on the AirPod, or two stamps of the foot that wears it. Not tried with real AirPods yet. */
 export class DoubleTap {
+  /** When the knocks of this pair were felt. */
+  hits: number[] = [];
   private calm = 0.02;
   private from: number | null = null;
-  private last = -Infinity;
+
+  constructor(private is = TAPS) {}
+  static stamps() { return new DoubleTap(STAMPS); }
 
   feel(s: AirSample): boolean {
-    const hit = Math.hypot(...(s.push ?? [0, 0, 0])), high = Math.max(0.12, this.calm * 5);
+    const { least, over, long, near, far } = this.is, hit = Math.hypot(...(s.push ?? [0, 0, 0])), high = Math.max(least, this.calm * over), last = this.hits.at(-1) ?? -Infinity;
+    if (this.hits.length > 1 || s.t - last > far) this.hits = [];
     if (this.from === null) {
       if (hit > high) this.from = s.t; else this.calm += (hit - this.calm) * 0.06;
       return false;
     }
     if (hit > high / 2) { this.calm += (hit - this.calm) * 0.02; return false; }
-    const { from } = this, gap = from - this.last, short = s.t - from < 170;
+    const { from } = this;
     this.from = null;
-    this.last = short ? from : -Infinity;
-    if (!short || gap < 90 || gap > 650) return false;
-    this.last = -Infinity;
-    return true;
+    if (s.t - from >= long) { this.hits = []; return false; }
+    if (from - last < near) return false;
+    this.hits.push(from);
+    return this.hits.length === 2;
   }
 }
 

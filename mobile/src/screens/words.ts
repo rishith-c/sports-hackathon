@@ -94,7 +94,7 @@ export function bestOf(jumps: JumpClip[]): JumpClip | null {
 export const placeWords: Record<Place, { short: string; title: string }> = {
   ears: { short: 'AirPods in your ears', title: 'AirPods in both ears' },
   waist: { short: 'AirPod in your waistband', title: 'One in your ear, one in your waistband' },
-  ankle: { short: 'AirPod in your sock', title: 'One in your ear, one in your sock' },
+  foot: { short: 'AirPod in your sock', title: 'One in your ear, one in your sock' },
   wrist: { short: 'AirPod at your wrist', title: 'One in your ear, one at your wrist' },
   pocket: { short: 'AirPod in your pocket', title: 'One in your ear, one in your pocket' },
 };

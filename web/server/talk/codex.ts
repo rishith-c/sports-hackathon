@@ -119,8 +119,10 @@ export class Codex {
 
   /** One question, with the paths of pictures to look at. onText gets all of the answer so far. */
   async ask(text: string, schema: unknown, onText: (text: string) => void, signal: AbortSignal, pictures: string[] = []): Promise<string> {
-    const thread = await (this.spare ?? this.next());
+    // Taken before anything else happens, so that two questions at once never get the same conversation.
+    const mine = this.spare ?? this.next();
     this.next();
+    const thread = await mine;
     signal.throwIfAborted();
     return new Promise<string>((resolve, reject) => {
       const stop = () => turn.end(signal.reason instanceof Error ? signal.reason : new Error('stopped'));

@@ -8,7 +8,7 @@ import { fromFeet, readCm, toFeet } from './start';
 
 /** `height` in cm, null when it is not known. onHeight gets every good height the player gives, and null when the field is empty or wrong. */
 type LessonOptions = { onStart(): void; onBack(): void; height?: number | null; onHeight?(cm: number | null): void };
-const WORN = { waist: 'on your waistband', wrist: 'on your wrist', ears: 'in your ears', ankle: 'in your sock', pocket: 'in your pocket' };
+const WORN = { waist: 'on your waistband', wrist: 'on your wrist', ears: 'in your ears', foot: 'in your sock', pocket: 'in your pocket' };
 
 /** What the player reads after an answer. It is never a mark: it gives no XP, and the game starts either way. */
 export const reply = (card: Card, picked: number) => (picked === card.right ? 'Right.' : `Not quite. It is number ${card.right + 1}.`);
