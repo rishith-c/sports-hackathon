@@ -2,8 +2,8 @@
 
 blender -b --factory-startup --disable-autoexec -P arena.py -- <human_base_meshes_bundle.blend> <work folder> <assets folder> [look | wood | room | pack | light | shapes ...]
 
-The page gets: a picture of the stands seen from the shooter (arena-room.webp), the simple shapes it is projected on (arena.glb), the light that
-falls on the player (arena.hdr), the light on the floor (arena-floor.webp) and the maple boards (maple.webp).
+The page gets: a picture of the stands seen from the shooter (hall-room.webp), the simple shapes it is projected on (hall.glb), the light that
+falls on the player (hall.hdr), the light on the floor (hall-light.webp) and the maple boards (maple.webp).
 
 Blender space: z is up, the shooter stands at the origin and the basket is toward -y, which three.js reads as +z. Metres.
 """
@@ -292,15 +292,15 @@ if 'look' in JOBS:
 if 'room' in JOBS: pano(os.path.join(WORK, 'room.exr'), 6144, 64, LOWEST)
 if {'room', 'pack'} & set(JOBS):  # the page reads this back with pow(v, 3) * 3, which keeps detail in the dark crowd
     a = np.maximum(lens(pixels(os.path.join(WORK, 'room.exr')), 3.), 0)
-    save((a / 3) ** (1 / 3) + np.random.default_rng(1).uniform(-.5, .5, (*a.shape[:2], 1)) / 255, os.path.join(OUT, 'arena-room.webp'), 90)
+    save((a / 3) ** (1 / 3) + np.random.default_rng(1).uniform(-.5, .5, (*a.shape[:2], 1)) / 255, os.path.join(OUT, 'hall-room.webp'), 90)
 if 'light' in JOBS:
-    pano(os.path.join(WORK, 'light.exr'), 1024, 256); r = sc.render; r.use_border = False; r.image_settings.file_format = 'HDR'; im = bpy.data.images.load(os.path.join(WORK, 'light.exr')); im.scale(512, 256); im.file_format = 'HDR'; im.save_render(filepath=os.path.join(OUT, 'arena.hdr'), scene=sc)
+    pano(os.path.join(WORK, 'light.exr'), 1024, 256); r = sc.render; r.use_border = False; r.image_settings.file_format = 'HDR'; im = bpy.data.images.load(os.path.join(WORK, 'light.exr')); im.scale(512, 256); im.file_format = 'HDR'; im.save_render(filepath=os.path.join(OUT, 'hall.hdr'), scene=sc)
     o = bpy.data.objects['court']; m = o.data.materials[0]; im = bpy.data.images.new('court light', 256, 480, float_buffer=True); im.colorspace_settings.name = 'Non-Color'; n = m.node_tree.nodes.new('ShaderNodeTexImage'); n.image = im; m.node_tree.nodes.active = n
     bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o; sc.cycles.samples = 200; bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, margin=0)
-    a = np.zeros(256 * 480 * 4, np.float32); im.pixels.foreach_get(a); a = a.reshape(480, 256, 4)[..., :3]; print('court light', a.mean((0, 1)), a.min(), a.max(), 'at shooter', a[int((-MID_Y + HALF_L) / (2 * HALF_L) * 480), 128]); save(a / a.max(), os.path.join(OUT, 'arena-floor.webp'), 90)
+    a = np.zeros(256 * 480 * 4, np.float32); im.pixels.foreach_get(a); a = a.reshape(480, 256, 4)[..., :3]; print('court light', a.mean((0, 1)), a.min(), a.max(), 'at shooter', a[int((-MID_Y + HALF_L) / (2 * HALF_L) * 480), 128]); save(a / a.max(), os.path.join(OUT, 'hall-light.webp'), 90)
 # The shapes the picture of the stands is projected on.
 if 'shapes' in JOBS:
     for o in list(sc.objects): bpy.data.objects.remove(o)
     loft('room', [(-.62, -.02), (-.62, .93), (.25, 1.45), (19.2, 10.2), (20.4, 10.4), (20.4, 13.1), (19.9, 13.2), (19.9, 14.3), (20.4, 15.2), (35.9, 24.9), (36.4, 28)], DARK, 120, close=True)
-    bpy.ops.object.select_all(action='SELECT'); bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'arena.glb'), use_selection=True, export_format='GLB', export_yup=True, export_materials='NONE', export_normals=False, export_texcoords=False)
+    bpy.ops.object.select_all(action='SELECT'); bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'hall.glb'), use_selection=True, export_format='GLB', export_yup=True, export_materials='NONE', export_normals=False, export_texcoords=False)
 print('ARENA DONE', JOBS)

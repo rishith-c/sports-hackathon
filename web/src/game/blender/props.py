@@ -139,6 +139,6 @@ for name, objs in groups.items():
     if len(objs) > 1: bpy.ops.object.join()
     o = bpy.context.object; o.name = o.data.name = name; bpy.ops.object.transform_apply(location=True, rotation=True, scale=True); print(name, len(o.data.vertices))
 bpy.ops.object.select_all(action='SELECT')
-bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'props.glb'), use_selection=True, export_format='GLB', export_yup=True, export_image_format='JPEG', export_image_quality=86, export_animations=False)
+bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, 'basket.glb'), use_selection=True, export_format='GLB', export_yup=True, export_image_format='JPEG', export_image_quality=86, export_animations=False)
 bpy.ops.wm.save_as_mainfile(filepath=os.path.join(WORK, 'props.blend'))
-print('PROPS DONE', os.path.getsize(os.path.join(OUT, 'props.glb')))
+print('PROPS DONE', os.path.getsize(os.path.join(OUT, 'basket.glb')))

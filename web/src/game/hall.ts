@@ -3,12 +3,12 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { BALL, RIM } from './shot';
-import shapesUrl from './assets/arena.glb?url';
-import hdrUrl from './assets/arena.hdr?url';
-import floorUrl from './assets/arena-floor.webp?url';
-import roomUrl from './assets/arena-room.webp?url';
+import shapesUrl from './assets/hall.glb?url';
+import hdrUrl from './assets/hall.hdr?url';
+import floorUrl from './assets/hall-light.webp?url';
+import roomUrl from './assets/hall-room.webp?url';
 import mapleUrl from './assets/maple.webp?url';
-import propsUrl from './assets/props.glb?url';
+import propsUrl from './assets/basket.glb?url';
 
 /** The arena around the shooter: court, stands, lights, ball and basket. Built in Blender by blender/arena.py and props.py. */
 
