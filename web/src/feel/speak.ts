@@ -1,5 +1,5 @@
 import { GAP } from './lane';
-import { cueKey, has, lane, placeOf, player, sound } from './out';
+import { cueKey, has, lane, onVoice, placeOf, player, quietly, sound, voiceOff, voiceOn } from './out';
 import type { Uttered } from './player';
 
 /**
@@ -8,6 +8,9 @@ import type { Uttered } from './player';
  * A line is said sentence by sentence. Each sentence comes from the best source there is: a recording, or else the Mac
  * browser's own offline voice. A sentence that nothing here can say well is left out rather than said wrong.
  */
+/** Hears when the voice starts, with its length in milliseconds or null while that is not known, and 0 when it ends or is cut off. */
+export { onVoice };
+
 export interface Word { text: string; from: number; to: number }
 /** What is being said, for the screen. All times are on the performance.now() clock. */
 export interface Caption { text: string; from: number; to: number; words: Word[] }
@@ -47,6 +50,21 @@ export function hush() {
   if (line.mac) speechSynthesis.cancel();
   line.out.forEach((o) => o.stop());
   line = null;
+  voiceOff();
+}
+
+/** The player starts or stops talking. The coach stops at the next word, and says nothing while the player talks. */
+export function playerTalks(talking: boolean) {
+  sound.listening = talking;
+  if (!talking) return;
+  quietly(() => {
+    clearTimeout(waiting);
+    const now = performance.now(), on = line?.out.find((o) => o.from <= now && o.to > now);
+    const left = line ? (on && !line.mac ? on.finish() - now : 0) : player.letFinish();
+    line?.out.filter((o) => o !== on).forEach((o) => o.stop());
+    if (line) line.ends = now + left;
+    if (left > 0) voiceOn(left); else { hush(); lane.stop(); }
+  });
 }
 
 /**
@@ -56,7 +74,7 @@ export function hush() {
 export function speak(text: string, { urgent = false, at }: { urgent?: boolean; at?: number } = {}): number {
   try {
     if (!text) return hush(), 0;
-    if (!sound.on) return 0;
+    if (!sound.on || sound.listening) return 0;
     clearTimeout(waiting);
     const now = performance.now(), free = Math.max(until(), lane.until) + GAP;
     if (urgent) { hush(); lane.stop(); } else if (free > now) {
@@ -85,7 +103,9 @@ function say(text: string, at?: number): number {
     write(said.caption, p.text, o.from, o.to);
   }
   line = said;
-  return said.ends - performance.now();
+  const ms = said.ends - performance.now();
+  voiceOn(ms);
+  return ms;
 }
 
 /** Adds words to a caption. A longer word gets more of the time. */
@@ -105,10 +125,12 @@ function mac(text: string): number {
   if (!voice) return 0;
   const u = new SpeechSynthesisUtterance(text), from = performance.now(), ms = guess(text), said: Line = { text, pieces: [], out: [], caption: { text: '', from: 0, to: 0, words: [] }, ends: from + ms, mac: true };
   u.voice = voice;
-  u.onend = () => { if (line === said) line = null; };
+  u.onend = () => { if (line === said) { line = null; voiceOff(); } };
   write(said.caption, text, from, from + ms);
   line = said;
   speechSynthesis.speak(u);
+  // Nobody knows how long the Mac takes, so its own end tells.
+  voiceOn(null);
   return ms;
 }
 

@@ -21,7 +21,7 @@ const hit = (name: Parameters<Player['hit']>[0], when?: number) => {
   if (sound.on) quietly(() => player.hit(name, when));
 };
 const say = (line: Line, when?: number) => {
-  if (!sound.on || sound.live || !has(line.clip)) return;
+  if (!sound.on || sound.live || sound.listening || !has(line.clip)) return;
   const now = performance.now(), wait = Math.max(when === undefined ? 0 : when - now, until() - now);
   if (wait <= 0) return void quietly(() => lane.say(line));
   const t = setTimeout(() => {

@@ -15,6 +15,8 @@ export interface Uttered {
   from: number;
   to: number;
   stop(): void;
+  /** Ends in the next quiet place between two words. Gives back when that is. */
+  finish(): number;
 }
 
 interface Playing {
@@ -22,6 +24,8 @@ interface Playing {
   gain: GainNode;
   from: number;
   to: number;
+  buffer: AudioBuffer;
+  offset: number;
 }
 
 /** Plays the recordings with Web Audio. Every start is planned on the audio clock, so a slow frame cannot move it. */
@@ -81,7 +85,7 @@ export class Player {
     const gain = new GainNode(this.ctx!);
     source.connect(gain).connect(out);
     source.start(at, offset / 1000, ms / 1000);
-    return { source, gain, from: at, to: at + ms / 1000 };
+    return { source, gain, from: at, to: at + ms / 1000, buffer, offset: offset / 1000 };
   }
 
   private fade(p: Playing, at: number) {
@@ -132,7 +136,7 @@ export class Player {
     const ctx = this.ctx!, at = Math.max(this.at(when) ?? 0, ctx.currentTime), p = this.start(buffer, place, at, this.voiceOut);
     this.duck(at, p.to);
     const from = performance.now() + (at - ctx.currentTime) * 1000;
-    return { from, to: from + place[1], stop: () => { const now = ctx.currentTime; if (p.to > now) this.fade(p, now); this.duck(now, now); } };
+    return { from, to: from + place[1], stop: () => { const now = ctx.currentTime; if (p.to > now) this.fade(p, now); this.duck(now, now); }, finish: () => performance.now() + (this.finish(p) - ctx.currentTime) * 1000 };
   }
 
   /** How loud the voice is right now, 0 to 1. */
@@ -142,6 +146,25 @@ export class Player {
     let sum = 0;
     for (const v of this.wave) sum += v * v;
     return Math.min(1, Math.sqrt(sum / this.wave.length) * 5);
+  }
+
+  /** Fades out in the quietest place of the next 0.4 seconds, which is between two words. Gives back when, on the audio clock. */
+  private finish(p: Playing): number {
+    const now = this.ctx!.currentTime, rate = p.buffer.sampleRate, all = p.buffer.getChannelData(0), step = Math.round(rate * 0.015), first = Math.round((p.offset + now - p.from) * rate);
+    if (p.from > now) { this.fade(p, now); return now; }
+    let best = Infinity, at = p.to;
+    for (let i = first + step, end = Math.min(first + rate * 0.4, (p.offset + p.to - p.from) * rate); i < end; i += step) {
+      let sum = 0;
+      for (let k = i; k < i + step; k++) sum += Math.abs(all[k] ?? 0);
+      if (sum < best) { best = sum; at = now + (i - first) / rate; }
+    }
+    if (at < p.to) this.fade(p, at);
+    return p.to;
+  }
+
+  /** Ends the recorded line at the next word. */
+  letFinish(): number {
+    return this.voice && this.voice.to > this.ctx!.currentTime ? (this.finish(this.voice) - this.ctx!.currentTime) * 1000 : 0;
   }
 
   hush() {
