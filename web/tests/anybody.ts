@@ -32,9 +32,11 @@ function body(p: Pose, t: number, noise: () => number, far = 4): PoseFrame {
 }
 
 /** Plays key poses, in seconds, eased from one to the next, with a tracker that trembles by about a centimetre. */
-export function play(keys: [number, Part][], fps = 30, seed = 7, more: (t: number, p: Pose) => void = () => {}): PoseFrame[] {
+/** How the made-up tracker works: pictures a second, which trembling, and how much of it. 1 is about a centimetre. */
+export const tracker = { fps: 30, seed: 7, trembles: 1 };
+export function play(keys: [number, Part][], fps = tracker.fps, seed = tracker.seed, more: (t: number, p: Pose) => void = () => {}): PoseFrame[] {
   let s = seed * 7919 + 1;
-  const next = () => (s = (s * 48271) % 2147483647) / 2147483647, noise = () => (next() + next() + next() - 1.5) * 0.016;
+  const next = () => (s = (s * 48271) % 2147483647) / 2147483647, noise = () => (next() + next() + next() - 1.5) * 0.016 * tracker.trembles;
   const full: [number, Pose][] = [];
   for (const [t, part] of keys) {
     const p = structuredClone(full.at(-1)?.[1] ?? rest());
@@ -60,9 +62,9 @@ export const MOVES: Record<string, () => PoseFrame[]> = {
   'kick right': () => play([...kickKeys('legR', 1), [3, {}]]),
   'kick left': () => play([[0, { yaw: 70 }], ...kickKeys('legL', 1), [3, {}]]),
   'spin kick right': () => play([[1, {}], [1.45, { yaw: 180, legR: { raise: 50, bend: 90 } }], [1.65, { yaw: 270, legR: { raise: 0, out: 80, bend: 5 } }], [1.9, { yaw: 350, legR: { out: 40 } }], [2.1, { yaw: 360, ...UP }], [3.2, {}]]),
-  'flying kick right': () => play([[1, {}], [1.35, DIP], [1.55, UP], [1.8, { legR: { raise: 98, bend: 5 }, legL: { raise: 50, bend: 110 } }], [2.03, { legR: { raise: 20, bend: 20 }, legL: { raise: 10, bend: 20 } }], [2.3, DIP], [2.6, UP], [3.8, {}]], 30, 7, air(1.55, 0.48)),
-  'flying kick left': () => play([[0, { yaw: -80 }], [1, {}], [1.35, DIP], [1.55, UP], [1.75, { x: -0.5, legL: { raise: 0, out: 85, bend: 0 }, legR: { raise: 60, bend: 110 } }], [2.03, { x: -1, ...UP }], [2.3, DIP], [2.6, UP], [3.8, {}]], 30, 7, air(1.55, 0.48)),
-  jump: () => play([[1, {}], [1.4, DIP], [1.6, UP], [2.1, {}], [2.3, DIP], [2.6, UP], [3.8, {}]], 30, 7, air(1.6, 0.5)),
+  'flying kick right': () => play([[1, {}], [1.35, DIP], [1.55, UP], [1.8, { legR: { raise: 98, bend: 5 }, legL: { raise: 50, bend: 110 } }], [2.03, { legR: { raise: 20, bend: 20 }, legL: { raise: 10, bend: 20 } }], [2.3, DIP], [2.6, UP], [3.8, {}]], undefined, undefined, air(1.55, 0.48)),
+  'flying kick left': () => play([[0, { yaw: -80 }], [1, {}], [1.35, DIP], [1.55, UP], [1.75, { x: -0.5, legL: { raise: 0, out: 85, bend: 0 }, legR: { raise: 60, bend: 110 } }], [2.03, { x: -1, ...UP }], [2.3, DIP], [2.6, UP], [3.8, {}]], undefined, undefined, air(1.55, 0.48)),
+  jump: () => play([[1, {}], [1.4, DIP], [1.6, UP], [2.1, {}], [2.3, DIP], [2.6, UP], [3.8, {}]], undefined, undefined, air(1.6, 0.5)),
   squat: () => play([[1, {}], [1.9, SQUAT], [2.8, UP], [4, {}]]),
   'lunge right': () => play([[1, {}], [1.7, { legR: { raise: 70, bend: 80 }, legL: { raise: -25, bend: 65 } }], [2.2, {}], [2.9, UP], [4, {}]]),
   'punch left': () => play([[0, { armL: { raise: 20, bend: 130 }, armR: { raise: 20, bend: 130 } }], [1, {}], [1.16, { armL: { raise: 88, bend: 5 } }], [1.4, { armL: { raise: 20, bend: 130 } }], [2.5, {}]]),
