@@ -33,7 +33,7 @@ it('asks a boxer at the laptop only for the shoulders and arms', () => {
   expect(look(desk(), WIDE, 0.4, false).word).not.toBeNull();
   // One hand is enough: from the side the other one hides.
   expect(arms(desk((p) => { p[J.leftWrist] = [0.8, 1.2, 0.2]; })).word).toBeNull();
-  expect(arms(desk((p) => { p[J.leftWrist] = p[J.rightWrist] = [0.8, 1.2, 0.2]; })).word).toBe('Show me your hands, step back a little');
+  expect(arms(desk((p) => { p[J.leftWrist] = p[J.rightWrist] = [0.8, 1.2, 0.2]; })).word).toBe('I can\'t see your hands');
   expect(arms(desk((p) => { p[J.leftShoulder][0] = p[J.rightShoulder][0] = 0.01; })).word).toBe('Come closer to the middle');
 });
 
