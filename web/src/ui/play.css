@@ -77,7 +77,11 @@
 /* The camera picture is big and has its own words under it. */
 .sp-game[data-lens] { background: none; }
 .sp-game[data-lens] :is(.sp-row, .sp-cue p, .sp-mark) { display: none; }
-.sp-game[data-lens] .sp-cue strong { font-size: 21px; font-weight: 500; line-height: 1.25; letter-spacing: 0; }
+.sp-game[data-lens] .sp-cue strong { font-size: clamp(25px, 3.4vh, 32px); font-weight: 500; line-height: 1.25; letter-spacing: 0; }
+/* Behind the big picture it is dark in both looks, see .lens::before. */
+.sp-game[data-lens] :is(.sp-cue strong, .sp-corner) { color: #f4f1ec; }
+/* The built page loads style.css later, and that gives every plain button a white box. */
+.sp-game[data-lens] .sp-corner { background: none; border: 0; box-shadow: none; }
 
 /* When the game cannot go on: what to do, what the camera sees, and three ways on. Read from three metres. */
 .sp-game[data-stuck] :is(.sp-say, .sp-row) { display: none; }
