@@ -57,7 +57,7 @@ function airPod(): THREE.Group {
   const vent = new THREE.SphereGeometry(1, 32, 16), out = new V(-1, 0.25, 0.35).normalize(), far = (dir: THREE.Vector3, from: THREE.Vector3) => { const q = from.clone(); while (shell(q) < 0) q.addScaledVector(dir, 0.05); return q; };
   add(vent, dark, far(out, HEAD), out).scale.set(1.5, 0.25, 3.6);
   const flat = new V(-1, 0.1, 0).normalize(), mid = TOP.clone().lerp(END, 0.66);
-  add(vent, pure('#d4d2cc', 0.4), far(flat, mid).addScaledVector(flat, -0.12), flat).scale.set(3.4, 0.22, 0.9);
+  add(vent, pure('#d4d2cc', 0.4), far(flat, mid).addScaledVector(flat, -0.12), flat).scale.set(0.9, 0.22, 3.4);
   return pod;
 }
 
@@ -117,7 +117,7 @@ class PodsView implements View {
     this.body = bodyFrame(b); c.pose(this.body);
 
     const pod = this.pod!, t = this.tapped, jump = t < 0.7 ? Math.sin(Math.min(1, t / 0.7) * Math.PI * 2) * Math.exp(-t * 4) : 0;
-    pod.position.copy(AT).add(new V(Math.sin(YAW) * 1.5 - Math.cos(YAW) * 0.4, 0.3 + jump * 0.08, Math.cos(YAW) * 1.5 + Math.sin(YAW) * 0.4));
+    pod.position.copy(AT).add(new V(Math.sin(YAW) * 1.5 - Math.cos(YAW) * 0.47, 0.3 + jump * 0.08, Math.cos(YAW) * 1.5 + Math.sin(YAW) * 0.47));
     pod.quaternion.copy(this.spot === 'ears' ? ATHLETE : PLAYER).multiply(this.now);
     const s = 0.0125 * (1 + jump * 0.22); pod.scale.set(this.bud === 'right' ? -s : s, s, s);
     return { at: AT, yaw: YAW, rise: 0.05, tall: 2.35, wide: 1.9 };
@@ -128,12 +128,13 @@ class PodsView implements View {
 
 const NAME: Record<Spot, string> = { ears: 'Ears', wrist: 'Wrist', waist: 'Waist', ankle: 'Ankle', pocket: 'Pocket' };
 const WORN: Record<Spot, string> = { ears: 'In your ears', wrist: 'Under a wristband', waist: 'In your waistband', ankle: 'In your sock, at the ankle', pocket: 'In a tight pocket' };
-const DETECTION = 'System Settings, the name of your AirPods, Automatic Ear Detection';
 const STEPS = [
   ['Open the Mac app', 'It is called AirPods Lab Bridge and shows headphones in the menu bar. This page finds it by itself.'],
   ['Allow motion', 'Click Allow when the Mac asks. If you said no: System Settings, Privacy & Security, Motion & Fitness.'],
   ['Put them in your ears', 'AirPods Pro, AirPods Max, or AirPods 3 or newer, connected to this Mac.'],
 ];
+/** From Apple's support page 108764. Outside the ears the Mac stops them otherwise. */
+const ELSEWHERE = ['Turn off Automatic Ear Detection', 'Outside your ears they stop by themselves. System Settings, the name of your AirPods, Automatic Ear Detection.'];
 
 /** What the page says in each state. `at` is the step to do now. */
 export function wordsFor(a: AirState, reach: boolean, tapped: boolean): { title: string; lead: string; at: number | null } {
@@ -223,8 +224,11 @@ export function podsScreen(host: HTMLElement, on: { onSpot(s: Spot): void; onDon
     [...steps.children].forEach((li, i) => { (li as HTMLElement).dataset.is = i < w.at! ? 'done' : i === w.at ? 'now' : 'later'; if (i === w.at) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
     write(where, WORN[spot]); const list = measures[spot];
     if (what.childElementCount !== list.length || what.firstChild?.textContent !== list[0]) what.replaceChildren(...list.map((t) => el('li', '', t)));
-    how.hidden = !reach || (spot === 'ears' && a.status !== 'paused');
-    write(how, `First turn this off, or the Mac may stop them outside your ears: ${DETECTION}.`);
+    // Worn elsewhere and quiet: then it is this setting, and not the ears.
+    const setting = a.status === 'paused' && spot !== 'ears', step = steps.lastElementChild!.lastElementChild!;
+    [...step.children].forEach((e, i) => write(e, (setting ? ELSEWHERE : STEPS[2])[i]));
+    how.hidden = !reach || spot === 'ears' || setting;
+    write(how, 'First turn off Automatic Ear Detection, or it stops outside your ears: System Settings, the name of your AirPods.');
     // One orange thing on the page: the step to do now, or else this button.
     done.className = w.at === null ? 'so-go' : 'so-quiet'; write(done, moving ? 'Done' : 'Carry on with the camera');
   }
