@@ -1,7 +1,35 @@
 import { z } from 'zod';
-import type { CoachNote, JumpClip } from './contract';
+import { isJump, METRICS, type CoachNote, type Exercise, type JumpClip, type Rep, type RepMetrics } from './contract';
 
-/** A film of one jump, as film.ts keeps it. */
+/** What Astra says about one try. Words only, checked on the server: no number in it is ever Astra's. */
+export interface AstraNote extends CoachNote {
+  /** One easy exercise at home for the fix. Empty when clear is false. */
+  drill: string;
+}
+
+/** One try at any movement we measure. ofJump and ofRep make it. */
+export interface Try {
+  exercise: Exercise;
+  /** What the player wants, in their own words. */
+  goal: string;
+  /** What the lesson teaches, like lesson.teaches. */
+  teaches?: string;
+  /** On the page clock. A jump has bottom, takeoff, top and land; everything else start, bottom and end. */
+  times: { start?: number; bottom?: number; takeoff?: number; top?: number; land?: number; end?: number };
+  numbers: Partial<RepMetrics>;
+  /** Which punch it was, when we know. */
+  kind?: 'jab' | 'cross' | 'hook' | null;
+}
+export const ofJump = (clip: JumpClip, goal: string, teaches?: string): Try =>
+  ({ exercise: clip.exercise, goal, teaches, times: { bottom: clip.rep.bottom, takeoff: clip.takeoff, top: clip.top, land: clip.land }, numbers: clip.rep });
+/** One push-up, squat, pickleball shot or punch. The film should reach from half a second before rep.start to a second after rep.end. */
+export function ofRep(exercise: Exclude<Exercise, JumpClip['exercise']>, rep: Rep & { punch?: Try['kind'] }, goal: string, teaches?: string): Try {
+  // A punch reaches furthest just after the hand is at its fastest, and what counts then is the way back to the chin.
+  const times = exercise === 'punch' ? { start: rep.start, bottom: rep.bottom + 80, end: rep.bottom + 400 } : { start: rep.start, bottom: rep.bottom, end: rep.end };
+  return { exercise, goal, teaches, times, numbers: rep, kind: exercise === 'punch' ? rep.punch : null };
+}
+
+/** A film of one try, as film.ts keeps it. */
 export interface JumpFilm {
   /** An MP4. */
   blob: Blob;
@@ -15,13 +43,13 @@ export type NoWhy = 'no-film' | 'too-big' | 'busy' | 'too-slow' | 'astra-off' | 
 export type AskState =
   /** part is 0 to 1. Over in an instant, because the server is on this Mac. */
   | { k: 'sending'; part: number }
-  /** Usually 6 to 12 seconds, longer when other films are waiting. */
-  | { k: 'watching' }
+  /** Usually 5 to 8 seconds, longer when other films are waiting. The fix comes about two seconds before the rest: show it at once. */
+  | { k: 'watching'; fix?: string }
   /**
    * Look at note.clear first. When it is false the film could not be judged: `why` says what was wrong with the film,
    * `fix` says how to film the next one, and good, cue and moments are empty. moments are on the clock of JumpClip.takeoff.
    */
-  | { k: 'answered'; note: CoachNote }
+  | { k: 'answered'; note: AstraNote }
   /** No note. Show `text`. `again` is true when asking about the same film again can work. */
   | { k: 'no'; why: NoWhy; text: string; again: boolean }
   | { k: 'cancelled' };
@@ -31,7 +59,7 @@ const MAX_FILM = 20 * 1024 * 1024;
 const WAIT_MS = 55_000;
 
 const WHY: Record<NoWhy, [text: string, again: boolean]> = {
-  'no-film': ['This jump has no film.', false],
+  'no-film': ['There is no film of this one.', false],
   'too-big': ['This film is too long to send.', false],
   busy: ['Astra has a line of films waiting. Try again in a minute.', true],
   'too-slow': ['Astra took too long this time. Try again.', true],
@@ -42,33 +70,34 @@ const WHY: Record<NoWhy, [text: string, again: boolean]> = {
 
 const Answer = z.object({
   note: z.object({
-    good: z.string(), fix: z.string(), why: z.string(), cue: z.string(),
+    good: z.string(), fix: z.string(), why: z.string(), drill: z.string(), cue: z.string(),
     moments: z.array(z.object({ t: z.number(), text: z.string() })), clear: z.boolean(),
-  }) satisfies z.ZodType<CoachNote>,
+  }) satisfies z.ZodType<AstraNote>,
 });
+const Early = z.object({ fix: z.string() });
 const Refusal = z.object({ why: z.string() });
 
 const parse = (text: string): unknown => { try { return JSON.parse(text); } catch { return null; } };
 
-const NUMBERS = ['heightCm', 'distanceCm', 'flightMs', 'lowAngle', 'extendAngle', 'armSwing', 'takeoffAngle', 'landAngle', 'downMs', 'upMs', 'impact'] as const;
-
 /** What goes with the film. Times count from its first picture. Plain ASCII, because it travels as a header. */
-export function jumpHeader(film: JumpFilm, clip: JumpClip, goal: string): string {
-  const from = (t: number) => t - film.start;
+export function tryHeader(film: JumpFilm, { exercise, kind, goal, teaches = '', times, numbers }: Try): string {
   return JSON.stringify({
-    exercise: clip.exercise, goal: goal.slice(0, 200),
-    times: { bottom: from(clip.rep.bottom), takeoff: from(clip.takeoff), top: from(clip.top), land: from(clip.land) },
-    numbers: Object.fromEntries(NUMBERS.map((k) => [k, clip.rep[k] ?? null])),
+    exercise, kind: kind ?? undefined, goal: goal.slice(0, 200), teaches: teaches.slice(0, 200),
+    times: Object.fromEntries(Object.entries(times).map(([k, t]) => [k, t - film.start])),
+    numbers: Object.fromEntries(METRICS.flatMap((k) => (typeof numbers[k] === 'number' ? [[k, numbers[k]]] : []))),
   }).replace(/[\u007f-\uffff]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
 let stop: (() => void) | null = null;
 
+/** The film of one jump. See askTry. */
+export const ask = (film: JumpFilm | null, clip: JumpClip, goal: string, on: (s: AskState) => void, teaches?: string): (() => void) => askTry(film, ofJump(clip, goal, teaches), on);
+
 /**
- * Shows Astra the film of one jump. The film leaves this Mac here, as 14 still pictures, so call it only when the player asks
+ * Shows Astra the film of one try at any movement. The film leaves this Mac here, as up to 36 small still pictures, so call it only when the player asks
  * for it, on a screen that says so. A new film cancels the one before. Never throws. Returns the function that cancels it.
  */
-export function ask(film: JumpFilm | null, clip: JumpClip, goal: string, on: (s: AskState) => void): () => void {
+export function askTry(film: JumpFilm | null, one: Try, on: (s: AskState) => void): () => void {
   stop?.();
   let over = false;
   const req = new XMLHttpRequest();
@@ -82,6 +111,7 @@ export function ask(film: JumpFilm | null, clip: JumpClip, goal: string, on: (s:
   const no = (why: NoWhy) => end({ k: 'no', why, text: WHY[why][0], again: WHY[why][1] });
   const cancel = () => end({ k: 'cancelled' });
   if (!film?.blob.size) { no('no-film'); return cancel; }
+  const jump = isJump(one.exercise);
   if (film.blob.size > MAX_FILM) { no('too-big'); return cancel; }
   stop = cancel;
 
@@ -89,19 +119,26 @@ export function ask(film: JumpFilm | null, clip: JumpClip, goal: string, on: (s:
   req.open('POST', '/api/note');
   req.timeout = WAIT_MS;
   req.setRequestHeader('content-type', 'video/mp4');
-  req.setRequestHeader('x-jump', jumpHeader(film, clip, goal));
+  req.setRequestHeader('x-try', tryHeader(film, one));
   req.upload.onprogress = (e) => { if (!over && e.loaded < e.total) on({ k: 'sending', part: e.loaded / e.total }); };
   req.upload.onload = () => { if (!over) on({ k: 'watching' }); };
   req.ontimeout = () => no('too-slow');
   req.onerror = () => no('no-server');
+  /** Whole lines only: the last one may still be on its way. */
+  const lines = () => req.responseText.split('\n').slice(0, -1).map(parse);
+  let fix: string | undefined;
+  req.onprogress = () => {
+    const early = req.status === 200 && !fix ? Early.safeParse(lines()[0]).data?.fix : undefined;
+    if (early && !over) on({ k: 'watching', fix: fix = early });
+  };
   req.onload = () => {
-    const body = parse(req.responseText), answer = Answer.safeParse(body);
+    const body = req.status === 200 ? lines().at(-1) : parse(req.responseText), answer = Answer.safeParse(body);
     if (req.status === 200 && answer.success) {
       const { note } = answer.data;
       return end({ k: 'answered', note: { ...note, moments: note.moments.map((m) => ({ ...m, t: m.t + film.start })) } });
     }
     const why = Refusal.safeParse(body).data?.why;
-    if (why === 'bad-request') return end({ k: 'no', why: 'failed', text: 'Astra could not read this film. Try the next jump.', again: false });
+    if (why === 'bad-request') return end({ k: 'no', why: 'failed', text: `Astra could not read this film. Try the next ${jump ? 'jump' : 'one'}.`, again: false });
     no(why && why in WHY ? (why as NoWhy) : why ? 'failed' : 'no-server');
   };
   on({ k: 'sending', part: 0 });

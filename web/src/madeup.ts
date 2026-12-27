@@ -1,8 +1,8 @@
 import { Athlete, KEY, shift } from '../../mobile/src/flow/athlete';
 import { jumpFor, mistakeAt, repFor } from '../../mobile/src/flow/practice';
 import type { SessionState } from './app';
-import { isHit, isJump } from './contract';
-import { armsOf, hitFor, Hitter } from './madeup-hits';
+import { isHit, isJump, type Punch, PUNCHES } from './contract';
+import { hitFor, Hitter } from './madeup-hits';
 import type { PoseFrame } from './types';
 
 const STEP_MS = 1000 / 30, SLOW_MS = 2500;
@@ -16,6 +16,9 @@ export class MadeUp {
   private sent = 0;
   private asked = -1;
   private hitter: Hitter | null = null;
+  /** What was called out, and the punches still to answer it with. */
+  private heard: string | null = null;
+  private todo: Punch[] = [];
 
   constructor(private readonly body: (f: PoseFrame) => void) {}
 
@@ -32,9 +35,18 @@ export class MadeUp {
     const a = this.a, { hitter } = this;
     if (hitter) {
       // A beat does not wait for the last hit to be measured.
-      if (s.phase === 'playing' && now > hitter.end) hitter.hit(Math.max(now, a.end), hitFor(spec, hitter.count));
+      if (s.phase === 'playing' && spec.calls && s.message !== this.heard) {
+        this.heard = s.message;
+        const called = (s.message ?? '').split(', ').filter((w): w is Punch => PUNCHES.some((p) => p === w));
+        // He needs a moment to answer.
+        if (called.length) { this.todo = called; hitter.end = now + 350; }
+      }
+      if (s.phase === 'playing' && now > hitter.end && (!spec.calls || this.todo.length)) {
+        const next = this.todo.shift();
+        hitter.hit(Math.max(now, a.end), { ...hitFor(spec, hitter.count, next), ...(next && { beat: 420 }) });
+      }
       if (now - this.sent > 1500) this.sent = now;
-      for (; this.sent <= now; this.sent += STEP_MS) this.body(armsOf(a.body(this.sent).frame, hitter.pose(this.sent)));
+      for (; this.sent <= now; this.sent += STEP_MS) this.body(hitter.on(a.body(this.sent).frame));
       a.forget(now - 2000);
       return;
     }

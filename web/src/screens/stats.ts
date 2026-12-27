@@ -63,17 +63,19 @@ export function metricName(key: Metric, exercise: Exercise) {
     beatOff: 'Off your beat',
     elbowAngle: 'Arm at full reach',
     guardMs: 'Back to guard',
+    callMs: 'Call to punch',
+    rightPunch: 'The punch that was called',
   };
   return names[key];
 }
 
 export function formatMetric(key: Metric, value: number | null | undefined) {
   if (value == null || !Number.isFinite(value)) return 'Not seen';
-  if (key === 'downMs' || key === 'upMs' || key === 'flightMs' || key === 'gapMs' || key === 'guardMs') return `${+(value / 1000).toFixed(2)} s`;
+  if (key === 'downMs' || key === 'upMs' || key === 'flightMs' || key === 'gapMs' || key === 'guardMs' || key === 'callMs') return `${+(value / 1000).toFixed(2)} s`;
   if (key === 'heightCm' || key === 'distanceCm') return `${Math.round(value)} cm`;
   if (key === 'shake' || key === 'impact') return `${+value.toFixed(3)} g`;
   if (key === 'handSpeed') return `${Math.round(value)}°/s`;
-  if (key === 'speedOff' || key === 'beatOff') return `${Math.round(value)}%`;
+  if (key === 'speedOff' || key === 'beatOff' || key === 'rightPunch') return `${Math.round(value)}%`;
   return `${+value.toFixed(1)}°`;
 }
 

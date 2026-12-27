@@ -9,7 +9,7 @@ import { fallback, jumpPlan, lessonPlan, movePlan, plannedGoal, type Plan } from
 import { HeadReadings, issue, NO_BODY, type Framing } from './sensors';
 import type { Active, Home, Result, SessionOptions, SessionState } from './types';
 
-const READY_MS = 1000, LOST_MS = 600, PLAN_MS = 15_000;
+const READY_MS = 1000, LOST_MS = 600, AIR_MS = 1000, PLAN_MS = 15_000;
 const SAVE_FAILED = 'Progress could not be saved. Your result is still here.';
 const home = (progress: Progress, message: string | null = null, closest: MoveId | null = null): Home =>
   ({ phase: 'home', progress, message, closest, busy: false });
@@ -31,6 +31,7 @@ export class Session {
   private readySince: number | null = null;
   private lastFrame = -Infinity;
   private segmentStart = -Infinity;
+  private lastAir = -Infinity;
   private cancelPlan?: () => void;
   private saving?: Promise<void>;
 
@@ -151,7 +152,7 @@ export class Session {
 
   cameraLost() {
     const s = this.current;
-    if (active(s) && !s.paused) this.interrupt(s, 'Camera disconnected. Reconnect to continue.');
+    if (active(s) && !s.paused && !(s.phase === 'playing' && this.heard(s, this.lastAir))) this.interrupt(s, 'Camera disconnected. Reconnect to continue.');
   }
 
   pause() {
@@ -171,8 +172,9 @@ export class Session {
     const gap = frame ? frame.t - this.lastFrame : Infinity;
     if (frame) this.lastFrame = frame.t;
     const reason = issue(frame, s.move, s.phase === 'getReady', framing);
+    if ((!frame || reason) && s.phase === 'playing' && this.heard(s, frame?.t ?? this.lastAir)) return;
     if (!frame || reason) return this.interrupt(s, reason ?? NO_BODY);
-    if (gap > LOST_MS) {
+    if (gap > LOST_MS && !(s.phase === 'playing' && this.heard(s, frame.t))) {
       this.resetTracking();
       if (s.phase === 'playing') {
         this.interrupt(s, NO_BODY);
@@ -189,16 +191,14 @@ export class Session {
         if (s.message !== message) this.publish({ ...s, message });
         return;
       }
-      this.segmentStart = frame.t;
-      const { exercise } = s.lesson.spec;
-      this.counter = s.move ? new MoveCounter(s.move) : isHit(exercise) ? new HitCounter(exercise) : null;
+      this.begin(s, frame.t);
       this.counter?.push(frame);
-      const game = this.engine!.tick(frame.t);
-      this.publish({ ...s, phase: 'playing', game: { ...game }, message: null });
       return;
     }
     if (!this.counter) return;
-    const rep = this.counter.push(frame);
+    const rep = this.counter.push(frame), now = this.current;
+    // A call can have changed what is on screen.
+    if (now.phase === 'playing') s = now;
     if (rep) {
       const ears = (s.lesson.spec.airpods ?? 'ears') === 'ears';
       this.accept(s, ears ? this.readings.addTo(rep) : rep, null);
@@ -207,10 +207,38 @@ export class Session {
     }
   }
 
+  private begin(s: Active, t: number) {
+    this.segmentStart = t;
+    const { exercise, rules, calls } = s.lesson.spec;
+    this.counter = s.move ? new MoveCounter(s.move) : isHit(exercise) ? new HitCounter(exercise, {
+      calls, guard: rules.some(r => r.metric === 'guardMs'), onHit: this.options.onHit,
+      onCall: call => {
+        const now = this.current;
+        if (now.phase === 'playing') this.publish({ ...now, message: call.words });
+        this.options.onCall?.(call);
+      },
+    }) : null;
+    const game = this.engine!.tick(t);
+    this.publish({ ...s, phase: 'playing', game: { ...game }, message: null });
+  }
+
+  /** Hits can be counted by the AirPod alone, with nobody in the picture. */
+  private heard(s: Active, t: number) { return isHit(s.lesson.spec.exercise) && t - this.lastAir < AIR_MS; }
+
   head(sample: HeadSample) {
-    if (this.current.phase !== 'playing' || !this.counter || sample.t < this.segmentStart) return;
-    if (this.counter instanceof HitCounter) this.counter.air(sample);
-    else this.readings.push(sample);
+    const s = this.current;
+    if (!active(s) || s.paused || !Number.isFinite(sample.t)) return;
+    this.lastAir = Math.max(this.lastAir, sample.t);
+    if (s.phase === 'getReady' && isHit(s.lesson.spec.exercise) && sample.t - this.lastFrame > LOST_MS) {
+      this.readySince ??= sample.t;
+      if (sample.t - this.readySince >= READY_MS) this.begin(s, sample.t);
+      return;
+    }
+    if (s.phase !== 'playing' || !this.counter || sample.t < this.segmentStart) return;
+    if (this.counter instanceof HitCounter) {
+      const rep = this.counter.air(sample), now = this.current;
+      if (rep && now.phase === 'playing') this.accept(now, rep, null);
+    } else this.readings.push(sample);
   }
 
   jump(clip: JumpClip) {
@@ -245,7 +273,7 @@ export class Session {
   tick(now: number) {
     const s = this.current;
     if (!active(s) || s.paused || !Number.isFinite(now)) return;
-    if (s.phase !== 'rest' && now - this.lastFrame > LOST_MS) {
+    if (s.phase !== 'rest' && now - this.lastFrame > LOST_MS && !this.heard(s, now)) {
       if (s.phase === 'playing' || this.readySince !== null) this.interrupt(s, NO_BODY);
       return;
     }

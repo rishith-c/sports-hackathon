@@ -79,7 +79,8 @@ function court() {
 const measured = { ...jump, rep: { ...jump.rep, distanceCm: 203 } }, normal: View = { frame: () => ({ at: new THREE.Vector3(), yaw: 0, rise: 0, tall: 2, wide: 1 }) };
 
 describe('before the normal replay', () => {
-  beforeEach(() => { vi.useFakeTimers(); vi.spyOn(console, 'error').mockImplementation(() => {}); vi.stubGlobal('document', { createElement: () => ({ style: {}, append() {}, remove() {} }) }); });
+  const made: { textContent: string }[] = [];
+  beforeEach(() => { vi.useFakeTimers(); vi.spyOn(console, 'error').mockImplementation(() => {}); made.length = 0; vi.stubGlobal('document', { createElement: () => { const e = { style: {}, textContent: '', append() {}, remove() {} }; made.push(e); return e; } }); });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
   /** Runs the made-up jump until this second of the sweep. */
   async function run(to: number) {
@@ -93,6 +94,7 @@ describe('before the normal replay', () => {
     const { s, next, heard } = await run(99);
     expect(next).toHaveBeenCalledTimes(1); expect(s.view).toBe(normal);
     expect(heard).toEqual(['line', 'takeoff', 'top', 'line', 'land']); s.same();
+    expect(made.map((e) => e.textContent)).toEqual(expect.arrayContaining(['A made-up jump', '203 cm', 'made up'])); // the number says it too
   });
 
   it('can be skipped in every look, and the stage is as it was', async () => {

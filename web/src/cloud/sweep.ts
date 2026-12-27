@@ -40,8 +40,8 @@ export function looks(p: Plan, s: number): { now: Look; before: Look; line: numb
 export function clock(clip: Pick<SweepClip, 'takeoff' | 'top' | 'land' | 'frames'>, long: boolean) {
   const { takeoff, top, land } = clip, a = clip.frames[0].t, b = clip.frames[clip.frames.length - 1].t;
   // Take-off, top and landing each come 0.1 s after a line has started, when its hit is loudest.
-  const first = Math.max(a, takeoff - 1250), keys = long
-    ? [[0, first], ...[[0.8, takeoff - 850], [2.4, takeoff - 430]].filter(([, t]) => t > first + 100), [4.1, takeoff], [5.7, top], [7.3, land], [LONG.end, Math.min(b, land + 700)]]
+  const first = Math.max(a, takeoff - 1250), pre = takeoff - first, keys = long
+    ? [[0, first], [0.8, takeoff - 0.68 * pre], [2.4, takeoff - 0.344 * pre], [4.1, takeoff], [5.7, top], [7.3, land], [LONG.end, Math.min(b, land + 700)]]
     : [[0, Math.max(a, takeoff - 950)], [0.8, takeoff - 330], [1.65, takeoff], [3, land], [SHORT.end, Math.min(b, land + 650)]];
   const v = keys.map(([s, t], i) => { const before = i ? (t - keys[i - 1][1]) / (s - keys[i - 1][0]) : 0, after = i < keys.length - 1 ? (keys[i + 1][1] - t) / (keys[i + 1][0] - s) : 0; return !i ? after * 1.45 : i === keys.length - 1 ? before * 0.12 : (2 * before * after) / (before + after || 1); });
   return (s: number) => {
@@ -281,8 +281,9 @@ export class Sweep implements View {
   /** The words lie over both pictures. The old ones are gone when a line starts, the new ones come behind it. */
   private words(host: HTMLElement) {
     this.label = [this.plan.first, ...this.plan.lines.map((l) => l.to)].map((l) => {
-      const e = document.createElement('div'), big = l === 'mark' && this.clip.cm !== null; e.textContent = words(l, this.clip.cm);
-      if (big && this.clip.off) { const o = document.createElement('span'); o.textContent = `± ${Math.ceil(this.clip.off)}`; o.style.cssText = 'font-size:.3em;font-weight:560;letter-spacing:-.01em;margin-left:.5em;opacity:.78'; e.append(o); }
+      const e = document.createElement('div'), big = l === 'mark' && this.clip.cm !== null; e.textContent = words(!big && l === 'mark' && this.clip.madeUp ? 'light' : l, this.clip.cm);
+      const small = this.clip.madeUp ? 'made up' : this.clip.off ? `± ${Math.ceil(this.clip.off)}` : '';
+      if (big && small) { const o = document.createElement('span'); o.textContent = small; o.style.cssText = 'font-size:.3em;font-weight:560;letter-spacing:-.01em;margin-left:.5em;opacity:.78'; e.append(o); }
       e.style.cssText = `position:absolute;left:4.4vw;bottom:${big ? 5 : 6.4}vh;font:650 ${big ? 15 : 5.4}vh/1 -apple-system,"SF Pro Display",system-ui,sans-serif;letter-spacing:${big ? -0.035 : -0.022}em;color:#f6f3ee;opacity:0;pointer-events:none;z-index:3;text-shadow:0 .1vh 2.4vh rgb(0 0 0/.45)`;
       host.append(e); return e;
     });
