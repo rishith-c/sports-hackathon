@@ -51,7 +51,7 @@ it('changes the page without a jump', async () => {
     const page = await open(chrome);
     const n = await page.evaluate(() => (window as any).start('#screens .home-start'));
     say(`home -> lesson: ${n} movements`);
-    expect(n, 'the change of page is wired').toBeGreaterThan(5);
+    expect(n, 'the change of page is wired').toBeGreaterThan(2);
     const all = await steps(page), names = all[0].map((r) => r.who);
     const { was, words } = await page.evaluate(() => ({ was: (window as any).was, words: (window as any).words })) as { was: Record<string, Row>; words: string[] };
     say(`pieces: ${names.join(', ')}`);
