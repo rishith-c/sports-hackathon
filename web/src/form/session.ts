@@ -1,6 +1,7 @@
 import { currentLesson, finishGraded, newProgress, starsFor, statusOf, type Progress } from '../learn';
 import type { AirSample, HeadStatus } from '../head';
 import type { PoseFrame } from '../types';
+import { distanceStat, distanceValue } from './distance';
 import { AIR_STATS, airValues } from './airpods';
 import type { BestStore } from './best';
 import { COURSES, fullCheck } from './courses';
@@ -208,8 +209,10 @@ export class FormSession implements FormActions {
     if (!('lesson' in this.now)) return;
     const { lesson } = this.now, skill = skillOf(lesson.skill)!, path = COURSES[skill.id], onPath = path.some((l) => l.id === lesson.id);
     const attempts = skill.find(frames, { height: this.height, ...more }), { air, place } = more;
+    const range = distanceStat(skill.id);
+    for (const a of attempts) a.values[range.id] = distanceValue(a);
     if (air?.length && place) for (const a of attempts) Object.assign(a.values, airValues(a, air, place));
-    const g = gradeSet(attempts, lesson.stats, [...skill.stats, ...AIR_STATS]), best = this.o.best?.load(skill.id) ?? null;
+    const g = gradeSet(attempts, lesson.stats, [...skill.stats, range, ...AIR_STATS]), best = this.o.best?.load(skill.id) ?? null;
     // Every check counts for the best attempt, whatever the lesson was about.
     const whole = skill.stats.filter((s) => s.points > 0), top = attempts.map((attempt) => ({ attempt, score: gradeOne(attempt, whole).score ?? -1 })).sort((a, b) => b.score - a.score)[0];
     if (top && top.score > (best?.score ?? 0)) this.o.best?.save(skill.id, top);

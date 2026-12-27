@@ -56,6 +56,9 @@ import { type SportId, sportsScreen } from './ui/sports';
 import { type Answers, forPlan, startScreen } from './ui/start';
 
 /** The Somatic page: ?practice runs it with a made-up player and no camera, ?camera shows only the camera and the 3D body. */
+// A static Topaz deployment has no Mac-local coach server.
+const staticSite = import.meta.env.PROD && location.hostname.endsWith('.vercel.app');
+const makePlan: typeof plan = staticSite ? async goal => savedPath(goal) : plan;
 const params = new URLSearchParams(location.search), practice = params.has('practice'), only = params.has('camera');
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const HEIGHT = 'somatic.height', MADE_UP_HEIGHT = 178;
@@ -210,7 +213,7 @@ async function onGoal(goal: string) {
   planning?.abort();
   const mine = (planning = new AbortController());
   draw();
-  const answer = await plan(goal, undefined, mine.signal);
+  const answer = await makePlan(goal, undefined, mine.signal);
   if (planning !== mine) return;
   planning = null;
   keep({ ...course, path: answer });
@@ -241,7 +244,13 @@ function begin() {
 }
 
 // AirPods, when the Mac bridge runs. Everything works without them. On a public address the browser would ask to look for devices near you, so only when asked.
-const air = new AirLink(params.has('airpod') || ['localhost', '127.0.0.1'].includes(location.hostname) ? params.get('airpod') || 'ws://127.0.0.1:8765' : null, (s) => { if (!practice) play.air(s); });
+const bridge = 'ws://127.0.0.1:8765';
+const linkAir = (url: string | null) => new AirLink(url, (sample) => {
+  const s = play.session.state;
+  // A wrist pulse is not a head reading. Keep mismatched sensors out of the grade.
+  if (!practice && s.phase !== 'home' && (s.lesson.spec.airpods ?? 'ears') === spot) play.air(sample);
+});
+let air = linkAir(params.has('airpod') || ['localhost', '127.0.0.1'].includes(location.hostname) ? params.get('airpod') || bridge : null);
 
 /** The last game, for the coach: what it was, and what is known about it. */
 let last: { spec: GameSpec; facts: ReturnType<typeof nowOf> } | null = null, told: SessionState | null = null;
@@ -260,6 +269,7 @@ function where(): Place {
 function go(to: typeof over) { over = to; draw(); }
 /** To a page from anywhere, also out of a game. */
 function visit(to: typeof over) {
+  if (to === 'pods' && !air.url) air = linkAir(bridge);
   planning?.abort();
   planning = null;
   over = to;
@@ -304,10 +314,14 @@ let begun: Way | null = null, writing: AbortController | null = null;
 async function write(a: Answers) {
   writing?.abort();
   const mine = (writing = new AbortController());
+  if (formDoor(a.goal)) {
+    begun = null;
+    return starting?.draw({ lessons: [], building: false, note: 'Choose a lesson or check your form.' });
+  }
   begun = sportOf(a.goal) ?? null;
   if (begun) return starting?.draw({ title: begun.title, lessons: begun.lessons, building: false });
   starting?.draw({ lessons: [], building: true });
-  const made = await plan(forPlan(a), (part) => { if (writing === mine) starting?.draw({ title: part.title, lessons: part.lessons, building: true }); }, mine.signal);
+  const made = await makePlan(forPlan(a), (part) => { if (writing === mine) starting?.draw({ title: part.title, lessons: part.lessons, building: true }); }, mine.signal);
   if (writing !== mine) return;
   begun = made;
   course = { ...course, path: made };
@@ -316,6 +330,8 @@ async function write(a: Answers) {
 function started(a: Answers) {
   writing = null;
   if (a.heightCm) try { localStorage.setItem(HEIGHT, String(a.heightCm)); } catch { /* Then it is only for now. */ }
+  const door = formDoor(a.goal);
+  if (door) return openForm(door);
   if (a.camera === 'practice' && !practice) {
     try { sessionStorage.setItem(FIRST, JSON.stringify({ course, begun } satisfies First)); } catch { /* Then practice starts with the lessons that are always there. */ }
     location.search = '?practice';
@@ -523,7 +539,7 @@ addEventListener('keydown', (e) => {
 
 // Also out of the boxes that keep their keys to themselves. The sports page and the first visit have their own Esc.
 addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || only || at === 'sports' || at === 'start' || document.querySelector('.cp-panel:not([hidden]), .locker.ready')) return;
+  if (e.key !== 'Escape' || only || at === 'sports' || at === 'start' || document.querySelector('dialog[open], .cp-panel:not([hidden]), .locker.ready')) return;
   if (at === 'home') (document.activeElement as HTMLElement | null)?.blur?.();
   else if (isActive(play.session.state)) play.session.stop();
   else visit(null);
@@ -556,8 +572,7 @@ if (practice) {
   // The first visit asks for the camera only when the player starts.
   if (from) void camera.film(from); else if (over !== 'start') void camera.start();
   const look = () => void astraReady().then((a) => { astra = a; });
-  look();
-  setInterval(look, 30_000);
+  if (!staticSite) { look(); setInterval(look, 30_000); }
 }
 setInterval(() => {
   const now = performance.now();

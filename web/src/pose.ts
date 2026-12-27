@@ -1,4 +1,5 @@
 import { FilesetResolver, PoseLandmarker, type NormalizedLandmark, type Landmark } from '@mediapipe/tasks-vision';
+import { delegateFor } from './app/track';
 import type { ToWorker } from './pose-worker';
 import { J, sideJoints, type PoseFrame, type Side } from './types';
 
@@ -66,7 +67,7 @@ export class FloorTracker {
 export async function createPoseReader(model: 'full' | 'lite') {
   const files = await FilesetResolver.forVisionTasks('./wasm');
   const landmarker = await PoseLandmarker.createFromOptions(files, {
-    baseOptions: { modelAssetPath: `./models/pose_landmarker_${model}.task`, delegate: 'GPU' },
+    baseOptions: { modelAssetPath: `./models/pose_landmarker_${model}.task`, delegate: delegateFor(navigator.userAgent) },
     runningMode: 'VIDEO',
     numPoses: 1,
     minPoseDetectionConfidence: 0.5,
@@ -119,7 +120,8 @@ export async function createPoseWatcher(model: 'full' | 'lite', on: (f: PoseFram
       timer = window.setTimeout(() => failed('It did not start.'), START_MS);
       w.onerror = (e) => failed(e.message || 'The worker did not load.');
       w.onmessage = ({ data }) => (data === 'ready' ? ready() : failed(data.error));
-      w.postMessage({ base: new URL('./', document.baseURI).href, model } satisfies ToWorker);
+      // Keep the worker and its in-page fallback on the same backend. GPU detection can freeze WebKit.
+      w.postMessage({ base: new URL('./', document.baseURI).href, model, delegate: delegateFor(navigator.userAgent) } satisfies ToWorker);
     });
     clearTimeout(timer);
     w.onerror = (e) => void alone(e.message);
