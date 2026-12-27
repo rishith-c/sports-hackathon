@@ -1,6 +1,7 @@
 import type { TrailStep } from '../cloud/trail';
 import { type Progress, type Unit, statusOf } from '../learn';
 import type { Climb } from '../course';
+import { formDoors } from '../form/door';
 import { pathData } from '../screens/learning';
 import './tokens.css';
 import './home.css';
@@ -24,7 +25,7 @@ export interface HomeOptions {
   onTalk?(): void;
 }
 
-const IDEAS = ['Jump further', 'Jump higher', 'Push-ups', 'Pickleball', 'Boxing'];
+const IDEAS = ['Shooting', 'Dribbling', 'Jump further', 'Jump higher', 'Push-ups', 'Throwing', 'Pickleball', 'Boxing'];
 const ICONS = {
   flame: '<path d="M12.4 1.6c.9 4.6-3.7 6-3.7 10.3 0 1 .3 1.700.8 2.300-.1-2 1.300-3 2.500-4.500 3 2 5.600 4.500 5.600 8 0 3.200-2.500 5.200-5.700 5.200-3.900 0-6.900-2.700-6.900-6.800C5 10.200 11.300 7.600 12.400 1.600Z" fill="currentColor"/>',
   bolt: '<path d="M13.6 1.500 4.700 13.300h6l-1.300 9.200 9.900-12.600h-6.500l.8-8.400Z" fill="currentColor"/>',
@@ -62,7 +63,7 @@ function build(host: HTMLElement, first: HomeOptions) {
   form.onsubmit = (e) => { e.preventDefault(); const g = input.value.trim(); if (g && !opts.busy) opts.onGoal(g); };
   const ideas = el('div', 'home-ideas', ...IDEAS.map((t) => press('so-quiet', () => { if (opts.busy) return; input.value = t; opts.onGoal(t); }, t)));
   const status = el('p', 'home-status'); status.setAttribute('role', 'status');
-  const ask = el('div', 'home-ask', el('h1', '', 'What do you want to get better at?'), form, ideas, status);
+  const ask = el('div', 'home-ask', el('h1', '', 'What do you want to get better at?'), form, ideas, formDoors(), status);
 
   // Bottom left: the unit and the next lesson.
   const title = el('h2'), count = el('span', 'home-count'), parts = el('div', 'home-parts');

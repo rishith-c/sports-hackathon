@@ -1,0 +1,12 @@
+.form-doors { display: flex; gap: 10px; margin-top: 16px; }
+.so .form-door { display: flex; align-items: center; gap: 13px; flex: 1; min-width: 0; height: 66px; padding: 0 18px; border-radius: 20px; background: var(--lift); text-align: left; pointer-events: auto; transition: background .2s, transform .35s var(--spring); }
+.so .form-door:hover { background: var(--lift-more); } .so .form-door:active { transform: scale(.975); transition-duration: .09s; }
+.form-door svg { flex: none; width: 30px; height: 30px; color: var(--orange); }
+.form-door span { display: grid; min-width: 0; line-height: 1.22; }
+.form-door strong { font-size: 18px; font-weight: 640; letter-spacing: -.01em; white-space: nowrap; }
+.form-door small { overflow: hidden; color: var(--soft); font-size: 15px; white-space: nowrap; text-overflow: ellipsis; }
+@media (max-width: 1180px) { .form-door small { display: none; } }
+@media (max-height: 760px) { .so .form-door { height: 54px; } .form-doors { margin-top: 12px; } }
+/* Both pages are one app: the change between them is a short fade. */
+@view-transition { navigation: auto; }
+.to-form body { opacity: 0; transition: opacity .18s; }
