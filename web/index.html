@@ -6,7 +6,7 @@
     <title>Somatic</title>
     <link rel="icon" href="data:," />
     <!-- The look is known before anything is drawn, so no page flashes in the other one. -->
-    <style>html { background: #f6f4f0; } html[data-look=dark] { background: #0d0e10; }</style>
+    <style>html { background: #f6f4f0; } html[data-look=dark] { background: #0d0e10; } body { visibility: hidden; }</style>
     <script>document.documentElement.dataset.look = new URLSearchParams(location.search).has('dark') ? 'dark' : 'white';</script>
   </head>
   <body>

@@ -37,7 +37,7 @@
 .home-foot:has(.home-goal input:focus) :is(.home-caption, .home-row), .busy :is(.home-caption, .home-row) { opacity: 0; pointer-events: none; }
 .home-foot:has(.home-goal input:focus) .home-row button { pointer-events: none; }
 .home-status { position: absolute; inset: auto 0 calc(100% + 18px); font-size: 22px; letter-spacing: -.01em; text-wrap: balance; } .home-status:empty { display: none; }
-.home:not(.busy) .home-status { font-size: 16px; color: var(--soft); bottom: auto; top: calc(100% + 4px); }
+.home:not(.busy) .home-status { position: static; order: -1; margin-bottom: 12px; font-size: 16px; color: var(--soft); }
 .busy .home-status::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 11px; border-radius: 50%; background: currentColor; vertical-align: 3px; animation: home-beat .9s ease-in-out infinite alternate; }
 @keyframes home-beat { to { opacity: .15; transform: scale(.6); } }
 

@@ -177,6 +177,20 @@ export class CourtStage {
     }
   }
 
+  /** Builds the shaders of these views before anybody opens them. Nothing of it is shown. It never holds the page up for long. */
+  async warm(views: View[]) {
+    const c = this.composer.renderTarget1, was = this.renderer.getRenderTarget(), built: Promise<unknown>[] = [], now = this.view;
+    this.renderer.setRenderTarget(c);
+    now?.leave?.(this.cast(0));
+    for (const v of views) {
+      try { v.enter?.(this.cast(0)); v.frame(0, this.cast(0)); built.push(this.renderer.compileAsync(this.scene, this.camera)); } catch (e) { console.warn('warm', e); }
+      v.leave?.(this.cast(0)); this.hero.group.visible = true;
+    }
+    now?.enter?.(this.cast(0));
+    this.renderer.setRenderTarget(was);
+    await Promise.race([Promise.allSettled(built), new Promise((r) => setTimeout(r, 2500))]);
+  }
+
   /** Keeps what is on the screen for a moment and fades it out over the next picture. */
   private melt() {
     const from = this.renderer.domElement, to = this.melted ??= Object.assign(document.createElement('canvas'), { ariaHidden: 'true' });
