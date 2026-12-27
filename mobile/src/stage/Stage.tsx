@@ -74,4 +74,4 @@ export function Stage({ ref, onMessage }: { ref?: Ref<StageHandle>; onMessage?: 
   );
 }
 
-const styles = StyleSheet.create({ page: { flex: 1, backgroundColor: '#FFFEFA' } });
+const styles = StyleSheet.create({ page: { flex: 1, backgroundColor: '#FFFFFF' } });

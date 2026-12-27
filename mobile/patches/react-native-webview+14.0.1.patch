@@ -1,6 +1,6 @@
 diff --git a/node_modules/react-native-webview/Package.swift b/node_modules/react-native-webview/Package.swift
 new file mode 100644
-index 0000000..8c807a1
+index 0000000..c7ec5c2
 --- /dev/null
 +++ b/node_modules/react-native-webview/Package.swift
 @@ -0,0 +1,54 @@
@@ -51,8 +51,8 @@ index 0000000..8c807a1
 +                "apple/RNCWebViewModule.mm",
 +            ],
 +            publicHeadersPath: "apple",
-+            cSettings: [.headerSearchPath("apple"), .headerSearchPath("."), .unsafeFlags(["-include", "react-native-spm-prefix.h"])],
-+            cxxSettings: [.headerSearchPath("apple"), .headerSearchPath("."), .unsafeFlags(["-include", "react-native-spm-prefix.h"]), .define("DEBUG", .when(configuration: .debug)), .define("NDEBUG", .when(configuration: .release))],
++            cSettings: [.headerSearchPath("apple"), .headerSearchPath("."), .define("RCT_NEW_ARCH_ENABLED", to: "1"), .unsafeFlags(["-include", "react-native-spm-prefix.h"])],
++            cxxSettings: [.headerSearchPath("apple"), .headerSearchPath("."), .define("RCT_NEW_ARCH_ENABLED", to: "1"), .unsafeFlags(["-include", "react-native-spm-prefix.h"]), .define("DEBUG", .when(configuration: .debug)), .define("NDEBUG", .when(configuration: .release))],
 +            linkerSettings: [.linkedFramework("UIKit"), .linkedFramework("Foundation"), .linkedFramework("CoreGraphics")]
 +        ),
 +    ],

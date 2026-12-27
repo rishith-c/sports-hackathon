@@ -38,8 +38,8 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#FFFEFA' },
+  root: { flex: 1, backgroundColor: '#FFFFFF' },
   text: { position: 'absolute', top: 72, left: 24, right: 24, gap: 4 },
-  title: { fontFamily: 'Manrope-Bold', fontSize: 34, lineHeight: 40, color: '#0B0C0E' },
-  body: { fontFamily: 'Inter-Regular', fontSize: 15, lineHeight: 20, color: '#0B0C0E' },
+  title: { fontFamily: 'SairaSemiCondensed-ExtraBold', fontSize: 34, lineHeight: 40, color: '#13205C' },
+  body: { fontFamily: 'Saira-Medium', fontSize: 15, lineHeight: 20, color: '#13205C' },
 });

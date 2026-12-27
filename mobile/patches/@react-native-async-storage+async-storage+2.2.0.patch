@@ -1,6 +1,6 @@
 diff --git a/node_modules/@react-native-async-storage/async-storage/Package.swift b/node_modules/@react-native-async-storage/async-storage/Package.swift
 new file mode 100644
-index 0000000..734fd0c
+index 0000000..fed3944
 --- /dev/null
 +++ b/node_modules/@react-native-async-storage/async-storage/Package.swift
 @@ -0,0 +1,43 @@
@@ -40,8 +40,8 @@ index 0000000..734fd0c
 +                "ios/RNCAsyncStorageDelegate.h",
 +            ],
 +            publicHeadersPath: "spm-include",
-+            cSettings: [.headerSearchPath("ios"), .headerSearchPath("."), .unsafeFlags(["-include", "react-native-spm-prefix.h"])],
-+            cxxSettings: [.headerSearchPath("ios"), .headerSearchPath("."), .unsafeFlags(["-include", "react-native-spm-prefix.h"]), .define("DEBUG", .when(configuration: .debug)), .define("NDEBUG", .when(configuration: .release))],
++            cSettings: [.headerSearchPath("ios"), .headerSearchPath("."), .define("RCT_NEW_ARCH_ENABLED", to: "1"), .unsafeFlags(["-include", "react-native-spm-prefix.h"])],
++            cxxSettings: [.headerSearchPath("ios"), .headerSearchPath("."), .define("RCT_NEW_ARCH_ENABLED", to: "1"), .unsafeFlags(["-include", "react-native-spm-prefix.h"]), .define("DEBUG", .when(configuration: .debug)), .define("NDEBUG", .when(configuration: .release))],
 +            linkerSettings: [.linkedFramework("UIKit"), .linkedFramework("Foundation"), .linkedFramework("CoreGraphics")]
 +        ),
 +    ],

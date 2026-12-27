@@ -13,7 +13,8 @@
       "infoPlist": {
         "NSMotionUsageDescription": "Somatic reads the motion of your AirPods to measure your jumps.",
         "NSCameraUsageDescription": "Somatic films your jumps to measure them. The film stays on your phone unless you tap to send a clip to your coach.",
-        "NSLocalNetworkUsageDescription": "When you tap to send a clip, Somatic sends it to the coach running on a Mac on your wifi.",
+        "NSLocalNetworkUsageDescription": "Somatic sends a jump film to your own Mac only when you tap to ask Astra.",
+        "NSAppTransportSecurity": { "NSAllowsArbitraryLoads": false, "NSAllowsLocalNetworking": true },
         "UIStatusBarStyle": "UIStatusBarStyleDarkContent",
         "ITSAppUsesNonExemptEncryption": false
       }
@@ -21,7 +22,7 @@
     "plugins": [
       ["expo-audio", { "microphonePermission": false, "enableBackgroundPlayback": false }],
       ["expo-video", { "supportsBackgroundPlayback": false, "supportsPictureInPicture": false }],
-      ["expo-font", { "fonts": ["./assets/fonts/Manrope-SemiBold.ttf", "./assets/fonts/Manrope-Bold.ttf", "./assets/fonts/Inter-Regular.ttf", "./assets/fonts/Inter-Medium.ttf", "./assets/fonts/Inter-SemiBold.ttf"] }],
+      ["expo-font", { "fonts": ["./node_modules/@expo-google-fonts/saira/500Medium/Saira_500Medium.ttf", "./node_modules/@expo-google-fonts/saira/600SemiBold/Saira_600SemiBold.ttf", "./node_modules/@expo-google-fonts/saira-semi-condensed/700Bold/SairaSemiCondensed_700Bold.ttf", "./node_modules/@expo-google-fonts/saira-semi-condensed/800ExtraBold/SairaSemiCondensed_800ExtraBold.ttf"] }],
       "expo-asset",
       "./plugins/with-stage-folder",
       "./plugins/without-cocoapods"
