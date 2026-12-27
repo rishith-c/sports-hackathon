@@ -279,6 +279,9 @@ it('has room for ten people on one Wi-Fi, who all count as one visitor', async (
 const WAV = finish(Buffer.from(Int16Array.from({ length: 12_000 }, (_, i) => 9000 * Math.sin(i / 9)).buffer)), RAW = Buffer.from('RIFF');
 const voice = (say: (text: string, signal?: AbortSignal) => Promise<Buffer>, here = true) => ({ here: () => here, warm: vi.fn(), say });
 const line = (text: unknown, headers: Record<string, string> = {}) => ask('/say', { text }, headers);
+/** The relay looks at the clock when a new sentence gets into the line. */
+let looked = 0;
+const clock = () => { looked++; return time; }, inLine = async (send: () => unknown) => { const was = looked; send(); await soon(() => expect(looked).toBeGreaterThan(was)); };
 /** This Mac can be very busy while the tests run. */
 const SLOW = 30_000, soon = (check: () => unknown) => vi.waitFor(check, { timeout: SLOW, interval: 10 });
 
@@ -339,28 +342,28 @@ it('makes 12 new sentences a minute and 60 an hour for one visitor, 300 an hour 
   expect(await some(1)).toBe(1);
 }, SLOW);
 
-it('makes one sentence at a time for each visitor, in order, and tells the seventh visitor that it is busy', async () => {
+it('makes one sentence at a time for each visitor, in order, and tells the fourth visitor that it is busy', async () => {
   const making: string[] = [], go = new Map<string, () => void>();
   await start({ voice: voice((text) => new Promise((done) => { making.push(text); go.set(text, () => done(RAW)); })) });
   const mine = ['a1', 'a2', 'a3'].map((t) => line(t));
   await soon(() => expect(making).toEqual(['a1']));
-  const others = [1, 2, 3, 4, 5].map((i) => line(`b${i}`, { 'x-somatic-visitor': visitor(i) }));
-  await soon(() => expect(making.length).toBe(6));
-  expect((await line('c', { 'x-somatic-visitor': visitor(6) })).status).toBe(503);
+  const others = [1, 2].map((i) => line(`b${i}`, { 'x-somatic-visitor': visitor(i) }));
+  await soon(() => expect(making.length).toBe(3));
+  expect((await line('c', { 'x-somatic-visitor': visitor(3) })).status).toBe(503);
   for (const t of ['a1', 'a2', 'a3']) { await soon(() => expect(making).toContain(t)); go.get(t)!(); }
-  for (let i = 1; i < 6; i++) go.get(`b${i}`)!();
-  expect((await Promise.all([...mine, ...others])).map((r) => r.status)).toEqual(Array(8).fill(200));
+  for (const t of ['b1', 'b2']) go.get(t)!();
+  expect((await Promise.all([...mine, ...others])).map((r) => r.status)).toEqual(Array(5).fill(200));
   expect(making.filter((t) => t[0] === 'a')).toEqual(['a1', 'a2', 'a3']);
 }, SLOW);
 
 it('leaves out what nobody waits for, and makes it when somebody else asks', async () => {
   const making: string[] = [];
   let go = () => {};
-  await start({ voice: voice((text) => new Promise((done) => { making.push(text); go = () => done(RAW); })) });
+  await start({ voice: voice((text) => new Promise((done) => { making.push(text); go = () => done(RAW); })), now: clock });
   const first = line('one'), left = new AbortController();
   await soon(() => expect(making).toEqual(['one']));
-  const second = fetch(`${base}/say`, { method: 'POST', signal: left.signal, headers: { 'x-somatic-relay': SECRET, 'x-somatic-visitor': ADA }, body: '{"text":"two"}' }).catch(() => 'left');
-  await new Promise((r) => setTimeout(r, 50));
+  let second: Promise<unknown> | undefined;
+  await inLine(() => { second = fetch(`${base}/say`, { method: 'POST', signal: left.signal, headers: { 'x-somatic-relay': SECRET, 'x-somatic-visitor': ADA }, body: '{"text":"two"}' }).catch(() => 'left'); });
   left.abort();
   expect(await second).toBe('left');
   await soon(async () => { go(); expect((await first).status).toBe(200); });
@@ -370,6 +373,20 @@ it('leaves out what nobody waits for, and makes it when somebody else asks', asy
   await soon(() => expect(making).toEqual(['one', 'two']));
   go();
   expect((await again).status).toBe(200);
+}, SLOW);
+
+it('leaves out a sentence that has waited too long', async () => {
+  const making: string[] = [];
+  let go = () => {};
+  await start({ voice: voice((text) => new Promise((done) => { making.push(text); go = () => done(RAW); })), now: clock });
+  const first = line('one');
+  await soon(() => expect(making).toEqual(['one']));
+  let second: Promise<Response> | undefined;
+  await inLine(() => { second = line('two'); });
+  time += 20_001;
+  go();
+  expect([(await first).status, (await second!).status]).toEqual([200, 504]);
+  expect(making).toEqual(['one']);
 }, SLOW);
 
 it('ends the work on the Mac when the page lets go', async () => {

@@ -38,8 +38,10 @@ const HOUR = 300, MINUTE = 40;
 const LOOKS_WAITING = 6, LOOKS_HOUR = 200, LOOKS_MINUTE = 20;
 /** New sentences for the voice: in all, and for one visitor. */
 const LINES_HOUR = 300, LINES_EACH = 60, LINES_MINUTE = 12;
-/** So many visitors at once can wait for a sentence. Each has one being made at a time, which takes about 1.5 s. */
-const LISTENERS = 6;
+/** So many visitors at once can wait for a sentence: each has one being made at a time, one takes about 3 s, and the page waits 9 s. */
+const LISTENERS = 3;
+/** The rest of an answer can wait longer, while its beginning is being said. A sentence older than this has nobody left who waits for it. */
+const LINE_MS = 20_000;
 /** Sentences that stay in memory, about 20 KB each. */
 const KEPT = 300;
 /** From the moment a question is here, waiting in line included. */
@@ -122,16 +124,16 @@ async function toAac(wav: Buffer): Promise<Sound> {
 }
 
 /** Sentences for the voice. One visitor has one of them made at a time, so nobody fills the line for the others. */
-function speaker(make: (text: string, signal: AbortSignal) => Promise<Sound>, now?: () => number) {
+function speaker(make: (text: string, signal: AbortSignal) => Promise<Sound>, now = Date.now) {
   const kept = new Map<string, Promise<Sound>>(), lines = new Map<string, ReturnType<typeof line>>(), allowed = gate(now, LINES_HOUR, LINES_MINUTE, LINES_EACH);
   return async (visitor: string, text: string, gone: AbortSignal): Promise<{ sound: Sound; from: 'made' | 'kept' }> => {
     // Also one that is being made right now. When whoever asked for it left, it is made again.
     const had = await kept.get(text)?.catch(() => null);
     if (had) return { sound: had, from: 'kept' };
     if ((!lines.has(visitor) && lines.size >= LISTENERS) || !allowed(visitor)) throw new No('busy');
-    const mine = lines.get(visitor) ?? line();
+    const mine = lines.get(visitor) ?? line(), asked = now();
     lines.set(visitor, mine);
-    const made = mine.take(gone, (signal) => make(text, signal));
+    const made = mine.take(gone, async (signal) => { if (now() - asked > LINE_MS) throw new No('too-slow'); return make(text, signal); });
     kept.set(text, made);
     if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
     try { return { sound: await made, from: 'made' }; } catch (e) { if (kept.get(text) === made) kept.delete(text); throw e; } finally { if (mine.empty()) lines.delete(visitor); }
