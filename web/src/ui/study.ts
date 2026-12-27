@@ -1,6 +1,7 @@
 import { loadAvatar } from '../cloud/avatar';
 import type { View } from '../cloud/scene';
 import { StudyView } from '../cloud/study-view';
+import { AWAY } from '../goal';
 import { askStudy, equal, furthest, type Found, type Part, PARTS, readFilm, readLive, type Skill, type Study } from '../study';
 import { J, type PoseFrame } from '../types';
 import { arrive, still } from './motion';
@@ -76,7 +77,8 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
   function start(trouble = '') {
     stop(); go('start'); jumps = []; study = null; view.set([], loadAvatar());
     put(el('h1', '', 'Drop in a film of your jumps'), el('p', 'study-say', trouble || 'Filmed from the side, with your feet in the picture. Somatic finds every jump, and you see them all at once.'),
-      row(press('study-main', 'Choose a film', () => pick.click()), o.stream() ? press('study-more', 'Record', () => void record()) : null), note('The film stays on this Mac.'));
+      row(press('study-main', 'Choose a film', () => pick.click()), o.stream() ? press('study-more', 'Record', () => void record()) : null),
+      yes && !AWAY ? el('p', 'study-note', 'The film stays on this Mac. Small pictures of each jump go to Astra at OpenAI. ', press('study-off', 'Turn off', () => { yes = false; o.onAstra?.(false); start(); })) : note(AWAY ? 'The film never leaves this page.' : 'The film stays on this Mac.'));
   }
   /** The jumps are measured while they happen, so nobody waits when the recording stops. */
   async function record() {
@@ -104,7 +106,7 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
   }
   function found(j: Found, head: HTMLElement) { jumps.push(j); head.textContent = `${COUNT[jumps.length]} jump${jumps.length > 1 ? 's' : ''} found`; fall(j, jumps.length); StudyView.warm(jumps.length); }
   /** Every jump is known. Astra starts looking, and nobody waits for that. */
-  function done(film: string) { url = film; if (video.src !== film) video.src = film; if (yes) ask(); together(); }
+  function done(film: string) { url = film; if (video.src !== film) video.src = film; if (yes && !AWAY) ask(); together(); }
 
   // ---- 2. The film is read. Every number here is counted, nothing is pretended.
   async function read(blob: Blob) {
@@ -176,8 +178,8 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
       return put(el('h1', '', jumps.length > 1 ? `Jump ${best + 1} was your best` : 'Your jump'), el('p', 'study-say', study.why), el('p', 'study-change', study.change), el('p', 'study-cue', `“${study.cue.replace(/[.!”“"]+$/, '')}”`),
         row(press('study-main', 'Practise this', () => o.onPractise(PARTS[study!.part].skill)), press('study-more', 'See it again', again), press('study-more', 'New film', () => start())), chips(), tall(), note(`Technique is Astra’s opinion from still pictures.${truth}`));
     }
-    put(el('h1', '', measured()), el('p', 'study-say', asking ? 'Astra is looking at every jump' : noAstra ? 'Astra did not answer. The distances are measured in the film.' : 'Measured in the film. Astra can say which one was best, and why.'),
-      row(!asking && !noAstra ? press('study-main', 'Ask Astra', () => { yes = true; o.onAstra?.(true); ask(); say(); }) : null, press('study-more', 'See it again', again), asking ? null : press('study-more', 'New film', () => start())), chips(), tall(), asking || !noAstra ? note('Small still pictures of each jump go to OpenAI.') : null);
+    put(el('h1', '', measured()), el('p', 'study-say', asking ? 'Astra is looking at every jump' : noAstra ? 'Astra did not answer. The distances are measured in the film.' : AWAY ? 'Measured in the film, on this page.' : 'Measured in the film. Astra can say which one was best, and why.'),
+      row(!asking && !noAstra && !AWAY ? press('study-main', 'Ask Astra', () => { yes = true; o.onAstra?.(true); ask(); say(); }) : null, press('study-more', 'See it again', again), asking ? null : press('study-more', 'New film', () => start())), chips(), tall(), AWAY || noAstra ? null : note('Small still pictures of each jump go to OpenAI.'));
     foot.querySelector('.study-say')!.toggleAttribute('data-busy', asking);
   }
   function again() { landed = false; view.replay(); say(); }

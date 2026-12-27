@@ -8,6 +8,7 @@
 .study-cue { margin-top: 5px; font-size: 17px; font-weight: 550; }
 .study-row { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 14px; }
 .study-note { margin-top: 8px; font-size: 14px; color: var(--soft); }
+.so .study-off { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .study-say[data-busy]::after { content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 10px; border-radius: 50%; background: currentColor; vertical-align: 2px; animation: study-beat .9s ease-in-out infinite alternate; }
 @keyframes study-beat { to { opacity: .15; transform: scale(.6); } }
 
