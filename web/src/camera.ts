@@ -35,7 +35,7 @@ const SAVED = 'somatic.camera';
 const WANT = { width: { ideal: 1280 }, height: { ideal: 720 } };
 /** How long no picture may come: from a camera that says it is muted, one that works, and one that is only starting. */
 const MUTED_MS = 400, SILENT_MS = 900, START_MS = 4000;
-const BLACK_MS = 900, FROZEN_MS = 1900, OPEN_MS = 6000, NOTE_MS = 4000;
+const BEAT_MS = 250, BLACK_MS = 900, FROZEN_MS = 1900, OPEN_MS = 6000, NOTE_MS = 4000;
 /** A camera has to be there this long before the picture moves to it, and a failed one waits longer each time. */
 const STEADY_MS = 700, AGAIN_MS = 2000, AGAIN_MAX_MS = 60_000;
 
@@ -300,7 +300,7 @@ export class Camera {
     clearInterval(this.timer);
     if (!navigator.mediaDevices?.getUserMedia) { this.set({ phase: 'none', why: 'insecure' }); return; }
     this.at.beat = this.at.drawn = this.lastFrame = performance.now();
-    this.timer = window.setInterval(() => this.watch(), 250);
+    this.timer = window.setInterval(() => this.watch(), BEAT_MS);
     const mine = this.timer, draw = () => { if (mine !== this.timer) return; this.at.drawn = performance.now(); requestAnimationFrame(draw); };
     draw();
     await this.find();
@@ -318,8 +318,8 @@ export class Camera {
       if (!cameras.length) { this.set({ phase: 'none', why: 'none', current: null }); return; }
       c = nextCamera(cameras, { saved: this.mine, current: null, hold: false, failed: this.failed, now });
       if (!c) {
-        // The only camera. A phone that was picked up comes back by itself; if not, open it again.
-        if ((this.stream?.active && now - this.lastFrame < START_MS) || now - this.at.tried < AGAIN_MS) return;
+        // The only camera: open it again at once, and then every two seconds.
+        if (now - this.at.tried < AGAIN_MS) return;
         c = pickCamera(cameras, this.mine);
       }
       this.at.tried = now;
@@ -327,6 +327,9 @@ export class Camera {
       // A late picture of the old camera must not count for the new one.
       this.frames++;
       if (named) this.set({ phase: 'starting', current: c, arriving: null, read: null, delay: null });
+      // First let go of the old one: while a dead stream is open, Chrome hands out the same dead camera again.
+      end(this.stream);
+      this.stream = null;
       // Before the first yes the browser decides, or the player in Firefox's own list. That picture stays.
       const stream = await (asks ? ask(named ? c : null, this.mine?.id) : within(ask(c), OPEN_MS));
       if (run !== this.run) { end(stream); return; }
@@ -429,7 +432,8 @@ export class Camera {
   private watch() {
     const now = performance.now(), { at } = this;
     // While the page itself was busy, hidden or not drawing, a missing picture says nothing about the camera.
-    if (document.hidden || now - at.beat > 600 || now - at.drawn > 400) this.lastFrame = now;
+    if (document.hidden || now - at.drawn > 400) this.lastFrame = now;
+    else this.lastFrame = Math.min(now, this.lastFrame + Math.max(0, now - at.beat - BEAT_MS));
     at.beat = now;
     if (document.hidden) return;
     if (this.state.note && now - at.note > NOTE_MS) this.set({ note: null });

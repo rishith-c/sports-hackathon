@@ -76,10 +76,12 @@ export function turn(from: HTMLElement | null, to: HTMLElement | null, direction
   const host = to?.parentElement ?? null;
   if (from && host && from !== to) leave(from, held, host, direction);
   if (!to) return;
-  for (const { el, ground } of pieces(to)) {
+  // Everything is measured first and moved after, so the browser works out the page only once.
+  const all = pieces(to).map((p) => ({ ...p, lines: isGlass(p.el) ? children(p.el) : [] }));
+  for (const { el, ground, lines } of all) {
     play(el, [ground ? { offset: 0, opacity: 0 } : { offset: 0, opacity: 0, translate: moved(direction * FAR) }],
       { duration: still() ? TIME.answer : TIME.page, easing: OUT, fill: 'backwards' });
-    if (isGlass(el)) arrive(children(el), direction, TIME.line);
+    arrive(lines, direction, TIME.line);
   }
 }
 

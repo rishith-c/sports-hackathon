@@ -18,7 +18,7 @@ html[data-look=dark] .mo-burst { --spark: #fffaf1; }
 
 /* One press for every button: down in .09 s, back with the spring. Its edge stays pressable while it is smaller. */
 @media (prefers-reduced-motion: no-preference) {
-  .mo-press .so button { transition: transform .35s var(--spring), background-color .2s, color .2s, box-shadow .2s, opacity .2s !important; }
+  .mo-press .so button { transition: transform .35s var(--spring), opacity .2s !important; }
   .mo-press .so button:enabled:active { transform: scale(.965) !important; transition-duration: .09s !important; }
   .mo-press .so button:enabled:active::after { content: ''; position: absolute; inset: -10px; }
 }

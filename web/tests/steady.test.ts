@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { squatFrame } from '../src/practice';
-import { Steady } from '../src/steady';
+import { settle, Steady } from '../src/steady';
 import { J, type PoseFrame } from '../src/types';
 
 /** Picture heights for one metre, and where the player stands in the picture. */
@@ -89,5 +89,13 @@ describe('steady', () => {
     const raw = Array.from({ length: 120 }, (_, i) => { const f = seen([...squatFrame(0).joints], 1000 + i * STEP); for (const k of [J.leftHeel, J.leftFoot]) f.joints[k * 3] += 0.03 * Math.sin(i / 6); return f; });
     const out = run(120, (i) => raw[i]).slice(30).map((f) => point(f!, J.leftFoot)[0]);
     expect(Math.max(...out) - Math.min(...out)).toBeLessThan(0.02);
+  });
+
+  it('settles the replay: glitches of two pictures go, bones keep their length, and the body stays where it was', () => {
+    const raw = Array.from({ length: 120 }, (_, i) => { const f = squat(1000 + i * STEP, 0.012); if (i === 50 || i === 51) f.joints[J.rightAnkle * 3 + 2] += 0.4; return f; });
+    const out = settle(raw), bone = out.map((f) => apart(f, J.leftHip, J.leftKnee));
+    expect(Math.max(...bone) - Math.min(...bone)).toBeLessThan(0.01);
+    out.forEach((f, i) => { for (const j of [J.leftKnee, J.rightKnee, J.rightAnkle, J.leftShoulder]) expect(apart(f, j, j, squat(1000 + i * STEP))).toBeLessThan(0.05); });
+    expect(raw[50].joints).not.toBe(out[50].joints);
   });
 });

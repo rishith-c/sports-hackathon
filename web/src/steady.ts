@@ -144,7 +144,7 @@ export class Steady {
     const whole = at.map((p, i) => p + root[i % 3]);
     const still = this.stand(whole, f, dt);
     const free = [...whole];
-    this.stretch(whole, still);
+    if (this.bones) stretch(whole, this.bones, still);
     whole.forEach((p, i) => (whole[i] = free[i] + (p - free[i]) * this.whole));
     if (k && dt < 0.35) for (let i = 0; i < 99; i++) { const e = (at[i] - k.at[i]) / dt; v[i] = guessed.includes((i / 3) | 0) ? v[i] : k.v[i] + (e - k.v[i]) * share(dt, 10); }
     this.known = { t, root, rootV, at, v, pic: picture, picV, foot: f.footHeight };
@@ -169,9 +169,7 @@ export class Steady {
 
   /** The length of every bone, from the first moments with a whole body in view. After that it hardly moves. */
   private learn(f: PoseFrame) {
-    const j = f.joints, now: number[] = new Array(KINDS).fill(0), n = new Array(KINDS).fill(0);
-    for (const { a, b, kind } of BONES) { now[kind] += Math.hypot(j[a * 3] - j[b * 3], j[a * 3 + 1] - j[b * 3 + 1], j[a * 3 + 2] - j[b * 3 + 2]); n[kind]++; }
-    now.forEach((_, i) => (now[i] /= n[i]));
+    const now = measured(f);
     if (this.bones && this.learned.length === 0) { this.bones = this.bones.map((l, i) => l + (now[i] - l) * 0.002); return; }
     this.learnFrom ||= f.t;
     this.learned.push(now);
@@ -205,20 +203,6 @@ export class Steady {
     return held;
   }
 
-  /** Gives every bone its own length again, mostly by moving joints in depth. */
-  private stretch(p: number[], held: Set<number>) {
-    if (!this.bones) return;
-    const give = (i: number, c: number) => (held.has(i) && c !== 1 ? 0.1 : SOLE.includes(i) && c === 1 ? 0.05 : GIVE[i] * (c === 2 ? DEPTH_GIVES : 1));
-    for (let round = 0; round < 12; round++) for (const { a, b, kind } of BONES) {
-      const L = this.bones[kind], d = [0, 1, 2].map((c) => p[b * 3 + c] - p[a * 3 + c]), l2 = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;
-      let w = 0;
-      for (let c = 0; c < 3; c++) w += (give(a, c) + give(b, c)) * d[c] * d[c];
-      if (w < 1e-6) continue;
-      const m = Math.max(-0.5, Math.min(0.5, (l2 - L * L) / (2 * w)));
-      for (let c = 0; c < 3; c++) { p[a * 3 + c] += m * give(a, c) * d[c]; p[b * 3 + c] -= m * give(b, c) * d[c]; }
-    }
-  }
-
   /** The body goes on as it moved, a little slower every moment. */
   private bridge(t: number): SteadyFrame | null {
     const k = this.known;
@@ -228,10 +212,68 @@ export class Steady {
   }
 }
 
+/** The length of every kind of bone in one frame, left and right together. */
+function measured({ joints: j }: PoseFrame): number[] {
+  const now = new Array<number>(KINDS).fill(0), n = new Array<number>(KINDS).fill(0);
+  for (const { a, b, kind } of BONES) { now[kind] += Math.hypot(j[a * 3] - j[b * 3], j[a * 3 + 1] - j[b * 3 + 1], j[a * 3 + 2] - j[b * 3 + 2]); n[kind]++; }
+  return now.map((l, i) => l / n[i]);
+}
+
+/** Gives every bone its own length again. Joints in `held` stay on their place on the floor. */
+function stretch(p: number[], bones: number[], held: Set<number>) {
+  const give = (i: number, c: number) => (held.has(i) && c !== 1 ? 0.1 : SOLE.includes(i) && c === 1 ? 0.05 : GIVE[i] * (c === 2 ? DEPTH_GIVES : 1));
+  for (let round = 0; round < 12; round++) for (const { a, b, kind } of BONES) {
+    const L = bones[kind], d = [0, 1, 2].map((c) => p[b * 3 + c] - p[a * 3 + c]), l2 = d[0] ** 2 + d[1] ** 2 + d[2] ** 2;
+    let w = 0;
+    for (let c = 0; c < 3; c++) w += (give(a, c) + give(b, c)) * d[c] * d[c];
+    if (w < 1e-6) continue;
+    const m = Math.max(-0.5, Math.min(0.5, (l2 - L * L) / (2 * w)));
+    for (let c = 0; c < 3; c++) { p[a * 3 + c] += m * give(a, c) * d[c]; p[b * 3 + c] -= m * give(b, c) * d[c]; }
+  }
+}
+
 const HIPS_SHOULDERS = [J.leftShoulder, J.rightShoulder, J.leftHip, J.rightHip];
 const RULERS = [[J.leftShoulder, J.leftHip], [J.rightShoulder, J.rightHip], [J.leftHip, J.leftKnee], [J.rightHip, J.rightKnee], [J.leftKnee, J.leftAnkle], [J.rightKnee, J.rightAnkle]];
 /** Picture heights for one metre: the long bones in the picture against the same bones in metres, both as the camera sees them. */
 function sizeOf({ joints: j, picture: p }: PoseFrame): number | null {
   const all = RULERS.flatMap(([a, b]) => { const m = Math.hypot(j[a * 3] - j[b * 3], j[a * 3 + 1] - j[b * 3 + 1]); return m > 0.1 ? [Math.hypot(p![a * 3] - p![b * 3], p![a * 3 + 1] - p![b * 3 + 1]) / m] : []; });
   return all.length < 3 ? null : middle(all);
+}
+
+/** How far to both sides in time the replay looks for one joint, in ms: along the picture, and in depth, which shakes more. */
+const FLAT_MS = 26, DEEP_MS = 75;
+
+/**
+ * The frames of a jump that is over, for the replay. Now the pictures after a moment are known too, so a joint that is off for one
+ * or two of them shows, and depth can be evened out without coming late. Only for looking at: jumps are measured before this.
+ */
+export function settle(frames: PoseFrame[]): PoseFrame[] {
+  if (frames.length < 5) return frames;
+  const ts = frames.map((f) => f.t), root = frames.map((f) => [0, 1, 2].map((c) => (f.joints[J.leftHip * 3 + c] + f.joints[J.rightHip * 3 + c]) / 2));
+  const out = frames.map((f) => ({ ...f, joints: new Array<number>(99) }));
+  /** A straight line through the neighbours, the nearest counting most. A steady movement stays where it is. */
+  const even = (v: number[], i: number, sigma: number) => {
+    let w = 0, wx = 0, wxx = 0, y = 0, xy = 0;
+    for (let n = i; n >= 0 && ts[i] - ts[n] < sigma * 3; n--) add(n);
+    for (let n = i + 1; n < v.length && ts[n] - ts[i] < sigma * 3; n++) add(n);
+    function add(n: number) { const x = ts[n] - ts[i], k = Math.exp(-0.5 * (x / sigma) ** 2); w += k; wx += k * x; wxx += k * x * x; y += k * v[n]; xy += k * x * v[n]; }
+    const d = w * wxx - wx * wx;
+    return d > w * w * sigma * sigma * 0.05 ? (wxx * y - wx * xy) / d : y / w;
+  };
+  const hips = root.map((_, i) => [0, 1, 2].map((c) => even(root.map((p) => p[c]), i, c === 2 ? DEEP_MS : FLAT_MS)));
+  for (let o = 0; o < 99; o++) {
+    const c = o % 3, v = frames.map((f, i) => f.joints[o] - root[i][c]);
+    // Off from the middle of its five nearest by more than a body does in that time: the middle is believed.
+    const clean = v.map((x, i) => { const near = v.slice(Math.max(0, i - 2), i + 3), m = middle(near); return near.length > 3 && Math.abs(x - m) > (c === 2 ? 0.08 : 0.14) ? m : x; });
+    clean.forEach((_, i) => { out[i].joints[o] = hips[i][c] + even(clean, i, c === 2 ? DEEP_MS : FLAT_MS); });
+  }
+  const bones = lengths(frames), none = new Set<number>();
+  for (const f of out) stretch(f.joints, bones, none);
+  return out;
+}
+
+/** The usual length of every bone in these frames. */
+function lengths(frames: PoseFrame[]): number[] {
+  const all = frames.filter(legSeen).map(measured);
+  return Array.from({ length: KINDS }, (_, i) => middle((all.length ? all : frames.map(measured)).map((l) => l[i])));
 }
