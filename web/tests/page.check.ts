@@ -12,6 +12,12 @@ beforeAll(async () => {
 });
 afterAll(() => chrome.close());
 
+/** Start, and the question that a lesson of a path asks the first time. */
+async function start(page: Page) {
+  await page.click('#screens .sm-primary');
+  if (await page.locator('#screens .sp-answer').count()) { await page.keyboard.press('1'); await page.click('#screens .sm-primary'); }
+}
+
 async function open(query: string) {
   const page = await chrome.newPage({ viewport: { width: 1440, height: 900 } }), errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -56,7 +62,7 @@ it('keeps its camera when a game starts at once, and looks for the best size onl
   await page.addInitScript(count);
   await page.reload();
   await page.click('#screens .home-spot[aria-current]');
-  await page.click('#screens .sm-primary');
+  await start(page);
   await page.waitForTimeout(9000);
   const inGame = await opened();
   await page.reload();
@@ -94,7 +100,7 @@ it.runIf(process.env.CAMERA)('plays with a filmed person as the camera, and film
     await page.waitForFunction((kind) => { const { play } = (window as any).somatic; const first = play.session.lessons?.[0]; return first?.spec.exercise === kind && !first.id.startsWith('start-'); }, process.env.GOAL === 'jump higher' ? 'highjump' : 'broadjump', { timeout: 20_000 });
     console.log('goal answered in', Date.now() - asked, 'ms:', await page.textContent('#controls'));
     await page.click('#screens .home-spot[aria-current]');
-    await page.click('#screens .sm-primary');
+    await start(page);
     const seen: string[] = [], end = Date.now() + 80_000;
     console.log('game starts at', await page.evaluate(() => Math.round(performance.now())));
     const times: number[] = [], taken = new Set<string>();
@@ -142,7 +148,7 @@ it('plays a whole jump game with the made-up player, from the goal to the stars'
   await page.click('#screens .home-spot[aria-current]');
   await page.waitForTimeout(1200);
   await shot('play-lesson');
-  await page.click('#screens .sm-primary');
+  await start(page);
   const phase = () => page.evaluate(() => { const p = (window as any).somatic.play; return [p.session.state.phase, !!p.replay, p.session.state.reps?.length ?? 0].join(' '); });
   await page.waitForTimeout(1000);
   await shot('play-ready');

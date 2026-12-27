@@ -9,6 +9,7 @@ import { loadAvatar, saveAvatar } from './cloud/avatar';
 import { Locker } from './cloud/locker';
 import { Marks } from './cloud/marks';
 import { CourtStage, type View } from './cloud/scene';
+import { madeUpJump } from './cloud/moves';
 import { Trail } from './cloud/trail';
 import { standing } from './cloud/trail-body';
 import { ask, astraReady, type AskState } from './coach';
@@ -17,6 +18,7 @@ import { controls } from './controls';
 import { feel } from './feel';
 import { level, speak } from './feel/speak';
 import { FilmKeeper, type JumpFilm } from './film';
+import { FAKE_JUMPS } from './fixtures';
 import { plan, savedPath, type GoalPath } from './goal';
 import { HeadReader, listenToBridge } from './head';
 import { newProgress, UNITS, type Unit } from './learn';
@@ -95,8 +97,24 @@ const athlete = (tall: number): View => ({
 const company = athlete(2.5), player = athlete(2.45);
 const trail = new Trail({ pick: (id) => choose(id) });
 let locker = new Locker();
-void Marks.warm();
-void stage.load().then(() => { court = true; stage.wear(loadAvatar()); waiting.forEach((m) => stage.take(m)); if (at) stage.show(places[at].view?.() ?? null); draw(); });
+/** Two pictures later, what was asked for has been drawn. A page in the background draws nothing, so it does not wait for ever. */
+const drawn = () => Promise.race([new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))), new Promise<void>((r) => setTimeout(r, 1500))]);
+$('stage').style.filter = 'brightness(0)';
+void stage.load().then(async () => {
+  stage.wear(loadAvatar());
+  // Draw every kind of picture one time now, in the dark, so that none of them stops the game later.
+  await Marks.warm();
+  const made = (['broadjump', 'highjump'] as const).map((kind) => new Marks(madeUpJump(kind, FAKE_JUMPS[0])));
+  made[0].fix = { metric: 'lowAngle', is: 118, want: 92 };
+  for (const v of [player, locker, ...made, trail]) { stage.show(v); await drawn(); await drawn(); }
+  court = true;
+  waiting.forEach((m) => stage.take(m));
+  if (at) stage.show(places[at].view?.() ?? null);
+  draw();
+  // The lights go up on the athlete.
+  $('stage').style.filter = '';
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('stage').animate([{ filter: 'brightness(0)' }, { filter: 'brightness(.35)', offset: 0.35 }, { filter: 'brightness(1)' }], { duration: 1400, easing: 'ease-out' });
+});
 
 // The film of the last jump. It stays in this page until the player asks Astra about it.
 const film = new FilmKeeper();
@@ -250,7 +268,7 @@ const places: Record<Place, Shown> = {
       if (s.phase !== 'result') return;
       const next = s.source === 'lesson' ? session.currentLesson : null;
       resultScreen(host, s.lesson.spec, s.game, s.reps, {
-        saved: s.saved, earned: s.earned, onAgain: begin, onNew: () => session.back(),
+        saved: s.saved, earned: s.earned, path: s.source === 'lesson' ? { lessons: path?.lessons ?? ALL, progress: s.progress, id: s.lesson.id } : undefined, onAgain: begin, onNew: () => session.back(),
         // Home, where the athlete jumps to the next plate.
         onContinue: next && next.id !== s.lesson.id ? () => session.back() : undefined,
       });
