@@ -8,6 +8,10 @@
 | `POST /api/path` | A goal | A path of lessons, line by line while it is written |
 | `GET /api/health` | | If Astra is ready, and if not, why |
 
+Astra chooses the lessons when it is signed in: then the goal goes to OpenAI. Without it a model on this computer does: Apple's on a Mac with
+Apple Intelligence, on any other computer, or with `SOMATIC_MODEL=<name>`, one in [Ollama](https://ollama.com) (`goal/local.mjs`).
+Without any of them the page shows a saved path and says so.
+
 From the page, use `ask()` for a jump, `askTry()` with `ofRep()` for everything else, and `astraReady()`, all in `src/coach.ts`, and `src/goal.ts` for paths.
 
 ## What Astra needs
