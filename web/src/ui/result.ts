@@ -2,6 +2,7 @@ import { isHit, isJump, type Exercise, type GameSpec, type GameState, type Rep }
 import { feel } from '../feel';
 import { currentLesson, starsFor, type Earned, type Lesson, type Progress } from '../learn';
 import type { LoopState, Verdict } from '../loop';
+import type { PathLesson } from '../goal';
 import { rewards } from '../screens/learning';
 import { assess, bestJump, detailMetrics, formatMetric, jumpCm, measurements, metricName } from '../screens/stats';
 import { button, drawing, drop, el, mount, outline, partsSeen, type Why } from './game';
@@ -118,11 +119,11 @@ const NOTHING: Record<Why, string> = {
 };
 
 /** The one next step: the next lesson and why, or this one again and what changes. */
-export function nextStep(title: string, v: Pick<ReturnType<typeof resultView>, 'stars' | 'measured' | 'finished' | 'fix'>, next?: { lesson: Lesson; because: string } | null) {
+export function nextStep(title: string, v: Pick<ReturnType<typeof resultView>, 'stars' | 'measured' | 'finished' | 'fix'>, next?: { lesson: Lesson; because: string } | null, pass?: string) {
   if (v.finished) return { title: v.finished, line: '', go: 'new' as const };
   if (v.stars && next) return { title: `Next: ${next.lesson.title}`, line: next.because, go: 'next' as const };
   if (v.stars) return { title: 'Well done', line: '', go: 'next' as const };
-  return { title: `Once more: ${title}`, line: !v.measured ? 'Stand side on, with your whole body in view.' : v.fix ? `This time: ${v.fix.cue[0].toLowerCase()}${v.fix.cue.slice(1)}.` : 'One star is all you need.', go: 'again' as const };
+  return { title: `Once more: ${title}`, line: !v.measured ? 'Stand side on, with your whole body in view.' : v.fix ? `This time: ${v.fix.cue[0].toLowerCase()}${v.fix.cue.slice(1)}.` : pass ? `To pass: ${pass}` : 'One star is all you need.', go: 'again' as const };
 }
 
 /** What Astra says after it looked at the pictures: words only, nothing is measured. */
@@ -194,17 +195,19 @@ export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState
   says.set(host, say);
   best.append(coach);
 
-  const { path } = opts, on = path && currentLesson(path.progress, path.lessons), after = opts.next ?? (on && on.id !== path.id ? { lesson: on, because: on.teaches } : null);
-  const step = nextStep(spec.title, v, after), caption = el('div', 'sp-foot', el('h2', '', step.title), el('p', 'sp-lead', step.line)), actions = el('div', 'sp-ways');
+  const { path } = opts, on = path && currentLesson(path.progress, path.lessons), lesson: Partial<PathLesson> | undefined = path?.lessons.find((l) => l.id === path.id);
+  // Without onNext this was the last lesson for today: then the black button is "Continue".
+  const after = !opts.onNext ? null : opts.next ?? (on && on.id !== path.id ? { lesson: on, because: on.teaches } : null);
+  const step = nextStep(spec.title, v, after, (lesson as { pass?: string } | undefined)?.pass), caption = el('div', 'sp-foot', el('h2', '', step.title), el('p', 'sp-lead', step.line)), actions = el('div', 'sp-ways');
   const onNext = opts.onNext ?? opts.onContinue, way = (text: string, main: boolean, click: () => void) => button(text, main ? 'so-go sm-primary' : 'sp-plain', click);
   // One black button. The other ways on are quiet, and there is always one.
-  if (step.go === 'next' && onNext) actions.append(way('Next lesson', true, onNext), way('Again', false, opts.onAgain));
+  if (step.go === 'next' && onNext) actions.append(way(opts.onNext ? 'Next lesson' : 'Continue', true, onNext), way('Again', false, opts.onAgain));
   else if (step.go === 'new') actions.append(way('New goal', true, opts.onNew), way('Again', false, opts.onAgain));
-  else { actions.append(way(step.go === 'again' ? 'Try it again' : 'Again', true, opts.onAgain)); if (onNext) actions.append(way('Next lesson', false, onNext)); }
+  else { actions.append(way(step.go === 'again' ? 'Try it again' : 'Again', true, opts.onAgain)); if (onNext) actions.append(way(opts.onNext ? 'Next lesson' : 'Continue', false, onNext)); }
   if (step.go !== 'new') actions.append(way('Home', false, opts.onNew));
   caption.append(actions);
   const facts = v.facts.map(([n, name]) => el('span', '', el('b', '', n), ` ${name}`));
-  const more = v.news.map((text) => el('span', '', text));
+  const more = v.news.filter((text) => step.go !== 'next' || !text.endsWith('is open')).map((text) => el('span', '', text));
   if (facts.length || more.length) caption.append(el('p', 'sp-facts', ...facts, ...more));
   const page = el('section', 'so sp-page sp-result', best, caption);
   if (reps.length) page.append(details(spec, reps));
@@ -243,7 +246,8 @@ export function loopWords({ exercise, step, thing, before, after, won }: LoopSta
   const trained = before?.value != null && after?.value != null ? `${thing.name}: ${before.value}° before, ${after.value}° now. ${say(won?.thing, 'Better', 'Worse')}.` : `${thing.name}: not measured both times.`;
   return {
     name: `${far ? (high ? 'Your jump, height' : 'Your jump') : thing.name}${was != null ? `, ${was}${far ? ' cm' : '°'} before` : ''}`, value: String(now ?? ''), unit: far ? 'cm' : '°',
-    title: far ? say(won?.cm, high ? 'You jump higher now' : 'You jump further now', high ? 'Not as high this time' : 'Not as far this time') : say(won?.thing, 'Better than before', 'Worse than before'),
+    // The best of two jumps against the best of two. It does not say that the drill did it.
+    title: far ? say(won?.cm, `${Math.abs(after.cm! - (before?.cm ?? 0))} cm ${high ? 'higher' : 'further'} than your first two`, `${Math.abs(after.cm! - (before?.cm ?? 0))} cm less than your first two`) : say(won?.thing, 'Better than before', 'Worse than before'),
     line: far ? trained : `${aim}.`, go: 'Go on',
   };
 }

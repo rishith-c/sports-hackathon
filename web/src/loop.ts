@@ -1,3 +1,4 @@
+import { OFF } from './advice';
 import type { Unseen } from './app';
 import type { GameSpec, Rep, Rule } from './contract';
 import type { Lesson } from './learn';
@@ -35,24 +36,17 @@ export interface LoopState {
 /** One finished try, with how far its distance or height can be off. */
 export interface Seen { rep: Rep; off: number | null }
 
-/** `off` is what one try can be off, from made-up jumps filmed at 30 pictures a second (95 of 100). `wide` is how far people differ, so that gaps can be compared. */
+/** `off` is what one try can be off. `wide` is how far people differ, so that gaps can be compared. */
 interface Aim { metric: Metric; is: Rule['is']; target: number; off: number; wide: number; skill: SkillId }
+const DIP: Aim = { metric: 'lowAngle', is: 'atMost', target: 105, off: OFF.lowAngle, wide: 20, skill: 'dip' }, LANDING: Aim = { metric: 'landAngle', is: 'atMost', target: 115, off: OFF.landAngle, wide: 20, skill: 'landing' };
+/** Only what held on real jumps. The arm swing and the legs at take-off did not, so nobody trains them on a number of ours. */
 const AIMS: Record<LoopKind, Aim[]> = {
-  broadjump: [
-    { metric: 'armSwing', is: 'atLeast', target: 45, off: 12, wide: 30, skill: 'arms' },
-    { metric: 'extendAngle', is: 'atLeast', target: 160, off: 9, wide: 15, skill: 'legs' },
-    { metric: 'lowAngle', is: 'atMost', target: 105, off: 10, wide: 20, skill: 'dip' },
-    { metric: 'landAngle', is: 'atMost', target: 115, off: 10, wide: 20, skill: 'landing' },
-    { metric: 'takeoffAngle', is: 'atMost', target: 42, off: 5, wide: 10, skill: 'angle' },
-  ],
-  highjump: [
-    { metric: 'armSwing', is: 'atLeast', target: 45, off: 12, wide: 30, skill: 'arms' },
-    { metric: 'extendAngle', is: 'atLeast', target: 160, off: 9, wide: 15, skill: 'legs' },
-    { metric: 'lowAngle', is: 'atMost', target: 105, off: 10, wide: 20, skill: 'dip' },
-    { metric: 'landAngle', is: 'atMost', target: 115, off: 10, wide: 20, skill: 'landing' },
-  ],
+  broadjump: [DIP, LANDING, { metric: 'takeoffAngle', is: 'atMost', target: 42, off: OFF.takeoffAngle, wide: 10, skill: 'angle' }],
+  highjump: [DIP, LANDING],
 };
 const FULL = 2, DRILL = 3;
+/** A distance without a camera picture, from the made-up player alone, does not know how far it can be off. The most on four real jumps is taken. */
+const NO_PICTURE_CM = 20;
 
 const middle = (v: number[]) => { const s = [...v].sort((a, b) => a - b), n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2; };
 const values = (reps: Seen[], metric: Metric) => reps.map((r) => r.rep[metric]).filter((v): v is number => v != null && Number.isFinite(v));
@@ -89,7 +83,7 @@ export class Loop {
     // Full jumps are only measured. There is nothing to learn yet, so nothing can go wrong.
     const rules: Rule[] = drill ? [{ metric: thing.metric, is: thing.is, value: thing.target, cue: thing.cue, points: 100 }]
       : [{ metric: far(exercise), is: 'atLeast', value: 1, cue: 'Jump', points: 50 }, { metric: 'flightMs', is: 'atLeast', value: 1, cue: 'Jump', points: 50 }];
-    const how = drill ? thing.how : ['Stand still, side on to the camera.', exercise === 'broadjump' ? 'Jump as far as you can.' : 'Jump as high as you can.', 'Hold the landing.'];
+    const how = drill ? thing.how : [step === 'before' ? 'Do two easy jumps first, before you press Start.' : 'Stand still, side on to the camera.', exercise === 'broadjump' ? 'Jump as far as you can.' : 'Jump as high as you can.', 'Hold the landing.'];
     const spec: GameSpec = { title, goal: exercise === 'broadjump' ? 'Jump further' : 'Jump higher', exercise, sets: 1, repsPerSet: this.state.of, restSeconds: 0, rules, why: how[0] };
     return { id: `learn-${step}`, title, teaches: spec.goal, how, needs: 'camera', optional: false, xp: 0, spec };
   }
@@ -145,6 +139,6 @@ export class Loop {
   /** The best of the jumps, and the middle of the trained thing. */
   private stand(reps: Seen[], thing: Thing | null): Stand {
     const cm = far(this.state.exercise), best = reps.filter((r) => r.rep[cm] != null).sort((a, b) => b.rep[cm]! - a.rep[cm]!)[0], v = thing ? values(reps, thing.metric) : [];
-    return { cm: best ? Math.round(best.rep[cm]!) : null, cmOff: best?.off ?? null, value: v.length ? Math.round(middle(v)) : null };
+    return { cm: best ? Math.round(best.rep[cm]!) : null, cmOff: best ? best.off ?? NO_PICTURE_CM : null, value: v.length ? Math.round(middle(v)) : null };
   }
 }

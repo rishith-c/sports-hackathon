@@ -203,7 +203,12 @@ export class Play {
     if (this.player) return;
     const s = this.session.state;
     // Someone who leans or sits at a desk must not start a set or use up a try.
-    if ('game' in s && isActive(s) && !usable(f, s.lesson.spec)) return this.o.stage({ k: 'pose', f });
+    if ('game' in s && isActive(s) && !usable(f, s.lesson.spec)) {
+      this.o.stage({ k: 'pose', f });
+      // The tracker can be unsure of a leg in the middle of a jump. The watcher gets that picture too, and decides at the end.
+      if (s.phase === 'playing' && legSeen(f)) this.jumped(f, seen);
+      return;
+    }
     this.take(f, seen);
   }
 
@@ -215,7 +220,11 @@ export class Play {
     const { phase } = this.session.state;
     this.session.frame(f);
     if (phase === 'getReady' && this.session.state.phase === 'playing') this.watcher?.begin(f.t);
-    const clip = this.watcher?.push(f, seen);
+    this.jumped(f, seen);
+  }
+
+  private jumped(f: PoseFrame, seen?: number[]) {
+    const clip = this.watcher?.push(f, seen), { phase } = this.session.state;
     if (!clip) return;
     if (this.player) clip.madeUp = true;
     const before = this.lastClip();

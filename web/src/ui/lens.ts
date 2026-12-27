@@ -23,6 +23,8 @@ const LOOK_MS = 25;
 const KEEP_MS = 12_000, LOST_MS = 500, FORGET_MS = 5000, RUN_MS = 590, LET_GO_MS = 320;
 /** The light of the lock runs once round the outline on the floor in this time, then up through the body. */
 const RING_MS = 480;
+/** So long after the landing a measured jump leaves the picture. */
+const SHOW_MS = 3000;
 const DEG = 180 / Math.PI;
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -113,22 +115,33 @@ export class Track {
  * What the picture shows: `seen` when there is enough of a body to draw, and the one thing the player should change.
  * light is the average brightness of the picture, 0 to 1. A body it already had is kept more easily than a new one is found.
  */
-export function look(points: Picture | null, aspect: number, light: number | null, sideOn = true, had = false): { seen: boolean; word: string | null } {
-  const dark = light !== null && light < 0.13, away = { seen: false, word: dark ? 'More light' : 'Step into view' };
+export function look(points: Picture | null, aspect: number, light: number | null, sideOn = true, had = false, need: Need = 'body'): { seen: boolean; word: string | null } {
+  const dark = light !== null && light < 0.13, away = { seen: false, word: dark ? 'It is too dark, turn on a light' : 'Step into the picture' };
   if (!points) return away;
   const X = (i: number) => points[i * 3], Y = (i: number) => points[i * 3 + 1], best = (i: number) => Math.max(points[i * 3 + 2], points[i * 3 + 5]);
-  const need = had ? 0.3 : 0.5;
-  if (best(L.hip) < need && best(L.shoulder) < need) return away;
-  const mid = (of: (i: number) => number, i: number) => (of(i) + of(i + 1)) / 2;
+  const sure = had ? 0.3 : 0.5, mid = (of: (i: number) => number, i: number) => (of(i) + of(i + 1)) / 2;
+  const edge = (x: number) => x < 0.03 || x > aspect - 0.03, middle = 'Come closer to the middle';
+  if (need === 'arms') {
+    // At a desk: the hips and legs are under the table, and that is fine.
+    if (best(L.shoulder) < sure) return away;
+    const seen = best(L.elbow) > sure;
+    if (edge(mid(X, L.shoulder))) return { seen, word: middle };
+    const hand = [L.wrist, L.wrist + 1].some((i) => points[i * 3 + 2] > sure && !edge(X(i)) && Y(i) > 0 && Y(i) < 1);
+    return { seen, word: seen && hand ? null : 'Show me your hands, step back a little' };
+  }
+  if (best(L.hip) < sure && best(L.shoulder) < sure) return away;
   const torso = Math.hypot(mid(X, L.shoulder) - mid(X, L.hip), mid(Y, L.shoulder) - mid(Y, L.hip)), low = Math.max(...[L.heel, L.heel + 1, L.toe, L.toe + 1].map(Y)), high = Math.min(Y(J.nose), Y(L.ear), Y(L.ear + 1));
-  const seen = (had || torso > 0.05) && [L.shoulder, L.hip, L.knee].every((i) => best(i) > need), x = mid(X, L.hip);
-  if (x < 0.03 || x > aspect - 0.03) return { seen: false, word: 'Step into view' };
-  if (low > 0.995 || high < 0.005) return { seen, word: 'Step back' };
-  if (best(L.ankle) < 0.4) return { seen, word: dark ? 'More light' : 'Show your feet' };
-  if (torso < 0.07) return { seen, word: 'Come closer' };
-  if (sideOn && Math.abs(X(L.shoulder) - X(L.shoulder + 1)) > torso * 0.55) return { seen, word: 'Turn side on' };
+  const seen = (had || torso > 0.05) && [L.shoulder, L.hip, L.knee].every((i) => best(i) > sure);
+  if (edge(mid(X, L.hip))) return { seen: false, word: middle };
+  if (low > 0.995 || best(L.ankle) < 0.4) return { seen, word: 'Show me your feet, step back a little' };
+  if (high < 0.005) return { seen, word: 'Show me your head, step back a little' };
+  if (torso < 0.07) return { seen, word: 'Come a little closer' };
+  if (sideOn && Math.abs(X(L.shoulder) - X(L.shoulder + 1)) > torso * 0.55) return { seen, word: 'Turn your side to the camera' };
   return { seen, word: null };
 }
+
+/** What a sport needs to see: the whole body, or only the shoulders and arms, as in boxing and pickleball. */
+export type Need = 'body' | 'arms';
 
 export interface Rect { x: number; y: number; w: number; h: number }
 /** Where the view goes in a window of this size, for a picture of any shape. */
@@ -157,7 +170,7 @@ export class Spring {
 
 interface Shot { c: HTMLCanvasElement; g: CanvasRenderingContext2D; t: number }
 type V = [number, number];
-interface Measured { exercise: JumpClip['exercise']; from: V; to: V; path: V[]; top: V; cm: number | null; off: number | null; at: number; gone: number }
+interface Measured { exercise: JumpClip['exercise']; from: V; to: V; path: V[]; top: V; cm: number | null; off: number | null; at: number; until: number; foot: number; tall: number; gone: number }
 
 export class Lens {
   /** Show the picture like a mirror. */
@@ -168,6 +181,8 @@ export class Lens {
   closer: Part | null = null;
   /** Ask the player to stand side on. Turn it off for a movement that is filmed from the front. */
   sideOn = true;
+  /** What the sport of now needs to see. */
+  need: Need = 'body';
   /** Where to stand while nobody is there: a share of the picture from its left edge and from its top. */
   place = { x: 0.5, y: 0.86 };
   /** The lens works out its own state from what it is given. Set this to false to do it yourself. */
@@ -221,8 +236,8 @@ export class Lens {
   private dim = 0.12;
   private calmAt = 0;
   private moving = false;
-  /** The player has moved since the lock, so its word can go. */
-  private moved = false;
+  /** How wide the words are, to keep them in the window. */
+  private wide = 0;
   private word: string | null = null;
   private digits: Record<string, { v: number; at: number }> = {};
   private before = 0;
@@ -264,7 +279,7 @@ export class Lens {
     if (s === this.s) return;
     const now = performance.now(), had = this.s === 'found' || this.s === 'locked';
     if (s === 'found' || (s === 'locked' && !had)) this.foundAt = now;
-    if (s === 'locked') { this.lockedAt = now; this.moved = false; }
+    if (s === 'locked') this.lockedAt = now;
     if (had && s !== 'found' && s !== 'locked') this.goneAt = now;
     this.s = s;
     this.since = now;
@@ -285,8 +300,10 @@ export class Lens {
     this.heard = now;
     if (f && points) this.track.push(f.t, pack(f, points, this.aspect));
     if (!this.auto) return;
-    // The tracker also puts bodies on trees, and then it sees no legs.
-    const had = this.s === 'found' || this.s === 'locked', { seen, word } = look(f && (had || legSeen(f)) ? points : null, this.aspect, this.light, this.sideOn, had);
+    // The tracker also puts bodies on trees, and then it sees no legs. With both shoulders clear it is a player whose legs are missing.
+    const had = this.s === 'found' || this.s === 'locked', legs = !!f && (had || this.need === 'arms' || legSeen(f));
+    const player = points && (legs || Math.min(points[L.shoulder * 3 + 2], points[L.shoulder * 3 + 5]) > 0.8);
+    const eye = look(player ? points : null, this.aspect, this.light, this.sideOn, had, this.need), seen = legs && eye.seen, word = eye.word;
     if (seen) { this.good++; this.bad = 0; } else { this.good = 0; this.bad ||= now; }
     this.advise(word, now);
     if (!had) {
@@ -299,7 +316,8 @@ export class Lens {
   /** What to say, once it has been true for a moment: words must not flicker. */
   private advise(word: string | null, now: number) {
     if (word !== this.want) { this.want = word; this.wantAt = now; }
-    if (now - this.wantAt > 260) this.advice = word;
+    // In the middle of a game a hand or a foot may be out of sight for a moment.
+    if (now - this.wantAt > (this.s === 'locked' ? 900 : 260)) this.advice = word;
   }
   private advice: string | null = null;
   private want: string | null = null;
@@ -317,7 +335,7 @@ export class Lens {
     const far = clip.exercise === 'broadjump';
     // From the toes at take-off to the heels at landing, the way a broad jump is measured.
     const feet = (v: Float32Array, i: number): V => { const [x, y] = spot(v, i), [, other] = spot(v, i === L.toe ? L.heel : L.toe); return [x, Math.max(y, other)]; };
-    this.jumpDone = { exercise: clip.exercise, from: far ? feet(a, L.toe) : mid(a), to: far ? feet(b, L.heel) : mid(top), path, top: mid(top), cm: (far ? clip.rep.distanceCm : clip.rep.heightCm) ?? null, off: (far ? clip.distanceErrorCm : clip.heightError) ?? null, at: performance.now(), gone: 0 };
+    this.jumpDone = { exercise: clip.exercise, from: far ? feet(a, L.toe) : mid(a), to: far ? feet(b, L.heel) : mid(top), path, top: mid(top), cm: (far ? clip.rep.distanceCm : clip.rep.heightCm) ?? null, off: (far ? clip.distanceErrorCm : clip.heightError) ?? null, at: performance.now(), until: performance.now() + SHOW_MS - clamp(this.track.last - clip.land, 0, SHOW_MS - 1500), foot: footing(b), tall: height(b), gone: 0 };
   }
 
   /** Takes the marks of the last jump away. */
@@ -416,9 +434,9 @@ export class Lens {
     this.p = p;
     hips.push({ t, x: (p[L.hip * 3] + p[L.hip * 3 + 3]) / 2, y: (p[L.hip * 3 + 1] + p[L.hip * 3 + 4]) / 2 });
     while (t - hips[0].t > 900) hips.shift();
-    const X = (i: number) => p[i * 3], Y = (i: number) => p[i * 3 + 1], sure = (i: number) => p[i * 3 + 2];
+    const X = (i: number) => p[i * 3], sure = (i: number) => p[i * 3 + 2];
     for (let i = 0; i < 33; i++) this.seen[i] = sure(i) > (this.seen[i] ? 0.45 : 0.62);
-    const torso = Math.hypot((X(11) + X(12) - X(23) - X(24)) / 2, (Y(11) + Y(12) - Y(23) - Y(24)) / 2), tall = torso * 3.4;
+    const tall = height(p), torso = tall / 3.4;
     // A player who bends down is not smaller.
     this.tall = this.tall ? mix(this.tall, tall, tall > this.tall ? 0.08 : 0.01) : tall;
     const side = [L.shoulder, L.elbow, L.hip, L.knee, L.ankle].reduce((s, i) => s + sure(i) - sure(i + 1), 0);
@@ -427,7 +445,7 @@ export class Lens {
     const s = this.near.to > 0.5 ? 0 : 1, toe = X(L.toe + s) - X(L.heel + s);
     if (Math.abs(toe) > this.tall * 0.05) this.facing = Math.sign(toe);
     const was = this.track.at(t - 120), i = (L.hip + s) * 3, speed = was ? Math.hypot(p[i] - was[i], p[i + 1] - was[i + 1]) / 0.12 / this.tall : 0;
-    if (speed > 0.35) { this.calmAt = now + 900; if (now - this.lockedAt > 600) this.moved = true; }
+    if (speed > 0.35) this.calmAt = now + 900;
     this.moving = now < this.calmAt;
     // The floor is where the feet rest. In the air it stays where it was.
     const old = this.track.at(t - 100), feet = [L.heel, L.heel + 1, L.toe, L.toe + 1], low = (v: Float32Array) => Math.max(...feet.map((i) => v[i * 3 + 1]));
@@ -437,6 +455,9 @@ export class Lens {
       const x = feet.reduce((a, i) => a + p[i * 3], 0) / 4, y = low(p);
       this.floor = this.floor ? { x: mix(this.floor.x, x, 0.3), y: mix(this.floor.y, y, 0.3) } : { x, y };
     } else if (this.floor.y - low(p) > this.tall * 0.05 && this.jumpDone && now - this.jumpDone.at > 1500) this.clear();
+    // He walks away from where he landed, or comes to the laptop.
+    const m = this.jumpDone;
+    if (m && (Math.abs(footing(p) - m.foot) > this.tall * 0.35 || tall > m.tall * 1.25)) this.clear();
   }
 
   /** Moves the view, the part of the picture it shows, and the outline on the floor. */
@@ -504,6 +525,8 @@ export class Lens {
   }
 
   /** In the small view only the joints that matter get a mark. */
+  /** Under the table, where nobody asks for it. */
+  private under(i: number) { return this.need === 'arms' && i >= L.hip && !this.seen[i]; }
   private marked(i: number) { return !this.tiny || (i !== L.toe && i !== L.elbow && i !== L.wrist); }
 
   private body(now: number) {
@@ -517,7 +540,7 @@ export class Lens {
       const good = new Path2D(), poor = new Path2D(), bright = new Path2D(), wrong = new Path2D(), sparks: [V, number][] = [], main = s !== far || front > 0.5;
       for (const [i, j, start] of LIMBS) {
         const k = out(this.reach(now, start));
-        if (k <= 0) continue;
+        if (k <= 0 || this.under(i + s) || this.under(j + s)) continue;
         const [ax, ay] = at(i + s), [bx, by] = at(j + s), long = Math.hypot(bx - ax, by - ay) || 1, edge = Math.min(long * 0.3, r * wide * 1.35), gap = this.marked(i) ? edge : 0, last = this.marked(j) ? edge : 0, ux = (bx - ax) / long, uy = (by - ay) / long;
         const bad = main && (this.fix === 'arms' ? i === L.shoulder || i === L.elbow : this.fix === 'feet' && i === L.toe), path = this.seen[i + s] && this.seen[j + s] ? (bad ? wrong : good) : poor, end = gap + (long - gap - last) * k;
         path.moveTo(ax + ux * gap, ay + uy * gap); path.lineTo(ax + ux * end, ay + uy * end);
@@ -537,7 +560,7 @@ export class Lens {
       if (s !== far && front > 0.02) for (const i of [L.shoulder, L.hip]) {
         const k = out(this.reach(now, 300)), [ax, ay] = at(i), [bx, by] = at(i + 1), gap = Math.min(0.3, (r * 1.35) / (Math.hypot(bx - ax, by - ay) || 1));
         const line = this.lit(now, 300) >= 1 ? bright : good;
-        if (k > 0) { line.moveTo(mix(ax, bx, gap), mix(ay, by, gap)); line.lineTo(mix(ax, bx, gap + (1 - 2 * gap) * k), mix(ay, by, gap + (1 - 2 * gap) * k)); }
+        if (k > 0 && !this.under(i) && !this.under(i + 1)) { line.moveTo(mix(ax, bx, gap), mix(ay, by, gap)); line.lineTo(mix(ax, bx, gap + (1 - 2 * gap) * k), mix(ay, by, gap + (1 - 2 * gap) * k)); }
       }
       this.stroke(good, TITANIUM, thin * wide * (main ? 0.85 : 1), a);
       this.stroke(bright, WHITE, thin * wide, a);
@@ -546,7 +569,7 @@ export class Lens {
       this.stroke(poor, TITANIUM, thin * wide, a * 0.6);
       g.setLineDash([]);
       for (const [i, big, start] of JOINTS) {
-        if (!this.marked(i)) continue;
+        if (!this.marked(i) || this.under(i + s)) continue;
         const k = this.reach(now, start);
         if (k > 0) this.joint(at(i + s), r * big * wide * mix(1.7, 1, seat(k)), a * out(k), this.seen[i + s]);
       }
@@ -588,6 +611,7 @@ export class Lens {
 
   /** The outline of where to stand, open until the player stands right, and the floor under the feet. */
   private ground(now: number, h: number) {
+    if (this.need === 'arms') return;
     const { ring, map } = this, [x, y] = map(ring.x.x, ring.y.x), rx = ring.r.x * h * this.crop.zoom.x, ry = rx * 0.2, open = clamp(ring.open.x, 0, 1), a = clamp(ring.a.x);
     if (a > 0.01) {
       const gap = open * 0.62, turn = this.s === 'looking' && !this.calm.matches ? Math.sin(now / 1400) * 0.35 : 0, path = new Path2D();
@@ -684,6 +708,7 @@ export class Lens {
   private measure(now: number, w: number, h: number) {
     const m = this.jumpDone;
     if (!m) return;
+    if (now > m.until || (this.s !== 'locked' && this.s !== 'found')) this.clear();
     const gone = m.gone ? 1 - (now - m.gone) / 400 : 1, t = this.calm.matches ? 9999 : now - m.at;
     if (gone <= 0) { this.jumpDone = null; return; }
     const { map, g } = this, path = new Path2D(), share = this.tiny ? 0.62 : 0.5, upto = Math.ceil(m.path.length * out((t - 120) / 620)), { tiny } = this, px = tiny ? 26 : 68, line3 = tiny ? 2 : 3.4;
@@ -723,15 +748,18 @@ export class Lens {
     }
   }
 
-  /** The one word under the view. */
+  /** The words under the view: only when something the sport needs is not in the picture. */
   private caption() {
-    const small = this.z !== 'big', { box, words } = this;
-    const hint = this.advice ?? (this.s === 'found' ? '' : 'Step into view');
-    const word = this.word ?? (this.s === 'off' || !this.heard ? '' : this.s !== 'locked' ? hint : small || this.moved || performance.now() - this.lockedAt > 3200 ? '' : 'Locked on');
-    if (word !== this.said) { this.said = word; words.style.opacity = '0'; setTimeout(() => { words.textContent = this.said; words.classList.toggle('small', this.z !== 'big'); words.style.opacity = '1'; }, words.textContent ? 180 : 0); }
-    words.style.transform = `translate(${(box.x.x + box.w.x / 2).toFixed(1)}px, ${(box.y.x + box.h.x + (small ? 14 : 26)).toFixed(1)}px) translateX(-50%)`;
+    const { box, words } = this, word = this.word ?? (this.s === 'off' || !this.heard || this.moving && this.s === 'locked' ? '' : this.advice ?? (this.s === 'looking' || this.s === 'lost' ? 'Step into the picture' : ''));
+    if (word !== this.said) { this.said = word; words.style.opacity = '0'; setTimeout(() => { words.textContent = this.said; this.wide = words.offsetWidth; words.style.opacity = '1'; }, words.textContent ? 180 : 0); }
+    words.style.transform = `translate(${Math.min(box.x.x + box.w.x / 2, this.W - 20 - this.wide / 2).toFixed(1)}px, ${(box.y.x + box.h.x + 16).toFixed(1)}px) translateX(-50%)`;
   }
 }
+
+/** How tall a body is in the picture, from its trunk: that does not change when the knees bend. */
+const height = (p: Float32Array) => { const c = (i: number) => (p[L.shoulder * 3 + i] + p[L.shoulder * 3 + 3 + i] - p[L.hip * 3 + i] - p[L.hip * 3 + 3 + i]) / 2; return Math.hypot(c(0), c(1)) * 3.4; };
+/** Where the feet are, from left to right. */
+const footing = (p: Float32Array) => [L.heel, L.heel + 1, L.toe, L.toe + 1].reduce((a, i) => a + p[i * 3], 0) / 4;
 
 let small: CanvasRenderingContext2D | null = null;
 /** Average brightness of a picture, 0 to 1. */

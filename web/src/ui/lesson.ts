@@ -108,8 +108,8 @@ function askAstra(set: (on: boolean) => void) {
 }
 
 export function lessonScreen(host: HTMLElement, lesson: Lesson, opts: LessonOptions): void {
-  const { spec } = lesson, { card, study } = lesson as Partial<PathLesson>, type = isJump(spec.exercise) ? 'jumps' : 'reps';
-  const caption = el('div', 'sp-foot', el('h1', '', lesson.title), steps(lesson.how));
+  const { spec } = lesson, { card, study, because: why, pass } = lesson as Partial<PathLesson> & { because?: string; pass?: string }, type = isJump(spec.exercise) ? 'jumps' : 'reps';
+  const caption = el('div', 'sp-foot', el('h1', '', lesson.title), ...(why ? [el('p', 'sp-lead', why)] : []), steps(lesson.how));
   if (spec.exercise === 'broadjump' && opts.onHeight && !opts.height) caption.append(askHeight((cm) => opts.onHeight!(cm)));
   // The page checks find Start by sm-primary.
   caption.append(button('Start', 'so-go sm-primary', () => {
@@ -121,6 +121,7 @@ export function lessonScreen(host: HTMLElement, lesson: Lesson, opts: LessonOpti
   }));
   const airpods = lesson.needs === 'airpods' || spec.airpods ? `. ${spec.exercise === 'punch' ? 'One AirPod in your punching hand' : `AirPods ${WORN[spec.airpods ?? 'ears']}`}${lesson.needs === 'airpods' ? '. This lesson needs them' : spec.exercise === 'punch' ? ', if you have one' : ', if you have them'}` : '';
   caption.append(el('p', 'sp-note', `${spec.sets > 1 ? `${spec.sets} × ` : ''}${spec.repsPerSet} ${type}${airpods}`));
+  if (pass) caption.append(el('p', 'sp-note', `To pass: ${pass}`));
   if (study) caption.append(because(study));
   if (opts.astra?.on === null && isJump(spec.exercise)) caption.append(askAstra((on) => opts.astra!.set(on)));
   mount(host, el('section', 'so sp-page sp-lesson', button('Back', 'sp-corner sp-top sp-back', () => opts.onBack()), caption));

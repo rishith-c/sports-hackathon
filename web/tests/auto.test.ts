@@ -162,6 +162,29 @@ it('tells Astra its last two pieces of advice, and forgets them with a new lesso
   expect(await jump('seven')).toEqual([]);
 });
 
+it('finds the missed jump also when the player walked in before it and to the laptop after it', async () => {
+  const { auto } = make();
+  auto.set(true);
+  now = 1; auto.phase(PLAYING, false);
+  for (const t of [4000, 9000, 14000]) { moved.splice(0); jumpAt(t); now = t + 2400; auto.phase(PLAYING, false); await wait(); }
+  expect(sent.length).toBe(1); // one at a time
+  now = 16500; auto.phase(RESULT, false);
+  sent[0].on({ k: 'answered', note: { ...NOTE, clear: false } }); await wait();
+  expect([sent.length, auto.state.k]).toEqual([2, 'looking']);
+  sent[1].on({ k: 'answered', note: NOTE }); await wait();
+  expect([sent.length, auto.state.k, auto.state.note?.clear, auto.state.uncounted]).toEqual([2, 'note', true, true]);
+});
+
+it('keeps a real note when a later movement was no jump, and does not ask without end', async () => {
+  const { auto } = make();
+  auto.set(true);
+  now = 1; auto.phase(PLAYING, false);
+  auto.jump(clip({ land: 900 }), 'x'); await wait();
+  sent[0].on({ k: 'answered', note: NOTE });
+  for (let t = 6000; t < 100_000; t += 5000) { moved.splice(0); jumpAt(t); now = t + 2400; auto.phase(PLAYING, false); await wait(); sent.at(-1)!.on({ k: 'answered', note: { ...NOTE, clear: false } }); await wait(); }
+  expect([sent.length, auto.state.note?.clear]).toEqual([9, true]);
+});
+
 it('does not take a counted jump for a missed one', async () => {
   const { auto } = make();
   auto.set(true);

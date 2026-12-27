@@ -16,13 +16,25 @@ const frame: PoseFrame = { t: 0, joints: new Array(99).fill(0), footHeight: 0 };
 
 it('locks on to a whole player and says the one thing to change', () => {
   expect(look(player(), WIDE, 0.4)).toEqual({ seen: true, word: null });
-  expect(look(null, WIDE, 0.4)).toEqual({ seen: false, word: 'Step into view' });
-  expect(look(null, WIDE, 0.05).word).toBe('More light');
-  expect(look(player((p) => all(p, (q) => { q[1] += 0.2; })), WIDE, 0.4).word).toBe('Step back');
+  expect(look(null, WIDE, 0.4)).toEqual({ seen: false, word: 'Step into the picture' });
+  expect(look(null, WIDE, 0.05).word).toBe('It is too dark, turn on a light');
+  expect(look(player((p) => all(p, (q) => { q[1] += 0.2; })), WIDE, 0.4).word).toBe('Show me your feet, step back a little');
   const turned = player((p) => { p[J.leftShoulder][0] = 0.73; p[J.rightShoulder][0] = 0.88; });
-  expect(look(turned, WIDE, 0.4).word).toBe('Turn side on');
+  expect(look(turned, WIDE, 0.4).word).toBe('Turn your side to the camera');
   expect(look(turned, WIDE, 0.4, false).word).toBeNull();
   expect(look(player((p) => all(p, (q) => { q[2] = 0.2; })), WIDE, 0.4).seen).toBe(false);
+});
+
+it('asks a boxer at the laptop only for the shoulders and arms', () => {
+  // The hips and legs are under the table: out of the picture, and only guessed.
+  const desk = (change: (p: number[][]) => void = () => {}) => player((p) => { for (let i = J.leftHip; i < 33; i++) p[i] = [0.8, 1.3, 0.1]; p[J.leftElbow] = p[J.rightElbow] = [0.7, 0.6, 0.95]; p[J.leftWrist] = p[J.rightWrist] = [0.8, 0.4, 0.95]; change(p); });
+  const arms = (p: number[]) => look(p, WIDE, 0.4, false, false, 'arms');
+  expect(arms(desk())).toEqual({ seen: true, word: null });
+  expect(look(desk(), WIDE, 0.4, false).word).not.toBeNull();
+  // One hand is enough: from the side the other one hides.
+  expect(arms(desk((p) => { p[J.leftWrist] = [0.8, 1.2, 0.2]; })).word).toBeNull();
+  expect(arms(desk((p) => { p[J.leftWrist] = p[J.rightWrist] = [0.8, 1.2, 0.2]; })).word).toBe('Show me your hands, step back a little');
+  expect(arms(desk((p) => { p[J.leftShoulder][0] = p[J.rightShoulder][0] = 0.01; })).word).toBe('Come closer to the middle');
 });
 
 it('keeps a player it has when the tracker is less sure for a moment', () => {
