@@ -31,7 +31,7 @@ export interface FightOptions {
   keep(p: Progress): void;
   /** 'moving' while an AirPod sends. */
   air(): string;
-  /** 'live' while the camera is on. */
+  /** The camera's phase: 'live' while it gives a picture, 'blocked' or 'none' when it cannot. */
   camera(): string;
   onBack(): void;
   /** The 3D world, once it is loaded. Without it the page is only words and numbers. */
@@ -88,6 +88,9 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
     if (air) return 'I feel your AirPod. Hold it in your fist, up by your chin.';
     if (eye) return 'I see you. Sitting is fine, your arms are enough.';
     if (status === 'paused') return 'Your AirPod sends nothing. Turn off Automatic Ear Detection in System Settings, or use the camera.';
+    const eyes = o.camera();
+    if (eyes === 'live') return 'I see nobody yet. Step in front of the camera, or put one AirPod in your fist.';
+    if (eyes === 'blocked' || eyes === 'none' || eyes === 'lost') return 'No picture from the camera. Put one AirPod in your fist, or punch with J, K and L.';
     return 'Put one AirPod in your fist, or stand in front of the camera. The keys J, K and L punch too.';
   }
 

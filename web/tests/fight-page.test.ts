@@ -34,10 +34,10 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-function open(practice = false) {
+function open(practice = false, camera = () => 'off') {
   let progress = newProgress(), backs = 0; const host = new El('div'), sounds: string[] = [], kept: Progress[] = [];
   const page = fightScreen(host as never, {
-    practice, progress: () => progress, keep: (p) => { progress = p; kept.push(p); }, air: () => 'no-bridge', camera: () => 'off', onBack: () => { backs++; },
+    practice, progress: () => progress, keep: (p) => { progress = p; kept.push(p); }, air: () => 'no-bridge', camera, onBack: () => { backs++; },
     sound: { countdown: async (tick) => { [3, 2, 1, 0].forEach((n) => setTimeout(() => tick?.(n as 0), (3 - n) * 1000)); return true; }, punch: (how) => sounds.push(how), moment: (m) => sounds.push(m), unlock: () => sounds.push('unlock'), lessonDone: () => sounds.push('lessonDone'), stop() {} },
   });
   const buttons = () => host.shown.filter((e) => e.tag === 'button');
@@ -109,6 +109,12 @@ describe('a whole fight, from the opponents to the end', () => {
     const o = open(true); expect(o.words()).toContain('A made-up player');
     o.press('Fight'); o.run(over(o), 120_000);
     expect(o.page.now.place).toBe('result'); expect(o.words()).toContain('made-up player'); expect(o.kept).toEqual([]);
+  });
+
+  it('says what it feels and sees before the fight', () => {
+    let eyes = 'off'; const o = open(false, () => eyes), says = (what: string) => { o.run(() => false, 100); expect(o.words()).toContain(what); };
+    says('Put one AirPod in your fist, or stand in front of the camera'); eyes = 'live'; says('I see nobody yet'); eyes = 'blocked'; says('No picture from the camera');
+    const stand = new Athlete('squat', 0, KEY.stand); o.page.body(sitting({ ...stand.body(0).frame, t: performance.now() })); says('I see you. Sitting is fine');
   });
 
   it('after leaving, nothing listens and nothing runs', () => {
