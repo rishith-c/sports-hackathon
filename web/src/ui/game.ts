@@ -74,13 +74,17 @@ export function gameView(spec: GameSpec, state: GameState, reps: Rep[], landed: 
     const r = set1[i - (rep - set1.length)], far = r ? jumpCm(spec.exercise, r) : null;
     return { is: r ? assess(spec.rules, r).outcome : 'done', cm: far === null ? '' : String(Math.round(far)) };
   });
+  // From four metres the player needs the instruction big, not "Get ready". The page sends it as `why`.
+  const wait = !about && (state.phase === 'ready' || state.phase === 'rest'), told = state.phase === 'ready' && !!words.detail && words.detail.length <= 60;
+  const shut = wait || (jump && (!rep || !landed));
   return {
     ...words, slots, fraction, set: spec.sets > 1 ? `Set ${set} of ${spec.sets}` : '',
-    detail: words.tone === 'unseen' ? 'Stand side on, with your whole body in view.'
+    text: wait && told ? words.detail : words.text,
+    detail: wait && told ? words.text : words.tone === 'unseen' ? 'Stand side on, with your whole body in view.'
       : about && landed && reps.length > 1 && cm !== null && cm === best ? 'Your best jump so far' : words.detail,
-    number: !jump ? String(rep) : !rep || !landed ? '' : cm === null ? 'Not seen' : String(Math.round(cm)),
-    unit: !jump ? `of ${spec.repsPerSet}` : rep && landed && cm !== null ? 'cm' : '',
-    missing: jump && rep > 0 && landed && cm === null,
+    number: shut ? '' : !jump ? String(rep) : cm === null ? 'Not seen' : String(Math.round(cm)),
+    unit: shut ? '' : !jump ? `of ${spec.repsPerSet}` : cm === null ? '' : 'cm',
+    missing: !shut && jump && cm === null,
   };
 }
 
@@ -96,7 +100,7 @@ function createGame() {
   const title = el('h1'), set = el('span'), saved = el('span', '', 'Saved game'), slots = el('div', 'sp-slots');
   slots.setAttribute('role', 'progressbar');
   slots.setAttribute('aria-label', 'Game progress');
-  const number = el('strong'), unit = el('span'), line = el('i'), count = el('div', 'sp-number', number, unit, line);
+  const number = el('strong'), unit = el('span'), value = el('div', '', number, unit), line = el('i'), count = el('div', 'sp-number', value, line);
   const mark = el('div', 'sp-mark'), text = el('strong'), detail = el('p'), cue = el('div', 'sp-cue', mark, el('div', '', text, detail));
   cue.setAttribute('role', 'status');
   cue.setAttribute('aria-atomic', 'true');
@@ -125,9 +129,9 @@ function createGame() {
     clearTimeout(timer);
     landed = true;
     draw();
-    drop(number);
+    drop(value);
     if (!still()) line.animate([{ transform: 'scaleY(1)' }, { transform: 'scaleY(1)', offset: 0.28 }, { transform: 'scaleY(3.2)', offset: 0.36 }, { transform: 'none' }], 620);
-    timer = setTimeout(() => { showing = false; draw(); }, 1700);
+    timer = setTimeout(() => { showing = false; draw(); }, 2500);
   }
   function update(s: GameSpec, g: GameState, isSaved: boolean) {
     spec = s; state = g; saved.hidden = !isSaved;

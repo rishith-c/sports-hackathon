@@ -52,6 +52,12 @@ describe('the game screen', () => {
     expect(gameView(BROAD_GAME, after(reps), reps, true, true)).toMatchObject({ tone: 'unseen', text: 'Form not seen' });
   });
 
+  it('puts the instruction first while it waits for the player, and the last jump away', () => {
+    const reps = [jump(1)], state = { ...after(reps), phase: 'ready' as const }, told = { ...BROAD_GAME, why: 'Hold this position for one second.' };
+    expect(gameView(told, state, reps, true, false)).toMatchObject({ text: told.why, detail: 'Get ready', number: '' });
+    expect(gameView(told, state, reps, true, true)).toMatchObject({ text: 'Nice jump!', number: '180' });
+  });
+
   it('names the best jump so far only when there is something to beat', () => {
     const reps = [jump(1), jump(2, { distanceCm: 195 })];
     expect(gameView(BROAD_GAME, after(reps.slice(0, 1)), reps.slice(0, 1), true, true).detail).toBe('');
@@ -88,7 +94,9 @@ describe('the result', () => {
 
   it('gives one thing to fix: the one missed most, with what was measured', () => {
     const reps = [jump(1, { armSwing: 20, landAngle: 150 }), jump(2, { landAngle: 150 }), jump(3, { landAngle: 150 })];
-    expect(oneFix(spec, reps)).toEqual({ cue: 'Land softer, bend your knees', seen: 'Knees on landing: 150° on average. Aim for 115° or less.' });
+    expect(oneFix(spec, reps)).toEqual({ cue: 'Land softer, bend your knees', seen: 'Jump 3: knees on landing 150°. Aim for 115° or less.' });
+    // One good jump must not hide the miss behind an average that passes.
+    expect(oneFix(spec, [jump(1, { armSwing: 90 }), jump(2, { armSwing: 20 })])?.seen).toBe('Jump 2: arm swing 20°. Aim for 45° or more.');
   });
 
   it('is honest when the form, or only the distance, was not seen', () => {
