@@ -405,7 +405,8 @@ const pic = (f: PoseFrame, i: number, c = 0) => f.picture![i * 3 + c];
  */
 export function legSeen(f: PoseFrame): boolean {
   if (!f.picture) return true;
-  if ([J.leftKnee, J.rightKnee, J.leftAnkle, J.rightAnkle].some((i) => pic(f, i, 1) > 1.02)) return false;
+  // Someone who jumps towards the camera has the feet a little under the picture for a moment, but never the knees.
+  if ([J.leftKnee, J.rightKnee].some((i) => pic(f, i, 1) > 1.02) || [J.leftAnkle, J.rightAnkle].some((i) => pic(f, i, 1) > 1.12)) return false;
   const leg = (s: Side) => { const j = sideJoints(s); return pic(f, j.knee, 2) + pic(f, j.ankle, 2); };
   return Math.max(leg('left'), leg('right')) >= 1;
 }

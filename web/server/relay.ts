@@ -158,7 +158,7 @@ async function astraUp(): Promise<boolean> {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   // What the other files warn about can have a piece of an answer in it, so none of it is written down.
   console.log = console.warn = console.error = () => {};
-  process.on('uncaughtException', () => { print('stopped by an error'); process.exit(1); }).on('unhandledRejection', () => print('something failed'));
+  process.on('uncaughtException', (e) => { print(`stopped by an error ${(e as NodeJS.ErrnoException).code ?? ''}`); process.exit(1); }).on('unhandledRejection', () => print('something failed'));
   for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(s, () => process.exit(0));
   // From a file, so it is never in the environment that Codex and the Mac helpers get from us.
   const secret = readFileSync(process.env.SOMATIC_RELAY_SECRET_FILE ?? '', 'utf8').trim();
