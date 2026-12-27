@@ -137,6 +137,7 @@ export class Contact {
 
   clear() { this.n.value = 0; }
   add(f: PoseFrame, g: THREE.Object3D) {
+    this.mesh.position.set(1 + g.position.x, 0.0034, g.position.z); // the soft dark goes along with him
     const put = (a: number, b: number, u: number, r: number) => {
       if (this.n.value >= 48) return;
       const v = (i: number) => f.joints[a * 3 + i] * (1 - u) + f.joints[b * 3 + i] * u;

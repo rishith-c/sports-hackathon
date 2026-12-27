@@ -32,7 +32,7 @@ export const BROAD_PATH: GoalPath = {
     lesson({ id: 'b2', title: 'Quick dip', teaches: 'Bend, then go straight away', skill: 'dip', how: ['Drop into the dip.', 'Do not wait at the bottom.', 'Go.'] }, ['extendAngle']),
     lesson({ id: 'b3', title: 'Finish the push', teaches: 'Leave the ground with straight legs', skill: 'legs', how: ['Push the floor away behind you.', 'Straighten your legs all the way.', 'Point your toes as you leave.'] }, ['extendAngle', 'armSwing']),
     lesson({ id: 'b4', title: 'Jump forward, not up', teaches: 'Take off low and long', skill: 'angle', how: ['Lean a little before you push.', 'Look at where you want to land.'] }, ['extendAngle']),
-    lesson({ id: 'b5', title: 'Land soft', teaches: 'Bend your knees as you land', skill: 'landing', place: 'ankle', placeWhy: 'Keep one in your ear and tuck the other in your sock. It is closest to the floor, so it feels the landing best.', how: ['Reach your feet out in front.', 'Sink into the landing.'] }, ['landAngle']),
+    lesson({ id: 'b5', title: 'Land soft', teaches: 'Bend your knees as you land', skill: 'landing', place: 'foot', placeWhy: 'Keep one in your ear and tuck the other in your sock. It is closest to the floor, so it feels the landing best.', how: ['Reach your feet out in front.', 'Sink into the landing.'] }, ['landAngle']),
     lesson({ id: 'b6', title: 'The long one', teaches: 'All of it in one jump', skill: 'angle', xp: 40, how: ['Big swing, quick dip, full push.', 'Land soft.'] }, ['armSwing', 'extendAngle', 'landAngle']),
   ],
 };

@@ -68,7 +68,7 @@ describe('the AirPod', () => {
 
   it('is not trusted on a swinging arm or leg', () => {
     const j = oneJump('highjump', CLEAN, 3, 'wrist'), c = measureJump({ exercise: 'highjump', n: 1, frames: j.frames, seen: j.seen, bodyHeightCm: 178.5, scaled: true })!;
-    for (const place of ['wrist', 'ankle', 'pocket'] as const) expect(checkFlight(c, j.air, place)).toBeNull();
+    for (const place of ['wrist', 'foot', 'pocket'] as const) expect(checkFlight(c, j.air, place)).toBeNull();
   });
 
   it('says when it disagrees with the camera', () => {

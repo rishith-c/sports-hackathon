@@ -1,21 +1,28 @@
 // The way in for the public page, and nothing else. A Vercel function passes a question on through a tunnel, Astra answers here on this
-// Mac with the sign-in that stays on it, and the checked answer goes back. No films, no files, and nothing is kept.
+// Mac with the sign-in that stays on it, and the checked answer goes back. No films, no files, and nothing is kept: up to three small
+// pictures of one try, only when a player sent them, are in a private folder until Astra has answered.
 // SOMATIC_RELAY_SECRET_FILE=<file> npx --no-install tsx server/relay.ts
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
+import { z } from 'zod';
+import { readJob } from './api';
+import { warmAstra } from './astra';
 import { GoalPath } from './goal/path';
+import { astraOnSheets, MAX_LOOK, readSheets } from './look';
 import { warmPath, writePath } from './path';
 import { readAsk, TalkAnswer } from './talk/coach';
 import type { Codex } from './talk/codex';
 import { warmTalk, writeTalk } from './talk';
 
-export const PORT = 5199;
+const PORT = Number(process.env.SOMATIC_RELAY_PORT) || 5199;
 const MAX_BODY = 4 * 1024, MAX_GOAL = 200;
 /** Questions waiting behind the one that is being answered, both kinds in one line. */
 const WAITING = 4;
 const HOUR = 60, MINUTE = 6;
+/** Pictures have a line and a count of their own, so nobody waits for them with a goal. */
+const LOOKS_WAITING = 2, LOOKS_HOUR = 20, LOOKS_MINUTE = 3;
 /** From the moment a question is here, waiting in line included. */
 const LIMIT_MS = 45_000;
 
@@ -33,12 +40,12 @@ const hash = (s: string) => createHash('sha256').update(s).digest();
 /** Hashed first, so both have the same length and the time says nothing about either. */
 const same = (a: string, b: string) => timingSafeEqual(hash(a), hash(b));
 
-function readBody(req: IncomingMessage): Promise<string> {
+function readBody(req: IncomingMessage, max: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (Number(req.headers['content-length']) > MAX_BODY) return reject(new No('too-big'));
+    if (Number(req.headers['content-length']) > max) return reject(new No('too-big'));
     const parts: Buffer[] = [];
     let size = 0;
-    req.on('data', (b: Buffer) => { size += b.length; if (size > MAX_BODY) { parts.length = 0; reject(new No('too-big')); } else parts.push(b); });
+    req.on('data', (b: Buffer) => { size += b.length; if (size > max) { parts.length = 0; reject(new No('too-big')); } else parts.push(b); });
     req.on('end', () => resolve(Buffer.concat(parts).toString()));
     req.on('error', reject);
     req.on('close', () => reject(new Error('gone')));
@@ -46,7 +53,7 @@ function readBody(req: IncomingMessage): Promise<string> {
 }
 
 /** How many questions are let through: so many in an hour, and so many in a minute for one visitor. */
-export function gate(now = Date.now) {
+export function gate(now = Date.now, hour = HOUR, minute = MINUTE) {
   let all: number[] = [];
   const by = new Map<string, number[]>();
   return (visitor: string) => {
@@ -54,18 +61,21 @@ export function gate(now = Date.now) {
     all = all.filter((x) => t - x < 3_600_000);
     for (const [who, times] of by) { const left = times.filter((x) => t - x < 60_000); if (left.length) by.set(who, left); else by.delete(who); }
     const mine = by.get(visitor) ?? [];
-    if (all.length >= HOUR || mine.length >= MINUTE) return false;
+    if (all.length >= hour || mine.length >= minute) return false;
     all.push(t);
     by.set(visitor, [...mine, t]);
     return true;
   };
 }
 
+/** What may go out about a try. check() has read every word of it already. */
+const words = z.string().max(200), Note = z.object({ good: words, fix: words, why: words, drill: words, cue: words, moments: z.array(z.object({ t: z.number(), text: z.string().max(100) })).max(2), clear: z.boolean() });
+
 /** One question at a time. */
-function line() {
+function line(waiting = WAITING) {
   let last: Promise<unknown> = Promise.resolve(), here = 0;
   return {
-    full: () => here > WAITING,
+    full: () => here > waiting,
     async take<T>(gone: AbortSignal, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
       here++;
       const late = AbortSignal.timeout(LIMIT_MS);
@@ -81,17 +91,17 @@ function line() {
 }
 
 /** The parts that ask an AI. Tests put stand-ins here. */
-export interface Parts { path?: typeof writePath; talk?: typeof writeTalk; ready?: () => Promise<boolean>; log?: (text: string) => void; now?: () => number }
+export interface Parts { path?: typeof writePath; talk?: typeof writeTalk; look?: typeof astraOnSheets; ready?: () => Promise<boolean>; log?: (text: string) => void; now?: () => number }
 
-export function relay(secret: string, { path: write = writePath, talk = writeTalk, ready = astraUp, log = print, now }: Parts = {}): Server {
+export function relay(secret: string, { path: write = writePath, talk = writeTalk, look = astraOnSheets, ready = astraUp, log = print, now }: Parts = {}): Server {
   if (secret.length < 32) throw new Error('The secret is missing or too short.');
-  const work = line(), allowed = gate(now);
+  const questions = { work: line(), allowed: gate(now) }, looks = { work: line(LOOKS_WAITING), allowed: gate(now, LOOKS_HOUR, LOOKS_MINUTE) };
   let known: { at: number; is: Promise<boolean> } | null = null;
 
   const answer = async (req: IncomingMessage, res: ServerResponse) => {
     // Before anything else is looked at, so without the secret nobody learns what is here or uses up a turn.
     const given = req.headers['x-somatic-relay'], what = `${req.method} ${req.url}`;
-    if (!same(typeof given === 'string' ? given : '', secret) || !['GET /health', 'POST /path', 'POST /talk'].includes(what)) return void res.writeHead(404, { connection: 'close' }).end();
+    if (!same(typeof given === 'string' ? given : '', secret) || !['GET /health', 'POST /path', 'POST /talk', 'POST /look'].includes(what)) return void res.writeHead(404, { connection: 'close' }).end();
 
     const head = (status: number, type = 'application/json') => { if (!res.headersSent) res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' }); };
     const say = (o: unknown) => { if (res.destroyed) return; head(200, 'application/x-ndjson'); res.write(`${JSON.stringify(o)}\n`); };
@@ -107,13 +117,14 @@ export function relay(secret: string, { path: write = writePath, talk = writeTal
     try {
       const visitor = req.headers['x-somatic-visitor'];
       if (typeof visitor !== 'string' || !/^[0-9a-f]{16,64}$/.test(visitor)) throw new No('bad-request');
-      const text = await readBody(req);
+      const { work, allowed } = kind === 'look' ? looks : questions, text = await readBody(req, kind === 'look' ? MAX_LOOK : MAX_BODY);
       let ask: unknown;
       try {
         const body = JSON.parse(text);
         if (kind === 'talk') ask = readAsk(body);
+        else if (kind === 'look') ask = { job: readJob(JSON.stringify(body.job)), sheets: readSheets(body.sheets) };
         else if (typeof body?.goal === 'string') ask = { goal: body.goal.slice(0, MAX_GOAL) };
-      } catch { /* said below */ }
+      } catch (e) { if ((e as Error).message === 'too-big') throw new No('too-big'); }
       if (!ask) throw new No('bad-request');
       if (work.full() || !allowed(visitor)) throw new No('busy');
       const from = await work.take(gone.signal, async (signal) => {
@@ -121,6 +132,11 @@ export function relay(secret: string, { path: write = writePath, talk = writeTal
           const t = TalkAnswer.parse(await talk(ask, (words) => say({ say: String(words).slice(0, 400) }), signal));
           say({ talk: t });
           return t.source;
+        }
+        if (kind === 'look') {
+          const { job, sheets } = ask as { job: ReturnType<typeof readJob>; sheets: ReturnType<typeof readSheets> }, note = Note.parse(await look(job, sheets, (fix) => say({ fix: words.parse(fix) }), signal));
+          say({ note });
+          return note.clear ? 'astra' : 'not clear';
         }
         const p = GoalPath.parse(await write(ask, (part) => say({ part: GoalPath.parse(part) }), signal));
         // Its note is about the settings of this Mac, which is nobody's business out there.
@@ -141,7 +157,7 @@ export function relay(secret: string, { path: write = writePath, talk = writeTal
     }
   };
   const server = createServer((req, res) => void answer(req, res).catch(() => res.destroy()));
-  Object.assign(server, { headersTimeout: 5000, requestTimeout: 10_000, maxConnections: 64 });
+  Object.assign(server, { headersTimeout: 5000, requestTimeout: 20_000, maxConnections: 64 });
   return server;
 }
 
@@ -158,9 +174,11 @@ async function astraUp(): Promise<boolean> {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   // What the other files warn about can have a piece of an answer in it, so none of it is written down.
   console.log = console.warn = console.error = () => {};
-  process.on('uncaughtException', () => { print('stopped by an error'); process.exit(1); }).on('unhandledRejection', () => print('something failed'));
-  for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(s, () => process.exit(0));
+  process.on('uncaughtException', (e) => { print(`stopped by an error ${(e as NodeJS.ErrnoException).code ?? ''}`); process.exit(1); }).on('unhandledRejection', () => print('something failed'));
   // From a file, so it is never in the environment that Codex and the Mac helpers get from us.
   const secret = readFileSync(process.env.SOMATIC_RELAY_SECRET_FILE ?? '', 'utf8').trim();
-  relay(secret).listen(PORT, '127.0.0.1', () => { warmPath(); warmTalk(); print(`relay on 127.0.0.1:${PORT}`); });
+  const server = relay(secret);
+  // Ending the questions first empties the folder with the pictures of the last one.
+  for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(s, () => { server.closeAllConnections(); setTimeout(() => process.exit(0), 500); });
+  server.listen(PORT, '127.0.0.1', () => { warmPath(); warmTalk(); warmAstra(); print(`relay on 127.0.0.1:${PORT}`); });
 }

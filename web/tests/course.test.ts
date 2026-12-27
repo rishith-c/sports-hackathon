@@ -44,6 +44,11 @@ describe('keeping it', () => {
     s.setItem('somatic.course', JSON.stringify({ ...jumps(null, 'broadjump', 183), path: { id: 'x' } }));
     expect(loadCourse(s)).toMatchObject({ path: null, marks: [{ cm: 183 }] });
   });
+  it('keeps a path from when the foot was still called ankle', () => {
+    const path = savedPath('land softer'), old = JSON.stringify({ ...newCourse(), path: { ...path, lessons: path.lessons.map((l) => ({ ...l, place: 'foot' })) } }).replaceAll('"foot"', '"ankle"');
+    expect(old).toContain('"place":"ankle"');
+    expect(loadCourse({ getItem: () => old }).path?.lessons.map((l) => l.place)).toEqual(path.lessons.map(() => 'foot'));
+  });
   it('stays small, and never forgets the first jump', () => {
     const c = jumps(null, 'broadjump', 150, ...Array.from({ length: 400 }, () => 170));
     expect(c.marks).toHaveLength(301);
