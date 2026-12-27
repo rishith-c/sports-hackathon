@@ -113,8 +113,9 @@ function askAstra(set: (on: boolean) => void) {
 }
 
 export function lessonScreen(host: HTMLElement, lesson: Lesson, opts: LessonOptions): void {
-  const { spec } = lesson, { card, pass } = lesson as Partial<PathLesson>, needs = lesson.needs === 'airpods', punch = spec.exercise === 'punch';
-  const caption = el('div', 'sp-foot', el('h1', '', lesson.title), steps(lesson.how));
+  const { spec } = lesson, { card, pass, because } = lesson as Partial<PathLesson>, needs = lesson.needs === 'airpods', punch = spec.exercise === 'punch';
+  // Why this lesson is on his path, in the words of whoever wrote it.
+  const caption = el('div', 'sp-foot', el('h1', '', lesson.title), ...(because ? [el('p', 'sp-because', because)] : []), steps(lesson.how));
   if (spec.exercise === 'broadjump' && opts.onHeight && !opts.height) caption.append(askHeight((cm) => opts.onHeight!(cm)));
   // The page checks find Start by sm-primary.
   caption.append(button('Start', 'so-go sm-primary', () => {

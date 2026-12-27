@@ -19,6 +19,10 @@ export interface PathView {
 }
 export interface HomeOptions {
   units: Unit[]; progress: Progress; now: Date; busy: boolean; error?: string | null;
+  /** While Astra writes: his own words, and the lessons that are there already. */
+  writing?: { goal: string; lessons: string[] } | null;
+  /** Who wrote the plan, and for which words. Small, under the title. */
+  by?: string | null;
   onGoal(goal: string): void; onLesson(id: string): void;
   trail?: PathView | null;
   /** How far the player has come with the jump of this path, once one was measured. */
@@ -83,8 +87,11 @@ function build(host: HTMLElement, first: HomeOptions) {
   back.setAttribute('aria-label', 'Unit before'); next.setAttribute('aria-label', 'Next unit');
   const caption = el('div', 'home-caption', lesson, teaches, far), unit = el('div', 'home-unit', back, el('div', '', title, count), next), row = el('div', 'home-row', start, plan, unit);
 
+  const said = el('h1'), wrote = el('ol'), doing = el('p', '', 'Astra is writing your lessons'), making = el('div', 'home-making', said, doing, wrote);
+  doing.setAttribute('role', 'status');
+
   const names = el('ol', 'home-names');
-  const column = el('div', 'home-foot', caption, row, el('div', 'home-dock', ideas, form, status));
+  const column = el('div', 'home-foot', caption, row, making, el('div', 'home-dock', ideas, form, status));
   view.append(names, column);
 
   const spots = new Map<string, HTMLElement>();
@@ -93,7 +100,14 @@ function build(host: HTMLElement, first: HomeOptions) {
   function update(o: HomeOptions) {
     opts = o;
     view.classList.toggle('busy', o.busy); form.setAttribute('aria-busy', String(o.busy)); input.readOnly = go.disabled = o.busy;
-    write(status, o.busy ? 'Astra is writing your lessons' : o.error ?? '');
+    view.classList.toggle('writing', !!o.writing); making.hidden = !o.writing;
+    if (o.writing) {
+      write(said, `“${o.writing.goal}”`);
+      // Each lesson comes in once, when it is written.
+      o.writing.lessons.forEach((t, i) => { const li = wrote.children[i]; if (li) write(li, t); else wrote.append(el('li', '', t)); });
+      while (wrote.children.length > o.writing.lessons.length) wrote.lastElementChild!.remove();
+    }
+    write(status, o.writing ? '' : o.busy ? 'Astra is writing your lessons' : o.error ?? '');
     talk.hidden = !o.onTalk; plan.hidden = !o.onPlan || !o.plan; unit.hidden = names.hidden = !!o.plan;
     if (o.plan) return today(o.plan);
     const data = pathData(o.units, o.progress, o.now), ids = o.units.map((u) => u.id).join();
@@ -138,7 +152,7 @@ function build(host: HTMLElement, first: HomeOptions) {
     if (opts.world) { opts.world.wide = false; daysOnTrack(p, opts.world); opts.world.show(warm ? step.exercise : null); }
     write(lesson, !day ? (isOver(p) ? `${p.days.length} days done` : p.title) : finished ? `Day ${day.n} is done` : `Day ${day.n}. ${step ? step.name : day.name}`);
     write(teaches, warm && step.how.length ? step.how.map((h) => (/[.!?]$/.test(h) ? h : `${h}.`)).join(' ') : line);
-    far.hidden = true; start.hidden = !step && !opts.onPlan; plan.hidden ||= !step; key = '';
+    write(far, opts.by ?? ''); far.hidden = !opts.by; start.hidden = !step && !opts.onPlan; plan.hidden ||= !step; key = '';
     write(start, !step ? 'Your plan' : warm ? 'Done' : 'Start');
   }
 

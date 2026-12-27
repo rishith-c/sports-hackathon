@@ -10,6 +10,8 @@ export interface PlanOptions {
   onStart(step: Step): void;
   onBack(): void;
   world?: PlanWorld | null;
+  /** Who wrote it, and for which words. Small, right under the title. */
+  by?: string | null;
 }
 
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 13 5.5 5.5L20 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -39,11 +41,11 @@ export const besideDay = (plan: DayPlan, d: PlanDay) => (isDone(plan, d) ? (d.cm
 
 export function planScreen(host: HTMLElement, first: DayPlan, options: PlanOptions) {
   let plan = first, opts = options, seen: number | null = null, key = '', live = true, shown = 0;
-  const goal = el('h1'), line = el('p', 'plan-line'), saw = el('div', 'plan-saw'), name = el('h2'), purpose = el('p', 'plan-purpose'), steps = el('ol', 'plan-steps');
+  const goal = el('h1'), by = el('p', 'plan-by'), line = el('p', 'plan-line'), saw = el('div', 'plan-saw'), name = el('h2'), purpose = el('p', 'plan-purpose'), steps = el('ol', 'plan-steps');
   const start = press('plan-start', () => { if (plan.today.step) opts.onStart(plan.today.step); });
   const day = el('div', 'plan-day', name, purpose, steps); day.setAttribute('aria-live', 'polite');
   const marks = el('ol', 'plan-marks'), end = el('p', 'plan-end');
-  const top = el('div', 'plan-top', goal, line, saw), view = el('section', 'so plan', top, el('div', 'plan-now', day, start), marks, end);
+  const top = el('div', 'plan-top', goal, by, line, saw), view = el('section', 'so plan', top, el('div', 'plan-now', day, start), marks, end);
   view.setAttribute('aria-label', 'Your plan');
   const spots = new Map<number, HTMLElement>();
   const now = () => plan.today.day?.n ?? (isOver(plan) ? plan.days.length : 1);
@@ -81,6 +83,7 @@ export function planScreen(host: HTMLElement, first: DayPlan, options: PlanOptio
     const late = o.world && o.world !== opts.world;
     plan = next; opts = o;
     if (o.world) { o.world.wide = true; daysOnTrack(plan, o.world); if (late) measure(); }
+    write(by, o.by ?? ''); by.hidden = !o.by;
     const k = JSON.stringify(plan); if (k === key) return; key = k;
     write(goal, plan.goal);
     write(line, [plan.goalLine, plan.madeUp ? 'Made-up player' : null].filter(Boolean).map((s) => full(s!)).join(' ')); line.hidden = !line.textContent;

@@ -9,6 +9,7 @@
 .sp-page > .sp-foot::before { background: linear-gradient(transparent, rgb(var(--ground)) 86px); }
 .sp-foot { position: absolute; inset: auto 0 26px; width: min(780px, calc(100vw - 430px)); margin: 0 auto; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .sp-foot > :is(h1, h2), .sp-says h1 { font-size: clamp(34px, 5vh, 46px); font-weight: 550; line-height: 1.08; letter-spacing: -.022em; text-wrap: balance; }
+.sp-because { margin-top: 8px; font-size: 18px; line-height: 1.4; color: var(--soft); text-wrap: balance; }
 .sp-lead, .sp-lines { margin-top: 10px; font-size: 22px; line-height: 1.35; color: var(--strong); text-wrap: balance; }
 .sp-foot .so-go { flex: none; min-width: 148px; margin-top: 20px; pointer-events: auto; }
 .sp-foot :is(a, button, input) { pointer-events: auto; }

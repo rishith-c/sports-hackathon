@@ -8,6 +8,14 @@
 .home-teaches { margin-top: 8px; font-size: 18px; line-height: 1.4; color: var(--soft); text-wrap: balance; }
 .home-far { margin-top: 2px; font-size: 16px; color: var(--soft); } .home-far b { color: var(--text); font-weight: 550; }
 
+.home-making { margin-bottom: 22px; }
+.home-making p { margin-top: 10px; font-size: 18px; color: var(--soft); }
+/* Room for six lessons from the start, so that his words stand still while they come. */
+.home-making ol { min-height: 174px; margin-top: 14px; list-style: none; font-size: 18px; line-height: 29px; }
+.home-making li { animation: home-come .4s var(--out) both; }
+@keyframes home-come { from { opacity: 0; transform: translateY(8px); } }
+.writing :is(.home-caption, .home-row) { display: none; }
+
 .home-row { position: relative; display: flex; justify-content: center; margin: 20px 0 26px; }
 .so .home-start { height: 48px; min-width: 132px; padding: 0 28px; border-radius: 24px; background: var(--text); color: var(--on-text); font-size: 17px; font-weight: 550; transition: transform .35s var(--spring), opacity .15s; }
 .so .home-start:hover { opacity: .86; } .so .home-start:active { transform: scale(.965); transition-duration: .09s; }
@@ -40,7 +48,7 @@
 .home-foot:has(.home-goal input:focus) .home-row button { pointer-events: none; }
 .home-status { position: absolute; inset: auto 0 calc(100% + 18px); font-size: 22px; letter-spacing: -.01em; text-wrap: balance; } .home-status:empty { display: none; }
 .home:not(.busy) .home-status { position: static; margin-top: 12px; font-size: 16px; color: var(--soft); }
-.busy .home-status::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 11px; border-radius: 50%; background: currentColor; vertical-align: 3px; animation: home-beat .9s ease-in-out infinite alternate; }
+:is(.busy .home-status, .home-making p)::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 11px; border-radius: 50%; background: currentColor; vertical-align: 3px; animation: home-beat .9s ease-in-out infinite alternate; }
 @keyframes home-beat { to { opacity: .15; transform: scale(.6); } }
 
 .home-names { position: absolute; inset: 0; list-style: none; }

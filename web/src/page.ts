@@ -284,8 +284,9 @@ async function onGoal(goal: string) {
   if (!taught) return play.session.goal(goal);
   planning?.abort();
   const mine = (planning = new AbortController());
+  asking = { goal, lessons: [] };
   draw();
-  const answer = await plan(goal, undefined, mine.signal);
+  const answer = await plan(goal, (part) => { if (planning === mine) { asking = { goal, lessons: part.lessons.map((l) => l.title) }; draw(); } }, mine.signal);
   if (planning !== mine) return;
   planning = null;
   keep({ ...course, path: answer });
@@ -302,6 +303,11 @@ const panel = controls({
   onAsk: () => void auto.once(),
   onWatch: (on) => auto.set(on),
 });
+
+/** What Astra writes just now: his own words, and the lessons as they come. */
+let asking: { goal: string; lessons: string[] } | null = null;
+/** Who wrote this plan, and for which words. A saved one says so itself. */
+const writtenBy = (p: Way | null) => (!p?.goal ? null : p.source === 'codex' ? `Astra wrote this for “${p.goal}”` : p.source === 'on-device-ai' ? `The AI on this Mac wrote this for “${p.goal}”` : p.note ?? null);
 
 function choose(id: string) { planning?.abort(); planning = null; play.session.choose(id); }
 function begin() { follow(); play.session.start(); }
@@ -460,7 +466,7 @@ const places: Record<Place, Shown> = {
       const s = play.session.state, plan = days();
       if (court && at === 'home') stage.show(places.home.view!());
       homeScreen(host, {
-        units: path ? [path] : HOME, progress: s.progress, now: new Date(), busy: !!planning || (s.phase === 'home' && s.busy), error: s.message ?? (plan ? path!.note : path && [path.why, path.note].filter(Boolean).join(' ')),
+        units: path ? [path] : HOME, progress: s.progress, now: new Date(), busy: !!planning || (s.phase === 'home' && s.busy), writing: planning && asking, by: plan && writtenBy(path), error: s.message ?? (plan ? null : path && [path.why, path.note].filter(Boolean).join(' ')),
         trail: court ? trail : null, onGoal: (g) => void onGoal(g), onLesson: choose, onTalk: () => go('talk'), climb: jumped(path?.exercise ?? 'broadjump'),
         plan, world: court ? world : null, onStep: take, onPlan: () => go('plan'),
       });
@@ -469,9 +475,8 @@ const places: Record<Place, Shown> = {
   plan: {
     view: () => world, leave() { planPage?.leave(); planPage = null; },
     draw() {
-      const plan = days(), on = { world: court ? world : null, onBack: () => go(null), onStart: (step: Step) => (step.lesson ? take(step) : go(null)) };
+      const plan = days(), on = { by: plan?.madeUp ? null : writtenBy(path), world: court ? world : null, onBack: () => go(null), onStart: (step: Step) => (step.lesson ? take(step) : go(null)) };
       if (!plan) throw new Error('There is no plan to show');
-      if (!plan.madeUp) plan.why = [plan.why, path!.note].filter(Boolean).join(' ');
       planPage ??= planScreen(host, plan, on);
       planPage.draw(plan, on);
     },
