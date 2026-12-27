@@ -3,6 +3,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { type Mood, wanted } from './gym';
 import { LANE, marks } from './gym-look';
 import { shine } from './gym-room';
+import mirrorUrl from './assets/gym-mirror.jpg?url';
 
 /** The light of the studio in one mood. `paper` makes all of it a little brighter or darker, `window` is how clear the window's light lies on it. */
 interface Paper { paper: number; window: number; sun: number; edge: number; fill: number; mirror: number; lane: number }
@@ -46,8 +47,18 @@ function paper(anisotropy: number, now: Record<keyof Paper, THREE.IUniform<numbe
       #include <bsdfs>
       #include <lights_pars_begin>
       #include <shadowmap_pars_fragment>
-      #include <shadowmask_pars_fragment>
       varying vec3 at; uniform sampler2D marks; uniform float bright, pane, lane; ${MEANT}
+      /** A large skylight throws soft edges: 16 looks at the shadow in a small round, turned a little from dot to dot. */
+      float shadeAt() {
+        #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+          vec3 q = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w; if (any(lessThan(q, vec3(.01))) || any(greaterThan(q, vec3(.99)))) return 1.;
+          float s = 0., turn = 6.2832 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
+          for (int i = 0; i < 16; i++) { float r = sqrt((float(i) + .5) / 16.), b = float(i) * 2.399963 + turn; s += texture(directionalShadowMap[0], vec3(q.xy + vec2(cos(b), sin(b)) * r * .0085, q.z - .0004)); }
+          return s / 16.;
+        #else
+          return 1.;
+        #endif
+      }
       void main() {
         float far = length(at.xz), side = dot(at.xz, vec2(.70, -.71)); // side grows toward the right of the picture, away from the skylight
         vec3 c = mix(vec3(.953, .945, .929), vec3(.984, .980, .973), smoothstep(-.5, 7., at.y));
@@ -58,13 +69,13 @@ function paper(anisotropy: number, now: Record<keyof Paper, THREE.IUniform<numbe
         vec3 l = vec3(.60, -.36, -.71); vec2 q = at.xz - l.xz * (at.y / l.y); float along = dot(q, vec2(.645, -.764)), across = dot(q, vec2(.764, .645)), soft = .10 + .035 * max(0., along);
         vec2 g = abs(fract(vec2(across / 1.25, along / 2.6)) - .5) * vec2(1.25, 2.6);
         float w = smoothstep(-soft, soft, .625 - .05 - g.x) * smoothstep(-soft * 2., soft * 2., 1.3 - .09 - g.y) * smoothstep(-soft, soft, 2.5 - abs(across - .6)) * smoothstep(1., 2.6, along) * smoothstep(23.4, 22.4, along);
-        c += (vec3(.022, .021, .017) * w - .008) * pane + bright;
-        float shade = at.y < .5 ? getShadowMask() : 1.; c *= mix(vec3(.835, .828, .825), vec3(1.), shade);
+        c += (vec3(.040, .038, .031) * w - .016) * pane + bright;
+        float shade = at.y < .5 ? shadeAt() : 1.; c *= mix(vec3(.835, .828, .825), vec3(1.), shade);
         // The lane: fine marks and one line where he takes off.
         if (lane > .001 && at.y < .01 && abs(at.z) < ${f(LANE.half)} && at.x > ${f(LANE.from)} && at.x < ${f(LANE.to)}) {
           vec2 u = vec2((at.x - (${f(LANE.from)})) / ${f(LANE.to - LANE.from)}, .5 - at.z / ${f(LANE.half * 2)});
           c = mix(c, vec3(.22, .22, .23), texture2D(marks, u).g * .82 * lane);
-          float w1 = max(fwidth(at.x), .0004); c = mix(c, vec3(1., .43, .08), clamp((.0175 - abs(at.x + .0175)) / w1 + .5, 0., 1.) * lane);
+          float w1 = max(fwidth(at.x), .0004); c = mix(c, vec3(.93, .37, .06), clamp((.0175 - abs(at.x + .0175)) / w1 + .5, 0., 1.) * lane);
         }
         c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.; // no steps in the soft white
         gl_FragColor = vec4(meant(min(c, vec3(.992))), 1.);
@@ -109,7 +120,7 @@ function gloss(renderer: THREE.WebGLRenderer, room: THREE.Object3D) {
 
 /** A white photo studio, in place of gym(): the same call, the same moods. */
 export async function studio(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
-  const start = performance.now(), shown = await shine(), now = Object.fromEntries(Object.entries(LOOKS[wanted.name]).map(([k, v]) => [k, { value: v }])) as Record<keyof Paper, THREE.IUniform<number>>;
+  const start = performance.now(), shown = await shine(mirrorUrl), now = Object.fromEntries(Object.entries(LOOKS[wanted.name]).map(([k, v]) => [k, { value: v }])) as Record<keyof Paper, THREE.IUniform<number>>;
   const room = new THREE.Mesh(sheet(), paper(Math.min(8, renderer.capabilities.getMaxAnisotropy()), now)); room.receiveShadow = true; room.frustumCulled = false;
   const rgb = new THREE.Color(PAPER).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
   scene.background = new THREE.Color().setRGB(meant(rgb.r), meant(rgb.g), meant(rgb.b), THREE.LinearSRGBColorSpace);
