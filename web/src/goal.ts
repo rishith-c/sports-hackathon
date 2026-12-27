@@ -1,5 +1,5 @@
 import { GoalPath } from '../server/goal/path';
-import { NOTES, savedPath } from '../server/goal/saved';
+import { savedPath } from '../server/goal/saved';
 import type { Saw } from '../server/goal/saw';
 
 export type { Card, GoalPath, PathLesson } from '../server/goal/path';
@@ -11,17 +11,18 @@ export const AWAY = typeof location !== 'undefined' && !/^(localhost|127\.0\.0\.
 /** Shown wherever a goal is typed. */
 export const GOES = `Your goal goes to Astra at OpenAI, which writes the path.${AWAY ? ' On the way it passes through our own computer.' : ''}`;
 
-/** A little longer than the server gives itself. */
-const LIMIT_MS = 15_000;
+/** Nobody waits longer than this. Astra has 9 seconds, and the answer of this Mac is ready by then. */
+const LIMIT_MS = 10_000;
+export const LATE = 'Astra did not answer in time, so this is a saved path.', GONE = 'Astra could not be reached, so this is a saved path.';
 
 /**
  * Turns a goal into a path of 5 to 8 lessons. onPart gets the path so far each time a lesson is finished: always replace
  * the whole path, and at the end with what comes back. Never rejects. Without the AI it is a saved path, and `note` says so.
  */
 export async function plan(goal: string, onPart?: (soFar: GoalPath) => void, signal?: AbortSignal, saw?: Saw): Promise<GoalPath> {
-  let note: string = NOTES.missing;
+  let note = GONE;
+  const limit = AbortSignal.timeout(LIMIT_MS);
   try {
-    const limit = AbortSignal.timeout(LIMIT_MS);
     const answer = await fetch('/api/path', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ goal, saw }),
       signal: signal ? AbortSignal.any([signal, limit]) : limit,
@@ -40,6 +41,6 @@ export async function plan(goal: string, onPart?: (soFar: GoalPath) => void, sig
       }
     }
     if (!answer.ok && ((await answer.json().catch(() => null)) as { why?: string } | null)?.why === 'busy') note = 'Many people are asking Astra right now, so this is a saved path.';
-  } catch { /* No server, too slow, or not a path. */ }
+  } catch { /* No server, too slow, or not a path. */ if (limit.aborted) note = LATE; }
   return savedPath(goal, note, undefined, saw);
 }

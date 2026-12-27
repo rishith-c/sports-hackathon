@@ -200,7 +200,7 @@ export function startScreen(host: HTMLElement, on: StartOn): { draw(s: StartStat
     shown = all.map((l) => l.title);
     list.setAttribute('aria-busy', String(building));
     write(title, building ? 'Writing your lessons' : all.length ? state.title ?? 'Your path' : 'You are ready');
-    write(about, building ? 'Each one appears here when it is finished.' : `${day} minutes a day, about ${LESSONS[day]}.`);
+    write(about, building ? 'This takes a few seconds.' : `${day} minutes a day, about ${LESSONS[day]}.`);
     if (flow.at === PATH) write(said, building ? '' : note ?? '');
   }
 
