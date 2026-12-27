@@ -105,7 +105,7 @@ export function judge(spec: GameSpec, reps: Rep[]) {
   for (const rep of reps.slice(0, spec.sets * spec.repsPerSet)) {
     for (const rule of spec.rules) {
       const value = rep[rule.metric];
-      if (value === null || !Number.isFinite(value)) continue;
+      if (value == null || !Number.isFinite(value)) continue;
       seen += rule.points;
       if (met(rule, value)) won += rule.points;
     }

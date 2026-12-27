@@ -8,7 +8,7 @@ export function assess(rules: Rule[], rep: Rep) {
   let cue: string | null = null;
   for (const rule of rules) {
     const value = rep[rule.metric];
-    if (value === null) continue;
+    if (value == null) continue;
     seen++;
     if (rule.is === 'atMost' ? value <= rule.value : value >= rule.value) {
       points += rule.points;
@@ -41,21 +41,30 @@ export function progress(spec: GameSpec, state: Pick<GameState, 'phase' | 'set' 
 }
 
 export function metricName(key: Metric, exercise: Exercise) {
-  const names = {
+  const names: Record<Metric, string> = {
     lowAngle: exercise === 'pushup' ? 'Elbow angle' : 'Knee angle',
     lineOff: 'Hips out of line',
     downMs: 'Time down',
     upMs: 'Time up',
     shake: 'Sideways shake',
     headTilt: 'Head tilt',
+    heightCm: 'Jump height',
+    distanceCm: 'Distance',
+    flightMs: 'Time in the air',
+    extendAngle: 'Legs at take-off',
+    armSwing: 'Arm swing',
+    takeoffAngle: 'Take-off angle',
+    landAngle: 'Knees on landing',
+    impact: 'Landing hit',
   };
   return names[key];
 }
 
-export function formatMetric(key: Metric, value: number | null) {
-  if (value === null) return 'Not seen';
-  if (key === 'downMs' || key === 'upMs') return `${+(value / 1000).toFixed(2)} s`;
-  if (key === 'shake') return `${+value.toFixed(3)} g`;
+export function formatMetric(key: Metric, value: number | null | undefined) {
+  if (value == null) return 'Not seen';
+  if (key === 'downMs' || key === 'upMs' || key === 'flightMs') return `${+(value / 1000).toFixed(2)} s`;
+  if (key === 'heightCm' || key === 'distanceCm') return `${Math.round(value)} cm`;
+  if (key === 'shake' || key === 'impact') return `${+value.toFixed(3)} g`;
   return `${+value.toFixed(1)}°`;
 }
 
@@ -64,7 +73,7 @@ export function measurements(spec: GameSpec, reps: Rep[]) {
   const metrics = new Set(spec.rules.map(rule => rule.metric));
   if (spec.exercise === 'squat') metrics.delete('lineOff');
   return Array.from(metrics, metric => {
-    const values = reps.map(r => r[metric]).filter(v => v !== null);
+    const values = reps.map(r => r[metric]).filter(v => v != null);
     const mean = values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : null;
     const target = spec.rules.filter(r => r.metric === metric).map(rule =>
       `${formatMetric(metric, rule.value)} or ${rule.is === 'atMost' ? 'less' : 'more'}`

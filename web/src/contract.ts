@@ -23,8 +23,14 @@ export interface HeadSample {
 }
 
 /** Only movements the app can really measure. The AI must pick one of these. */
-export const EXERCISES = ['pushup', 'squat'] as const;
+export const EXERCISES = ['pushup', 'squat', 'broadjump', 'highjump'] as const;
 export type Exercise = (typeof EXERCISES)[number];
+/** Jumps come first in the demo. highjump is a standing jump straight up. For a jump, one rep is one jump. */
+export const isJump = (e: Exercise) => e === 'broadjump' || e === 'highjump';
+
+/** Where the player is asked to put one AirPod or both. The app asks for the place that measures this movement best. */
+export const PLACES = ['ears', 'waist', 'ankle', 'wrist', 'pocket'] as const;
+export type Place = (typeof PLACES)[number];
 
 /** Everything measured about one repetition. A value is null when its sensor did not see it: never fill in a guess. */
 export interface RepMetrics {
@@ -39,8 +45,27 @@ export interface RepMetrics {
   shake: number | null;
   /** AirPods. How much the head tilted during the rep, in degrees. */
   headTilt: number | null;
+
+  // Jumps only. Left out for other movements. For a jump, lowAngle is the knee angle at the bottom of the dip.
+  /** Worked out from the time in the air (g x t x t / 8), in centimetres. */
+  heightCm?: number | null;
+  /** Broad jump. Toes at take-off to heels at landing, in centimetres, scaled from the player's own height. */
+  distanceCm?: number | null;
+  /** Time in the air, in milliseconds. */
+  flightMs?: number | null;
+  /** Camera. Knee angle at take-off. 180 is fully straight. */
+  extendAngle?: number | null;
+  /** Camera. How far the arms swung back behind the body before the jump, in degrees. */
+  armSwing?: number | null;
+  /** Camera. Broad jump. Direction of travel at take-off, in degrees above the floor. */
+  takeoffAngle?: number | null;
+  /** Camera. Knee angle at the lowest point of the landing. Smaller is softer. */
+  landAngle?: number | null;
+  /** AirPods. Hardest hit on landing, in g, at the place where the AirPod is worn. */
+  impact?: number | null;
 }
-export const METRICS = ['lowAngle', 'lineOff', 'downMs', 'upMs', 'shake', 'headTilt'] as const satisfies readonly (keyof RepMetrics)[];
+export const METRICS = ['lowAngle', 'lineOff', 'downMs', 'upMs', 'shake', 'headTilt',
+  'heightCm', 'distanceCm', 'flightMs', 'extendAngle', 'armSwing', 'takeoffAngle', 'landAngle', 'impact'] as const satisfies readonly (keyof RepMetrics)[];
 
 /** One finished repetition. Made by reps.ts. */
 export interface Rep extends RepMetrics {
@@ -72,9 +97,41 @@ export const GameSpec = z.object({
   rules: z.array(Rule),
   /** One sentence on why this game helps with this goal. */
   why: z.string(),
+  /** Where the AirPods go for this game. Ears when left out. */
+  airpods: z.enum(PLACES).optional(),
 });
 export type GameSpec = z.infer<typeof GameSpec>;
 export type Rule = z.infer<typeof Rule>;
+
+/** One filmed jump, measured. The 3D athlete replays it and Astra watches the same clip. */
+export interface JumpClip {
+  exercise: 'broadjump' | 'highjump';
+  rep: Rep;
+  /** Tracked frames from just before the dip to just after the landing, on one clock in milliseconds. */
+  frames: PoseFrame[];
+  takeoff: number;
+  top: number;
+  land: number;
+  /** How many centimetres heightCm can be off, from the camera's frame rate. */
+  heightError: number | null;
+  /** The film on the phone. null for practice jumps. */
+  video: string | null;
+}
+
+/** What Astra says after watching the clip. Words only: every number on screen comes from our own measuring. */
+export interface CoachNote {
+  /** One thing done well. */
+  good: string;
+  /** The one thing to change next. */
+  fix: string;
+  why: string;
+  /** Short enough to say out loud. */
+  cue: string;
+  /** Moments worth looking at, on the clip's own clock in milliseconds. */
+  moments: { t: number; text: string }[];
+  /** False when the clip does not show the jump well enough to judge. */
+  clear: boolean;
+}
 
 /** What the screens and the 3D body show. Made by game/engine.ts. */
 export interface GameState {
