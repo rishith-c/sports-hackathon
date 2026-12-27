@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Athlete, KEY } from '../../mobile/src/flow/athlete';
 import type { ToStage } from '../../mobile/src/link';
+import type { Active } from '../src/app';
 import type { Feel } from '../src/feel';
 import { savedPath } from '../src/goal';
 import { currentLesson, LESSONS, newProgress, type Lesson, type Progress } from '../src/learn';
@@ -47,13 +48,20 @@ const GAMES: [string, Lesson[]][] = [['broad jump', FAR.slice(0, 2)], ['high jum
 /** A good body, seen whole. */
 const standing = (r = dice(3)) => { const a = new Athlete('squat', 0, KEY.stand); return (t: number): PoseFrame => ({ ...a.body(t).frame, joints: a.body(t).frame.joints.map((v) => v + r.normal() * 0.003), picture: Array.from({ length: 33 }, () => [0.9, 0.5, 0.95]).flat() }); };
 
+const lying = (): ((t: number) => PoseFrame) => { const a = new Athlete('pushup', 0, KEY.stand); a.intoPosition(); return (t) => ({ ...a.body(Math.max(a.end, t)).frame, t, picture: standing()(t).picture }); };
+
 describe('there is always a way on', () => {
   for (const [name, lessons] of GAMES) for (const see of ['desk', 'nobody', 'dark'] as const) it(`${name}, ${see}`, () => {
     const sport = name === 'Boxing' || name === 'Pickleball', reach: Record<string, (t: ReturnType<typeof table>) => void> = {
       lesson: () => {},
       getReady: (t) => { t.play.session.start(); t.run(4000, see); },
-      playing: (t) => { t.play.session.start(); t.run(6000, standing(), () => t.play.session.state.phase === 'playing'); if (t.play.session.state.phase !== 'playing') return; t.run(300, see); },
-      rest: (t) => { t.play.session.start(); t.run(4000, see); },
+      playing: (t) => {
+        t.play.session.start();
+        t.run(6000, name === 'push-up' ? lying() : standing(), () => t.play.session.state.phase === 'playing');
+        expect(t.play.session.state.phase).toBe('playing');
+        t.run(300, see);
+      },
+      rest: (t) => { t.play.session.start(); t.play.session['advance'](t.play.session.state as Active, { ...(t.play.session.state as Active).game, phase: 'rest' }); expect(t.play.session.state.phase).toBe('rest'); },
       result: (t) => { t.play.sample(); t.run(30_000, see, () => t.play.session.state.phase === 'result' && !t.play.replay); },
     };
     for (const [phase, go] of Object.entries(reach)) for (const out of ['skip', 'next', 'sample', 'sitting'] as const) {
@@ -100,7 +108,7 @@ describe('a player at a desk', () => {
     const t = table(lessons);
     t.play.session.choose(lessons[0].id);
     t.play.session.start();
-    if (from === 'playing' && name !== 'push-up') { t.run(6000, standing(), () => t.play.session.state.phase === 'playing'); expect(t.play.session.state.phase).toBe('playing'); }
+    if (from === 'playing') { t.run(6000, name === 'push-up' ? lying() : standing(), () => t.play.session.state.phase === 'playing'); expect(t.play.session.state.phase).toBe('playing'); }
     t.run(30_000, 'desk');
     const s = t.play.session.state;
     expect('reps' in s && s.reps.length).toBe(0);

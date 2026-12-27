@@ -4,13 +4,13 @@ import { J, sideJoints, type HandSample, type PoseFrame, type Side } from './typ
 
 /**
  * Counts hits of the hand: soft pickleball shots ("dinks") and boxing punches.
- * The best sensor is one AirPod under a wristband on the hitting arm. Without it the tracked forearm is used, and the rep says seenBy 'camera'.
+ * The best sensor is one AirPod in the hitting hand, or under a wristband on that arm. Without it the tracked forearm is used, and the rep says seenBy 'camera'.
  * What is measured is how fast the forearm turns, in degrees a second. It is never the speed of a ball or the force of a punch.
  */
 export type HitKind = 'dink' | 'punch';
 
 /** Said on screen when no AirPod on the hand was heard. */
-export const CAMERA_ONLY = 'Camera only. An AirPod under a wristband on your hitting arm measures it better.';
+export const CAMERA_ONLY = 'Camera only. An AirPod in your hitting hand measures the speed better.';
 
 interface Found { at: number; start: number; end: number; speed: number }
 
@@ -28,7 +28,7 @@ const COMING_BACK = { ms: 750, share: 0.75 };
 
 /** Finds hits in the turning speed of one hand. The camera gives it only the way out of a punch. */
 export class HitFinder {
-  private burst: Found & { loud: number; told: boolean } | null = null;
+  private burst: Found & { loud: number; told: boolean; counted?: boolean } | null = null;
   private last: Found | null = null;
   private told = -Infinity;
   /** `now` is called while the hit is still under way, for the sound and the flash. It is not a count: starting to walk can set it off too. */
@@ -50,12 +50,14 @@ export class HitFinder {
       this.told = t;
       this.now?.(t, b.speed);
     }
-    if (speed > Math.max(REST, 0.35 * b.speed)) { b.loud = t; b.end = t; return null; }
-    if (t - b.loud < quietMs) return null;
-    this.burst = null;
-    const { last } = this;
+    if (speed > Math.max(REST, 0.35 * b.speed)) { b.loud = t; b.end = t; }
+    const { last } = this, over = t - b.loud >= quietMs;
+    if (over) this.burst = null;
+    // A punch counts right after its fastest moment. A dink swings back first, so it needs its end.
+    if (b.counted || !(over || (this.kind === 'punch' && speed < 0.8 * b.speed))) return null;
     if (b.speed < this.least || b.end - b.start > longest) return null;
     if (last && (b.at - last.at < apart || (this.kind === 'punch' && b.at - last.at < COMING_BACK.ms && b.speed < COMING_BACK.share * last.speed))) return null;
+    b.counted = true;
     return this.last = { at: b.at, start: b.start, end: b.end, speed: b.speed };
   }
 }
@@ -102,6 +104,8 @@ const BY_CHIN = 0.27;
 const SAME_MS = 180;
 /** One foot is in front from this many metres on. */
 const FEET_APART = 0.08;
+/** Shoulder to shoulder, for a trunk of half a metre. The ruler for someone who sits, with the hips out of the picture. */
+const SHOULDERS = 0.36;
 
 /** A combination is given up this long after its call, plus some for each punch. */
 const CALL_MS = 2600, EACH_MS = 500, BREATH_MS = 1200;
@@ -126,13 +130,17 @@ export class HitCounter {
   private heard: HandSample[] = [];
   private frames: PoseFrame[] = [];
   private waiting: Waiting[] = [];
+  /** When the AirPod felt a hit. */
+  private felt: number[] = [];
   private hits: { at: number; speed: number; side: Side | null; end: number }[] = [];
   private n = 0;
   private answered = -Infinity;
   /** Which way the player looks, on the floor, and how far the left foot is in front of the right one. */
   private ahead: [number, number] | null = null;
   private lead = 0;
-  private call: { punches: Punch[]; at: number; next: number } | null = null;
+  /** False while the feet were never seen, as at a desk. Then the left hand jabs, as the lesson says. */
+  private stood = false;
+  private call: { punches: Punch[]; count: number; at: number; next: number } | null = null;
   private calls = 0;
   private quietUntil: number | null = null;
 
@@ -154,7 +162,7 @@ export class HitCounter {
     const sample = { t: s.t, speed: s.turn }, hit = this.wrist.push(sample);
     this.heard.push(sample);
     while (this.heard[0].t < s.t - 5000) this.heard.shift();
-    if (hit) this.waiting.push({ ...hit, by: 'airpods' });
+    if (hit) { this.waiting.push({ ...hit, by: 'airpods' }); this.felt = [...this.felt.slice(-8), hit.at]; }
     return this.sees(s.t) ? null : this.next(s.t);
   }
 
@@ -188,6 +196,8 @@ export class HitCounter {
 
   /** The AirPod is on a hand that hits, so it decides. In a case, an ear or on the other arm it barely turned while the camera saw a hit. */
   private onHand(hit: Found): boolean {
+    // Boxers have two hands: while one hits, the AirPod in the other one may be on its way home, just as fast.
+    if (this.kind === 'punch') return this.felt.some((t) => Math.abs(t - hit.at) < SAME_MS);
     const near = this.heard.filter((s) => Math.abs(s.t - hit.at) < SAME_MS);
     return near.length > 3 && Math.max(...near.map((s) => s.speed)) > Math.max(REST, 0.4 * hit.speed);
   }
@@ -208,7 +218,7 @@ export class HitCounter {
     };
     hits.push({ at: hit.at, speed: hit.speed, side, end: rep.end });
     if (hits.length > 8) hits.shift();
-    if (call && ++call.next >= call.punches.length) this.hangUp(hit.at);
+    if (call && ++call.next >= call.count) this.hangUp(hit.at);
     return rep;
   }
 
@@ -217,13 +227,13 @@ export class HitCounter {
   private callOut(t: number) {
     const { calls } = this.o, { call } = this;
     if (!calls?.length) return;
-    if (call) { if (t > call.at + CALL_MS + EACH_MS * call.punches.length) this.hangUp(t); return; }
+    if (call) { if (t > call.at + CALL_MS + EACH_MS * call.count) this.hangUp(t); return; }
     this.quietUntil ??= t + BREATH_MS;
     if (t < this.quietUntil) return;
-    // An AirPod knows one hand only.
-    const all = calls[this.calls++ % calls.length], punches = this.sees(t) ? all : all.slice(0, 1);
-    this.call = { punches, at: t, next: 0 };
-    this.o.onCall?.({ punches, words: punches.join(', '), t });
+    // An AirPod knows one hand only, and not which punch it was. So without a camera only the number is called.
+    const all = calls[this.calls++ % calls.length], punches = this.sees(t) ? all : [], count = punches.length || Math.min(2, all.length);
+    this.call = { punches, count, at: t, next: 0 };
+    this.o.onCall?.({ punches, words: punches.join(', ') || (count > 1 ? 'Punch twice' : 'Punch'), t });
   }
 
   /** Which way the player looks and which foot is in front. Slow on purpose: a cross turns the body, the stance stays. */
@@ -232,6 +242,7 @@ export class HitCounter {
     if (clear(f, J.nose) && Number.isFinite(x + z)) this.ahead = this.ahead ? [this.ahead[0] * 0.95 + x * 0.05, this.ahead[1] * 0.95 + z * 0.05] : [x, z];
     const long = Math.hypot(...(this.ahead ?? [0, 0]));
     if (!this.ahead || long < 0.02 || !clear(f, J.leftAnkle, J.rightAnkle)) return;
+    this.stood = true;
     const a = at(f, J.leftAnkle), b = at(f, J.rightAnkle);
     this.lead = this.lead * 0.95 + (((a[0] - b[0]) * this.ahead[0] + (a[2] - b[2]) * this.ahead[1]) / long) * 0.05;
   }
@@ -249,11 +260,11 @@ export class HitCounter {
     const { side, best: { f: furthest } } = out, s = sideJoints(side);
     if (t < hit.at + 170 || (furthest.t > t - 60 && t < hit.at + 400)) return 'wait';
     const back = this.frames.filter((f) => f.t > furthest.t && f.t <= furthest.t + GUARD_MS);
-    const seen = back.filter((f) => clear(f, s.wrist, J.nose, J.leftShoulder, J.rightShoulder, J.leftHip, J.rightHip));
+    const seen = back.filter((f) => clear(f, s.wrist, J.nose, J.leftShoulder, J.rightShoulder));
     const home = seen.find((f) => {
       const [ls, rs, lh, rh] = [J.leftShoulder, J.rightShoulder, J.leftHip, J.rightHip].map((i) => at(f, i));
       const trunk = far([(ls[0] + rs[0]) / 2, (ls[1] + rs[1]) / 2, (ls[2] + rs[2]) / 2], [(lh[0] + rh[0]) / 2, (lh[1] + rh[1]) / 2, (lh[2] + rh[2]) / 2]);
-      return far(at(f, s.wrist), at(f, J.nose)) < BY_CHIN * (trunk / 0.5);
+      return far(at(f, s.wrist), at(f, J.nose)) < BY_CHIN * (clear(f, J.leftHip, J.rightHip) ? trunk / 0.5 : far(ls, rs) / SHOULDERS);
     });
     const elbow = jointAngle(furthest, 'elbow', side), late = t >= furthest.t + GUARD_MS;
     return { side, at: furthest.t, elbow, guard: home ? home.t - furthest.t : late && back.length > 5 && seen.length * 2 > back.length ? GUARD_MS : null, punch: this.name(furthest, near.filter((f) => f.t > hit.at - 60 && f.t < hit.at + 200 && reach(f, side) !== null), side) };
@@ -268,8 +279,8 @@ export class HitCounter {
     const points = (f: PoseFrame) => { const e = at(f, s.elbow), w = at(f, s.wrist), l = far(e, w), a = w[0] - e[0], b = w[2] - e[2]; return { on: (a * x + b * z) / l, across: Math.abs(b * x - a * z) / l }; };
     // A hook goes round: the arm never gets long, and the forearm ends across the body.
     if (path.length > 2 && Math.max(...path.map((f) => jointAngle(f, 'elbow', side) ?? 180)) < 140 && Math.max(...path.map((f) => points(f).across)) > 0.65) return 'hook';
-    if (points(furthest).on < 0.5 || Math.abs(this.lead) < FEET_APART) return null;
-    return (this.lead > 0) === (side === 'left') ? 'jab' : 'cross';
+    if (points(furthest).on < 0.5 || (this.stood && Math.abs(this.lead) < FEET_APART)) return null;
+    return (!this.stood || this.lead > 0) === (side === 'left') ? 'jab' : 'cross';
   }
 }
 

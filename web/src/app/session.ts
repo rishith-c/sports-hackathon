@@ -142,10 +142,9 @@ export class Session {
   private wholeOf(s: Exclude<SessionState, Home>) { return 'madeUp' in s && s.madeUp && this.whole ? this.whole : s.lesson; }
 
   /** Starts this lesson at once, from anywhere, also when it is not the player's next one. */
-  begins(lesson: Lesson) {
-    this.back();
-    this.select(lessonPlan(lesson));
-    this.start();
+  begins(lesson: Lesson, source: Plan['source'] = 'lesson') {
+    this.cancelPlan?.();
+    this.play(lesson, { ...home(this.current.progress), phase: 'lesson', ...lessonPlan(lesson, source) });
   }
 
   /** On to the next lesson, always. One without a star is left behind, and the next one opens all the same. */
