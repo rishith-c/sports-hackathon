@@ -68,7 +68,7 @@ function safe<T>(name: string, run: () => T): T | null {
 
 document.title = 'Somatic';
 $('sheet').remove();
-document.querySelector('main')!.style.display = 'block';
+document.querySelector('main')!.style.cssText = 'display: block; height: 100%';
 $('stage').style.height = '100%';
 $('prompt').textContent = '';
 const video = $<HTMLVideoElement>('video'), host = $('screens');

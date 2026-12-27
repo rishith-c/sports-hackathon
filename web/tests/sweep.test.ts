@@ -41,7 +41,7 @@ it('never stands still or goes back, and lands when it should', () => {
   for (const long of [false, true]) {
     const t = clock(jump, long), end = (long ? LONG : SHORT).end;
     for (let s = 0.02; s < end; s += 0.02) expect(t(s)).toBeGreaterThan(t(s - 0.02));
-    const down = (long ? LONG : SHORT).lines.find((l) => l.to === (long ? 'gym' : 'mark'))!.at;
+    const down = (long ? LONG : SHORT).lines.find((l) => l.to === 'mark')!.at;
     expect(t(down)).toBeLessThanOrEqual(jump.land + 1); expect(t(down + 0.8)).toBeGreaterThan(jump.land);
   }
 });

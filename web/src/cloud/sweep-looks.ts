@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
-import { J, type PoseFrame } from '../types';
+import { J } from '../types';
 
 /** The looks of one moment, from the film to the measured jump. `light` is a jump without a film: its points as light on black. */
-export const LOOKS = ['film', 'light', 'points', 'bones', 'clay', 'metal', 'gym', 'mark'] as const;
+export const LOOKS = ['film', 'light', 'points', 'clay', 'metal', 'gym', 'mark'] as const;
 export type Look = (typeof LOOKS)[number];
 export const isFilm = (l: Look) => l === 'film' || l === 'points' || l === 'light';
 export const inGym = (l: Look) => l === 'gym' || l === 'mark';
@@ -33,7 +33,7 @@ export class Film {
     a: { value: null as THREE.Texture | null }, b: { value: null as THREE.Texture | null }, mixed: { value: 0 }, aspect: { value: 16 / 9 }, dark: { value: 0 },
     carry: { value: CARRY.map(() => new THREE.Vector4()) }, crop: this.crop,
   };
-  private glow = { value: 0 }; private back: THREE.Mesh;
+  private glow = { value: 0 };
   private marks: THREE.Mesh;
   private ends: THREE.InstancedBufferAttribute; private sizes: THREE.InstancedBufferAttribute;
 
@@ -50,7 +50,8 @@ export class Film {
           way /= all; vec2 p = at - way * mixed, q = at + way * (1. - mixed);
           vec3 c = mix(texture2D(a, vec2(p.x / aspect, p.y)).rgb, texture2D(b, vec2(q.x / aspect, q.y)).rgb, mixed);
           c = mix(c, mix(vec3(dot(c, vec3(.2126, .7152, .0722))), c, .55) * .16, dark);
-          c *= 1. - .5 * smoothstep(.42, 0., on.y) * (1. - dark);
+          c *= 1. - .5 * smoothstep(.42, 0., on.y) * (1. - min(1., dark));
+          if (dark > 1.5) c = vec3(.0035);
           gl_FragColor = vec4(c, 1.); }`,
     }));
     const g = new THREE.InstancedBufferGeometry(), n = LIMBS.length + 33;
@@ -58,7 +59,7 @@ export class Film {
     this.ends = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage); this.sizes = new THREE.InstancedBufferAttribute(new Float32Array(n * 2), 2).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('ends', this.ends); g.setAttribute('size', this.sizes); g.instanceCount = n;
     this.marks = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      depthTest: false, depthWrite: false, transparent: true, uniforms: { crop: this.crop, glow: this.glow },
+      depthTest: false, depthWrite: false, transparent: true, side: THREE.DoubleSide, uniforms: { crop: this.crop, glow: this.glow },
       vertexShader: `uniform vec4 crop; uniform float glow; attribute vec4 ends; attribute vec2 size; varying vec2 p; flat varying vec3 s; varying float o;
         void main() { vec2 d = ends.zw - ends.xy; float l = length(d); vec2 e = l > 1e-6 ? d / l : vec2(1., 0.); float r = size.x + crop.w * (.004 + .03 * glow);
           p = vec2(position.x * (l * .5 + r), position.y * r); s = vec3(l * .5, size.x, 0.); o = size.y;
@@ -68,7 +69,7 @@ export class Film {
         void main() { float d = length(vec2(max(abs(p.x) - s.x, 0.), p.y)) - s.y, w = fwidth(p.y) + 1e-6; float core = 1. - smoothstep(-w * .6, w * .6, d), halo = glow * .22 * exp(-max(d, 0.) * 190.) * smoothstep(.028, .012, d); gl_FragColor = vec4(vec3(.95), o * max(core, halo)); }`,
     }));
     for (const m of [quad, this.marks]) { m.frustumCulled = false; this.scene.add(m); }
-    quad.renderOrder = 0; this.marks.renderOrder = 1; this.back = quad;
+    quad.renderOrder = 0; this.marks.renderOrder = 1;
   }
 
   /** The two pictures around this moment, how far it is between them, and where the body is in each and now. */
@@ -80,27 +81,8 @@ export class Film {
     for (let i = 0; i < 33; i++) { const k = LIMBS.length + i, x = now[i * 3], y = now[i * 3 + 1]; this.ends.setXYZW(k, x, y, x, y); this.sizes.setXY(k, dot(i), 1); }
     this.ends.needsUpdate = this.sizes.needsUpdate = true;
   }
-  wear(l: Look) { this.back.visible = l !== 'light'; this.u.dark.value = l === 'points' ? 1 : 0; this.marks.visible = l !== 'film'; this.glow.value = l === 'light' ? 1 : 0; }
+  wear(l: Look) { this.u.dark.value = l === 'light' ? 2 : l === 'points' ? 1 : 0; this.marks.visible = l !== 'film'; this.glow.value = l === 'light' ? 1 : 0; }
   dispose() { for (const m of this.scene.children as THREE.Mesh[]) { m.geometry.dispose(); (m.material as THREE.Material).dispose(); } }
-}
-
-/** The same points and limbs, standing in space. */
-export class Bones {
-  readonly group = new THREE.Group();
-  private balls: THREE.InstancedMesh; private rods: THREE.InstancedMesh;
-  constructor() {
-    const m = new THREE.MeshStandardMaterial({ color: '#efece6', roughness: 0.42, envMapIntensity: 1.1 });
-    this.balls = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 24, 16), m, 33); this.rods = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 14).translate(0, 0.5, 0), m, LIMBS.length);
-    for (const o of [this.balls, this.rods]) { o.frustumCulled = false; this.group.add(o); }
-  }
-  /** `size` turns picture heights at the body into metres, so the limbs are as thick as the drawn ones. */
-  pose(f: PoseFrame, size: number) {
-    const at = (i: number) => new THREE.Vector3(f.joints[i * 3], f.joints[i * 3 + 1], f.joints[i * 3 + 2]), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    for (let i = 0; i < 33; i++) { const r = dot(i) * size; this.balls.setMatrixAt(i, M.makeScale(r, r, r).setPosition(at(i))); }
-    LIMBS.forEach(([a, b], k) => { const p = at(a), d = at(b).sub(p), l = d.length(); this.rods.setMatrixAt(k, M.compose(p, Q.setFromUnitVectors(up, d.divideScalar(l || 1)), new THREE.Vector3(LINE * size, l, LINE * size))); });
-    this.balls.instanceMatrix.needsUpdate = this.rods.instanceMatrix.needsUpdate = true;
-  }
-  dispose() { for (const o of [this.balls, this.rods]) { o.geometry.dispose(); o.dispose(); } (this.balls.material as THREE.Material).dispose(); }
 }
 
 /** The light of the empty room: from the back wall, brightest behind the jump. In every direction, also below the floor's end. */

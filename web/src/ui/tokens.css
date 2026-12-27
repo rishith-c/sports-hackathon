@@ -8,13 +8,14 @@
   color: var(--text); font: 400 18px/1.4 -apple-system, "SF Pro Display", system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
 }
 body:has(.so) { background: #0d0e10; }
-.so *, .so *::before { box-sizing: border-box; margin: 0; padding: 0; }
+.so button:disabled { cursor: default; opacity: 1; }
+/* With no weight of their own, because the built page may load this file after a screen's own styles. */
+:where(.so *), :where(.so *)::before { box-sizing: border-box; margin: 0; padding: 0; }
 .so [hidden] { display: none !important; }
-.so button, .so input { font: inherit; color: inherit; background: none; border: 0; }
-.so button { cursor: pointer; }
-.so button:disabled { cursor: default; }
+:where(.so) button, :where(.so) input { font: inherit; color: inherit; background: none; border: 0; }
+:where(.so) button { cursor: pointer; }
 .so :focus-visible { outline: 2.5px solid var(--titanium); outline-offset: 3px; }
-.so-glass { background: var(--glass); -webkit-backdrop-filter: blur(26px) saturate(1.25); backdrop-filter: blur(26px) saturate(1.25); border-radius: var(--r-l); }
+:where(.so-glass) { background: var(--glass); -webkit-backdrop-filter: blur(26px) saturate(1.25); backdrop-filter: blur(26px) saturate(1.25); border-radius: var(--r-l); }
 /* The one main action on a screen. */
 .so .so-go { display: inline-flex; align-items: center; justify-content: center; gap: 12px; height: 64px; padding: 0 32px; border-radius: 32px; background: var(--orange); color: var(--on-orange); font-size: 21px; font-weight: 650; transition: transform .35s var(--spring), background .2s; }
 .so .so-go:hover { background: #ff8c3d; transform: scale(1.025); }
