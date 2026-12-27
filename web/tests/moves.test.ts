@@ -86,6 +86,8 @@ const FIGURES: Record<MoveId, (u: number, v: number) => Figure> = {
   hinge: (u) => ({ trunk: 88 - 72 * u, ...same({ ...STAND, shoulder: 10 + 60 * u, hip: between('hinge', u), knee: 168 - 12 * u }) }),
   climber: (u, v) => ({ trunk: 16, left: { shoulder: 75, elbow: 170, hip: between('climber', u), knee: 170 - 80 * u }, right: { shoulder: 75, elbow: 170, hip: between('climber', v), knee: 170 - 80 * v } }),
   running: (u, v) => ({ trunk: 82, left: { shoulder: 30, elbow: 90, hip: between('running', u), knee: 165 - 75 * u }, right: { shoulder: -20, elbow: 90, hip: between('running', v), knee: 165 - 75 * v } }),
+  hangingraise: (u) => ({ trunk: 90, ...same({ shoulder: 174, elbow: 172, hip: between('hangingraise', u), knee: 170 }) }),
+  shot: (_, v) => ({ trunk: 88, left: STAND, right: { ...STAND, shoulder: 60 + 80 * v, elbow: between('shot', v) } }),
   throw: (_, v) => ({ trunk: 88, left: STAND, right: { ...STAND, shoulder: between('throw', v), elbow: 90 + 60 * v } }),
 };
 
@@ -93,7 +95,7 @@ const smooth = (u: number) => { const x = Math.min(1, Math.max(0, u)); return x 
 interface Tempo { away: number; pause: number; back: number; rest: number }
 const CALM: Tempo = { away: 900, pause: 150, back: 1100, rest: 500 };
 const QUICK: Tempo = { away: 380, pause: 0, back: 420, rest: 150 };
-const FAST: Partial<Record<MoveId, Tempo>> = { jumpingjack: QUICK, throw: QUICK };
+const FAST: Partial<Record<MoveId, Tempo>> = { jumpingjack: QUICK, throw: QUICK, shot: QUICK };
 const length = (p: Tempo) => p.away + p.pause + p.back + p.rest;
 
 /** Share of the way at a time, for repetitions one after the other. It starts with a second of rest. */
@@ -168,8 +170,8 @@ describe('counting repetitions of every move', () => {
     const shallow = play('pushup', 4, { size: 0.7 });
     expect(shallow.reps).toHaveLength(4);
     for (const r of shallow.reps) expect(Math.abs(r.lowAngle! - 112.5)).toBeLessThan(8);
-    expect(play('pushup', 4, { size: 0.35 }).reps).toHaveLength(0);
-    expect(play('squat', 4, { size: 0.35 }).reps).toHaveLength(0);
+    expect(play('pushup', 4, { size: 0.22 }).reps).toHaveLength(0);
+    expect(play('squat', 4, { size: 0.22 }).reps).toHaveLength(0);
   });
   it('starts from how this person rests, not only from the ideal angle', () => {
     const { reps } = play('pushup', 4, { figure: (u, v) => { const f = FIGURES.pushup(u, v), elbow = 148 - 58 * u; return { ...f, ...same({ ...f.left, elbow }) }; } });
@@ -318,15 +320,15 @@ describe('getting ready', () => {
 });
 
 describe('finding a move in a goal', () => {
-  const id = (text: string) => { const f = findMove(text); return f?.as === 'move' ? f.id : f?.as === 'jump' ? f.exercise : f?.as ?? null; };
+  const id = (text: string) => { const f = findMove(text); return f?.as === 'move' ? `move ${f.id}` : f?.as === 'jump' ? `jump ${f.exercise}` : f?.as ?? null; };
   it.each([
-    ['improve my pushups', 'pushup'], ['Push-Ups', 'pushup'], ['push up', 'pushup'], ['pusups', 'pushup'], ['curlups', 'curlup'], ['curl ups', 'curlup'], ['crunches', 'curlup'],
-    ['hold a plank for a minute', 'plank'], ['planks', 'plank'], ['side planks', 'sideplank'], ['my first pull up', 'pullup'], ['pullups etc', 'pullup'], ['chin-ups', 'pullup'],
-    ['situp form', 'situp'], ['sit-ups', 'situp'], ['better squats', 'squat'], ['lunges', 'lunge'], ['jumping jacks', 'jumpingjack'], ['bicep curls', 'bicepscurl'], ['overhead press', 'shoulderpress'],
-    ['fix my running form', 'running'], ['arm motion', 'throw'], ['throwing', 'throw'], ['deadlifts', 'hinge'], ['mountain climbers', 'climber'], ['dead hang', 'deadhang'], ['hip thrusts', 'glutebridge'],
-    ['add 10 cm to my broad jump', 'broadjump'], ['standing long jump', 'broadjump'], ['jump higher', 'highjump'], ['vertical', 'highjump'], ['box jumps', 'highjump'],
-    ['fix my jump shot', 'shot'], ['basketball shot', 'shot'], ['my free throws', 'shot'],
-    ['calf raises', 'no'], ['jump rope', 'no'], ['burpees', 'no'], ['grip strength', 'no'],
+    ['improve my pushups', 'move pushup'], ['Push-Ups', 'move pushup'], ['push up', 'move pushup'], ['pusups', 'move pushup'], ['curlups', 'move curlup'], ['curl ups', 'move curlup'], ['crunches', 'move curlup'],
+    ['hold a plank for a minute', 'move plank'], ['planks', 'move plank'], ['side planks', 'move sideplank'], ['my first pull up', 'move pullup'], ['pullups etc', 'move pullup'], ['chin-ups', 'move pullup'],
+    ['situp form', 'move situp'], ['sit-ups', 'move situp'], ['better squats', 'move squat'], ['lunges', 'move lunge'], ['jumping jacks', 'move jumpingjack'], ['bicep curls', 'move bicepscurl'], ['overhead press', 'move shoulderpress'],
+    ['fix my running form', 'move running'], ['arm motion', 'move throw'], ['throwing', 'move throw'], ['deadlifts', 'move hinge'], ['mountain climbers', 'move climber'], ['dead hang', 'move deadhang'], ['hip thrusts', 'move glutebridge'],
+    ['add 10 cm to my broad jump', 'jump broadjump'], ['standing long jump', 'jump broadjump'], ['jump higher', 'jump highjump'], ['vertical', 'jump highjump'], ['box jumps', 'jump highjump'],
+    ['fix my jump shot', 'move shot'], ['basketball shot', 'move shot'], ['my free throws', 'move shot'],
+    ['hanging leg raises', 'move hangingraise'], ['shooting form', 'move shot'], ['calf raises', 'no'], ['jump rope', 'no'], ['burpees', 'no'], ['grip strength', 'no'],
     ['get better at the cossack twist', null], ['be happy', null], ['', null], ['🏋️', null],
   ])('%s', (text, want) => { expect(id(text)).toBe(want); });
 

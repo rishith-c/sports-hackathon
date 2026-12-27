@@ -31,7 +31,7 @@ export const MOVES = {
     how: ['Lie on your side on one forearm.', 'Lift your hips until your body is straight.', 'Keep breathing.'],
   }),
   pullup: reps({
-    name: 'Pull-up', joint: 'elbow', rest: 165, turn: 60, first: 'up', position: 'hanging', view: 'front', cue: 'Pull higher',
+    name: 'Pull-up', joint: 'elbow', rest: 165, turn: 90, first: 'up', position: 'hanging', view: 'front', cue: 'Pull higher',
     how: ['Hang with straight arms.', 'Pull until your chin is over the bar.', 'Lower all the way down.'],
   }),
   deadhang: hold({
@@ -90,6 +90,14 @@ export const MOVES = {
     name: 'Overhead throw', joint: 'shoulder', rest: 25, turn: 145, first: 'up', position: 'standing', sides: 'either', view: 'side', cue: 'Reach higher',
     how: ['Stand side on, with nothing breakable near you.', 'Bring your arm up and over.', 'Follow through and let your arm drop.'],
   }),
+  hangingraise: reps({
+    name: 'Hanging leg raise', joint: 'hip', rest: 165, turn: 90, first: 'up', position: 'hanging', view: 'side', cue: 'Lift your legs higher',
+    how: ['Hang from the bar with straight arms.', 'Lift your legs until they point forward.', 'Lower slowly, without swinging.'],
+  }),
+  shot: reps({
+    name: 'Basketball shot', joint: 'elbow', rest: 85, turn: 165, first: 'up', position: 'standing', sides: 'either', view: 'side', cue: 'Finish with a straight arm',
+    how: ['Stand side on to the camera.', 'Push up and out until your shooting arm is straight.', 'Hold your follow-through for a moment.'],
+  }),
 } satisfies Record<string, Move>;
 export type MoveId = keyof typeof MOVES;
 
@@ -98,8 +106,6 @@ export type Found =
   | { as: 'move'; id: MoveId; move: Move }
   /** Jumps are measured by reps.ts. */
   | { as: 'jump'; exercise: Extract<Exercise, 'broadjump' | 'highjump'> }
-  /** The basketball shot has its own mode, measured by analysis.ts. */
-  | { as: 'shot' }
   /** One camera cannot measure it. Say why, and offer the closest move. */
   | { as: 'no'; why: string; closest: MoveId };
 
@@ -124,13 +130,14 @@ const NAMES: Record<MoveId, string[]> = {
   hinge: ['hip hinge', 'deadlift', 'dead lift', 'romanian deadlift', 'good morning'],
   climber: ['mountain climber'],
   running: ['running', 'run', 'running form', 'run on the spot', 'run in place', 'jog', 'jogging', 'high knees', 'sprint', 'sprinting', 'stride'],
+  hangingraise: ['hanging leg raise', 'hanging knee raise', 'knee raise', 'toes to bar', 'leg tuck'],
+  shot: ['basketball shot', 'basketball', 'jump shot', 'jumper', 'free throw', 'three pointer', 'shooting form', 'shot', 'my shot', 'shooting', 'shoot', 'follow through', 'layup'],
   throw: ['throw', 'throwing', 'arm motion', 'throwing motion', 'pitch', 'pitching', 'serve', 'tennis serve', 'volleyball serve', 'quarterback', 'overhead throw', 'shot put', 'javelin'],
 };
 const JUMPS = {
   broadjump: ['broad jump', 'long jump', 'standing long jump', 'jump further', 'jump farther'],
-  highjump: ['high jump', 'vertical jump', 'vertical', 'jump', 'jumping', 'jump higher', 'box jump', 'squat jump', 'jump squat'],
+  highjump: ['high jump', 'vertical jump', 'vertical', 'jump', 'jumping', 'jump higher', 'box jump', 'squat jump', 'jump squat', 'dunk', 'rebound'],
 } as const;
-const SHOTS = ['basketball shot', 'basketball', 'jump shot', 'jumper', 'free throw', 'three pointer', 'shooting form', 'shot', 'my shot', 'shooting'];
 const REFUSED: { names: string[]; why: string; closest: MoveId }[] = [
   { names: ['calf raise', 'heel raise', 'toe raise'], why: 'Your heels move only a few centimetres, too little for one camera to measure well.', closest: 'squat' },
   { names: ['grip', 'grip strength', 'wrist curl', 'forearm curl', 'finger', 'hand gripper'], why: 'The camera cannot see grip or small wrist movements.', closest: 'deadhang' },
@@ -153,7 +160,6 @@ const key = (text: string) => words(text).join('');
 const INDEX = new Map<string, Found>();
 for (const id of Object.keys(NAMES) as MoveId[]) for (const n of [MOVES[id].name, id, ...NAMES[id]]) INDEX.set(key(n), { as: 'move', id, move: MOVES[id] });
 for (const exercise of ['broadjump', 'highjump'] as const) for (const n of [exercise, ...JUMPS[exercise]]) INDEX.set(key(n), { as: 'jump', exercise });
-for (const n of SHOTS) INDEX.set(key(n), { as: 'shot' });
 for (const { names, why, closest } of REFUSED) for (const n of names) INDEX.set(key(n), { as: 'no', why, closest });
 
 /** True when the words differ by one letter: changed, missing, extra, or two swapped. */
@@ -183,18 +189,23 @@ export function findMove(text: string): Found | null {
   return length >= guessLength ? best : guess;
 }
 
+/** Done fast on purpose, so nobody is asked to slow down. */
+const QUICK = new Set<Move>([MOVES.throw, MOVES.jumpingjack, MOVES.shot]);
+
 /** Fair starting rules for a move, for when there is no AI to write them. They add up to 100 points. */
 export function rulesFor(move: Move): Rule[] {
   const line: Rule = { metric: 'lineOff', is: 'atMost', value: 15, cue: move.kind === 'hold' ? move.cue : 'Keep your body in one line', points: 100 };
+  // The camera reads a little less bend than there is, so the limit sits a fifth of the way back from the ideal angle.
+  const slack = Math.max(8, Math.round(Math.abs(move.rest - move.turn) / 5));
   const far: Rule = move.turn < move.rest || move.kind === 'hold'
-    ? { metric: 'lowAngle', is: 'atMost', value: Math.min(180, move.turn + 8), cue: move.cue, points: 100 }
-    : { metric: 'lowAngle', is: 'atLeast', value: move.turn - 8, cue: move.cue, points: 100 };
+    ? { metric: 'lowAngle', is: 'atMost', value: Math.min(180, move.turn + slack), cue: move.cue, points: 100 }
+    : { metric: 'lowAngle', is: 'atLeast', value: move.turn - slack, cue: move.cue, points: 100 };
   if (move.kind === 'hold') {
     if (move.straight) return [line];
     // Arms or legs that must stay straight are held above an angle, a wall sit below one.
     return [move.turn > 140 ? { ...far, is: 'atLeast', value: move.turn - 15 } : far];
   }
-  if (move.kind === 'cycle' || move === MOVES.throw || move === MOVES.jumpingjack) return [far];
+  if (move.kind === 'cycle' || QUICK.has(move)) return [far];
   const slow: Rule = { metric: 'downMs', is: 'atLeast', value: 700, cue: 'Slower, with control', points: move.straight ? 20 : 40 };
   return move.straight ? [{ ...far, points: 50 }, { ...line, points: 30 }, slow] : [{ ...far, points: 60 }, slow];
 }
