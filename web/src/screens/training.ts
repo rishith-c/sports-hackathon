@@ -1,5 +1,7 @@
 import { levelOf, streakOn, todayOn } from '../learn';
 import type { FormActions, FormState } from '../form/types';
+import { pathId } from '../form/build';
+import { formDoor } from '../form/door';
 import { button, el, icon } from './formUI';
 import { matchingSkills } from './formStats';
 
@@ -40,13 +42,13 @@ export function progressButton(s: Home) {
   return [open,details];
 }
 
-/** Choose only among measured paths supplied by this session. */
+/** A course by name, or lessons built for any goal. */
 export function training(s: Home, a: FormActions, browse: (query?: string) => void) {
   const box = el('section','training');
   const form = el('form','find-path');
   const input = el('input');
   input.type = 'search';
-  input.placeholder = 'Improve my jump shot';
+  input.placeholder = 'QB throw, golf, pull-ups';
   input.setAttribute('aria-label','Your training goal');
   input.maxLength = 160;
   const go = el('button','find','Find path');
@@ -82,11 +84,13 @@ export function training(s: Home, a: FormActions, browse: (query?: string) => vo
     event.preventDefault();
     const query = input.value.trim();
     if (!query) return browse();
+    // The same way as from home: a course that is always there, or lessons built for these words.
+    const door = new URLSearchParams(formDoor(query)?.split('?')[1] ?? ''), skill = door.get('skill'), player = door.get('player');
+    if (skill) { choose(skill); if (player) a.copy(player); return; }
     const matches = matchingSkills(s.skills,query);
     if (matches.length === 1) return choose(matches[0].id);
     if (matches.length > 1) return browse(query);
-    const options = button('See all movements',() => browse(),'all-moves');
-    status.replaceChildren('No matching path yet. ',options);
+    choose(pathId(query));
   };
   box.append(el('h1','','What do you want to get better at?'),form,suggestions,status);
   return box;
