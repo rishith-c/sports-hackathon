@@ -30,6 +30,10 @@ export const isHit = (e: Exercise): e is 'dink' | 'punch' => e === 'dink' || e =
 /** Jumps come first in the demo. highjump is a standing jump straight up. For a jump, one rep is one jump. */
 export const isJump = (e: Exercise) => e === 'broadjump' || e === 'highjump';
 
+/** A jab comes from the hand of the front foot, a cross from the other one, a hook goes round with a bent arm. */
+export const PUNCHES = ['jab', 'cross', 'hook'] as const;
+export type Punch = (typeof PUNCHES)[number];
+
 /** Where the player is asked to put one AirPod or both. The app asks for the place that measures this movement best. */
 export const PLACES = ['ears', 'waist', 'ankle', 'wrist', 'pocket'] as const;
 export type Place = (typeof PLACES)[number];
@@ -78,10 +82,14 @@ export interface RepMetrics {
   elbowAngle?: number | null;
   /** Camera. From the furthest reach until the hand is back by the chin, in milliseconds. */
   guardMs?: number | null;
+  /** From the call on screen to the first punch, in milliseconds. */
+  callMs?: number | null;
+  /** Camera. 100 when it was the punch that was called, else 0. Null when the camera could not tell. */
+  rightPunch?: number | null;
 }
 export const METRICS = ['lowAngle', 'lineOff', 'downMs', 'upMs', 'shake', 'headTilt',
   'heightCm', 'distanceCm', 'flightMs', 'extendAngle', 'armSwing', 'takeoffAngle', 'landAngle', 'impact',
-  'handSpeed', 'speedOff', 'gapMs', 'beatOff', 'elbowAngle', 'guardMs'] as const satisfies readonly (keyof RepMetrics)[];
+  'handSpeed', 'speedOff', 'gapMs', 'beatOff', 'elbowAngle', 'guardMs', 'callMs', 'rightPunch'] as const satisfies readonly (keyof RepMetrics)[];
 
 /** One finished repetition. Made by reps.ts. */
 export interface Rep extends RepMetrics {
@@ -91,6 +99,9 @@ export interface Rep extends RepMetrics {
   end: number;
   /** Which sensors saw this rep. */
   seenBy: 'camera' | 'airpods' | 'both';
+  /** Hits only, from the camera: which hand, and which punch. Null when it could not tell. */
+  hand?: 'left' | 'right' | null;
+  punch?: Punch | null;
 }
 
 const Rule = z.object({
@@ -115,6 +126,8 @@ export const GameSpec = z.object({
   why: z.string(),
   /** Where the AirPods go for this game. Ears when left out. */
   airpods: z.enum(PLACES).optional(),
+  /** Boxing. The app calls these out one after the other, and only answers to a call count. */
+  calls: z.array(z.array(z.enum(PUNCHES)).min(1)).optional(),
 });
 export type GameSpec = z.infer<typeof GameSpec>;
 export type Rule = z.infer<typeof Rule>;
