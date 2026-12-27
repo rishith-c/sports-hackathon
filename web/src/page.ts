@@ -171,6 +171,8 @@ const loaded = stage.load().then(async () => {
 });
 
 // The film of the last jump, for the long flight. It stays in this page.
+/** Nobody has to type a height first: until then the ruler is somebody of this many centimetres. */
+const USUAL = 172;
 const film = new FilmKeeper();
 let filming: Promise<JumpFilm | null> | null = null, filmed: MediaStream | null = null;
 /** Astra looks at every jump and every set by itself, once the player has said yes. Until then nothing leaves this Mac. */
@@ -216,7 +218,7 @@ const best = (kind: Exercise) => jumped(kind)?.best;
 
 const play: Play = new Play({
   stage: show, sound: feel, draw,
-  height: () => (practice ? MADE_UP_HEIGHT : Number(tall()) || null),
+  height: () => (practice ? MADE_UP_HEIGHT : Number(tall()) || USUAL),
   save: (p) => (practice ? true : saveProgress(p)),
   onRep: (rep) => coach.rep(rep),
   onCall: (c) => { said.push(c.words); speak(c.words, { urgent: true }); },
@@ -674,8 +676,8 @@ function corner(s: typeof play.session.state) {
     // While the player is stuck the game says why, in big.
     lines: play.stuck ? [] : [
       play.missed, 'saveError' in s ? s.saveError : null,
-      !practice && spec?.exercise === 'broadjump' && !cm ? 'No distance without your height. Open Camera and type it before you start.' : null,
-      clip?.exercise === 'broadjump' && cm && clip.rep.distanceCm === null && !play.facing ? 'No distance for that one. Stand sideways to the laptop, and I can measure it.' : null,
+      !practice && spec?.exercise === 'broadjump' && !cm ? `The distance is for someone ${USUAL} cm tall. Type your height in Camera, and it is yours.` : null,
+      clip?.cut ? 'You landed outside the picture. Start one step further back.' : null,
       clip?.exercise === 'highjump' && clip.heightError ? `The height can be ${Math.ceil(clip.heightError)} cm off, because of the camera's frame rate.` : null,
     ],
     astra: !madeUp() && auto.watches(s) ? { ...astra, look: auto.state, can: auto.can, done: at === 'result' } : null,
