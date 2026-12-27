@@ -72,6 +72,31 @@ describe('counts sloppy ones too, and says what was wrong', () => {
   });
 });
 
+/** The hidden hips so many shoulder widths under the shoulders: what the tracker may guess, as if the player stood. */
+const lowHips = (at: (t: number) => Now, ms: number, widths: number, score: number, scene: Scene) => {
+  const c = new FrontPushup(), reps: FrontRep[] = [];
+  let ready = false;
+  for (const { f } of filmed(at, ms, scene)) {
+    if (!f?.picture) continue;
+    const p = [...f.picture], y = (a: number) => p[a * 3 + 1], wide = Math.hypot(p[J.leftShoulder * 3] - p[J.rightShoulder * 3], y(J.leftShoulder) - y(J.rightShoulder));
+    for (const i of [J.leftHip, J.rightHip]) { p[i * 3 + 1] = (y(J.leftShoulder) + y(J.rightShoulder)) / 2 + widths * wide; p[i * 3 + 2] = score; }
+    const r = c.push({ ...f, picture: p });
+    if (r) reps.push(r);
+    ready ||= c.ready;
+  }
+  return { reps, ready };
+};
+const PLACES = [[0.5, 26, 1], [0.6, 24, 2], [0.8, 14, 3], [1.2, 12, 4]] as const;
+
+describe('hips that the tracker guesses under the chest', { timeout: 30000 }, () => {
+  for (const widths of [1.1, 1.3, 1.6]) for (const score of [0.3, 0.8]) it(`${widths} shoulder widths, score ${score}`, () => {
+    for (const [far, tilt, seed] of PLACES) for (const one of [{}, { depth: 0.4 }]) { const { at, ms } = set(times(5, one)); expect(lowHips(at, ms, widths, score, { far, tilt, seed }).reps, `${far} m`).toHaveLength(5); }
+  });
+  it('one alone is not enough, since getting down looks the same', () => {
+    for (const [far, tilt, seed] of PLACES) { const { at, ms } = set([{}]); expect(lowHips(at, ms, 1.4, 0.3, { far, tilt, seed })).toEqual({ reps: [], ready: false }); }
+  });
+});
+
 describe('numbers', () => {
   it('knows deep from shallow, and how long down and up took', () => {
     const { reps } = play([{ down: 1200, up: 700 }, { down: 1200, up: 700 }, { depth: 0.6, down: 1200, up: 700 }]);
@@ -95,6 +120,7 @@ describe('counts nothing for', () => {
   none('nodding with the hands out of the picture', still((t) => ({ nod: wave(t, 1200) })), { tilt: 24 });
   none('scratching the head', still((t) => ({ scratch: Math.floor(t / 2000) % 2 })));
   none('standing up', still((t) => ({ lift: Math.min(1, Math.max(0, (t - 2500) / 1200)) })));
+  for (const [far, tilt] of [[0.45, 6], [0.45, 24], [0.75, 6], [0.75, 24], [1, 24]]) none(`leaning in far, ${far} m from a screen at ${tilt} degrees`, still((t) => ({ lean: 50 * wave(t, 4000) })), { sitting: true, far, tilt, high: 0.2 });
   none('typing at a desk', still(() => ({})), { sitting: true, far: 0.55, high: 0.2 });
   none('leaning in to the screen and back', still((t) => ({ lean: 35 * wave(t, 2500) })), { sitting: true, far: 0.55, high: 0.2 });
   none('scratching the head at a desk', still((t) => ({ scratch: wave(t, 1500) })), { sitting: true, far: 0.55, high: 0.2 });

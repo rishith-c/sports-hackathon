@@ -49,6 +49,8 @@ const LEARN = 500, FORGET = 700;
 const BENT = 0.25;
 /** One arm this much deeper than the other did more of the work. */
 const UNEVEN = 0.3;
+/** In a push-up the arms bend about as much as the shoulders come down. For somebody who leans in to the screen it is half of that at most. */
+const BENDS = 0.65;
 
 const x = (f: PoseFrame, i: number) => f.picture![i * 3], y = (f: PoseFrame, i: number) => f.picture![i * 3 + 1], sure = (f: PoseFrame, i: number) => f.picture![i * 3 + 2];
 /** Seen and not guessed. The tracker also places what lies outside of the picture, with a low score. */
@@ -96,14 +98,14 @@ export function look(f: PoseFrame): Look | null {
   };
 }
 
-/** On straight arms, chest to the floor, facing the camera: where a push-up begins and ends. */
-export function onArms(l: Look): boolean {
-  if (l.hips > 1.25 || Math.abs(l.shoulders[0] - l.shoulders[1]) > 0.4 * l.width) return false;
+/** On straight arms, chest to the floor, facing the camera: where a push-up begins and ends. Nobody sees the hips from here, so without `hips` only the arms are asked. */
+export function onArms(l: Look, hips = true): boolean {
+  if ((hips && l.hips > 1.25) || Math.abs(l.shoulders[0] - l.shoulders[1]) > 0.4 * l.width) return false;
   const arms = l.elbows.map((e, s) => {
     const hand = l.hands[s];
     // Typing or leaning on the elbows, the hands are hardly under the elbows. In a push-up they are a whole arm under the shoulders.
     if (hand !== null) return hand > 1.05 * l.width && (!e || e.up > 0.4 * l.width);
-    return e ? l.hips < 1.05 && e.up > 0.55 * l.width : null;
+    return e ? (!hips || l.hips < 1.05) && e.up > 0.55 * l.width : null;
   });
   return arms.some((a) => a) && !arms.some((a) => a === false);
 }
@@ -120,7 +122,7 @@ function topOf(all: Look[]): Top {
   };
 }
 
-interface Point { t: number; raw: number; d: number; arms: (number | null)[]; out: number | null; lifted: boolean; width: number; low: number }
+interface Point { t: number; body: number; raw: number; d: number; arms: (number | null)[]; out: number | null; lifted: boolean; width: number; low: number }
 
 /** How deep this picture is, from everything that is in it. */
 function measure(l: Look, top: Top): Point {
@@ -141,7 +143,7 @@ function measure(l: Look, top: Top): Point {
   if (l.head !== null && top.head !== null) votes.push({ v: down(l.head, top.head), w: 0.6 });
   const outs = l.elbows.flatMap((e) => (e ? [e.out / l.width] : []));
   return {
-    t: l.t, raw: balance(votes), d: 0, arms, out: outs.length === 2 ? (outs[0] + outs[1]) / 2 : null, width: l.width,
+    t: l.t, body, raw: balance(votes), d: 0, arms, out: outs.length === 2 ? (outs[0] + outs[1]) / 2 : null, width: l.width,
     lifted: l.elbows.some((e, s) => l.hands[s] !== null && (l.hands[s]! < -0.1 * l.width || (e !== null && l.hands[s]! < e.up - 0.35 * l.width))),
     low: Math.max(l.shoulder, l.head ?? 0),
   };
@@ -152,6 +154,13 @@ export class FrontPushup {
   private looks: Look[] = [];
   private top: Top | null = null;
   private points: Point[] = [];
+  /** Repetitions that are finished and not handed out yet. */
+  private found: FrontRep[] = [];
+  /** The hips agree that he is on his hands. The tracker may also guess them under the chest, as if he stood, and then the arms have to show it. */
+  private flat = false;
+  /** The first repetition that only the arms showed. Getting down looks the same, so it waits for a second one from the same place. */
+  private first: { rep: FrontRep; width: number; shoulder: number } | null = null;
+  private shown = false;
   private n = 0;
   private last = -Infinity;
   private placedAt = -Infinity;
@@ -167,11 +176,13 @@ export class FrontPushup {
   /** 0 at the player's own top, 1 with the upper arms level. Null until the top is known. */
   get depth(): number | null { return this.top && this.points.length ? Math.max(0, Math.min(1, this.points[this.points.length - 1].d)) : null; }
   /** In position, with the top known. */
-  get ready() { return this.top !== null; }
+  get ready() { return this.top !== null && (this.flat || this.shown); }
   /** In the middle of a repetition: then a body that is gone for a moment is under the picture and not gone. */
   get under() { return this.low !== null; }
 
-  reset() { this.looks = []; this.points = []; this.top = this.high = this.low = null; this.placedAt = this.fineAt = this.last = -Infinity; this.cut = false; }
+  reset() { this.looks = []; this.found = []; this.forget(); this.low = null; this.placedAt = this.fineAt = this.last = -Infinity; this.cut = false; }
+
+  private forget() { this.points = []; this.top = this.high = this.first = null; this.flat = this.shown = false; }
 
   push(f: PoseFrame): FrontRep | null {
     if (!Number.isFinite(f.t) || f.t <= this.last) return null;
@@ -183,26 +194,33 @@ export class FrontPushup {
     else if (gap > 180 && before && before.d > BEGINS && before.low > 0.8) this.cut = true;
     this.last = f.t;
     this.looks.push(l);
-    while (this.looks[0].t < f.t - 1500) this.looks.shift();
-    const placed = onArms(l);
+    while (this.looks[0].t < f.t - (this.top ? 1500 : 4000)) this.looks.shift();
+    // As soon as the hips agree, the top is learned again from there.
+    if (!this.flat && onArms(l)) { this.forget(); this.low = null; this.flat = true; }
+    const on = (q: Look) => onArms(q, this.flat), placed = on(l), knew = this.top !== null;
     if (placed) this.placedAt = f.t;
-    this.learn(l, placed);
-    if (!this.top) return null;
+    this.learn(l, on);
+    if (!this.top) return this.found.shift() ?? null;
+    // Somebody who starts at once: what came since he was first on straight arms is measured now, so his first repetition is not lost.
+    if (!knew) for (const q of this.looks.slice(this.looks.findIndex(on), -1)) { this.points.push(measure(q, this.top)); this.keep(this.turn()); }
     this.points.push(measure(l, this.top));
     while (this.points.length > 2 && this.points[0].t < f.t - LONGEST - 4000) this.points.shift();
-    return this.turn();
+    this.keep(this.turn());
+    return this.found.shift() ?? null;
   }
 
+  private keep(rep: FrontRep | null) { if (rep) this.found.push(rep); }
+
   /** Where the top is: from the first half second in position, and then again from every rest at the top. */
-  private learn(l: Look, placed: boolean) {
+  private learn(l: Look, on: (q: Look) => boolean) {
     const { top } = this;
     const d = this.points[this.points.length - 1]?.d ?? 0;
     // Standing or sitting up. Arms that are only bent for a while do not end the set.
-    if (l.hips < 1.35 && d > -0.6) this.fineAt = l.t;
-    if (top && !this.low && (l.t - this.fineAt > FORGET || l.t - this.placedAt > LONGEST)) { this.top = this.high = null; this.points = []; return; }
-    if (!placed) return;
+    if ((l.hips < 1.35 || !this.flat) && d > -0.6) this.fineAt = l.t;
+    if (top && !this.low && (l.t - this.fineAt > FORGET || l.t - this.placedAt > LONGEST)) { this.forget(); return; }
+    if (!on(l)) return;
     if (!top) {
-      const good = this.looks.filter(onArms);
+      const good = this.looks.filter(on);
       if (good.length < 5 || l.t - good[0].t < LEARN) return;
       // Somebody who starts at once is at the top only for a part of this time.
       const best = [...good].sort((a, b) => a.shoulder - b.shoulder).slice(0, Math.max(5, Math.ceil(good.length * 0.5)));
@@ -211,7 +229,7 @@ export class FrontPushup {
     }
     if (this.low) return;
     const recent = this.looks.filter((q) => q.t > l.t - 400), spread = (Math.max(...recent.map((q) => q.shoulder)) - Math.min(...recent.map((q) => q.shoulder))) / top.width;
-    if (recent.length < 5 || spread > 0.12 || !recent.every(onArms)) return;
+    if (recent.length < 5 || spread > 0.12 || !recent.every(on)) return;
     const share = 1 - Math.exp(-(l.t - this.looks[this.looks.length - 2].t) / (d < 0 ? FOLLOWS_UP : FOLLOWS_DOWN));
     const now = topOf(recent), mix = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : a + (b - a) * share);
     // Arms that stay bent between two repetitions are not a new top.
@@ -241,10 +259,20 @@ export class FrontPushup {
     const up = d < BEGINS || (back >= OVER * size && d < BENT), half = back >= Math.max(0.5 * size, 0.1);
     if (!half || -slope > 0.12 * this.fastest) this.slowAt = 0; else this.slowAt ||= at;
     if (!up && !(this.slowAt && at - this.slowAt > 120)) return null;
-    const rep = this.finish(at, d, up);
+    const rep = this.finish(at, d, up), done = rep && !this.flat ? this.second(rep) : rep;
     this.high = { t: at, d };
     this.low = null;
     this.slowAt = 0;
+    return done;
+  }
+
+  /** Without the hips: two repetitions from the same place are push-ups, and from then on each one counts at once. */
+  private second(rep: FrontRep): FrontRep | null {
+    if (this.shown) return rep;
+    const { first } = this, from = this.looks.reduce((a, b) => (Math.abs(b.t - rep.start) < Math.abs(a.t - rep.start) ? b : a)), here = { rep, width: from.width, shoulder: from.shoulder };
+    if (!first || Math.abs(here.width / first.width - 1) > 0.15 || Math.abs(here.shoulder - first.shoulder) > 0.15 * first.width) { this.first = here; return null; }
+    this.shown = true;
+    this.found.push(first.rep);
     return rep;
   }
 
@@ -256,6 +284,10 @@ export class FrontPushup {
     const during = this.points.filter((p) => p.t >= from.t && p.t <= end), bottom = during.filter((p) => p.d > low.d - 0.15 * size);
     // A hand that comes off the floor, somebody who only comes nearer, or a turn: no push-up.
     if (during.filter((p) => p.lifted).length > during.length * 0.3 || (middle(bottom.map((p) => p.width)) > 2.4 * this.top!.width && !bottom.some((p) => p.arms.some((a) => a !== null)))) return null;
+    if (!this.flat) {
+      const bends = during.flatMap((p) => { const a = p.arms.filter((v) => v !== null); return p.body > 0.15 && a.length ? [a.reduce((m, v) => m + v, 0) / a.length / p.body] : []; });
+      if (bends.length < 3 || middle(bends) < BENDS) return null;
+    }
     const value = (t: number) => fitAt(ts, ds, t, SIGMA).value;
     /** When the depth passes a share of the way, looking from the bottom outwards. */
     const cross = (level: number, dir: 1 | -1, base: number) => { let t = low.t; while (t > from.t - 200 && t < end + 60 && value(t) > base + level * (low.d - base)) t += dir * 10; return t; };

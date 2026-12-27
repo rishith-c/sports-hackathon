@@ -12,6 +12,8 @@ import type { Active, Home, Result, SessionOptions, SessionState } from './types
 
 /** At the bottom of a push-up in front of the laptop the head and shoulders can be under the picture. That long is one slow repetition, not a player who left. */
 const UNDER_MS = 2500;
+/** On the way down to the hands the arms or the shoulders are out of the picture for a moment. Only when it lasts this long it is the screen. */
+const DOWN_MS = 5000;
 const READY_MS = 1000, LOST_MS = 600, AIR_MS = 1000, PLAN_MS = 15_000;
 const SAVE_FAILED = 'Progress could not be saved. Your result is still here.';
 /** A punch or a shot needs no legs, and with an AirPod in the hand not even a camera. */
@@ -36,6 +38,7 @@ export class Session {
   private counter: MoveCounter | PushupCounter | HitCounter | null = null;
   private readings = new HeadReadings();
   private readySince: number | null = null;
+  private cutOff: number | null = null;
   private lastFrame = -Infinity;
   private segmentStart = -Infinity;
   private lastAir = -Infinity;
@@ -223,7 +226,9 @@ export class Session {
     if (frame) this.lastFrame = frame.t;
     const reason = this.wrong(s, frame, s.phase === 'getReady', framing);
     if ((!frame || reason) && s.phase === 'playing' && this.heard(s, frame?.t ?? this.lastAir)) return;
-    if (!frame || reason) return this.interrupt(s, reason ?? NO_BODY);
+    // Nobody has to hold still before push-ups: bent arms keep the counter, and the first repetition it sees begins the set.
+    const bent = reason === GET_DOWN && s.phase === 'getReady' && isPushup(s.move);
+    if (!frame || (reason && !bent)) return this.interrupt(s, reason ?? NO_BODY);
     if (gap > this.patience && !(s.phase === 'playing' && this.heard(s, frame.t))) {
       this.resetTracking();
       if (s.phase === 'playing') {
@@ -235,9 +240,20 @@ export class Session {
       }
     }
     if (s.phase === 'getReady') {
-      this.readySince ??= frame.t;
       // It also sees the second before the start. There it learns where this player's top is.
-      if (isPushup(s.move)) (this.counter ??= new PushupCounter(s.move)).push(frame);
+      const early = isPushup(s.move) ? (this.counter ??= new PushupCounter(s.move)).push(frame) : null;
+      if (early) {
+        this.begin(s, frame.t);
+        const now = this.current;
+        if (now.phase === 'playing') this.accept(now, early, null);
+        return;
+      }
+      if (bent && !(this.counter as PushupCounter).ready) {
+        this.readySince = null;
+        if (s.message !== GET_DOWN) this.publish({ ...s, message: GET_DOWN });
+        return;
+      }
+      this.readySince ??= frame.t;
       if (frame.t - this.readySince < READY_MS) {
         const message = 'Hold this position for one second.';
         if (s.message !== message) this.publish({ ...s, message });
@@ -264,6 +280,8 @@ export class Session {
     // Push-ups also work right in front of the laptop, where nobody sees hips and feet. A set under way goes on as long as there is a body.
     if (isPushup(s.move) && frame?.picture && frame.joints.length >= 99) {
       const front = frontOn(frame), missing = ready ? pushupMissing(frame) : null;
+      if (!missing || missing === NO_PLAYER) this.cutOff = null;
+      else if (frame.t - (this.cutOff ??= frame.t) < DOWN_MS) return GET_DOWN;
       if (missing) return missing;
       if (front) return ready && !onHands(frame) ? GET_DOWN : null;
     }
@@ -273,7 +291,8 @@ export class Session {
   private get patience() { return this.counter instanceof PushupCounter && this.counter.under ? UNDER_MS : LOST_MS; }
 
   private begin(s: Active, t: number) {
-    this.segmentStart = t;
+    // The counter of push-ups is as old as this set, and has seen a first one that went down before the start.
+    this.segmentStart = isPushup(s.move) ? -Infinity : t;
     const { exercise, rules, calls } = s.lesson.spec;
     this.counter = isPushup(s.move) ? this.counter ?? new PushupCounter(s.move) : s.move ? new MoveCounter(s.move) : isHit(exercise) ? new HitCounter(exercise, {
       calls, guard: rules.some(r => r.metric === 'guardMs'), onHit: this.options.onHit,

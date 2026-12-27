@@ -54,6 +54,9 @@ export class PushupCounter {
 
   constructor(move: Move) { this.side = new MoveCounter(move, true); }
 
+  /** In front of the camera, and it knows how this player looks on straight arms. */
+  get ready() { return this.facing && this.front.ready; }
+
   /** In the middle of a repetition in front of the camera. A body that is gone for a moment is then under the picture. */
   get under() { return this.facing && this.front.under; }
 
