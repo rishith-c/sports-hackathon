@@ -276,7 +276,7 @@ async function onGoal(goal: string) {
   const found = findMove(goal);
   // A path is written for the four movements the game teaches, and for goals no camera can measure, such as a marathon: then it trains
   // the legs or arms for it. The session handles every other move itself.
-  const taught = !found || SPORT.test(goal) || found.as === 'jump' || found.as === 'no' || (found.as === 'move' && (found.id === 'pushup' || found.id === 'squat'));
+  const taught = !found || SPORT.test(goal) || found.as === 'jump' || found.as === 'no' || (found.as === 'move' && ['pushup', 'squat', 'running', 'shot', 'throw'].includes(found.id));
   if (!taught) return play.session.goal(goal);
   planning?.abort();
   const mine = (planning = new AbortController());
@@ -399,8 +399,9 @@ async function write(a: Answers) {
   starting?.draw({ lessons: [], building: true });
   const made = await plan(forPlan(a), (part) => { if (writing === mine) starting?.draw({ title: part.title, lessons: part.lessons, building: true }); }, mine.signal);
   if (writing !== mine) return;
-  begun = made;
-  course = { ...course, path: made };
+  // His own words, without what the first visit adds for the AI.
+  begun = { ...made, goal: a.goal };
+  course = { ...course, path: { ...made, goal: a.goal } };
   starting?.draw({ title: made.title, lessons: made.lessons, building: false, note: made.note });
 }
 function started(a: Answers) {
@@ -443,7 +444,7 @@ const game: Shown = {
     const { spec } = s.lesson, dark = !madeUp() && !play.handOnly && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && !play.handOnly && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
     // The help card says it all by itself.
     gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck && { ...play.stuck, trouble: camera.state.why }, onSample: () => play.sample(), onSkip: () => play.skip(),
-      astra: astraNow(spec), back: play.back, stepped: play.lastClip()?.stepped, says: over3d, jumping: ['loading', 'push', 'air'].includes(coach['body']), drill: play.loop?.step === 'drill' ? play.loop.tries.at(-1) ?? null : null });
+      astra: astraNow(spec), back: play.back, stepped: play.lastClip()?.stepped, says: over3d, jumping: ['push', 'air'].includes(coach['body']), drill: play.loop?.step === 'drill' ? play.loop.tries.at(-1) ?? null : null });
   },
 };
 /** The feet stand above the words of this page, however many they are. */
@@ -497,7 +498,8 @@ const places: Record<Place, Shown> = {
     once: () => true, view: () => study?.view ?? floor, inset: () => study?.inset() ?? {}, leave() { study?.leave(); study = null; },
     draw() {
       study = studyScreen(host, {
-        height: () => (practice ? MADE_UP_HEIGHT : Number(tall()) || null), onHeight: setHeight, stream: () => camera.stream,
+        // A film shows a real person, also in practice.
+        height: () => Number(tall()) || null, onHeight: setHeight, stream: () => camera.stream,
         astra: () => auto.state.on === true, onAstra: (on) => auto.set(on),
         onInset: frame, onPractise: practise, onBack: () => go('sports'),
       });
@@ -626,7 +628,7 @@ function draw() {
       if (!game || camera.state.phase !== 'live') lens.state = 'off';
       else if (lens.state === 'off') lens.state = 'looking';
       // The help for a player who is not seen stands where the big film would be, and says the same words.
-      lens.size = !game ? 'hidden' : to === 'framing' && !play.stuck ? 'big' : 'small'; lens.say(play.stuck ? '' : null);
+      lens.size = !game ? 'hidden' : to === 'framing' && !play.stuck ? 'big' : 'small'; lens.say(play.stuck || ('lesson' in s && isPushup(s.move)) ? '' : null);
       if ('lesson' in s && s.lesson) {
         // Push-ups count in front of the laptop too, where only the arms are in the picture.
         const front = isPushup(s.move);

@@ -18,6 +18,13 @@ async function start(page: Page) {
   if (await page.locator('#screens .sp-answer').count()) { await page.keyboard.press('1'); await page.click('#screens .sm-primary'); }
 }
 
+/** From a page of the plan to the lesson of today. The warm-up comes first, and the player says when it is done. */
+async function today(page: Page) {
+  await page.click('#screens .plan-start');
+  for (let i = 0; i < 3 && !(await page.locator('#screens .sp-lesson').count()); i++) { await page.waitForTimeout(900); await page.click('#screens .home-start'); }
+  await page.waitForSelector('#screens .sp-lesson');
+}
+
 async function open(query: string, first = false) {
   const page = await chrome.newPage({ viewport: { width: 1440, height: 900 } }), errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -101,7 +108,7 @@ it.runIf(process.env.CAMERA)('plays with a filmed person as the camera, and film
     await page.click('#screens form button[type=submit]');
     await page.waitForFunction((kind) => { const { play } = (window as any).somatic; const first = play.session.lessons?.[0]; return first?.spec.exercise === kind && !first.id.startsWith('start-'); }, process.env.GOAL === 'jump higher' ? 'highjump' : 'broadjump', { timeout: 20_000 });
     console.log('goal answered in', Date.now() - asked, 'ms:', await page.textContent('#controls'));
-    await page.click('#screens .home-spot[aria-current]');
+    await today(page);
     await start(page);
     const seen: string[] = [], end = Date.now() + 80_000;
     console.log('game starts at', await page.evaluate(() => Math.round(performance.now())));
@@ -140,14 +147,17 @@ const light = (page: Page) => page.evaluate(() => {
 
 it('plays a whole jump game with the made-up player, from the goal to the stars', async () => {
   const { page, errors, shot } = await open('?practice');
+  // No words go to an AI in a check. Then the path is a saved one.
+  await page.route('**/api/**', (r) => r.fulfill({ status: 404, body: '' }));
   await page.waitForSelector('#screens form');
   await page.waitForTimeout(1500);
   await shot('play-home');
   await page.fill('#screens input', 'jump further');
   await page.click('#screens form button[type=submit]');
-  await page.waitForFunction(() => document.querySelector('.home-status')?.textContent?.includes('saved path'));
+  await page.waitForFunction(() => document.querySelector('.plan')?.textContent?.includes('saved path'));
+  await page.waitForTimeout(1500);
   await shot('play-path');
-  await page.click('#screens .home-spot[aria-current]');
+  await today(page);
   await page.waitForTimeout(1200);
   await shot('play-lesson');
   await start(page);
@@ -172,17 +182,15 @@ it('plays a whole jump game with the made-up player, from the goal to the stars'
   expect(darkest).toBeGreaterThan(5);
   // Every replay really played, up to its last moment.
   expect(await page.evaluate(() => (window as any).somatic.moments.filter((m: string) => m === 'end').length)).toBe(3);
-  // Home again, where the athlete jumps to the next plate.
-  const first = await page.evaluate(() => (window as any).somatic.play.session.state.lesson.title);
-  await page.click('#screens .sm-primary');
-  await page.waitForSelector('#screens .home-spot[aria-current]');
-  await page.waitForTimeout(1600);
+  // Home again: the next step of the same day, or the end of it.
+  await page.click('#screens .sp-ways >> text=Home');
+  await page.waitForTimeout(5000);
   await shot('play-next');
-  expect(await page.textContent('#screens .home-spot[aria-current]')).not.toBe(first);
-  expect(await page.getAttribute('#screens .home-spot[data-is=done]', 'aria-label')).toContain(first);
+  expect(await page.textContent('#screens .home-caption h1')).toMatch(/^Day 1/);
+  expect(await page.textContent('#screens .home-caption h1')).not.toContain('Warm up');
   expect(await page.textContent('#controls')).toContain('made-up player');
   expect(await page.evaluate(() => localStorage.getItem('somatic.progress'))).toBeNull();
-  expect(errors).toEqual([]);
+  expect(errors.filter((e) => !e.includes('404'))).toEqual([]);
 }, 200_000);
 
 it('brings back the own path and the jumps after a reload, and goes to the coach and back', async () => {
@@ -211,7 +219,7 @@ it('brings back the own path and the jumps after a reload, and goes to the coach
   console.log('path', ids.length, errors);
 }, 90_000);
 
-it('asks a new player five questions, shows the path and opens its first lesson', async () => {
+it('asks a new player five questions, shows the path and opens its plan', async () => {
   const { page, errors, shot } = await open('', true);
   await page.route('**/api/**', (r) => r.fulfill({ status: 404, body: '' }));
   await page.waitForSelector('#screens .st');
@@ -227,8 +235,9 @@ it('asks a new player five questions, shows the path and opens its first lesson'
   await page.waitForTimeout(3000);
   await shot('start-path');
   await page.click('#screens .st-go');
-  await page.waitForSelector('#screens .sp-lesson, #screens .sp-side');
-  await shot('start-lesson');
+  await page.waitForSelector('#screens .plan-start');
+  await page.waitForTimeout(1500);
+  await shot('start-plan');
   expect(await page.evaluate(() => [localStorage.getItem('somatic.height'), !!JSON.parse(localStorage.getItem('somatic.course')!).path])).toEqual(['181', true]);
   await page.reload();
   await page.waitForSelector('#screens .home-goal');
