@@ -139,7 +139,8 @@ export function anyScreen(host: HTMLElement, o: AnyOptions) {
 
   // The athlete: live, or once more what was just done.
   let playing: { d: Done; from: number; rate: number } | null = null, pose: PoseFrame | null = null, blend: { from: PoseFrame; at: number } | null = null;
-  const middle = new Vector3(0, 0.95, 0);
+  /** What the camera looks at: a little below his hips, so that he stands above the words also when all of them are there. */
+  const LOW = 0.82, middle = new Vector3(0, LOW, 0);
   function play(d: Done) {
     d.frames ??= settle(d.m.frames).map(upright.fix);
     const long = d.m.end - d.m.start;
@@ -166,8 +167,8 @@ export function anyScreen(host: HTMLElement, o: AnyOptions) {
       if (f && blend) { const u = Math.min(1, (at - blend.at) / BLEND_MS); f = mix(blend.from, f, u * u * (3 - 2 * u)); if (u === 1) blend = null; }
       if (f) { pose = f; c.pose(f); }
       const hip = (k: number) => (pose ? (pose.joints[69 + k] + pose.joints[72 + k]) / 2 : 0);
-      middle.lerp(new Vector3(hip(0), Math.max(0.95, hip(1) * 0.6 + 0.4), 0), 1 - Math.exp(-dt * 7));
-      return { at: middle, yaw: 0.6, rise: 0.06, tall: 2.3, wide: 1.8 };
+      middle.lerp(new Vector3(hip(0), LOW + Math.max(0, hip(1) - 0.92) * 0.6, 0), 1 - Math.exp(-dt * 7));
+      return { at: middle, yaw: 0.6, rise: 0.06, tall: 2.45, wide: 1.8 };
     },
   };
 
