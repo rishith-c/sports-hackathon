@@ -78,6 +78,16 @@ const TOO_LOW = 0.6;
 /** A punch starts with the hand up by the face or the chest: this near the nose, in metres, and no longer ago than this. The arms of a jump come from the hips. */
 const READY = 0.42, READY_MS = 600;
 
+/** Nobody walks or jumps while he punches, or folds up. Hips that travel this far, in metres in this time, or a trunk nearer to flat than upright: then the arms only swing along. Hips that the camera does not see, as at a desk, say nothing. */
+const TRAVEL = 0.16, TRAVEL_MS = 400, UPRIGHT = 0.6;
+const between = (f: PoseFrame, a: number, b: number) => { const p = at(f, a), q = at(f, b); return p.map((v, k) => (v + q[k]) / 2) as V3; };
+const busy = (frames: PoseFrame[], from: number, to: number) => {
+  const seen = frames.filter((f) => f.t >= from && f.t <= to && clear(f, J.leftHip, J.rightHip) && inside(f, J.leftHip, J.rightHip));
+  if (seen.length < 3) return false;
+  const hips = seen.map((f) => between(f, J.leftHip, J.rightHip)), wide = (k: number) => Math.max(...hips.map((h) => h[k])) - Math.min(...hips.map((h) => h[k]));
+  return Math.hypot(wide(0), wide(1)) > TRAVEL || seen.some((f, i) => { const top = between(f, J.leftShoulder, J.rightShoulder); return (top[1] - hips[i][1]) / (far(top, hips[i]) || 1) < UPRIGHT; });
+};
+
 /** A tracked point jumps about, so the turn is a straight line fitted through this much film. It rounds off the top of a quick hit: the camera reads lower than an AirPod. */
 const FILM_MS = { dink: 180, punch: 110 } as const;
 /** A tracked arm is never quite still, so the camera needs a clearer hit than the AirPod does. */
@@ -90,7 +100,7 @@ class Arm {
   readonly finder: HitFinder;
   constructor(private readonly kind: HitKind, readonly side: Side, now: (t: number, speed: number) => void) { this.finder = new HitFinder(kind, LEAST_SEEN[kind], now); }
 
-  push(f: PoseFrame): Found | null {
+  push(f: PoseFrame, busy = false): Found | null {
     const s = sideJoints(this.side);
     if (!clear(f, s.shoulder, s.elbow, s.wrist) || !inside(f, s.elbow, s.wrist)) { this.was = []; return null; }
     const e = at(f, s.elbow), w = at(f, s.wrist), l = far(e, w);
@@ -103,7 +113,7 @@ class Arm {
     const mean = was.reduce((a, p) => a + p.t, 0) / n, spread = was.reduce((a, p) => a + (p.t - mean) ** 2, 0);
     const slope = (of: (p: (typeof was)[number]) => number) => (was.reduce((a, p) => a + (p.t - mean) * of(p), 0) / spread) * 1000;
     const speed = Math.hypot(...[0, 1, 2].map((k) => slope((p) => p.way[k]))) * (180 / Math.PI);
-    return this.finder.push({ t: mean, speed: this.kind === 'punch' && (slope((p) => p.out) <= 0 || low || f.t - this.readyAt > READY_MS) ? 0 : speed });
+    return this.finder.push({ t: mean, speed: this.kind === 'punch' && (busy || slope((p) => p.out) <= 0 || low || f.t - this.readyAt > READY_MS) ? 0 : speed });
   }
 }
 
@@ -184,7 +194,8 @@ export class HitCounter {
     this.frames.push(f);
     while (this.frames[0].t < f.t - 3000) this.frames.shift();
     if (this.kind === 'punch') this.stance(f);
-    for (const arm of this.arms) { const hit = arm.push(f); if (hit) this.waiting.push({ ...hit, by: 'camera', side: arm.side }); }
+    const still = this.kind === 'punch' && busy(this.frames, f.t - TRAVEL_MS, f.t);
+    for (const arm of this.arms) { const hit = arm.push(f, still); if (hit) this.waiting.push({ ...hit, by: 'camera', side: arm.side }); }
     return this.next(f.t);
   }
 
@@ -203,7 +214,7 @@ export class HitCounter {
     // A hand that stays out is waited for, when the game scores it.
     if (this.o.guard && look && (look.guard ?? GUARD_MS) >= GUARD_MS && t < look.at + GUARD_MS + 40) return null;
     this.waiting.shift();
-    if (hit.by === 'camera' && this.onHand(hit)) return null;
+    if (hit.by === 'camera' && (this.onHand(hit) || (this.kind === 'punch' && busy(this.frames, hit.at - 300, hit.at + 100)))) return null;
     const side = hit.side ?? look?.side ?? null, near = this.hits.some((h) => hit.at - h.at < (h.side && side && h.side !== side ? SAME_MS : LIMITS[this.kind].apart));
     return near ? null : this.rep(hit, side, look);
   }
