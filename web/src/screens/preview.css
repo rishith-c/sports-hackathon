@@ -53,3 +53,15 @@ body { --bar: 68px; height: calc(100% - var(--bar)); overflow: hidden; }
   #preview strong svg { display: none; }
   #preview div button { font-size: 14px; font-stretch: 85%; }
 }
+#preview output { min-width: 4em; }
+@media (max-width: 960px) {
+  body { --bar: 85px; }
+  #preview { gap: 6px; }
+  #preview select { max-width: 31vw; }
+}
+
+@media (max-width: 700px) {
+  body:has(> #screens:not([hidden])) > main { padding-top: 129px; }
+  .sm-hud .sm-count { top: 145px; }
+  .sm-hud .sm-count > :first-child { font-size: 16px; }
+}

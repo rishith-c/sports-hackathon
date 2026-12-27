@@ -1,5 +1,5 @@
 import { J, sideJoints, type PoseFrame } from '../types';
-import type { Exercise } from '../contract';
+import { isJump, type Exercise } from '../contract';
 
 /** Made-up movement for the preview only. It is not a person, and nothing is measured from it. */
 
@@ -19,7 +19,8 @@ export function sampleMove(exercise: Exercise, t: number): PoseFrame {
   const down = (1 - Math.cos((t / REP) * 2 * Math.PI)) / 2;
   const joints = new Array<number>(99).fill(0);
   const put = (i: number, [x, y]: Point, z: number) => { joints[i * 3] = x; joints[i * 3 + 1] = y; joints[i * 3 + 2] = z; };
-  const body = exercise === 'pushup' ? pushup(down) : squat(down);
+  const jump = isJump(exercise) ? jumpPose(t % REP, exercise === 'broadjump') : null;
+  const body = jump?.pose ?? (exercise === 'pushup' ? pushup(down) : squat(down));
   for (const [side, z] of [['right', 1], ['left', -1]] as const) {
     const j = sideJoints(side), right = side === 'right';
     put(j.shoulder, body.shoulder, z * 0.19); put(j.elbow, body.elbow, z * 0.24); put(j.wrist, body.wrist, z * 0.22); put(j.index, body.index, z * 0.22);
@@ -28,7 +29,25 @@ export function sampleMove(exercise: Exercise, t: number): PoseFrame {
     put(right ? J.rightEar : J.leftEar, body.ear, z * 0.07);
   }
   put(J.nose, body.nose, 0);
-  return { t, joints, footHeight: 0 };
+  return { t, joints, footHeight: jump?.rise ?? 0 };
+}
+
+/** Dip, drive, ballistic flight, then bend the knees on landing. Side view, metres. */
+function jumpPose(t: number, broad: boolean) {
+  const ease = (from: number, to: number) => (1 - Math.cos(Math.PI * Math.max(0, Math.min(1, (t - from) / (to - from))))) / 2;
+  const dip = ease(120, 620), drive = ease(620, 880), catchJump = ease(1390, 1630), stand = ease(1630, 2180);
+  const flight = Math.max(0, Math.min(1, (t - 880) / 557));
+  const rise = 4.905 * .557 ** 2 * flight * (1 - flight);
+  const pose = squat(.78 * (dip - drive) + .68 * (catchJump - stand) + (broad ? .22 : .1) * Math.sin(Math.PI * flight));
+  const swing = -85 - 58 * dip + (broad ? 170 : 210) * drive - (broad ? 28 : 68) * catchJump - 84 * stand;
+  const reach = (length: number): Point => [pose.shoulder[0] + length * Math.cos(swing * Math.PI / 180),
+    pose.shoulder[1] + length * Math.sin(swing * Math.PI / 180)];
+  pose.elbow = reach(.29); pose.wrist = reach(.55); pose.index = reach(.65);
+  for (const point of Object.values(pose)) {
+    if (broad) point[0] += (flight - .5) * 1.28;
+    point[1] += rise;
+  }
+  return { pose, rise };
 }
 
 function pushup(down: number) {

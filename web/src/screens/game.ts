@@ -1,5 +1,5 @@
-import type { GameSpec, GameState } from '../contract';
-import { feedback, progress } from './stats';
+import { isJump, type GameSpec, type GameState } from '../contract';
+import { feedback, progress, lastJump, movement, repKey } from './stats';
 import { el, icon, mount } from './ui';
 
 function write(node: HTMLElement, text: string) {
@@ -51,7 +51,7 @@ function createGame() {
   view.append(header, count, cue);
 
   // Store scalar keys, since the engine may reuse and mutate its state object.
-  let lastRep = '', lastFraction = -1;
+  let lastRep: string | null = null, lastFraction = -1;
   function update(spec: GameSpec, state: GameState, isSaved: boolean) {
     const bar = progress(spec, state);
     const cueData = feedback(spec, state);
@@ -65,18 +65,22 @@ function createGame() {
     }
     write(score.value, String(state.score));
     write(streak.value, String(state.streak));
-    write(exercise, spec.exercise === 'pushup' ? 'Push-ups' : 'Squats');
-    write(rep, String(bar.rep));
-    write(target, ` / ${spec.repsPerSet}`);
-    write(announcement, `Set ${bar.set}, rep ${bar.rep}. `);
+
+    const jump = isJump(spec.exercise), cm = lastJump(spec.exercise, state);
+    write(exercise, jump ? `${movement(spec.exercise)} · ${bar.rep}/${spec.repsPerSet}` : movement(spec.exercise));
+    write(rep, jump ? cm !== null ? String(Math.round(cm)) : bar.rep ? 'Not seen' : '—' : String(bar.rep));
+    rep.classList.toggle('sm-jump', jump);
+    rep.classList.toggle('sm-missing', jump && cm === null && bar.rep > 0);
+    write(target, jump ? cm !== null ? ' cm' : '' : ` / ${spec.repsPerSet}`);
+    write(announcement, `Set ${bar.set}, ${jump ? 'jump' : 'rep'} ${bar.rep}. `);
     write(message, cueData.text);
     write(detail, cueData.detail);
     if (cue.dataset.tone !== cueData.tone) {
       cue.dataset.tone = cueData.tone;
       marker.replaceChildren(icon(symbols[cueData.tone]));
     }
-    const key = `${bar.set}-${bar.rep}-${state.last?.end}`;
-    if (lastRep !== key && state.last && bar.rep > 0 && state.phase === 'playing'
+    const key = repKey(state);
+    if (key && lastRep !== key
         && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
       for (const node of [rep, cue, ...(state.streak ? [streak.box] : [])]) {
         node.animate([{ scale: '0.94' }, { scale: '1.055', offset: 0.45 }, { scale: '1' }], { duration: 310 });

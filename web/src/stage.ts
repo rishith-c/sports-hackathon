@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { BodyView } from './contract';
-import { glow, ParticleBody, torsoCurve } from './particles';
+import { glow, torsoCurve } from './particles';
 import { J, sideJoints, type PoseFrame, type Side } from './types';
 
 export interface Heat { knee: number; hip: number; elbow: number; hand: number }
@@ -14,7 +14,7 @@ export const COLD: Heat = { knee: 0, hip: 0, elbow: 0, hand: 0 };
 const UP = new THREE.Vector3(0, 1, 0);
 type Part = keyof Heat | null;
 
-/** The body as solid shapes. The ghost uses it, and `setBody` can show it as the player. */
+/** The body as solid shapes. The player and the ghost both use it until `setBody` gives a better one. */
 export class SolidBody implements BodyView {
   readonly group = new THREE.Group();
   private skin: THREE.Color;
@@ -201,9 +201,9 @@ export class Stage {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(34, 1, 0.1, 60);
   private controls: OrbitControls;
-  /** The live player: whatever `setBody` was given, or this stage's own particles. */
+  /** The live player: whatever `setBody` was given, or this stage's own solid body. */
   private body!: BodyView;
-  private particles: ParticleBody | null = null;
+  private own: SolidBody | null = null;
   private ghost!: SolidBody;
   private form = 1;
   /** 0 when the player is upright, 1 when they lie flat, as in a push-up. Moves slowly between the two. */
@@ -270,25 +270,25 @@ export class Stage {
     this.ghost = new SolidBody(side, '#63e6cf', 0.5);
     this.ghost.group.visible = false;
     this.scene.add(this.ghost.group);
-    // A body from `setBody` stays. Only the stage's own particles are rebuilt for the other hand.
-    if (!this.body || this.body === this.particles) this.setBody(null);
+    // A body from `setBody` stays. Only the stage's own body is rebuilt for the other hand.
+    if (!this.body || this.body === this.own) this.setBody(null);
   }
 
   /**
-   * Swaps the live player for any other body, or back to the stage's own particles with null.
+   * Swaps the live player for any other body, or back to the stage's own solid body with null.
    * Whoever made the body also disposes of it, and gives the stage a new one if the shooting hand changes.
    */
   setBody(body: BodyView | null) {
     const old = this.body;
     if (old) this.scene.remove(old.group);
-    if (this.particles && this.particles !== body) { this.particles.dispose(); this.particles = null; }
-    this.body = body ?? (this.particles = new ParticleBody(this.side));
+    if (this.own && this.own !== body) { this.own.dispose(); this.own = null; }
+    this.body = body ?? (this.own = new SolidBody(this.side, '#eef2ff'));
     this.body.setForm(this.form);
     this.body.group.visible = false;
     this.scene.add(this.body.group);
   }
 
-  /** How good the player's form is, 0 to 1. At 1 the particles hold together, at 0 they scatter. */
+  /** How good the player's form is, 0 to 1. The body decides how to show it. */
   setForm(form: number) {
     if (!Number.isFinite(form)) return;
     this.form = Math.min(1, Math.max(0, form));

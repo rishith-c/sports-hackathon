@@ -1,6 +1,6 @@
 # Somatic: what every agent does now
 
-Read this whole file before you change anything. "Somatic" is only a working name.
+Read this whole file before you change anything. The app is called **Somatic** (decided by Rishith).
 
 **What we are building.** You type a goal, like "improve my pushups". The AI turns it into a short game with rules the app can really measure. You play it with AirPods in and the laptop camera watching. A 3D body made of particles copies you: it holds together when your form is good and scatters when it slips. At the end you see your score and your measured numbers.
 

@@ -1,91 +1,80 @@
-import { art, brand, el, icon, mount } from './ui';
+import { brand, button, el, icon, mount, art } from './ui';
 import runner from './runner.svg';
+import './path.css';
 
-type GoalOptions = { busy: boolean; error?: string | null; onGoal(goal: string): void };
+export type GoalOptions = { busy: boolean; error?: string | null; onGoal(goal: string): void };
+const examples = ['Jump further', 'Jump higher', 'Planks', 'Pull-ups', 'Push-ups', 'Curl-ups', 'Squats'];
 
-const examples = [
-  ['weight', 'Improve my push-ups'],
-  ['bolt', 'Get stronger legs'],
-  ['timer', 'Slow down my squats'],
-] as const;
-
-function createGoal() {
-  const view = el('section', 'sm-page sm-goal');
-  const content = el('div', 'sm-intro');
-  const title = el('h1', '', 'What’s your goal?');
-  const subtitle = el('p', 'sm-subtitle');
-  subtitle.setAttribute('role', 'status');
-
+/** Shared by home and standalone goal entry. Updating a draft never remounts its field. */
+export function goalBox() {
+  const box = el('div', 'sm-goal-box');
+  const title = el('h1', '', 'What do you want to train?');
   const form = el('form', 'sm-form');
-  const field = el('label', 'sm-field');
   const input = el('input');
   input.type = 'text';
   input.required = true;
   input.autocomplete = 'off';
-  input.placeholder = 'I want to…';
-  input.setAttribute('aria-label', 'Your exercise goal');
-  // Typing a goal must not trigger the basketball page's single-key shortcuts.
+  input.placeholder = 'Improve my broad jump';
+  input.setAttribute('aria-label', 'Your training goal');
   input.onkeydown = event => event.stopPropagation();
   input.oninput = () => input.setCustomValidity('');
-  field.append(icon('target'), input);
-
   const submit = el('button', 'sm-primary');
-  const label = el('span', '', 'Build my game');
   submit.type = 'submit';
+  submit.setAttribute('aria-label', 'Create session');
+  const label = el('span', '', 'Build my game');
   submit.append(label, icon('arrow'));
+  const field = el('label', 'sm-field');
+  field.append(icon('target'), input);
   form.append(field, submit);
 
   const choices = el('div', 'sm-examples');
-  for (const [symbol, goal] of examples) {
-    const button = el('button', 'sm-example', goal);
-    button.prepend(icon(symbol));
-    button.type = 'button';
-    button.onclick = () => {
+  for (const goal of examples) {
+    choices.append(button(goal, 'sm-example', () => {
       input.value = goal;
       input.setCustomValidity('');
       input.focus();
-      input.setSelectionRange(goal.length, goal.length);
-    };
-    choices.append(button);
+      input.select();
+    }));
   }
-
-  const error = el('p', 'sm-error');
-  error.setAttribute('role', 'alert');
-  content.append(art(runner, 'sm-runner'), title, subtitle, form, choices, error);
-  view.append(brand(), content);
-
+  const status = el('p', 'sm-status');
+  status.setAttribute('role', 'status');
+  box.append(title, form, choices, status);
   function update(opts: GoalOptions) {
-    view.classList.toggle('sm-busy', opts.busy);
+    box.classList.toggle('sm-busy', opts.busy);
     form.setAttribute('aria-busy', String(opts.busy));
     input.readOnly = opts.busy;
     submit.disabled = opts.busy;
-    for (const button of choices.querySelectorAll('button')) button.disabled = opts.busy;
     label.textContent = opts.busy ? 'Building…' : 'Build my game';
-    subtitle.textContent = opts.busy ? 'AI is writing your game…' : 'Turn your push-ups or squats into a game.';
-    error.textContent = opts.error ?? '';
+    for (const choice of choices.querySelectorAll('button')) choice.disabled = opts.busy;
+    status.classList.toggle('sm-error', !!opts.error && !opts.busy);
+    status.textContent = opts.busy ? 'Preparing your session…' : opts.error ?? '';
     form.onsubmit = event => {
       event.preventDefault();
       if (opts.busy) return;
       const goal = input.value.trim();
       if (goal) opts.onGoal(goal);
       else {
-        input.setCustomValidity('Type a goal or pick one below.');
+        input.setCustomValidity('Enter a goal or choose an example.');
         input.reportValidity();
       }
     };
   }
-  return { view, update };
+  return { box, update };
 }
 
-const goals = new WeakMap<HTMLElement, ReturnType<typeof createGoal>>();
+const goals = new WeakMap<HTMLElement, ReturnType<typeof goalBox>>();
 
 export function goalScreen(host: HTMLElement, opts: GoalOptions): void {
-  let screen = goals.get(host);
-  if (!screen || screen.view.parentNode !== host) {
-    screen = createGoal();
-    goals.set(host, screen);
-    mount(host, screen.view);
+  let entry = goals.get(host);
+  if (!entry || !host.contains(entry.box)) {
+    entry = goalBox();
+    goals.set(host, entry);
+    const view = el('section', 'sm-page sm-goal');
+    const wrap = el('div', 'sm-intro');
+    wrap.append(art(runner, 'sm-runner'), entry.box);
+    view.append(brand(), wrap);
+    mount(host, view);
   }
-  screen.update(opts);
+  entry.update(opts);
   host.hidden = false;
 }
