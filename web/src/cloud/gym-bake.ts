@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import gymUrl from '../game/assets/arena.glb?url';
 import { MOODS, put } from './gym';
 import { BACK, FLOOR, HEIGHT, KEY, MOST, OPEN, PANES, SHEET, SIZE, TUBES } from './gym-light';
-import { mirrorOf } from './gym-mirror';
+import { mirrorOf, studioMirrorOf } from './gym-mirror';
 import { KIND, sortParts } from './gym-parts';
 import { GLOW, pack, roomOf, SIDE, SOFTEST } from './gym-room';
 
@@ -121,7 +121,10 @@ async function light(renderer: THREE.WebGLRenderer) {
 /** What the metal mirrors: six sides next to each other, and under them softer and smaller ones, just as three keeps them. Run it when the files of light() are saved. */
 async function mirror(renderer: THREE.WebGLRenderer) {
   const home = new THREE.Scene(), all = await roomOf(8); home.add(all.group); put(MOODS.home);
-  const map = mirrorOf(renderer, all.group).texture, w = SIDE * 6, h = SIDE * 2 - SOFTEST, to = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false });
+  return flat(renderer, mirrorOf(renderer, all.group).texture);
+}
+async function flat(renderer: THREE.WebGLRenderer, map: THREE.Texture) {
+  const w = SIDE * 6, h = SIDE * 2 - SOFTEST, to = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false });
   const sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { map: { value: map } }, depthTest: false, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `uniform samplerCube map; void main() {
     float size = ${SIDE}., y = gl_FragCoord.y, level = 0.; for (int i = 0; i < 8; i++) if (y > size) { y -= size; size *= .5; level += 1.; }
     float side = floor(gl_FragCoord.x / size); vec2 p = vec2(mod(gl_FragCoord.x, size), y) / size * 2. - 1.; if (side > 5.) { gl_FragColor = vec4(0.); return; }
@@ -135,4 +138,4 @@ async function mirror(renderer: THREE.WebGLRenderer) {
 }
 
 const renderer = new THREE.WebGLRenderer();
-Object.assign(window, { light: () => light(renderer), mirror: () => mirror(renderer) });
+Object.assign(window, { light: () => light(renderer), mirror: () => mirror(renderer), studio: () => flat(renderer, studioMirrorOf(renderer).texture) });

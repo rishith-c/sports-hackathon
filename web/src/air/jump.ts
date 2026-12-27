@@ -18,7 +18,7 @@ const middle = (v: number[]) => [...v].sort((a, b) => a - b)[v.length >> 1];
 export interface Landing {
   /**
    * Three steps and no multiple of body weight: Apple does not say how much an AirPod can feel, and 25 readings a second miss the peak.
-   * Only 'hard' is worth saying aloud. On made-up jumps a soft landing was never called hard, but half of the stiff ones were not either.
+   * Only 'hard' is worth saying aloud. On made-up jumps a soft landing was never called hard, but more than half of the stiff ones were not either.
    */
   level: 'soft' | 'medium' | 'hard';
   /** How long the legs took to stop the fall, in milliseconds. */

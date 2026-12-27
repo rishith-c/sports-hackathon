@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Athlete } from '../../mobile/src/flow/athlete';
+import { Balance } from '../src/air/balance';
 import { AirJumps, airJump, joinHeights } from '../src/air/jump';
 import { YesNo } from '../src/air/nod';
+import { StepRate } from '../src/air/steps';
 import { HeadReader, type AirSample } from '../src/head';
 import { dice, listen, spread, type Dice } from './flow-noise';
 import { NOT_JUMPS, randomPlan, type Kind } from './jump.study';
@@ -15,16 +17,18 @@ const HZ = 25;
 /** A head that does what it is told: angles in degrees, `up` and `side` in g, everything a function of milliseconds. */
 interface Head { nod?(t: number): number; shake?(t: number): number; tip?(t: number): number; up?(t: number): number; side?(t: number): number; bud?(t: number): 'left' | 'right' }
 function wear(h: Head, ms: number, d: Dice, lost = 0.04): AirSample[] {
-  const r = new HeadReader(), rad = Math.PI / 180, rate = (f: Head['nod'], t: number) => (f ? ((f(t + 4) - f(t - 4)) / 8) * 1000 * rad : 0);
+  // Each reading as it comes out: the reader itself keeps only the last 20 seconds.
+  const r = new HeadReader(), out: AirSample[] = [], rad = Math.PI / 180, rate = (f: Head['nod'], t: number) => (f ? ((f(t + 4) - f(t - 4)) / 8) * 1000 * rad : 0);
   for (let i = 0, t = d.between(0, 40); t < ms; i++, t += 1000 / HZ) {
     if (d.next() < lost) continue;
     const p = ((h.nod?.(t) ?? 0) + d.normal() * 0.3) * rad, q = ((h.tip?.(t) ?? 0) + d.normal() * 0.3) * rad, up = (h.up?.(t) ?? 0) + d.normal() * 0.02;
     const g = [Math.sin(q), -Math.cos(q) * Math.sin(p), -Math.cos(q) * Math.cos(p)], yaw = rate(h.shake, t);
     const w = [g[0] * yaw + rate(h.nod, t), g[1] * yaw + rate(h.tip, t), g[2] * yaw].map((v) => v + d.normal() * 0.03);
     const a = g.map((v, k) => v * up + (k === 0 ? (h.side?.(t) ?? 0) : 0) + d.normal() * 0.015), v = ([x, y, z]: number[]) => ({ x, y, z });
-    r.read(JSON.stringify({ type: 'motion', timestamp: 50 + t / 1000, sensorLocation: h.bud?.(t) ?? 'right', gravity: v(g), userAcceleration: v(a), rotationRate: v(w) }), t + (i % 4) * 40);
+    const got = r.read(JSON.stringify({ type: 'motion', timestamp: 50 + t / 1000, sensorLocation: h.bud?.(t) ?? 'right', gravity: v(g), userAcceleration: v(a), rotationRate: v(w) }), t + (i % 4) * 40);
+    if (got) out.push(got);
   }
-  return r.samples;
+  return out;
 }
 /** Swinging `size` degrees to each side, `times` whole swings a second, between two moments. */
 const swing = (size: number, times: number, from: number, to: number) => (t: number) => (t < from || t > to ? 0 : size * Math.sin(((t - from) / 1000) * times * 2 * Math.PI));
@@ -131,5 +135,56 @@ describe('yes and no with the head', () => {
     const s = wear({ nod: swing(12, 2, 1000, 2000) }, 4000, dice(3)), q = new YesNo();
     expect(s.map((x) => q.push(x)).filter(Boolean)).toEqual([]);
     expect(answer(s, 2100)).toEqual([]);
+  });
+});
+
+describe('balance on one leg', () => {
+  const play = (h: Head, ms = 26_000, seed = 5) => { const b = new Balance(); for (const s of wear(h, ms, dice(seed))) b.push(s); return b.state; };
+  const sway = (deg: number): Head => ({ nod: (t) => 12 + deg * Math.sin(t / 700), tip: (t) => deg * Math.cos(t / 700) });
+
+  it('measures the sway in degrees over twenty seconds, however the head is held', () => {
+    for (const deg of [1, 3, 6]) { const r = play(sway(deg)); expect(r).toMatchObject({ phase: 'done', seconds: 20, why: null }); expect(Math.abs(r.sway! - deg)).toBeLessThan(0.5); }
+  });
+
+  it('stops when the player walks off, sits down, falls or takes the AirPods out', () => {
+    expect(play({ up: (t) => (t > 8000 ? 0.3 * Math.sin(t / 80) : 0) })).toMatchObject({ phase: 'stopped', why: 'moved' });
+    expect(play({ nod: (t) => (t > 8000 ? -35 * Math.min(1, (t - 8000) / 800) : 0) })).toMatchObject({ phase: 'stopped', why: 'moved' });
+    expect(play({ bud: (t) => (t < 9000 ? 'left' : 'right') })).toMatchObject({ phase: 'stopped', why: 'lost' });
+    const b = new Balance();
+    for (const s of wear(sway(2), 26_000, dice(6))) if (s.t < 9000 || s.t > 10_500) b.push(s);
+    expect(b.state).toMatchObject({ phase: 'stopped', why: 'lost' });
+    expect(b.state.seconds).toBeLessThan(7);
+  });
+
+  it('lets the camera say that the foot came down', () => {
+    const b = new Balance(), a = new Athlete('highjump', 0).to(null, 100);
+    for (const s of wear(sway(2), 26_000, dice(7))) {
+      b.push(s);
+      const f = a.body(0).frame, joints = f.joints.slice();
+      if (s.t < 10_000) joints[27 * 3 + 1] += 0.3;
+      b.see({ ...f, t: s.t, joints });
+    }
+    expect(b.state).toMatchObject({ phase: 'stopped', why: 'foot' });
+    expect(b.state.seconds).toBeGreaterThan(6.5);
+    expect(b.state.seconds).toBeLessThan(8.5);
+  });
+});
+
+describe('running on the spot', () => {
+  /** Two feet that are not alike, with a hard hit each time. */
+  const run = (perMinute: number, limp = 0.2): Head => ({ up: (t) => { const n = (t / 60_000) * perMinute, x = n % 1; return (Math.floor(n) % 2 ? 1 : 1 - limp) * (x < 0.4 ? 1.9 * Math.sin((x / 0.4) * Math.PI) : -0.8); } });
+  const rates = (h: Head, seed: number, ms = 8000) => { const r = new StepRate(); return wear(h, ms, dice(seed)).map((s) => r.push(s)).filter((v): v is number => v !== null); };
+
+  it('counts steps a minute', () => {
+    const off: number[] = [];
+    for (let i = 0; i < 40; i++) { const d = dice(60 + i), want = d.between(135, 220), got = rates(run(want, d.between(0, 0.35)), i); expect(got.length, `${want}`).toBeGreaterThan(50); off.push(...got.map((g) => g - want)); }
+    expect(spread(off).p95).toBeLessThan(4);
+  });
+
+  it('stays quiet for everything else', () => {
+    expect(rates({}, 1)).toEqual([]);
+    expect(rates({ up: (t) => 0.22 * Math.sin((t / 1000) * 1.9 * 2 * Math.PI) }, 2)).toEqual([]);
+    expect(rates({ up: (t) => 0.35 * Math.sin((t / 1000) * 0.5 * 2 * Math.PI) }, 3)).toEqual([]);
+    for (const what of Object.keys(NOT_JUMPS)) { const d = dice(33), a = NOT_JUMPS[what](new Athlete('highjump', 0).to(null, 1200), d), r = new StepRate(); if (what !== 'hopping') expect(listen(a, 0, a.end, 'ears', d, HZ).filter((s) => r.push(s)).length, what).toBe(0); }
   });
 });

@@ -23,8 +23,10 @@ const TINT = { key: '#fff0e2', rim: '#c3d6e6', lamp: '#ffb877', air: '#aab0b8', 
 export const blend = (a: Light, b: Light, u: number): Light => { const k = Math.min(1, Math.max(0, u)), s = k * k * (3 - 2 * k), out = { ...a }; for (const n of Object.keys(a) as (keyof Light)[]) out[n] = a[n] + (b[n] - a[n]) * s; return out; };
 
 let now: Light = { ...MOODS.home }, from = now, to = now, began = 0, long = 0;
+/** The mood asked for last. The studio reads it too. */
+export const wanted: { name: Mood; seconds: number } = { name: 'home', seconds: 0 };
 /** Changes the light of the gym smoothly. Call it from any view, also before the gym has loaded. */
-export function mood(name: Mood, seconds = 1.2) { from = { ...now }; to = MOODS[name]; began = performance.now(); long = seconds * 1000; if (!long) now = { ...to }; }
+export function mood(name: Mood, seconds = 1.2) { wanted.name = name; wanted.seconds = seconds; from = { ...now }; to = MOODS[name]; began = performance.now(); long = seconds * 1000; if (!long) now = { ...to }; }
 
 const tint = Object.fromEntries(Object.entries(TINT).map(([k, c]) => [k, new THREE.Color(c)])) as Record<keyof typeof TINT, THREE.Color>;
 /** Sets the lights of the room. */
