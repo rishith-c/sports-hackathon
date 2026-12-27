@@ -125,9 +125,10 @@ vfAt = position; vfOut = normal; vfOpen = ao; vfTurn = mat3(modelViewMatrix);
 #endif`;
 const FRAGMENT = /* glsl */ `
 varying vec3 vfAt, vfOut; varying float vfOpen; varying mat3 vfTurn;
-uniform float fDim; uniform vec3 fColor; uniform sampler2D fTile;
+uniform float fDim; uniform bool fFine; uniform vec3 fColor; uniform sampler2D fTile;
 // The tile laid on from three sides. Gives the slope in the rest pose, and the height in w.
 vec4 fLay(float size) {
+  if (!fFine) return vec4(0., 0., 0., .5);
   vec3 p = vfAt / size, k = pow(abs(normalize(vfOut)), vec3(6.)); k /= k.x + k.y + k.z;
   vec3 a = texture2D(fTile, p.zy).rgb, b = texture2D(fTile, p.xz).rgb, c = texture2D(fTile, p.xy).rgb;
   a.xy = a.xy * 2. - 1.; b.xy = b.xy * 2. - 1.; c.xy = c.xy * 2. - 1.;
@@ -243,17 +244,18 @@ export function finish(part: Part, ghost = 0, follows?: Follows): THREE.Material
     m.customProgramCacheKey = () => 'finish-light';
     return m;
   }
-  // A copy stands still and further off, where a fine grain cannot be seen, so it goes without.
+  // A copy stands still and further off, where a fine grain cannot be seen, so it goes without. It is a switch in one shared
+  // shader and not a second shader, which would have to be built, and freeze the picture, when the first copy appears.
   const r = RECIPES[part], fine = !ghost || r.tile !== 'pits' || part === 'metal', m = new THREE.MeshPhysicalMaterial(r.look);
   m.onBeforeCompile = (s) => {
     pits ??= blast(); yarn ??= knit();
     const by = follows ?? r.follows;
     Object.assign(s.uniforms, { fColor: by ? worn[by] : { value: m.color }, fFeel: worn.feel, fEdge: worn.edge, fEtch: worn.etch, fInlay: worn.inlay, fNumber: worn.number, fHas: worn.has });
-    Object.assign(s.uniforms, { fDim: dim, fTile: { value: r.tile === 'yarn' ? yarn : pits }, fHinge: { value: HINGES } });
+    Object.assign(s.uniforms, { fDim: dim, fFine: { value: fine }, fTile: { value: r.tile === 'yarn' ? yarn : pits }, fHinge: { value: HINGES } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + VERTEX).replace('#include <begin_vertex>', '#include <begin_vertex>' + VERTEX_MAIN);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAGMENT}${r.head ?? ''}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\ndiffuseColor.rgb = fColor;\n${r.base ?? ''}\n${fine ? r.surface ?? '' : ''}\n${r.tone ?? ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\ndiffuseColor.rgb = fColor;\n${r.base ?? ''}\n${r.surface ?? ''}\n${r.tone ?? ''}`)
       // Gaps between the shells go dark for reflections first, then for direct light.
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
         float open1 = mix(${(r.gap ?? 0).toFixed(2)}, 1., saturate(vfOpen)), deep = mix(.1, 1., smoothstep(0., .45, open1));
@@ -262,7 +264,7 @@ export function finish(part: Part, ghost = 0, follows?: Follows): THREE.Material
       .replace('#include <opaque_fragment>', `// Bright, but always under what the bloom picks up: the gym lamps glow, the body does not.
         outgoingLight *= fDim * min(1., 2.8 / max(max(outgoingLight.r, outgoingLight.g), max(outgoingLight.b, 1e-4)));\n#include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => `finish-${part}-${fine}`;
+  m.customProgramCacheKey = () => `finish-${part}`;
   return m;
 }
 
