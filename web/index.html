@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Follow Through</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <main>
+      <section id="stage" aria-label="3D view of the shooter">
+        <p id="prompt" role="status"></p>
+        <figure id="camera"><video id="video" muted playsinline></video><figcaption id="camera-status">Starting camera</figcaption></figure>
+      </section>
+      <section id="sheet">
+        <header>
+          <h1>Follow Through</h1>
+          <p id="airpod-status" role="status"></p>
+        </header>
+        <canvas id="chart" role="img" aria-label="How fast each joint moved during the shot"></canvas>
+        <div id="legend"><span class="airpod">AirPod</span><span class="cam">Camera alone</span><span class="ghost">Ghost</span></div>
+        <div id="findings" aria-live="polite"></div>
+        <nav>
+          <button id="again" type="button">Shoot again</button>
+          <button id="save" type="button">Save as ghost</button>
+          <button id="clear" type="button">Remove ghost</button>
+          <button id="match" type="button">Match timing</button>
+          <button id="hand" type="button"></button>
+        </nav>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

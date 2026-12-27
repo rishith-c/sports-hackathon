@@ -1,0 +1,47 @@
+:root {
+  --ink: #13205c; --soft: #5a68a8; --hot: #d8174f; --ghost: #0f9a83; --sheet: #f1f4ff; --court: #152a78;
+  font-family: 'Saira Variable', sans-serif; color: var(--ink); font-size: 18px;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body, main { height: 100%; }
+body { background: var(--court); overflow: hidden; }
+main { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(400px, 1fr); }
+
+#stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+#stage canvas { position: absolute; inset: 0; display: block; }
+#prompt {
+  position: absolute; z-index: 1; left: 32px; top: 26px; max-width: 16ch;
+  font-size: clamp(30px, 3.6vw, 60px); font-weight: 750; font-stretch: 75%; line-height: 1; color: #fff; text-wrap: balance;
+}
+#camera { position: absolute; z-index: 1; left: 32px; bottom: 28px; width: min(24%, 260px); color: #fff; }
+#camera video { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; background: #0e1d5a; }
+#camera figcaption { margin-top: 6px; font-size: 15px; line-height: 1.3; }
+
+#sheet { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 24px 28px 26px; background: var(--sheet); }
+#sheet header { display: flex; align-items: baseline; justify-content: space-between; gap: 20px; }
+h1 { font-size: 27px; font-weight: 750; font-stretch: 75%; white-space: nowrap; }
+#airpod-status { font-size: 15px; color: var(--soft); text-align: right; }
+#airpod-status.on { color: var(--hot); font-weight: 600; }
+#chart { flex: 1; min-height: 0; width: 100%; }
+#legend { display: flex; gap: 22px; font-size: 15px; }
+#legend span::before { content: ''; display: inline-block; width: 26px; margin-right: 8px; vertical-align: middle; border-top: 3px solid var(--hot); }
+#legend .cam::before { border-top: 2px dashed var(--ink); }
+#legend .ghost::before { border-color: var(--ghost); }
+#findings { min-height: 7.2em; font-size: 19px; line-height: 1.35; }
+#findings p + p { margin-top: 0.35em; }
+#findings strong { font-weight: 700; }
+nav { display: flex; flex-wrap: wrap; gap: 8px; }
+button {
+  font: inherit; font-size: 16px; font-weight: 600; color: var(--ink); background: #fff; border: 1.5px solid #a9b6ea;
+  border-radius: 5px; padding: 8px 13px; cursor: pointer;
+}
+button:hover { border-color: var(--ink); }
+button:focus-visible { outline: 3px solid var(--hot); outline-offset: 2px; }
+button:disabled { opacity: 0.45; cursor: default; }
+#again { background: var(--ink); border-color: var(--ink); color: #fff; }
+
+@media (max-width: 900px) {
+  body { overflow: auto; }
+  main { grid-template-columns: 1fr; grid-template-rows: 62vh auto; height: auto; }
+  #chart { flex: none; height: 380px; }
+}
