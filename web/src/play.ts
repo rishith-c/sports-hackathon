@@ -1,6 +1,6 @@
 import type { FromStage, ToStage } from '../../mobile/src/link';
 import { Session, type SessionState } from './app';
-import { type GameSpec, isJump, type JumpClip } from './contract';
+import { type GameSpec, isJump, type JumpClip, type Rep } from './contract';
 import type { Feel } from './feel';
 import type { AirSample } from './head';
 import { JumpWatcher, SIDE_ON } from './jump';
@@ -27,6 +27,7 @@ interface Parts {
   /** Something on screen may have to change. */
   draw(): void;
   /** A jump that counted, the moment it is measured. */
+  onRep?(rep: Rep): void;
   onJump?(clip: JumpClip): void;
 }
 
@@ -167,7 +168,7 @@ export class Play {
         if (s.lastJump) {
           this.show(s.lastJump);
           this.o.onJump?.(s.lastJump);
-        }
+        } else this.o.onRep?.(rep);
       }
       if (s.phase !== was?.phase) {
         if (s.phase === 'playing') sound.ready();

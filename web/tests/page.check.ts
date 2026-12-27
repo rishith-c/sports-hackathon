@@ -86,7 +86,7 @@ it.runIf(process.env.CAMERA)('plays with a filmed person as the camera, and film
     });
     await page.goto(PAGE);
     await page.click('#controls [aria-expanded]');
-    await page.fill('#controls input', '178');
+    await page.fill('#controls input', process.env.HEIGHT ?? '175');
     await page.click('#controls [aria-expanded]');
     await page.fill('#screens input', process.env.GOAL ?? 'jump further');
     const asked = Date.now();
@@ -108,6 +108,7 @@ it.runIf(process.env.CAMERA)('plays with a filmed person as the camera, and film
       await page.waitForTimeout(100);
     }
     console.log(seen.map((x, i) => `${times[i]} ${x}`).join('\n'));
+    console.log('coach', await page.evaluate(() => (window as any).somatic.said));
     console.log(await page.textContent('#camera-status'), await page.textContent('#controls'));
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/person-end.png` });
     const button = page.locator('#controls button', { hasText: 'Ask Astra' });
@@ -155,7 +156,7 @@ it('plays a whole jump game with the made-up player, from the goal to the stars'
     if (now.startsWith('result false')) break;
     await page.waitForTimeout(150);
   }
-  console.log(seen.join(' | '), 'darkest', darkest, errors);
+  console.log(seen.join(' | '), 'darkest', darkest, errors, await page.evaluate(() => (window as any).somatic.said));
   await page.waitForTimeout(500);
   await shot('play-result');
   expect(seen.at(-1)).toMatch(/^result false/);
