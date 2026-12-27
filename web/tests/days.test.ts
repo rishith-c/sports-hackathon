@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { Session } from '../src/app/session';
 import type { GameState } from '../src/contract';
 import type { Mark } from '../src/course';
+import { next } from '../server/goal/plan';
 import { savedPath } from '../src/goal';
 import { finishLesson, newProgress, passOver, readProgress, streakOn, type Progress, UNITS } from '../src/learn';
 import { dayPlan, type DaysPath, madeUpTries, recordOf, samplePlayer, startDays, tickWarmUp } from '../src/learn/days';
@@ -77,11 +79,39 @@ describe('the plan changes with the results', () => {
     expect(plan.days[0].state).toBe('done');
     expect(plan.days.flatMap((d) => d.steps).some((s) => s.lesson === 'new')).toBe(true);
   });
-  it('goes on when the camera could measure nothing', () => {
-    let p = step(begin(), day(1)); const id = dayPlan(path, p, day(1)).today.step!.lesson!;
+  it('goes on when the camera could measure nothing, and takes a second go that worked', () => {
+    let p = step(begin(), day(1)); const id = dayPlan(path, p, day(1)).today.step!.lesson!, l = path.lessons.find((x) => x.id === id)!;
     p = passOver(p, id, day(1));
     expect(dayPlan(path, p, day(1)).today.step!.lesson).not.toBe(id);
+    p = finishLesson(step(p, day(1)), l, over, madeUpTries(l, 2, 200), day(1)).progress;
+    expect(dayPlan(path, p, day(1)).days[0]).toMatchObject({ state: 'done', steps: [{}, { good: 2 }, {}] });
   });
+  it('stays whole when the plan itself changes after every game, however the games go', () => {
+    let seed = 7; const luck = () => (seed = (seed * 16807) % 2147483647) / 2147483647, notes = [null, { clear: true, fix: 'Your hands stop at your hips.', cue: 'Hands far back' }, { clear: true, fix: 'You land on stiff knees.', cue: 'Land soft' }];
+    for (let run = 0; run < 60; run++) {
+      let on = savedPath(run % 3 ? 'Add 10 cm to my broad jump' : '20 push-ups', '', `run-${run}`), p = startDays(newProgress(), on, day(1)), n = 1, games = 0;
+      for (; n < 60 && dayPlan(on, p, day(n)).days.some((d) => d.state !== 'done'); n += luck() < 0.2 ? 3 : 1) for (let i = 0; i < 6; i++) {
+        const plan = dayPlan(on, p, day(n)), s = plan.today.step, l = on.lessons.find((x) => x.id === s?.lesson);
+        if (!s) break;
+        if (s.lesson && !l) throw new Error(`no lesson ${s.lesson}`);
+        if (!l) { p = tickWarmUp(p, plan, day(n)); continue; }
+        const end = finishLesson(p, l, over, madeUpTries(l, Math.floor(luck() * 4), 180 + luck() * 30), day(n)); games++;
+        on = next(on, { lesson: l.id, stars: end.earned.stars, measured: true, note: notes[Math.floor(luck() * 3)] }).plan;
+        p = startDays(end.progress, on, day(n));
+        const after = dayPlan(on, p, day(n)), now = after.days[plan.today.day!.n - 1];
+        expect(now.steps.map((x) => x.id)).toEqual(plan.today.day!.steps.map((x) => x.id));
+        expect(now.steps.filter((x) => x.done).length).toBeGreaterThan(plan.today.day!.steps.filter((x) => x.done).length);
+        expect(JSON.stringify(after)).not.toMatch(/undefined|NaN/);
+      }
+      expect(games, `run ${run}`).toBe(13);
+      expect(n, `run ${run}`).toBeLessThan(60);
+    }
+  });
+});
+
+it('the game opens the test on day 1, which would be locked on a plain path', () => {
+  const open = (progress: Progress) => { const s = new Session({ progress, lessons: path.lessons, save: () => true }); s.choose(path.lessons.at(-1)!.id); return s.state.phase; };
+  expect([open(newProgress()), open(begin())]).toEqual(['home', 'lesson']);
 });
 
 describe('a missed day', () => {
