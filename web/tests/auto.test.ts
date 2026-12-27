@@ -424,3 +424,16 @@ it('does not take an old yes for jumps as a yes for every try', () => {
   store.set('somatic.astra', 'yes');
   expect(make().auto.state).toMatchObject({ on: null, asked: false });
 });
+
+it('stops asking when the player leaves the result before the answer is here', async () => {
+  const { auto } = make();
+  auto.sets = true;
+  auto.set(true);
+  auto.phase(pushups('playing', 2), false);
+  auto.phase(pushups('result', 2), false);
+  await wait();
+  auto.phase(pushups('result', 2), false);
+  expect([sent[0].stopped, auto.state.k]).toEqual([false, 'looking']);
+  auto.phase(HOME, false);
+  expect([sent[0].stopped, auto.state.k]).toEqual([true, 'idle']);
+});
