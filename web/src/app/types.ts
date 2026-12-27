@@ -26,7 +26,7 @@ export interface SessionOptions {
 }
 
 /** The camera gives no picture, nobody is in it, or somebody is but without the legs and feet. */
-export type Unseen = 'nobody' | 'feet' | 'camera';
+export type Unseen = 'nobody' | 'feet' | 'arms' | 'camera';
 
 interface Common {
   progress: Progress;

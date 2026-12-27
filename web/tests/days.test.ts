@@ -3,6 +3,7 @@ import { Session } from '../src/app/session';
 import type { GameState } from '../src/contract';
 import type { Mark } from '../src/course';
 import { next } from '../server/goal/plan';
+import { WORDS } from '../server/goal/words';
 import { savedPath } from '../src/goal';
 import { finishLesson, newProgress, passOver, readProgress, streakOn, type Progress, UNITS } from '../src/learn';
 import { dayPlan, type DaysPath, madeUpTries, recordOf, samplePlayer, startDays, tickWarmUp } from '../src/learn/days';
@@ -50,6 +51,33 @@ describe('the 14 days', () => {
     expect(plan.days[0].cm).toBe(203);
     expect(plan.saw.join()).toContain('20°');
     expect(dayPlan(path, begin(), day(1)).saw).toEqual([]);
+  });
+});
+
+describe('what the first look showed', () => {
+  const plan = savedPath('jump further', '', 'saw', { exercise: 'broadjump', jumps: [{ cm: 203, numbers: { armSwing: 20 }, note: null }] });
+  /** The line for a plan whose first lesson has this reason. */
+  const line = (because: string, skill = 'arms') => dayPlan({ ...plan, lessons: [{ ...plan.lessons[0], skill, because }, plan.lessons.at(-1)!] }, newProgress(), day(1)).saw[0];
+  it.each(Object.entries(WORDS).flatMap(([skill, w]) => (w.seen ? [[skill, w.seen(148, 157)] as const] : [])))('fits on one line with both numbers: %s', (skill, seen) => {
+    const short = line(`In your second jump ${seen}.`, skill);
+    expect(short).toContain('148°'); expect(short).toContain('157°'); expect(short.length).toBeLessThan(48); expect(short).not.toMatch(/\.$|this lesson/);
+  });
+  it('the lesson keeps the whole sentence', () => {
+    expect(dayPlan(plan, begin(plan), day(1)).saw[0]).toBe('Your arms went back 20°, aim for 41°');
+    expect(focus(begin(plan), day(1), 1, plan)!.because).toBe('In your first jump your arms went back 20°, and this lesson asks for 41°.');
+  });
+  it.each([
+    ['your hands stop at your hips', 'Your hands stop at your hips'],
+    ['your arms hang down beside your legs as you leave the floor', 'Your arms hang down beside your legs'],
+    ['your hands only get as far back as your hips while you bend your knees', 'Your hands only get as far back as your hips'],
+    // Without its end it would say something else, so only the topic is left.
+    ['your arms stop swinging before your feet have left the ground', 'Astra wants you to work on the arm swing'],
+    ['your hands go up only about as high as the bottom of your chin', 'Astra wants you to work on the arm swing'],
+  ])('Astra: %s', (said, short) => { expect(line(`In your first jump ${said}.`)).toBe(short); expect(short.length).toBeLessThan(48); });
+  it('says what was good, and leaves out what is not from the first look', () => {
+    expect(line('Your first jump had this already. Now make it a habit.')).toBe('The arm swing was good already');
+    expect(line('Astra saw this in your first jump.')).toBe('Astra wants you to work on the arm swing');
+    for (const later of ['Something bigger showed up: your hands stop at your hips.', 'This one did not work earlier, so it gets a second chance.', 'You know this one by now, so the bar is a little higher.', plan.lessons[0].spec.why]) expect(line(later)).toBeUndefined();
   });
 });
 
@@ -190,5 +218,6 @@ it('the made-up player is on day 6 and says so', () => {
   expect(plan).toMatchObject({ madeUp: true, firstCm: 198, goalCm: 208, today: { day: { n: 6 }, streak: 3, tomorrow: { n: 7, kind: 'test' } } });
   expect(plan.days.slice(0, 5).every((d) => d.state === 'done')).toBe(true);
   expect(plan.saw).toHaveLength(3);
+  for (const s of plan.saw) expect(s.length, s).toBeLessThan(48);
   expect(daysBetween(plan.days[0].date, plan.days[5].date)).toBe(5);
 });

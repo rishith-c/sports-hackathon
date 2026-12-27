@@ -1,9 +1,7 @@
 import { type Hit, HITS } from './clips';
 import hitsUrl from './hits.webm?url';
-import numbersUrl from './numbers.webm?url';
-import { askStudio, voice } from './studio';
+import { placeOf } from './studio';
 import studioUrl from './studio.webm?url';
-import wordsUrl from './words.webm?url';
 
 /** Later than this and a sound no longer belongs to the picture, so it is left out. */
 const TOO_LATE = 0.25;
@@ -37,20 +35,19 @@ export class Player {
   private voiceOut!: GainNode;
   private meter!: AnalyserNode;
   private wave = new Float32Array(1024);
-  private files: { hits?: AudioBuffer; words?: AudioBuffer; numbers?: AudioBuffer } = {};
+  private files: { hits?: AudioBuffer; voice?: AudioBuffer } = {};
   private hits: Playing[] = [];
   private voice: Playing | null = null;
 
-  /** Fetches and decodes. Works before the first click. `ask`: is our own voice server there? */
-  async load(ask = true) {
+  /** Fetches and decodes. Works before the first click. */
+  async load() {
     const get = async (name: keyof Player['files'], url: string) => {
       const file = await fetch(url);
       if (!file.ok) throw new Error(`${name}: ${file.status}`);
-      // The voice was made at 24 kHz. Keeping it so takes half the memory: 85 MB.
+      // The voice was made at 24 kHz. Keeping it so takes half the memory.
       this.files[name] = await new OfflineAudioContext(1, 1, name === 'hits' ? 48000 : 24000).decodeAudioData(await file.arrayBuffer());
     };
-    await Promise.all([get('hits', hitsUrl), (ask ? askStudio() : Promise.resolve(false)).then((studio) => get('words', studio ? studioUrl : wordsUrl))]);
-    if (!voice.studio) await get('numbers', numbersUrl);
+    await Promise.all([get('hits', hitsUrl), get('voice', studioUrl)]);
   }
 
   /** Browsers allow sound only after a click or a key, so call this inside one. */
@@ -113,7 +110,7 @@ export class Player {
   }
 
   say(clip: string) {
-    const [file, place] = clip in voice.words ? [this.files.words, voice.words[clip]] as const : [this.files.numbers, voice.numbers[clip]] as const;
+    const file = this.files.voice, place = placeOf(clip);
     if (!this.ready || !file || !place) return;
     const at = this.ctx!.currentTime;
     this.voice = this.start(file, place, at, this.voiceOut);
@@ -128,9 +125,9 @@ export class Player {
     level.setTargetAtTime(1, to, 0.05);
   }
 
-  /** One of the recordings, for speak(). */
-  recording(clip: string): AudioBuffer | undefined {
-    return clip in voice.words ? this.files.words : this.files.numbers;
+  /** All recorded lines in one, for speak(). */
+  recording(): AudioBuffer | undefined {
+    return this.files.voice;
   }
 
   /** Plays a piece of speech, at `when` or now. Gives null while the browser has not allowed sound yet. */

@@ -69,7 +69,9 @@ describe('there is always a way on', () => {
       play.session.choose(lessons[0].id);
       go(t);
       if (phase === 'getReady' && !(sport && see === 'desk')) {
-        expect(play.stuck?.why, at).toBe({ desk: 'feet', nobody: 'nobody', dark: 'camera' }[see]);
+        // Push-ups need no legs in the picture: he is seen, and told to get into position.
+        if (name === 'push-up' && see === 'desk') expect([play.stuck, 'message' in play.session.state && !/feet|step back/i.test(play.session.state.message ?? '')], at).toEqual([null, true]);
+        else expect(play.stuck?.why, at).toBe({ desk: 'feet', nobody: 'nobody', dark: 'camera' }[see]);
         expect(play.session.state.phase, at).toBe('getReady');
         expect(t.said, at).not.toContain('ready');
       }
@@ -112,6 +114,7 @@ describe('a player at a desk', () => {
     t.run(30_000, 'desk');
     const s = t.play.session.state;
     expect('reps' in s && s.reps.length).toBe(0);
+    if (name === 'push-up') return expect([t.play.stuck, t.said.filter((x) => x.startsWith('rep'))]).toEqual([null, []]);
     expect(s.phase).toBe('getReady');
     expect(t.play.stuck).toMatchObject({ why: 'feet' });
     expect(t.play.stuck!.ms).toBeGreaterThan(25_000);

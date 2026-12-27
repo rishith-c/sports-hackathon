@@ -3,7 +3,7 @@
 import { createHmac } from 'node:crypto';
 
 /** What the page may send. The relay takes as much, but only 4 KB of a talk, so a long one is cut to fit. */
-const FROM_PAGE = { path: 12 * 1024, talk: 32 * 1024, look: 1.2 * 1024 * 1024 }, MAX_TALK = 4 * 1024, size = (s: string) => new TextEncoder().encode(s).length;
+const FROM_PAGE = { path: 12 * 1024, talk: 32 * 1024, look: 1.2 * 1024 * 1024, say: 4 * 1024 }, MAX_TALK = 4 * 1024, size = (s: string) => new TextEncoder().encode(s).length;
 const WHY = {
   'not-ours': [403, 'Only the Somatic page can ask this.'], 'bad-request': [400, 'That could not be read.'], 'too-big': [413, 'That is too long.'],
   'astra-off': [503, 'Astra is not there right now.'],
@@ -15,6 +15,17 @@ export function there(): { url: string; secret: string } | null {
   const url = process.env.SOMATIC_RELAY_URL?.trim().replace(/\/+$/, ''), secret = process.env.SOMATIC_RELAY_SECRET?.trim();
   return url && secret ? { url, secret } : null;
 }
+
+/** Is that part there on the Mac? Shared for a while, so many open pages are one question to it. */
+export async function isThere(what: 'health' | 'say', word: string): Promise<boolean> {
+  const relay = there();
+  if (relay) try {
+    const r = await fetch(`${relay.url}/${what}`, { headers: { 'x-somatic-relay': relay.secret }, redirect: 'error', signal: AbortSignal.timeout(12_000) });
+    return r.ok && (await r.json() as Record<string, unknown>)[word] === true;
+  } catch { /* The Mac or the tunnel is off. */ }
+  return false;
+}
+export const SHARED = 'public, max-age=0, s-maxage=20';
 
 /** A browser always says in Origin which page a POST comes from, and a page cannot change that. */
 function ours(req: Request): boolean {
@@ -50,9 +61,9 @@ export async function pass(req: Request, kind: keyof typeof FROM_PAGE): Promise<
       method: 'POST', body, redirect: 'error', signal: AbortSignal.timeout(50_000),
       headers: { 'content-type': 'application/json', 'x-somatic-relay': relay.secret, 'x-somatic-visitor': visitor },
     });
-    // The relay always answers in JSON. Anything else is the tunnel talking about itself.
+    // The relay always answers in JSON, or with the sound of a sentence. Anything else is the tunnel talking about itself.
     const type = r.headers.get('content-type') ?? '';
-    if (!/^application\/(json|x-ndjson)/.test(type)) { await r.body?.cancel(); return no('astra-off'); }
+    if (!(/^application\/(json|x-ndjson)/.test(type) || (kind === 'say' && /^audio\/(mp4|wav)$/.test(type)))) { await r.body?.cancel(); return no('astra-off'); }
     return new Response(r.body, { status: r.status, headers: { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } });
   } catch { return no('astra-off'); }
 }

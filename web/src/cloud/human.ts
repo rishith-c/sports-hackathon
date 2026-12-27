@@ -216,7 +216,7 @@ export class Human {
 
   private show() {
     const a = this.wants;
-    if (!a) return;
+    if (!a) { this.group.visible = this.both; return; }
     this.on = a.body === 'human' && !!this.body;
     this.group.visible = this.on || this.both;
     // Layers, because the machine's own parts switch `visible` for visors and gear.

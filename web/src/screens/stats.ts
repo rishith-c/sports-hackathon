@@ -18,7 +18,9 @@ export function assess(rules: Rule[], rep: Rep) {
       cue ??= rule.cue;
     }
   }
-  const outcome = seen === 0 ? 'unseen' : passed === seen ? 'good' : 'retry';
+  // Push-ups say themselves what was wrong with them, also when no rule could be measured.
+  if (rep.flaw) cue ??= rep.flaw;
+  const outcome = rep.flaw ? 'retry' : seen === 0 && rep.flaw === undefined ? 'unseen' : passed === seen ? 'good' : 'retry';
   return { outcome, points, cue, seen, passed } as const;
 }
 

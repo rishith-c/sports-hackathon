@@ -34,7 +34,8 @@ export interface CameraState {
 const SAVED = 'somatic.camera';
 const WANT = { width: { ideal: 1280 }, height: { ideal: 720 } };
 /** How long no picture may come: from a camera that says it is muted, one that works, and one that is only starting. */
-const MUTED_MS = 400, SILENT_MS = 900, START_MS = 4000;
+// A real loss mostly ends the track, and that is seen at once. A page that stands still for a second while a replay loads is none.
+const MUTED_MS = 1500, SILENT_MS = 2500, START_MS = 4000;
 const BEAT_MS = 250, BLACK_MS = 900, FROZEN_MS = 1900, OPEN_MS = 6000, NOTE_MS = 4000;
 /** A camera has to be there this long before the picture moves to it, and a failed one waits longer each time. */
 const STEADY_MS = 700, AGAIN_MS = 2000, AGAIN_MAX_MS = 60_000;

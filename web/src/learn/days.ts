@@ -2,6 +2,7 @@ import { type GoalPath, type PathLesson } from '../../server/goal/path';
 import { savedPath } from '../../server/goal/saved';
 import { aim, show } from '../../server/goal/saw';
 import type { SkillId } from '../../server/goal/skills';
+import { WORDS } from '../../server/goal/words';
 import { type Exercise, isHit, isJump, type Rep } from '../contract';
 import type { Mark } from '../course';
 import type { Lesson, Unit } from './lessons';
@@ -45,26 +46,36 @@ export interface Level { n: number; name: string; how: string; reached: boolean 
 export interface Badge { id: string; name: string; text: string; day: string }
 export interface DayPlan {
   title: string; goal: string; goalLine: string | null; goalCm: number | null; firstCm: number | null; bestCm: number | null;
-  saw: string[]; why: string; madeUp: boolean; days: PlanDay[]; today: Today; levels: Level[]; level: Level | null; badges: Badge[];
+  /** What the first look showed: up to three lines under 48 characters, without a full stop. The lessons keep the whole sentence. */
+  saw: string[];
+  why: string; madeUp: boolean; days: PlanDay[]; today: Today; levels: Level[]; level: Level | null; badges: Badge[];
 }
 
-/** it: what we call it. goal: after "Three". can: what the body can do once it is fixed. */
-interface Words { it: string; goal: string; can: string }
+/** it: what we call it. goal: after "Three". can: what the body can do once it is fixed. saw: what was measured in the first look, and the aim. */
+interface Words { it: string; goal: string; can: string; saw?: (v: number, to: number) => string }
 const SAY: Partial<Record<SkillId, Words>> & Record<string, Words> = {
-  arms: { it: 'the arm swing', goal: 'jumps with your hands behind you', can: 'Swings the whole arm' },
-  legs: { it: 'the push', goal: 'jumps with straight legs at take-off', can: 'Pushes until the legs are straight' },
-  landing: { it: 'the landing', goal: 'landings on soft knees', can: 'Lands on soft knees' },
-  dip: { it: 'the dip', goal: 'jumps from a deep dip', can: 'Loads the legs before the jump' },
+  arms: { it: 'the arm swing', goal: 'jumps with your hands behind you', can: 'Swings the whole arm',
+    saw: (v, to) => `Your arms went back ${v}°, aim for ${to}°` },
+  legs: { it: 'the push', goal: 'jumps with straight legs at take-off', can: 'Pushes until the legs are straight',
+    saw: (v, to) => `Your legs straightened to ${v}°, aim for ${to}°` },
+  landing: { it: 'the landing', goal: 'landings on soft knees', can: 'Lands on soft knees',
+    saw: (v, to) => `You landed with knees at ${v}°, aim for ${to}°` },
+  dip: { it: 'the dip', goal: 'jumps from a deep dip', can: 'Loads the legs before the jump',
+    saw: (v, to) => `Your knees dipped to ${v}°, aim for ${to}°` },
   quickDip: { it: 'the short dip', goal: 'jumps from a short dip', can: 'Dips and goes at once' },
-  angle: { it: 'the direction', goal: 'jumps out, not up', can: 'Jumps out, not up' },
+  angle: { it: 'the direction', goal: 'jumps out, not up', can: 'Jumps out, not up',
+    saw: (v, to) => `You took off at ${v}°, aim for ${to}° or flatter` },
   jumpUp: { it: 'the lift', goal: 'jumps with some height', can: 'Gets off the floor first' },
-  squatDeep: { it: 'the depth', goal: 'squats all the way down', can: 'Squats all the way down' },
+  squatDeep: { it: 'the depth', goal: 'squats all the way down', can: 'Squats all the way down',
+    saw: (v, to) => `Your knees bent to ${v}°, aim for ${to}°` },
   squatSlow: { it: 'the slow way down', goal: 'squats, slow on the way down', can: 'Controls the way down' },
   squatSmooth: { it: 'the smooth way up', goal: 'squats without a bounce', can: 'Stands up without a bounce' },
   squatFast: { it: 'the fast way up', goal: 'squats, fast on the way up', can: 'Stands up fast' },
   squatHigh: { it: 'the small bend', goal: 'small, easy squats', can: 'Squats small and easy' },
-  pushLine: { it: 'the straight line', goal: 'push-ups in one straight line', can: 'Holds one straight line' },
-  pushDeep: { it: 'the depth', goal: 'push-ups all the way down', can: 'Goes all the way down' },
+  pushLine: { it: 'the straight line', goal: 'push-ups in one straight line', can: 'Holds one straight line',
+    saw: (v, to) => `Your hips left the line by ${v}°, aim for ${to}°` },
+  pushDeep: { it: 'the depth', goal: 'push-ups all the way down', can: 'Goes all the way down',
+    saw: (v, to) => `Your elbows bent to ${v}°, aim for ${to}°` },
   pushSlow: { it: 'the slow way down', goal: 'push-ups, slow on the way down', can: 'Controls the way down' },
   pushSmooth: { it: 'the smooth way up', goal: 'push-ups without a jerk', can: 'Comes up without a jerk' },
   pushFast: { it: 'the fast way up', goal: 'push-ups, fast on the way up', can: 'Pushes up fast' },
@@ -78,6 +89,28 @@ const SAY: Partial<Record<SkillId, Words>> & Record<string, Words> = {
 const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve'];
 const spell = (n: number) => NUMBER[n] ?? String(n), up = (s: string) => s[0].toUpperCase() + s.slice(1);
 const list = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
+
+const LINE = 47;
+/**
+ * What the first look showed about a lesson, in one short line. Null when the lesson has another reason: the general one, or
+ * something that came up in a later game. The sentences it reads are made by look() in server/goal/saw.ts.
+ */
+function shortSaw(l: AnyLesson, { it, saw }: Words): string | null {
+  const because = l.because ?? '', topic = `Astra wants you to work on ${it}`;
+  if (/^Your (first|second|third) \S+ had this already\b/.test(because)) return `${up(it)} was good already`;
+  if (/^Astra saw this in your /.test(because)) return topic;
+  let said = /^In your (?:first|second|third) \S+ (.+)\.$/.exec(because)?.[1];
+  if (!said) return null;
+  const [v, to] = [...said.matchAll(/(\d+)°/g)].map((m) => Number(m[1]));
+  if (saw && to !== undefined && WORDS[l.skill as SkillId]?.seen?.(v, to) === said) return saw(v, to);
+  // Astra's own words. When they are too long, the moment goes first, because the fault stays true without it. "Before" and "until" are part of the fault.
+  while (said.length > LINE) {
+    const cut: string = said.replace(/^(.{12,}) (?:(?:(?<!\b(?:as|same)\b[^,]{0,20})as|when|while) (?:you|your|the)|in the (?:dip|air)|on (?:the way|landing)|at take-?off)\b.*$/, '$1');
+    if (cut === said) return topic;
+    said = cut;
+  }
+  return up(said);
+}
 
 const usable = (path: DaysPath) => { const own = path.lessons.filter((l) => !l.optional); return (own.length ? own : path.lessons) as AnyLesson[]; };
 const kindOf = (path: DaysPath): Exercise => path.exercise ?? path.lessons.at(-1)!.spec.exercise;
@@ -247,8 +280,7 @@ export function dayPlan(path: DaysPath, p: Progress, now: Date, marks: Mark[] = 
     ...(mine.length >= 50 ? [{ id: 'fifty', name: 'Fifty jumps', text: 'Fifty measured jumps', day: mine[49].day }] : []),
   ];
 
-  // Only what somebody saw: without a look, `because` is the general reason of the lesson.
-  const told = path.basis === 'seen' || path.basis === 'measured' ? lessons.slice(0, -1).filter((l, n) => l.because && l.because !== l.spec.why && lessons.findIndex((x) => x.skill === l.skill) === n).map((l) => l.because!).slice(0, 3) : [];
+  const told = path.basis === 'seen' || path.basis === 'measured' ? lessons.slice(0, -1).flatMap((l) => shortSaw(l, say(l.skill ?? l.id)) ?? []).slice(0, 3) : [];
   return {
     title: path.title, goal: path.goal ?? path.title, goalLine: path.goalLine ?? null, goalCm, firstCm, bestCm, saw: told, why: path.why ?? '', madeUp: !!d.madeUp, days,
     today: { day, step: open, line, finished, tomorrow, goals: daily(), streak: streakOn(p, now).days, xp: todayOn(p, now).xp },

@@ -21,14 +21,8 @@ Kenney's page could not be opened that day. The licence is as noted when the fil
 in place of a shoe scuff: no free recording of one was at hand. The punches are not recordings of a boxing glove, for the same reason:
 they are a card put down hard, a door latch and a can that drops into a bin, made lower and softer.
 
-## Voice on the Mac that runs our server (`studio.webm`, and new sentences from `/api/say`)
+## Voice (`studio.webm`, and new sentences from `/api/say`)
 
-Made on this Mac, offline, with VoiceStudio, which runs the OmniVoice model. The voice was
-invented by the model from a description, so it is nobody's real voice. **The model is under CC-BY-NC: not for anything that is sold,
-and not for adverts.** To sell the app, leave `studio.webm` and `web/server/voice.ts` out. Then the voice below speaks.
-
-## Voice everywhere else (`words.webm`, `numbers.webm`, and new sentences on the page)
-
-Made on this Mac with [Kokoro 82M](https://huggingface.co/hexgrad/Kokoro-82M), an open voice model, by its ready-made voice
-`am_michael`. Nobody's voice was copied by us. The model, its voices and [kokoro-js](https://github.com/hexgrad/kokoro) are under the
-Apache 2.0 licence, so they may also be used in a paid app. The recordings were cut, evened and levelled.
+Made on this Mac, offline, with VoiceStudio, which runs the OmniVoice model. The voice was invented by the model from a description, so
+it is nobody's real voice. **The model is under CC-BY-NC: not for anything that is sold, and not for adverts.** To sell the app, make the
+lines again with a voice that allows it, and take out `web/server/voice.ts`.
