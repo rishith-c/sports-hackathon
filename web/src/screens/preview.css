@@ -1,0 +1,55 @@
+/* The fixture switcher has its own row, outside the exercise viewport. */
+body { --bar: 68px; height: calc(100% - var(--bar)); overflow: hidden; }
+#screens { bottom: var(--bar); }
+#preview {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: var(--bar);
+  z-index: 3;
+  background: white;
+  border-top: 1px solid #d3ddf8;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  padding: 8px 18px;
+}
+#preview strong, #preview div { display: flex; align-items: center; }
+#preview strong { gap: 8px; color: var(--soft); font-weight: 600; }
+#preview select, #preview button {
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+  background: white;
+  cursor: pointer;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+}
+#preview select { border-color: #bcc9ec; }
+#preview button:hover { background: var(--sheet); }
+#preview button[aria-pressed="true"] { background: #e1e9ff; }
+#preview :focus-visible { outline: 3px solid var(--hot); outline-offset: 2px; }
+#preview output { color: var(--soft); font-size: 17px; min-width: 10em; }
+#preview #next { color: white; background: var(--court); min-width: 115px; }
+@media (max-width: 1120px) {
+  #preview { gap: 10px; }
+  #preview select, #preview button { padding-inline: 7px; font-size: 16px; }
+}
+@media (max-width: 960px) {
+  body { --bar: 110px; }
+  #preview { flex-wrap: wrap; align-content: center; padding: 7px; }
+  #preview div { order: 2; justify-content: safe center; width: 100%; overflow-x: auto; }
+  #preview strong { font-size: 16px; gap: 4px; }
+  #preview #next { min-width: 0; }
+  #preview select, #preview button { font-size: 15px; padding-inline: 5px; }
+}
+@media (max-width: 500px) {
+  #preview { gap: 4px; }
+  #preview strong { font-size: 14px; }
+  #preview strong svg { display: none; }
+  #preview div button { font-size: 14px; font-stretch: 85%; }
+}

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Somatic · Sample data</title>
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <main>
+      <section id="stage" aria-label="3D body, sample movement"></section>
+    </main>
+    <div id="screens" hidden></div>
+    <footer id="preview">
+      <strong>Sample data</strong>
+      <select id="exercise" aria-label="Sample exercise">
+        <option value="pushup">Push-ups</option>
+        <option value="squat">Squats</option>
+      </select>
+      <div role="group" aria-label="Preview a screen"></div>
+      <button id="next" type="button" hidden></button>
+      <output id="speed"></output>
+    </footer>
+    <script type="module" src="./preview.ts"></script>
+  </body>
+</html>

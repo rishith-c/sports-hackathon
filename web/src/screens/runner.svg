@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 292" fill="none">
+  <!-- A little sprinter and its trail. -->
+  <ellipse cx="251" cy="270" rx="112" ry="10" fill="#d3ddfd"/>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#b7c7fa" stroke-width="7">
+      <path d="M53 128h85M96 150h39M60 173h65M96 236h32M352 222h45"/>
+      <path stroke-width="4" d="M22 150h40M73 100h30M405 200h39"/>
+    </g>
+    <g fill="#ffbb30">
+      <path d="M119 23 115 42l-18 9 18 5 5 18 7-18 18-7-19-6Z"/>
+      <path d="m407 134-5 16-17 7 17 5 6 18 6-18 16-6-17-6Z"/>
+    </g>
+    <path d="m452 79-4 12-11 4 11 4 5 12 4-12 11-5-12-4Z" fill="#44d8b7"/>
+    <path d="m48 185-3 10-10 5 11 3 3 11 4-11 10-5-11-3Z" fill="#fe4c75"/>
+    <path d="M327 38l9-18m10 25 15-11m-6 24 20-2" stroke="#f73a68" stroke-width="6"/>
+    <path d="M75 76h14m-7-7v14m325 145h14m-7-7v14" stroke="#859fe8" stroke-width="5"/>
+    <circle cx="159" cy="31" r="5" fill="#44d8b7"/>
+    <circle cx="470" cy="144" r="5" fill="#9eb6f7"/>
+    <g stroke="#13205c" stroke-width="5.5">
+      <!-- Limbs and trainers -->
+      <path d="M223 190q-21 51-54 21m96-23c28-21 54-1 61 32" stroke-width="20"/>
+      <g transform="rotate(-27 155 215)">
+        <rect x="151" y="197" width="26" height="30" rx="8" fill="#fff"/>
+        <path d="M127 181c-14 0-24 12-24 27l-1 29c0 16 10 21 27 17l38-9c13-4 11-20 3-27l-17-11c-5-13-11-26-26-26Z" fill="#f72e65"/>
+        <path d="M130 182c-16-4-27 8-27 26l-1 29c0 16 10 21 27 17l38-9c6-1 9-6 9-11l-42 8c-12 2-17-2-16-14l1-25c0-9 4-16 11-21Z" fill="#fff"/>
+        <path d="m141 205-10 3m16 7-10 4" stroke="#fff" stroke-width="4.5"/>
+      </g>
+      <g transform="rotate(13 331 230)">
+        <path d="m308 208 27-6 7 19-26 9Z" fill="#fff"/>
+        <path d="M310 227q-3-13 9-14 7 1 12 3 10-11 18-10 24 0 29 21l2 9-65 12Z" fill="#f72e65"/>
+        <path d="m345 214 5 7m-18-1 4 6" stroke="#fff" stroke-width="4.5"/>
+        <path d="M311 240q26 0 58-13 11-5 13 4c4 12-7 15-15 18-19 7-37 10-53 10-9 0-11-17-3-19Z" fill="#fff"/>
+      </g>
+      <path d="M192 135q-24-2-39 25m154-19q32 7 48-29" stroke-width="20"/>
+      <!-- Back glove -->
+      <path d="M142 148q10-5 20 4l11 10c4 7-3 15-9 16l-26-16Z" fill="#dee8ff"/>
+      <path d="M133 156c-12-3-23 5-21 17-8 8-4 21 7 22 2 12 17 13 22 8 13 3 23-10 17-21 10-7 5-18-3-21Z" fill="#fff"/>
+      <path d="m144 172 14 10m-30 10-5 5" stroke-width="4"/>
+      <!-- Ribbon ends behind the head -->
+      <path d="M194 96q-13-37-32-36l-40 3 12 13-14 8q20 6 42 3l18 13Z" fill="#fb386c"/>
+      <path d="M187 90q-31-8-52 24l18-2 3 11q18-2 31-33Z" fill="#d8174f"/>
+      <!-- Rounded mint body -->
+      <g transform="rotate(-7 250 126)">
+        <path d="M172 127c2-49 27-88 79-88s79 37 79 89c0 56-30 86-82 86-57 0-88-35-76-87Z" fill="#42e0b8"/>
+        <path d="M184 91c-9 40-1 81 38 98 29 13 75 4 96-20-9 26-35 42-70 42-59 0-86-37-72-89 1-13 4-23 8-31Z" fill="#10b497" stroke="none"/>
+        <path d="M203 67q18-21 46-20" stroke="#a0f7db" stroke-width="8"/>
+        <path d="M170 85c31-14 108-24 158-7 10 4 9 31-1 30-47-14-117-7-157 6-9 2-9-25 0-29Z" fill="#fff"/>
+        <path d="M168 99q84-25 163-7" stroke="#f72e65" stroke-width="10" stroke-linecap="butt"/>
+        <g fill="#13205c" stroke="none">
+          <ellipse cx="227" cy="131" rx="11.5" ry="18"/>
+          <ellipse cx="294" cy="128" rx="11.5" ry="18"/>
+          <circle cx="231" cy="124" r="4" fill="white"/>
+          <circle cx="298" cy="121" r="4" fill="white"/>
+          <ellipse cx="206" cy="150" rx="11" ry="5.5" fill="#ff8da9"/>
+          <ellipse cx="311" cy="145" rx="10" ry="5.5" fill="#ff8da9"/>
+        </g>
+        <path d="M242 150q19 6 40-2c0 31-35 35-40 2Z" fill="#13205c"/>
+        <path d="M251 165q11-11 24-4c-4 9-15 12-24 4Z" fill="#ff688a" stroke="none"/>
+      </g>
+      <!-- Pumping fist -->
+      <path d="M343 108q6-12 14-8l21 8c6 5 0 19-10 19l-22-9q-5-4-3-10Z" fill="#dee8ff"/>
+      <path d="M346 101c-10-12-5-29 5-30 1-13 14-15 21-8 8-3 19 2 19 10 11 2 13 12 8 19-1 12-14 23-24 19Z" fill="#fff"/>
+      <path d="M351 71q28 7 15 20m5-27-2 9m21 0-3 7" stroke-width="4.5"/>
+    </g>
+  </g>
+</svg>
