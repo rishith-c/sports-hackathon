@@ -380,8 +380,8 @@ if (practice) {
   look();
   setInterval(look, 30_000);
 }
-// AirPods, when the Mac bridge runs. Everything works without them.
-listenToBridge(new HeadReader(), params.get('airpod') ?? 'ws://127.0.0.1:8765', (s) => { if (!practice) play.air(s); });
+// AirPods, when the Mac bridge runs. Everything works without them. On a public address the browser would ask to look for devices near you, so only when asked.
+if (params.has('airpod') || ['localhost', '127.0.0.1'].includes(location.hostname)) listenToBridge(new HeadReader(), params.get('airpod') ?? 'ws://127.0.0.1:8765', (s) => { if (!practice) play.air(s); });
 setInterval(() => {
   const now = performance.now();
   play.tick(now);
