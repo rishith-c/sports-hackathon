@@ -512,7 +512,8 @@ export class Lens {
         // The neck: from the shoulders towards the ears. It stops there, so nothing is ever drawn on a face.
         const k = out(this.reach(now, 400)), [ax, ay] = at(L.shoulder + s), [cx, cy] = at(L.shoulder + far), x = mix(ax, cx, front / 2), y = mix(ay, cy, front / 2), [ex, ey] = at(L.ear), [fx, fy] = at(L.ear + 1);
         const from = mix(Math.min(0.4, (r * 1.35) / (Math.hypot((ex + fx) / 2 - x, (ey + fy) / 2 - y) || 1)), 0.12, front), end = from + (0.68 - from) * k;
-        for (const line of this.lit(now, 400) >= 1 ? [bright] : [good]) if (k > 0) { line.moveTo(mix(x, (ex + fx) / 2, from), mix(y, (ey + fy) / 2, from)); line.lineTo(mix(x, (ex + fx) / 2, end), mix(y, (ey + fy) / 2, end)); }
+        const line = this.fix === 'head' ? wrong : this.lit(now, 400) >= 1 ? bright : good;
+        if (k > 0) { line.moveTo(mix(x, (ex + fx) / 2, from), mix(y, (ey + fy) / 2, from)); line.lineTo(mix(x, (ex + fx) / 2, end), mix(y, (ey + fy) / 2, end)); }
       }
       if (s !== far && front > 0.02) for (const i of [L.shoulder, L.hip]) {
         const k = out(this.reach(now, 300)), [ax, ay] = at(i), [bx, by] = at(i + 1), gap = Math.min(0.3, (r * 1.35) / (Math.hypot(bx - ax, by - ay) || 1));

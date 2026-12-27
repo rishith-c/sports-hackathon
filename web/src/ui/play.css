@@ -29,6 +29,11 @@
 .sp-mark svg { display: block; fill: none; animation: sp-pop .55s var(--spring); }
 @keyframes sp-pop { from { transform: scale(.4); opacity: 0; } }
 .sp-game:not([data-number]) .sp-cue strong { font-size: clamp(54px, 9vh, 84px); }
+/* The camera picture is big and has its own words under it. */
+.sp-game[data-lens] { background: none; }
+.sp-game[data-lens] :is(.sp-slots, .sp-cue p) { display: none; }
+.sp-game[data-lens] .sp-dock { right: auto; width: min(27vw, 400px); }
+.sp-game[data-lens]:not([data-number]) .sp-cue strong { font-size: 26px; font-weight: 600; line-height: 1.25; letter-spacing: -.01em; }
 
 /* Words on the left, the athlete on the right. */
 .sp-side { position: fixed; inset: 0; z-index: 2; overflow: auto; pointer-events: none; display: grid; padding: 24px; }
@@ -50,9 +55,9 @@
 .sp-lesson .so-go { margin: clamp(20px, 3.6vh, 36px) 0 auto; min-width: 240px; }
 
 /* One quick question. The right answer turns to metal and gets a check, the player's own keeps a ring. */
-.sp-panel .sp-ask { font-size: clamp(36px, 6vh, 54px); line-height: 1.08; outline: none; }
+.sp-panel .sp-ask { font-size: clamp(34px, 7vh - 14px, 54px); line-height: 1.08; outline: none; }
 .sp-answers { width: 100%; display: grid; gap: 12px; margin-top: clamp(20px, 4vh, 38px); }
-.so .sp-answer { display: flex; align-items: center; gap: 18px; min-height: clamp(62px, 9.4vh, 80px); padding: 10px 24px 10px 14px; border-radius: 22px; background: var(--lift); color: var(--text); font-size: clamp(21px, 2.9vh, 26px); font-weight: 600; line-height: 1.2; text-align: left; transition: background .2s, color .2s, transform .35s var(--spring); }
+.so .sp-answer { display: flex; align-items: center; gap: 18px; min-height: clamp(56px, 12vh - 30px, 80px); padding: 6px 24px 6px 14px; border-radius: 22px; background: var(--lift); color: var(--text); font-size: clamp(21px, 2.9vh, 26px); font-weight: 600; line-height: 1.2; text-align: left; transition: background .2s, color .2s, transform .35s var(--spring); }
 .so .sp-answer:enabled:hover { background: var(--lift-more); }
 .so .sp-answer:enabled:active { transform: scale(.985); }
 .sp-answer kbd { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 13px; background: var(--lift); font: inherit; color: var(--titanium); }
@@ -62,7 +67,7 @@
 .sp-answer[data-is=right] kbd { background: rgb(22 19 15 / .12); color: inherit; }
 .so .sp-answer[data-is=picked] { box-shadow: inset 0 0 0 3px var(--soft); color: var(--text); }
 /* The room for the reply is there from the start, so nothing moves under the finger. */
-.sp-after { min-height: 232px; margin: clamp(16px, 3vh, 28px) 0 auto; }
+.sp-after { min-height: clamp(190px, 26vh, 232px); margin: clamp(16px, 3vh, 28px) 0 auto; }
 .sp-reply strong { display: block; font-size: clamp(22px, 3.2vh, 28px); font-weight: 700; line-height: 1.2; text-wrap: balance; }
 .sp-reply p { margin-top: 6px; font-size: clamp(19px, 2.6vh, 23px); line-height: 1.35; color: #d5d0c7; text-wrap: balance; }
 .so .sp-after .so-go { margin: clamp(16px, 2.6vh, 24px) 0 0; min-width: 200px; }
@@ -94,6 +99,3 @@
 .sp-table thead th { color: #d5d0c7; font-weight: 400; }
 .sp-table tbody tr { border-top: 1px solid var(--hair); }
 .sp-table > div { overflow: auto; margin-top: 18px; white-space: nowrap; }
-
-/* The camera's own picture sits at the bottom left, where the words are. */
-body:has(.sp-game, .sp-side) #camera { left: auto; right: 24px; top: 24px; bottom: auto; width: 200px; }

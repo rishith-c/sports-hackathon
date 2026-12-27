@@ -43,27 +43,27 @@ export interface Shot {
   practice: boolean;
 }
 
-type Vec = [number, number, number];
+export type Vec = [number, number, number];
 
 export function joint(f: PoseFrame, i: number): Vec {
   return [f.joints[i * 3], f.joints[i * 3 + 1], f.joints[i * 3 + 2]];
 }
 
-const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+export const sub = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 
-function angleBetween(a: Vec, b: Vec): number {
+export function angleBetween(a: Vec, b: Vec): number {
   const m = Math.hypot(...a) * Math.hypot(...b);
   if (m < 1e-9) return 0;
   return Math.acos(Math.min(1, Math.max(-1, (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / m))) * DEG;
 }
 
-function jointAngle(f: PoseFrame, a: number, at: number, b: number): number {
+export function jointAngle(f: PoseFrame, a: number, at: number, b: number): number {
   const c = joint(f, at);
   return angleBetween(sub(joint(f, a), c), sub(joint(f, b), c));
 }
 
-/** Slope of y(t) at `at`, from a Gaussian-weighted straight-line fit. Handles uneven frame times. */
-export function slopeAt(ts: number[], ys: number[], at: number, sigma: number): number {
+/** Value and slope of y(t) at `at`, from a Gaussian-weighted straight-line fit. Handles uneven frame times. */
+export function fitAt(ts: number[], ys: number[], at: number, sigma: number): { value: number; slope: number } {
   let w = 0, wx = 0, wy = 0, wxx = 0, wxy = 0;
   for (let i = 0; i < ts.length; i++) {
     const x = ts[i] - at;
@@ -72,8 +72,12 @@ export function slopeAt(ts: number[], ys: number[], at: number, sigma: number): 
     w += k; wx += k * x; wy += k * ys[i]; wxx += k * x * x; wxy += k * x * ys[i];
   }
   const d = w * wxx - wx * wx;
-  return d < 1e-6 ? 0 : (w * wxy - wx * wy) / d;
+  if (d < 1e-6) return { value: w ? wy / w : NaN, slope: 0 };
+  const slope = (w * wxy - wx * wy) / d;
+  return { value: (wy - slope * wx) / w, slope };
 }
+
+export const slopeAt = (ts: number[], ys: number[], at: number, sigma: number): number => fitAt(ts, ys, at, sigma).slope;
 
 function grid(anchor: number): number[] {
   const out: number[] = [];

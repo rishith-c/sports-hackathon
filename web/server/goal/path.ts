@@ -27,7 +27,7 @@ export const GoalPath = z.object({
   goal: z.string(), exercise: z.enum(EXERCISES),
   /** One to three sentences for the top of the path. Always show it: the honest part and the advice about pain are in here. */
   why: z.string(),
-  source: z.enum(['on-device-ai', 'saved']),
+  source: z.enum(['codex', 'on-device-ai', 'saved']),
   /** Why it is a saved one. Show it. */
   note: z.string().optional(),
 });

@@ -1,0 +1,7 @@
+/* The words beside the marks in the replay. The numbers themselves stand in the gym. */
+.marks { position: fixed; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.marks span { position: absolute; left: 0; top: 0; white-space: nowrap; font-size: 24px; font-weight: 600; letter-spacing: -.01em; text-shadow: 0 1px 12px rgb(8 9 10 / .7); }
+.marks .angle { color: var(--orange); font-size: 32px; }
+/* The number stands in the gym then, so the game does not write it a second time. */
+body:has(.marks) .sp-number { visibility: hidden; }
+body:has(.marks) .sp-game[data-missing] .sp-number { visibility: visible; }

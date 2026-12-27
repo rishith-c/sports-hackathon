@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { HEADS, SHOES, VISORS, type Avatar } from './avatar';
 
 type Uniform = { value: unknown };
 type Copies = { clone(): Copies; copy(v: unknown): unknown; equals(v: unknown): boolean };
@@ -79,8 +80,8 @@ function read(body: THREE.Object3D, r: THREE.WebGLRenderer): Look {
 function differs(old: Look, body: THREE.Object3D, r: THREE.WebGLRenderer): 'line' | 'small' | null {
   let line = false, small = false;
   each(body, (o) => {
-    const was = old.parts.get(o), material = materialOf(o); if (!was) { small = true; if (o.visible && o.layers.mask) line = true; return; }
-    if (was.visible !== o.visible || was.layers !== o.layers.mask || was.material !== material) line = true;
+    const was = old.parts.get(o), material = materialOf(o); if (!was) { small = true; if (o.visible && o.layers.mask && !loose(o)) line = true; return; }
+    if ((was.visible !== o.visible && !loose(o)) || was.layers !== o.layers.mask || was.material !== material) line = true;
     if (!material) return;
     for (const c of colorsOf(material)) { const w = old.colors.get(c); if (!w) small = true; else if (!w.equals(c)) line = true; }
     for (const u of valuesOf(material, r)) if (!old.values.has(u)) small = true; else if (!alike(old.values.get(u), u.value)) line = true;
@@ -88,7 +89,100 @@ function differs(old: Look, body: THREE.Object3D, r: THREE.WebGLRenderer): 'line
   return line ? 'line' : small ? 'small' : null;
 }
 function put(look: Look) {
-  for (const [o, was] of look.parts) { o.visible = was.visible; o.layers.mask = was.layers; if (was.material) (o as THREE.Mesh).material = was.material; }
+  for (const [o, was] of look.parts) { if (!loose(o)) o.visible = was.visible; o.layers.mask = was.layers; if (was.material) (o as THREE.Mesh).material = was.material; }
   for (const [c, was] of look.colors) c.copy(was);
   for (const [u, was] of look.values) if (copies(u.value)) u.value.copy(was); else u.value = was;
 }
+
+// ---- Pieces that come off and snap on.
+
+const KINDS = { visor: VISORS, head: HEADS, shoes: SHOES } as const;
+type Kind = keyof typeof KINDS;
+const KIND = Object.keys(KINDS) as Kind[];
+/** Seconds until the new piece is on. The shoes wait for the jump. */
+export const SNAP = { visor: 0.62, head: 0.6, shoes: 0.8 } as const;
+const choiceOf = (o: THREE.Object3D): string => o.userData.only || o.name;
+/** True for a visor, headgear or a shoe: these move by themselves, so a line of light does not switch them. */
+export const loose = (o: THREE.Object3D) => KIND.some((k) => choiceOf(o) in KINDS[k]);
+
+const unit = (x: number) => Math.min(1, Math.max(0, x));
+/** From 1 to 0: comes in fast, waits a finger's width away, and is pulled on like a magnet. */
+export const pull = (u: number) => { const near = 0.09; if (u >= 1) return 0; return u < 0.74 ? near + (1 - near) * (1 - unit(u / 0.74)) ** 3 : near * (1 - ((u - 0.74) / 0.26) ** 3); };
+
+/** Where the head is and how high the feet are, in the athlete's own space. */
+export interface Stand { head: THREE.Vector3; ahead: THREE.Vector3; up: number }
+
+export class Pieces {
+  private meshes: Record<Kind, THREE.Object3D[]>;
+  private runs: Partial<Record<Kind, { off: string; on: string; t: number }>> = {};
+  constructor(body: THREE.Object3D) { this.meshes = Object.fromEntries(KIND.map((k) => [k, body.children.filter((o) => choiceOf(o) in KINDS[k])])) as Record<Kind, THREE.Object3D[]>; }
+  change(from: Avatar, to: Avatar) {
+    for (const k of KIND) {
+      if (from[k] === to[k]) continue;
+      const run = this.runs[k];
+      // The next one was not there yet, so it is simply another one that comes.
+      if (run && run.t < SNAP[k] * 0.5) run.on = to[k]; else this.runs[k] = { off: from[k], on: to[k], t: 0 };
+    }
+    // What sits on the head makes room for a new visor.
+    if (from.visor !== to.visor && !this.runs.head && to.head !== 'none') this.runs.head = { off: to.head, on: to.head, t: 0 };
+  }
+  /** Moves the pieces. Gives the kinds that snapped on just now. */
+  step(dt: number, s: Stand): Kind[] {
+    const done: Kind[] = [];
+    for (const k of KIND) {
+      const run = this.runs[k]; if (!run) continue;
+      run.t += dt; const over = run.t >= SNAP[k]; if (over) { done.push(k); delete this.runs[k]; }
+      const out = unit((run.t - (k === 'shoes' ? 0.3 : 0)) / 0.3), wait = k === 'shoes' ? 0.36 : 0.16, come = unit((run.t - wait) / (SNAP[k] - wait));
+      for (const m of this.meshes[k]) {
+        const c = choiceOf(m), same = run.on === run.off, coming = c === run.on && (!same || run.t > 0.3 || over), going = !coming && c === run.off;
+        m.visible = coming ? over || run.t > wait : going && out < 1;
+        if (over || !(coming || going)) lay(m, s.head, zero, 0, 0, 1); else if (coming) this.place(k, m, pull(come), 1, s); else this.place(k, m, out * out, -1, s);
+      }
+    }
+    return done;
+  }
+  /** `far` is 0 on the body and 1 away from it. `way` is 1 for the one that comes and -1 for the one that goes. */
+  private place(k: Kind, m: THREE.Object3D, far: number, way: number, s: Stand) {
+    const size = Math.min(1, (1 - far) * 5);
+    if (k === 'shoes') { // They stay on the platform while he is in the air: the old pair runs off ahead, the new one comes from behind.
+      lay(m, to.set(0, 0, 0), by.set(-way * far * 0.95, -s.up, 0), 0, 0, size); return;
+    }
+    const side = across.crossVectors(s.ahead, UP).normalize();
+    if (k === 'head') by.copy(UP).multiplyScalar(0.62 * far).addScaledVector(side, way * 0.12 * far); else by.copy(side).multiplyScalar(way * 0.62 * far).addScaledVector(s.ahead, 0.34 * far).addScaledVector(UP, (way > 0 ? 0.1 : 0.22) * far);
+    lay(m, s.head, by, k === 'head' ? way * 0.5 * far : way * 1.1 * far, k === 'head' ? 0.35 * far : -0.25 * far, size);
+  }
+  /** Everything back on the body. */
+  stop(a: Avatar) { for (const k of KIND) for (const m of this.meshes[k]) { lay(m, zero, zero, 0, 0, 1); m.visible = choiceOf(m) === a[k]; } this.runs = {}; }
+}
+const UP = new THREE.Vector3(0, 1, 0), zero = new THREE.Vector3(), by = new THREE.Vector3(), to = new THREE.Vector3(), across = new THREE.Vector3(), turn = new THREE.Euler();
+/** Moves a piece by `by`, turned and sized about `at`. */
+function lay(m: THREE.Object3D, at: THREE.Vector3, by: THREE.Vector3, yaw: number, tilt: number, size: number) {
+  m.quaternion.setFromEuler(turn.set(0, yaw, tilt)); m.scale.setScalar(Math.max(size, 1e-3));
+  m.position.copy(at).multiplyScalar(-Math.max(size, 1e-3)).applyQuaternion(m.quaternion).add(at).add(by);
+}
+
+// ---- Another build: the body swells or slims, instead of jumping to its new shape.
+
+const LONG = 0.6;
+/** Goes a little too far and settles, like a muscle. */
+const settle = (u: number) => { const k = 1.4, x = u - 1; return 1 + (k + 1) * x * x * x + k * x * x; };
+export class Morph {
+  private parts: { g: THREE.BufferGeometry; from: Float32Array[]; to: Float32Array[]; build: string }[];
+  private t = LONG;
+  constructor(body: THREE.Object3D) {
+    const all = new Set(body.children.filter((o) => typeof o.userData.only === 'string').map((o) => (o as THREE.Mesh).geometry));
+    this.parts = [...all].map((g) => { const now = of(g).map((a) => (a.array as Float32Array).slice()); return { g, from: now, to: now.map((a) => a.slice()), build: g.userData.build }; });
+  }
+  step(dt: number) {
+    if (this.parts.some((p) => p.g.userData.build !== p.build)) {
+      const was = settle(this.t / LONG);
+      for (const p of this.parts) of(p.g).forEach((a, k) => { const from = p.from[k], to = p.to[k], next = a.array; for (let i = 0; i < from.length; i++) { from[i] += (to[i] - from[i]) * was; to[i] = next[i]; } p.build = p.g.userData.build; });
+      this.t = 0;
+    }
+    if (this.t >= LONG) return;
+    this.t = Math.min(LONG, this.t + dt); const e = settle(this.t / LONG);
+    for (const p of this.parts) of(p.g).forEach((a, k) => { const from = p.from[k], to = p.to[k], now = a.array; for (let i = 0; i < from.length; i++) now[i] = from[i] + (to[i] - from[i]) * e; a.needsUpdate = true; });
+  }
+  stop() { if (this.t < LONG) this.step(LONG); }
+}
+const of = (g: THREE.BufferGeometry) => [g.getAttribute('position'), g.getAttribute('normal')] as THREE.BufferAttribute[];

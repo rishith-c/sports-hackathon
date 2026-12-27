@@ -2,29 +2,38 @@ import '@fontsource-variable/saira/wdth.css';
 import './style.css';
 import { Vector3 } from 'three';
 import type { FromStage, ToStage } from '../../mobile/src/link';
+import type { SessionState } from './app';
 import { Camera } from './camera';
+import { signal } from './cloud/finish';
 import { loadAvatar, saveAvatar } from './cloud/avatar';
 import { Locker } from './cloud/locker';
+import { Marks } from './cloud/marks';
 import { CourtStage, type View } from './cloud/scene';
+import { madeUpJump } from './cloud/moves';
 import { Trail } from './cloud/trail';
 import { standing } from './cloud/trail-body';
 import { ask, astraReady, type AskState } from './coach';
+import { LiveCoach } from './coach-live';
 import { controls } from './controls';
 import { feel } from './feel';
+import { level, speak } from './feel/speak';
 import { FilmKeeper, type JumpFilm } from './film';
+import { FAKE_JUMPS } from './fixtures';
 import { plan, savedPath, type GoalPath } from './goal';
 import { HeadReader, listenToBridge } from './head';
 import { newProgress, UNITS, type Unit } from './learn';
 import { loadProgress, saveProgress } from './learn/storage';
 import { step } from './levels';
-import { type GameSpec, isJump, type JumpClip, type RepMetrics, type Rule } from './contract';
+import { type Exercise, type GameSpec, isJump, type JumpClip, type RepMetrics, type Rule } from './contract';
 import { MadeUp } from './madeup';
 import { findMove, MOVES } from './moves';
 import { isActive, Play } from './play';
 import { createPoseReader } from './pose';
-import { assess } from './screens/stats';
+import { Replay } from './replay';
+import { assess, jumpCm } from './screens/stats';
 import { talkScreen } from './talkbox';
 import type { PoseFrame } from './types';
+import { Upright } from './upright';
 import { gameScreen, numberLands } from './ui/game';
 import { homeScreen } from './ui/home';
 import { Lens, type Part } from './ui/lens';
@@ -58,16 +67,25 @@ if (!only) $('camera').style.opacity = '0'; // Not display: none, or the browser
 
 // The 3D court. Until its body has loaded, only the last scene and movement matter.
 let court = false, fps = 0;
-const moments: string[] = [];
+const moments: string[] = [], upright = new Upright();
 const waiting = new Map<string, ToStage>();
 const stage = new CourtStage($('stage'), (m: FromStage) => {
-  if (m.k === 'moment') { moments.push(m.at); play.moment(m.at); if (m.at === 'end') numberLands(host); }
-  else if (m.k === 'fps') fps = m.v;
+  if (m.k === 'fps') fps = m.v;
   else if (m.k === 'error') console.error(m.text);
 });
 $('stage').querySelector('canvas')!.style.cssText += 'width:100%;height:100%';
-// A replay has the court for itself: another view that leaves later would clear it.
-const show = (m: ToStage) => { if (court) { if (m.k === 'replay') stage.show(null); stage.take(m); } else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
+let replay: Replay | null = null, onStage: Replay | null = null, whole = false;
+/** The last jump of a set and the best one get the whole replay, and so does one that the player asks for. */
+function replayOf(clip: JumpClip): Replay {
+  const s = play.session.state, reps = 'reps' in s ? s.reps : [], rules = 'lesson' in s ? s.lesson.spec.rules : [], { cue } = assess(rules, clip.rep);
+  const cm = jumpCm(clip.exercise, clip.rep), before = bests[clip.exercise], last = s.phase === 'result' || s.phase === 'rest';
+  return new Replay(clip, {
+    bad: rules.find((r) => r.cue === cue), best: before === cm ? undefined : before, full: whole || last || (reps.length > 1 && cm !== null && cm > (before ?? 0)),
+    moment: heard,
+  });
+}
+function heard(m: Parameters<typeof play.moment>[0]) { moments.push(m); play.moment(m); if (m === 'number') numberLands(host); }
+const show = (m: ToStage) => { if (!practice) m = m.k === 'pose' ? { ...m, f: upright.fix(m.f) } : m.k === 'replay' ? { ...m, jump: { ...m.jump, frames: m.jump.frames.map(upright.fix) } } : m; if (court) { if (m.k === 'replay') replay = replayOf(m.jump); else stage.take(m); } else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
 /** The athlete stands there, or moves with the player. For a place with no movement to show, and for a game, where he follows the jump. */
 const athlete = (tall: number): View => ({
   frame(_dt, c) {
@@ -79,7 +97,24 @@ const athlete = (tall: number): View => ({
 const company = athlete(2.5), player = athlete(2.45);
 const trail = new Trail({ pick: (id) => choose(id) });
 let locker = new Locker();
-void stage.load().then(() => { court = true; stage.wear(loadAvatar()); waiting.forEach((m) => stage.take(m)); if (at) stage.show(places[at].view?.() ?? null); draw(); });
+/** Two pictures later, what was asked for has been drawn. A page in the background draws nothing, so it does not wait for ever. */
+const drawn = () => Promise.race([new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))), new Promise<void>((r) => setTimeout(r, 1500))]);
+$('stage').style.filter = 'brightness(0)';
+void stage.load().then(async () => {
+  stage.wear(loadAvatar());
+  // Draw every kind of picture one time now, in the dark, so that none of them stops the game later.
+  await Marks.warm();
+  const made = (['broadjump', 'highjump'] as const).map((kind) => new Marks(madeUpJump(kind, FAKE_JUMPS[0])));
+  made[0].fix = { metric: 'lowAngle', is: 118, want: 92 };
+  for (const v of [player, locker, ...made, trail]) { stage.show(v); await drawn(); await drawn(); }
+  court = true;
+  waiting.forEach((m) => stage.take(m));
+  if (at) stage.show(places[at].view?.() ?? null);
+  draw();
+  // The lights go up on the athlete.
+  $('stage').style.filter = '';
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('stage').animate([{ filter: 'brightness(0)' }, { filter: 'brightness(.35)', offset: 0.35 }, { filter: 'brightness(1)' }], { duration: 1400, easing: 'ease-out' });
+});
 
 // The film of the last jump. It stays in this page until the player asks Astra about it.
 const film = new FilmKeeper();
@@ -87,12 +122,23 @@ let filmed: MediaStream | null = null, shot: { clip: JumpClip; film: JumpFilm } 
 let astra: { ready: boolean; text: string | null } = { ready: false, text: null };
 function forget() { cancel?.(); cancel = null; shot = null; asked = null; }
 
+// The coach's voice. He watches every frame, and the visor shows when he speaks.
+const said: string[] = [], coach = new LiveCoach((l) => { said.push(l.text); return speak(l.text, { urgent: l.urgent }); }), bests: Partial<Record<Exercise, number>> = {};
+feel.setLive(true);
+const playing = () => 'game' in play.session.state;
+/** The best jump since the page was opened, in centimetres. Nothing is known about the days before. */
+const best = (s: SessionState) => ('lesson' in s && bests[s.lesson.spec.exercise]) || undefined;
+
 const play: Play = new Play({
   stage: show, sound: feel, draw,
   height: () => (practice ? MADE_UP_HEIGHT : Number(localStorage.getItem(HEIGHT)) || null),
   save: (p) => (practice ? true : saveProgress(p)),
+  onRep: (rep) => coach.rep(rep),
   onJump(clip) {
     forget();
+    coach.jump(clip);
+    const cm = jumpCm(clip.exercise, clip.rep);
+    if (cm !== null) bests[clip.exercise] = Math.max(bests[clip.exercise] ?? 0, cm);
     if (lens) {
       const s = play.session.state, rules = 'lesson' in s ? s.lesson.spec.rules : [], { cue } = assess(rules, clip.rep), bad = rules.find((r) => r.cue === cue);
       lens.fix = (bad && PART[bad.metric]) ?? null;
@@ -138,7 +184,13 @@ const panel = controls({
 });
 
 function choose(id: string) { planning?.abort(); planning = null; play.session.choose(id); }
-function begin() { forget(); if (lens) { lens.fix = null; lens.clear(); } play.session.start(); }
+function begin() {
+  const s = play.session.state;
+  forget();
+  if (lens) { lens.fix = null; lens.clear(); }
+  if ('lesson' in s) coach.begin({ exercise: s.lesson.spec.exercise, rules: s.lesson.spec.rules, move: s.move ?? undefined, repsPerSet: s.lesson.spec.repsPerSet, best: best(s) });
+  play.session.start();
+}
 
 /** The last game, for the coach: what it was, and the last repetition as measured. */
 let last: { spec: GameSpec; title: string; move?: string; rep?: RepMetrics } | null = null;
@@ -208,7 +260,7 @@ const places: Record<Place, Shown> = {
     view: () => { const s = play.session.state; return s.phase === 'lesson' && s.move && s.move !== MOVES.squat && s.move !== MOVES.pushup ? company : null; },
     draw() { const s = play.session.state; if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back() }); },
   },
-  framing: game, play: game, replay: { draw: game.draw, inset: () => ({ top: innerHeight * 0.15, bottom: innerHeight * 0.23 }) },
+  framing: game, play: game, replay: { ...game, view: () => replay!.view, inset: () => ({ top: innerHeight * 0.15, bottom: innerHeight * 0.23 }) },
   result: {
     once: () => play.session.state, inset: besideWords,
     draw() {
@@ -216,7 +268,7 @@ const places: Record<Place, Shown> = {
       if (s.phase !== 'result') return;
       const next = s.source === 'lesson' ? session.currentLesson : null;
       resultScreen(host, s.lesson.spec, s.game, s.reps, {
-        saved: s.saved, earned: s.earned, onAgain: begin, onNew: () => session.back(),
+        saved: s.saved, earned: s.earned, path: s.source === 'lesson' ? { lessons: path?.lessons ?? ALL, progress: s.progress, id: s.lesson.id } : undefined, onAgain: begin, onNew: () => session.back(),
         // Home, where the athlete jumps to the next plate.
         onContinue: next && next.id !== s.lesson.id ? () => session.back() : undefined,
       });
@@ -236,8 +288,15 @@ function draw() {
     if (moved) {
       at = to;
       frame();
-      if (court) stage.show(place.view?.() ?? null);
+      if (court && to !== 'replay') stage.show(place.view?.() ?? null);
       if (lens && to === 'play') lens.clear();
+    }
+    // A new jump can come while the last one still plays.
+    const next = to === 'replay' ? replay : null;
+    if (next !== onStage) {
+      onStage?.stop();
+      if (next) { stage.show(next.view); next.start(document.body); }
+      onStage = next;
     }
     if (lens) {
       const game = isActive(s) || to === 'replay';
@@ -247,6 +306,7 @@ function draw() {
       if ('lesson' in s) lens.sideOn = !s.move || s.move.view === 'side';
     }
   }
+  if (playing()) coach.phase(at === 'framing' ? 'framing' : at === 'replay' ? 'replay' : at === 'result' ? 'done' : s.phase === 'rest' ? 'rest' : 'ready');
   corner(s);
 }
 
@@ -260,7 +320,7 @@ function corner(s: typeof play.session.state) {
     lines: [
       play.missed, 'saveError' in s ? s.saveError : null,
       !practice && spec?.exercise === 'broadjump' && !tall ? 'No distance without your height. Open Camera and type it before you start.' : null,
-      play.facing ? TURN : null,
+      play.facing && at === 'play' ? TURN : null,
       clip?.exercise === 'broadjump' && tall && clip.rep.distanceCm === null && !play.facing ? 'No distance for that jump. Stand still side on for two seconds, then jump.' : null,
       clip?.exercise === 'highjump' && clip.heightError ? `The height can be ${Math.ceil(clip.heightError)} cm off, because of the camera's frame rate.` : null,
     ],
@@ -273,6 +333,8 @@ let read: Awaited<ReturnType<typeof createPoseReader>> | null = null, seenAt = 0
 function body(f: PoseFrame) {
   seenAt = lookedAt = performance.now();
   bodies++;
+  upright.see(f);
+  if (playing()) coach.frame(f, seenAt);
   play.body(f);
 }
 const camera = new Camera(video, (t) => {
@@ -298,7 +360,7 @@ addEventListener('keydown', (e) => {
   if (only || e.metaKey || e.ctrlKey || e.altKey || e.repeat || (e.target as Element).closest?.('input, select, textarea')) return;
   const key = e.key.toLowerCase();
   if (key === 'h') home();
-  else if (key === 'r') play.again();
+  else if (key === 'r') { whole = true; play.again(); whole = false; }
   else if (key === 'f') void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
 });
 
@@ -320,7 +382,15 @@ if (practice) {
 }
 // AirPods, when the Mac bridge runs. Everything works without them. On a public address the browser would ask to look for devices near you, so only when asked.
 if (params.has('airpod') || ['localhost', '127.0.0.1'].includes(location.hostname)) listenToBridge(new HeadReader(), params.get('airpod') ?? 'ws://127.0.0.1:8765', (s) => { if (!practice) play.air(s); });
-setInterval(() => { play.tick(performance.now()); draw(); }, 100);
+setInterval(() => {
+  const now = performance.now();
+  play.tick(now);
+  // Without new pictures nobody knows whether the player is there, so the coach does not ask.
+  if (playing() && (practice || now - lookedAt < 700)) coach.tick(now);
+  draw();
+}, 100);
+const visor = () => { signal.talk.value = level(); requestAnimationFrame(visor); };
+visor();
 
 // For the checks in tests/page.check.ts.
-Object.assign(window, { somatic: { camera, stage, play, moments, get bodies() { return bodies; } } });
+Object.assign(window, { somatic: { camera, stage, play, moments, said, get bodies() { return bodies; } } });

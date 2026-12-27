@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Athletes</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root { color-scheme: dark; --ink: #f4f1ec; font-family: 'Saira Variable', sans-serif; color: var(--ink); font-size: 18px; }
+      * { box-sizing: border-box; margin: 0; }
+      html, body { height: 100%; }
+      body { display: grid; grid-template-rows: minmax(0, 1fr) auto; background: #0d0e10; overflow: hidden; }
+      #view { position: relative; min-height: 0; }
+      #view canvas { position: absolute; inset: 0; display: block; }
+      #title { position: absolute; z-index: 1; left: 28px; top: 22px; font-size: clamp(30px, 4vw, 64px); font-weight: 750; font-stretch: 75%; line-height: 1; color: #fff; }
+      #bar { display: grid; gap: 10px; padding: 14px 24px 18px; }
+      #bar div { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+      button { flex: none; font: inherit; font-size: 16px; font-weight: 650; color: var(--ink); background: #1d1f23; border: 0; border-radius: 9px; padding: 8px 14px; cursor: pointer; }
+      button:hover { background: #2a2d33; }
+      button:active { transform: scale(0.97); }
+      button:focus-visible { outline: 2px solid #ff9d4d; outline-offset: 2px; }
+      button[aria-pressed='true'] { color: #121315; background: #f4f1ec; }
+      #credit { font-size: 14px; color: #a9a39a; }
+    </style>
+  </head>
+  <body>
+    <main id="view"><h1 id="title" role="status">Loading</h1></main>
+    <footer id="bar">
+      <div id="who" role="group" aria-label="Athlete"></div>
+      <div id="moves" role="group" aria-label="Motion"></div>
+      <p id="credit">Motion recorded from real people: CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu. Bodies: MakeHuman and Blender Studio, CC0. Gym by Mario.</p>
+    </footer>
+    <script type="module" src="/src/people.ts"></script>
+  </body>
+</html>
