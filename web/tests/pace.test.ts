@@ -14,6 +14,7 @@ describe('Pace', () => {
     const p = new Pace(); run(p, 12, () => 30); expect(p.level).toBe(0);
     expect(run(p, 40, () => 30)).toBe(0);
   });
+  it('stays with the lightest look on a computer that is too slow for all of them', () => { const p = new Pace(); run(p, 120, () => 18); expect(p.level).toBe(LOOKS.length - 1); });
   it('one bad second is not a slow computer', () => { const p = new Pace(); for (const f of [60, 45, 60, 60, 47, 60]) p.second(f); expect(p.level).toBe(0); });
   it('starts where it was, and never outside the list', () => { expect(new Pace(3).level).toBe(3); expect(new Pace(99).level).toBe(LOOKS.length - 1); expect(new Pace(NaN).level).toBe(0); });
 });

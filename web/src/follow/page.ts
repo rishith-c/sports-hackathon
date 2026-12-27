@@ -7,6 +7,7 @@ import { poseAt } from '../analysis';
 import { MIN_CONFIDENCE } from '../app/sensors';
 import { followVideo } from '../app/track';
 import { LiveBody } from '../live';
+import { Pace } from '../pace';
 import { openTracker } from '../tracker';
 import { gym } from '../arena/gym';
 import { HandReader } from '../hand';
@@ -292,6 +293,8 @@ function shoot(beat: number, dt: number) {
 }
 
 let before = performance.now(), slow = 0, eased = 0;
+/** Only so that a screen with 144 pictures a second does not take twice the work from the body tracker. */
+const pace = new Pace(() => 1, () => {});
 /** A laptop that also tracks a body may not keep up. Then the picture gets simpler, never the timing. */
 function ease(dt: number) {
   slow += ((dt > 1 / 40 ? 1 : 0) - slow) * 0.02;
@@ -300,6 +303,7 @@ function ease(dt: number) {
   if (eased === 1) { renderer.setPixelRatio(1); composer.setPixelRatio(1); } else { sun.shadow.mapSize.set(1024, 1024); sun.shadow.map?.dispose(); sun.shadow.map = null; }
 }
 function draw(now: number) {
+  if (!pace.due(now)) return;
   const dt = Math.min(0.1, (now - before) / 1000), beat = state.phase === 'playing' ? (now - zero) / 1000 / BEAT : 0;
   before = now;
   if (state.phase === 'playing') {

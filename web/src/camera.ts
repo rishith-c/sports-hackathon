@@ -3,6 +3,8 @@
  * Every frame gets a time on the performance.now() clock, the same one the AirPods, the game and the film use.
  */
 
+import { glance } from './glance';
+
 export interface CameraInfo { id: string; label: string }
 
 /** Why there is no good picture. system: macOS itself blocks the browser. dismissed: the question was closed without an answer. */
@@ -194,16 +196,24 @@ async function ask(c: CameraInfo | null, like?: string): Promise<MediaStream> {
 
 /** Looks at a tiny copy of the picture: is it black, and has anything changed? A real camera always has some noise. */
 export class Eye {
-  private g: CanvasRenderingContext2D | null = null;
   private before: Uint8ClampedArray | null = null;
-  look(video: HTMLVideoElement): { black: boolean; same: boolean } {
-    if (!this.g) { const c = document.createElement('canvas'); c.width = 32; c.height = 18; this.g = c.getContext('2d', { willReadFrequently: true })!; }
-    this.g.drawImage(video, 0, 0, 32, 18);
-    const now = this.g.getImageData(0, 0, 32, 18).data, r = judge(now, this.before);
+  private seen = { black: false, same: false };
+  private busy = false;
+  /** Goes up when the camera changes, so a late answer about the old one does not count. */
+  private turn = 0;
+  async look(video: HTMLVideoElement): Promise<{ black: boolean; same: boolean }> {
+    const { turn } = this, now = await glance(video);
+    if (turn !== this.turn) return this.seen;
+    this.seen = judge(now, this.before);
     this.before = now;
-    return r;
+    return this.seen;
   }
-  forget() { this.before = null; }
+  /** What the last look said, at once, and a new look for the next time. The page never waits for it. */
+  last(video: HTMLVideoElement) {
+    if (!this.busy) { this.busy = true; void this.look(video).catch(() => {}).then(() => { this.busy = false; }); }
+    return this.seen;
+  }
+  forget() { this.before = null; this.turn++; this.seen = { black: false, same: false }; }
 }
 export function judge(now: ArrayLike<number>, before: ArrayLike<number> | null) {
   let top = 0, same = !!before;
@@ -504,7 +514,7 @@ export class Camera {
     if (now - at.live > 10_000) this.failed.forget(current.id);
     if (now - at.looked > 500) {
       at.looked = now;
-      const { black, same } = this.eye.look(this.video);
+      const { black, same } = this.eye.last(this.video);
       at.black = black ? at.black || now : 0;
       at.same = same && !black ? at.same || now : 0;
       const why = at.black && now - at.black > BLACK_MS ? 'black' : at.same && now - at.same > FROZEN_MS ? 'frozen' : null;
@@ -574,7 +584,7 @@ async function hasPicture(stream: MediaStream, still: boolean): Promise<boolean>
   try {
     while (performance.now() < until || looks++ < 15) {
       if (v.readyState >= 2 && v.videoWidth) {
-        const { black, same } = eye.look(v);
+        const { black, same } = await eye.look(v);
         if (!black && !same && ++good >= (still ? 1 : 2)) return true;
       }
       await wait(60);

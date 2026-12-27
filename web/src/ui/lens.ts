@@ -1,3 +1,4 @@
+import { brightness, glance } from '../glance';
 import './tokens.css';
 import './lens.css';
 import { FrameClock } from '../camera';
@@ -333,7 +334,7 @@ export class Lens {
     if (s.c.width !== w || s.c.height !== h) { s.c.width = w; s.c.height = h; }
     s.g.drawImage(this.video, 0, 0, w, h);
     s.t = t;
-    if (now - this.lightAt > 700) { this.lightAt = now; this.light = brightness(s.c); }
+    if (now - this.lightAt > 700) { this.lightAt = now; void glance(this.video).then((tiny) => { this.light = brightness(tiny); }, () => {}); }
   }
 
   /** The picture to show now: a little late while a body is tracked, the newest one when not. */
@@ -721,15 +722,4 @@ export class Lens {
     if (word !== this.said) { this.said = word; words.style.opacity = '0'; setTimeout(() => { words.textContent = this.said; words.classList.toggle('small', this.z !== 'big'); words.style.opacity = '1'; }, words.textContent ? 180 : 0); }
     words.style.transform = `translate(${(box.x.x + box.w.x / 2).toFixed(1)}px, ${(box.y.x + box.h.x + (small ? 14 : 26)).toFixed(1)}px) translateX(-50%)`;
   }
-}
-
-let small: CanvasRenderingContext2D | null = null;
-/** Average brightness of a picture, 0 to 1. */
-function brightness(c: HTMLCanvasElement) {
-  if (!small) { const s = document.createElement('canvas'); s.width = 16; s.height = 9; small = s.getContext('2d', { willReadFrequently: true })!; }
-  small.drawImage(c, 0, 0, 16, 9);
-  const { data } = small.getImageData(0, 0, 16, 9);
-  let sum = 0;
-  for (let i = 0; i < data.length; i += 4) sum += data[i] * 0.21 + data[i + 1] * 0.72 + data[i + 2] * 0.07;
-  return sum / (data.length / 4) / 255;
 }
