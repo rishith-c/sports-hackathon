@@ -83,8 +83,11 @@ export async function createPoseReader(model: 'full' | 'lite') {
   };
 }
 
-/** How long the model may take to load, and for its first picture. After that, one second without an answer looks broken. */
-const LOAD_MS = 12_000, FIRST_MS = 5000, SILENT_MS = 1000;
+/**
+ * How long the model may take to load (23 MB, over the Wi-Fi of a full room), and for its first picture. After that, four seconds without
+ * an answer look broken: a busy computer can take longer than one.
+ */
+const LOAD_MS = 45_000, FIRST_MS = 8000, SILENT_MS = 4000;
 
 /**
  * Like createPoseReader, but the model runs in a thread of its own, so the page keeps drawing while it works. The answer comes later, through `on`.
@@ -95,8 +98,10 @@ export async function createPoseWatcher(model: 'full' | 'lite', on: (f: PoseFram
   type Picture = { picture: VideoFrame | ImageBitmap; t: number; aspect: number };
   let worker: Worker | null = null, read: Awaited<ReturnType<typeof createPoseReader>> | null = null, busy: Picture | null = null, next: Picture | null = null, last = 0, timer = 0, answered = false;
   const floor = new FloorTracker();
+  /** The reader in the page itself: loaded once, and kept for the next time the thread is only slow. */
+  let spare: ReturnType<typeof createPoseReader> | null = null;
   const alone = async (why: unknown, silent?: Picture) => {
-    const own = await createPoseReader(model);
+    const own = await (spare ??= createPoseReader(model)).catch((e) => { spare = null; throw e; });
     // It may have answered while this loaded: then it was only slow.
     if (!worker || (silent && busy !== silent)) return;
     console.warn('pose: tracking in the page itself.', why);

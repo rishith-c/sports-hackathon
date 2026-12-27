@@ -321,7 +321,8 @@ export class Play {
     if (s.phase !== 'getReady' || s.paused || this.replay || this.player || this.byHand(s.lesson.spec)) return;
     const { unseen } = this, gone = now - Math.max(this.seenAt, this.waitsFrom);
     if (gone > FRESH_MS && unseen !== 'camera' && unseen !== 'arms') this.session.frame(null, { tooClose: unseen === 'feet' });
-    if (gone > GONE_MS) { if (unseen === 'feet') this.o.sound.cantSeeYou(true); else this.o.sound.cantSeeYou(); }
+    // Before the first picture the camera or the tracking is only starting: nobody is missing yet.
+    if (gone > GONE_MS && this.pictureAt > -Infinity) { if (unseen === 'feet') this.o.sound.cantSeeYou(true); else this.o.sound.cantSeeYou(); }
   }
 
   /** What the 3D court says back while it plays a jump. */
