@@ -420,7 +420,7 @@ const IN_SHOE = 0.048;
  */
 const TURN_MS = 1.6, TURN_MS_UP = 0.6;
 /** Turned further than this a broad jump gets no number, only the advice to turn side on. */
-const TOO_FAR_TURNED = 40;
+export const TOO_FAR_TURNED = 40;
 
 const pic = (f: PoseFrame, i: number, c = 0) => f.picture![i * 3 + c];
 /**
