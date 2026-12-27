@@ -21,7 +21,7 @@
 <h2>Numbers</h2><div id="numbers"></div>
 <script type="module">
   import { feel } from './index.ts';
-  import { WORDS } from './clips.ts';
+  import { STUDIO } from './studio-clips.ts';
   feel.prepare();
   const $ = (id) => document.getElementById(id);
   const add = (box, name, run) => { const b = document.createElement('button'); b.textContent = name; b.onclick = run; $(box).append(b); };
@@ -36,7 +36,7 @@
   add('moments', 'Three stars', () => [1, 2, 3].forEach((n) => feel.star(n, now() + n * 450)));
   add('moments', 'XP counting', () => { let i = 0; const t = setInterval(() => { feel.xp(); if (++i > 15) clearInterval(t); }, 80); });
   for (const k of ['lessonDone', 'streak', 'unlock', 'right', 'wrong', 'tap', 'lastOne']) add('moments', k, () => feel[k]());
-  for (const k of Object.keys(WORDS).filter((k) => k.includes(' '))) add('coach', k, () => { feel.stop(); feel.cue(k); });
+  for (const k of Object.keys(STUDIO).filter((k) => k.includes(' '))) add('coach', k, () => { feel.stop(); feel.cue(k); });
   for (const n of [7, 15, 17, 23, 38, 42, 50, 61, 105, 113, 130, 148, 160, 184, 200, 215, 250, 299]) add('numbers', n, () => { feel.stop(); feel.measured(n); });
   $('jump').onclick = () => {
     feel.stop(); $('cm').textContent = '';
