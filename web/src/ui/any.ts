@@ -20,7 +20,7 @@ export interface AnyOptions {
 export interface AnyNow { /** Whether the camera has a body right now. */ sees: boolean; height: number | null; astra: boolean }
 
 /** One movement on this page. `words` is what Astra said, once she did. */
-interface Done { m: AnyMove; name: string; words: AnyWords | null; asking: boolean; frames: PoseFrame[] | null }
+interface Done { m: AnyMove; name: string; words: AnyWords | null; asking: boolean; frames: PoseFrame[] | null; /** Cut at once: the camera's pictures are kept for seven seconds only. */ sheets: ReturnType<SheetKeeper['cut']> | null }
 
 /** Slower than he was, so that the eye can follow. A long one goes faster, because nobody waits that long. */
 const SLOW = 0.6, LONGEST_REPLAY = 5000, HOLD_MS = 500, BLEND_MS = 260, KEEP = 8;
@@ -52,14 +52,14 @@ export function numbersOf(m: AnyMove): { text: string; from: string }[] {
     leg: d.oneLegMs && { text: `${(d.oneLegMs.value.ms / 1000).toFixed(1)} s on one leg`, from: d.oneLegMs.from },
   };
   const first: Record<MoveName, string[]> = {
-    jump: ['high', 'air', 'far'], turn: ['turn'], kick: ['foot', 'footSpeed', 'leg'], 'flying kick': ['foot', 'air', 'high'], 'spin kick': ['foot', 'turn', 'footSpeed'], punch: ['handSpeed', 'hand'],
+    jump: ['high', 'air', 'turn'], turn: ['turn'], kick: ['foot', 'footSpeed', 'leg'], 'flying kick': ['foot', 'air', 'high'], 'spin kick': ['foot', 'turn', 'footSpeed'], punch: ['handSpeed', 'hand'],
     squat: ['knee'], lunge: ['knee'], 'push-up': ['hands'], step: ['far'], wave: ['hand'], 'something new': ['turn', 'foot', 'hands', 'hand', 'leg', 'far', 'knee'],
   };
   return first[m.name].flatMap((k) => all[k] ?? []).slice(0, 3);
 }
 
-/** Steps and small turns happen all the time between two movements. */
-const small = (m: AnyMove) => m.name === 'step' || (m.name === 'turn' && (m.measured.turn?.value.degrees ?? 0) < 140);
+/** Steps and small turns happen all the time between two movements, and nobody can name what the camera saw only half of. */
+const small = (m: AnyMove) => m.name === 'step' || (!!m.lost && m.name === 'something new') || (m.name === 'turn' && (m.measured.turn?.value.degrees ?? 0) < 140);
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', ...inside: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag); e.className = cls; e.append(...inside); return e;
@@ -92,9 +92,11 @@ export function anyScreen(host: HTMLElement, o: AnyOptions) {
   async function ask(d: Done) {
     if (!now.astra || !o.sheets) return;
     d.asking = true;
-    if (busy) { if (next) next.asking = false; next = d; return; }
+    d.sheets ??= o.sheets.cut(d.m.start, d.m.end).catch(() => null);
+    if (busy) { if (next) { next.asking = false; next.sheets = null; } next = d; return; }
     busy = true;
-    const { signal } = stop, sheets = await o.sheets.cut(d.m.start, d.m.end).catch(() => null);
+    const { signal } = stop, sheets = await d.sheets;
+    d.sheets = null;
     const words = sheets && !signal.aborted ? await askName(d.m, sheets, (n) => { if (signal.aborted) return; d.name = big(n); paint(); }, signal) : null;
     // Turned off, or left the page: what was on its way is not used.
     if (signal.aborted) return;
@@ -113,7 +115,7 @@ export function anyScreen(host: HTMLElement, o: AnyOptions) {
   }
 
   function take(m: AnyMove) {
-    const at = performance.now(), d: Done = { m, name: nameOf(m.name, m.side, m), words: null, asking: false, frames: null };
+    const at = performance.now(), d: Done = { m, name: nameOf(m.name, m.side, m), words: null, asking: false, frames: null, sheets: null };
     early = null;
     // Walking back does not take the words of a jump away.
     if (small(m)) { if (shown && !small(shown.m) && at - shownAt < STAYS_MS) return; shown = d; shownAt = at; paint(); return; }
