@@ -23,6 +23,12 @@ export class Player implements BodyView {
 
   /** Real cloth and skin do not come apart, so form does not change them. */
   setForm() {}
+
+  /** Frees what belongs to this player alone. Shapes and pictures are shared with the others. */
+  dispose() {
+    this.body.dispose();
+    this.group.traverse((o) => { if (o instanceof THREE.Mesh) for (const m of [o.material].flat() as THREE.Material[]) m.dispose(); });
+  }
 }
 
 /** Klay or Ray taking his shot, in cloth that was simulated for exactly this movement. */
