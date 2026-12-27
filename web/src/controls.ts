@@ -5,7 +5,8 @@ import './ui/tokens.css';
 interface On {
   practice: boolean;
   height(): string | null;
-  onCamera(id: string): void;
+  /** Opens the choice of cameras. */
+  onCamera(): void;
   onHeight(cm: number | null): void;
   onSound(): void;
   onStop(): void;
@@ -39,16 +40,15 @@ const CSS = `
 #controls[hidden], #controls [hidden] { display: none; }
 #controls p { margin: 0; color: var(--soft); white-space: pre-line; }
 #controls p.strong { color: var(--text); font-weight: 600; }
-#controls .made-up { padding: 6px 12px; border-radius: 14px; background: var(--glass); color: #d5d0c7; }
+#controls .made-up { padding: 6px 12px; border-radius: 14px; background: var(--glass-deep); color: var(--strong); }
 /* Under the top bar. */
 .barred .sp-side { padding-top: 92px; }
 .barred .locker-panel { top: 92px; }
-#controls :is(select, input) { background: var(--lift-more); border-radius: 10px; padding: 8px 12px; }
+#controls input { background: var(--lift-more); border-radius: 10px; padding: 8px 12px; }
 #controls .so-quiet { white-space: nowrap; height: 40px; padding: 0 16px; font-size: 15px; }
 #controls > div .so-quiet { background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--edge-light); color: var(--strong); }
 #controls > div .so-quiet:hover { background: var(--glass-deep); }
 #controls svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#controls select { max-width: 100%; }
 #controls input { width: 72px; }
 `;
 
@@ -79,11 +79,9 @@ const button = (text: string, click: () => void, icon?: keyof typeof ICONS) => {
  * has to know now stays out: that something is made up, what is wrong, and Astra.
  */
 export function controls(on: On) {
-  const box = make('aside'), pick = make('select'), cm = make('input'), sound = button('Sound', on.onSound, 'on'), stop = button('Stop', on.onStop, 'stop');
+  const box = make('aside'), pick = button('Choose a camera', on.onCamera), cm = make('input'), sound = button('Sound', on.onSound, 'on'), stop = button('Stop', on.onStop, 'stop');
   box.id = 'controls';
   box.className = 'so';
-  pick.setAttribute('aria-label', 'Camera');
-  pick.onchange = () => on.onCamera(pick.value);
   Object.assign(cm, { type: 'number', min: '90', max: '240', step: '1', placeholder: 'cm', value: on.height() ?? '' });
   cm.onchange = () => {
     const v = Number(cm.value), ok = cm.value !== '' && v >= 90 && v <= 240;
@@ -111,13 +109,10 @@ export function controls(on: On) {
   document.head.append(make('style', CSS));
   document.body.append(box);
 
-  let names = '';
   return {
     update(v: View) {
       box.hidden = v.hidden;
-      const c = v.camera, now = JSON.stringify(c.cameras);
-      if (now !== names) { names = now; pick.replaceChildren(...c.cameras.map((x) => new Option(x.label || 'Camera', x.id))); }
-      if (c.current && pick.value !== c.current.id) pick.value = c.current.id;
+      const c = v.camera;
       pick.hidden = !c.cameras.length;
       // A jump is measured with the height the game started with.
       cm.disabled = v.active;

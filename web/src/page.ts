@@ -42,6 +42,7 @@ import { talkScreen } from './talkbox';
 import type { PoseFrame } from './types';
 import { Upright } from './upright';
 import { type Page, topBar } from './ui/bar';
+import { cameraPick } from './ui/camera-pick';
 import { gameScreen, numberLands } from './ui/game';
 import { homeScreen } from './ui/home';
 import { Lens, type Part } from './ui/lens';
@@ -210,7 +211,7 @@ async function onGoal(goal: string) {
 
 const panel = controls({
   practice, height: tall,
-  onCamera: (id) => void camera.choose(id),
+  onCamera: () => pick?.open(),
   onHeight(cm) { try { if (cm) localStorage.setItem(HEIGHT, String(cm)); else localStorage.removeItem(HEIGHT); } catch { /* Then it is only for now. */ } draw(); },
   onSound() { feel.setOn(!feel.on); draw(); },
   onStop: () => play.session.stop(),
@@ -461,6 +462,7 @@ function draw() {
       if ('lesson' in s) lens.sideOn = !s.move || s.move.view === 'side';
     }
   }
+  if (pick) safe('camera choice', () => pick.draw(camera.state, { needed: at === 'framing' }));
   safe('bar', () => bar.draw({ page: (!only && at && TAB[at]) || null, air: air.state(performance.now()), worn: WORN[spot], progress: s.progress, now: new Date() }));
   if (playing()) coach.phase(at === 'framing' ? 'framing' : at === 'replay' ? 'replay' : at === 'result' ? 'done' : s.phase === 'rest' ? 'rest' : 'ready');
   corner(s);
@@ -515,11 +517,17 @@ addEventListener('keydown', (e) => {
 
 // Also out of the boxes that keep their keys to themselves. The sports page and the first visit have their own Esc.
 addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || only || at === 'sports' || at === 'start') return;
+  if (e.key !== 'Escape' || only || at === 'sports' || at === 'start' || document.querySelector('.cp-panel:not([hidden]), .locker.ready')) return;
   if (at === 'home') (document.activeElement as HTMLElement | null)?.blur?.();
   else if (isActive(play.session.state)) play.session.stop();
   else visit(null);
 }, true);
+
+// The choice of cameras, the line that says which one is used now, and help when there is none.
+const pick = practice || only ? null : safe('camera choice', () => cameraPick(document.body, {
+  preview: (id) => camera.preview(id), endPreviews: () => camera.endPreviews(), choose: (id) => void camera.choose(id), again: () => void camera.start(),
+  practice: () => { location.search = '?practice'; },
+}));
 
 // Nothing saved: this is the first visit. ?start shows it again.
 if (params.has('start') || (!practice && !only && !course.path && !course.marks.length && !tall() && !loadProgress().xp)) over = 'start';
