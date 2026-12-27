@@ -5,7 +5,7 @@ import { type GameSpec, isHit, isJump, type JumpClip, type Place, type Rep } fro
 import type { Feel } from './feel';
 import type { AirSample } from './head';
 import type { HitOptions } from './hits';
-import { JumpWatcher, legSeen, SIDE_ON, wholeSeen } from './jump';
+import { JumpWatcher, legSeen, TOO_FAR_TURNED, wholeSeen } from './jump';
 import type { Lesson, Progress } from './learn';
 import { Loop, type LoopKind, type LoopState, type Try } from './loop';
 import { MadeUp } from './madeup';
@@ -293,10 +293,10 @@ export class Play {
     this.o.draw();
   }
 
-  /** Seen from the front there are no knees or arms to measure, and no distance. Better said before the jump. */
+  /** From the front a broad jump has no distance, which is worth one line before the first jump. Everything else works from any side. */
   get facing(): boolean {
-    const { phase } = this.session.state;
-    return (phase === 'getReady' || phase === 'playing') && !this.replay && (this.watcher?.turned ?? 0) > SIDE_ON;
+    const s = this.session.state;
+    return s.phase === 'getReady' && s.lesson.spec.exercise === 'broadjump' && !s.reps.length && !this.replay && (this.watcher?.turned ?? 0) > TOO_FAR_TURNED;
   }
 
   air(s: AirSample) {

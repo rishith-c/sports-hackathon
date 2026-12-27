@@ -14,6 +14,7 @@ import { SKILLS, TAUGHT } from '../server/goal/skills';
 import { Game, Session } from '../src/app';
 import { isHit, type Exercise, isJump, type Rep, type Rule } from '../src/contract';
 import { plan } from '../src/goal';
+import { rulesFor } from '../src/moves';
 import { finishLesson, newProgress, statusOf } from '../src/learn';
 
 /** Limits a person can reach and a camera can see, for each measurement. Never height or distance. */
@@ -34,10 +35,16 @@ function check(path: GoalPath, goal: string) {
     const { spec } = l, jump = isJump(spec.exercise);
     expect(spec.sets).toBeLessThanOrEqual(3);
     expect(spec.repsPerSet).toBeGreaterThanOrEqual(jump ? 2 : 3);
-    expect(spec.repsPerSet).toBeLessThanOrEqual(jump ? 5 : 12);
-    expect(spec.rules.length).toBe(l === last ? 2 : 1);
+    expect(spec.repsPerSet).toBeLessThanOrEqual(jump ? 5 : spec.move?.kind === 'cycle' ? 20 : 12);
+    if (!spec.move) expect(spec.rules.length).toBe(l === last ? 2 : 1);
     expect(spec.rules.reduce((a, r) => a + r.points, 0)).toBe(100);
-    for (const r of spec.rules) {
+    // A movement from the library keeps the library's rules and words. Only the first limit moves, and never past the ideal angle.
+    if (spec.move) {
+      const { turn } = spec.move, usual = rulesFor(spec.move), [first] = spec.rules;
+      expect(spec.rules.map((r) => ({ ...r, value: 0 }))).toEqual(usual.map((r) => ({ ...r, value: 0 })));
+      expect(first!.metric === 'lineOff' ? first!.value >= 8 && first!.value <= 25 : first!.is === 'atMost' ? first!.value >= turn : first!.value <= turn).toBe(true);
+    }
+    for (const r of spec.move ? [] : spec.rules) {
       const [low, high] = RANGE[r.metric]!;
       expect(r.value).toBeGreaterThanOrEqual(low);
       expect(r.value).toBeLessThanOrEqual(high);
@@ -45,7 +52,7 @@ function check(path: GoalPath, goal: string) {
       expect([cue?.metric, cue?.is, cue?.for]).toEqual([r.metric, r.is, jump ? 'jump' : 'floor']);
     }
     expect([2, 3]).toContain(l.how.length);
-    expect(l.place).toBe(spec.airpods);
+    expect(l.place).toBe(spec.airpods ?? 'ears');
     if (l.card) {
       const fact = Object.values(FACTS).find((f) => f.ask === l.card!.ask)!;
       expect(l.card.answers[l.card.right]!.text).toBe(fact.answers[0]);
@@ -132,7 +139,8 @@ describe('what the AI chose', () => {
     expect(buildPath({ ...RAW, exercise: 'swimming' }, 'x', 'p', true)).toBeNull();
     expect(buildPath(RAW, 'my knees hurt', 'p', true)).toBeNull();
     expect(cleanTitle('squatSlow power')).toBeNull();
-    expect(buildPath({ ...RAW, title: 'Swim like a fish' }, 'swim faster', 'p', true)!.path).toMatchObject({ title: 'Jump higher', why: expect.stringMatching(/^There is no path for that one/) });
+    // A sport with one movement only gets the list written by hand. tests/mix.test.ts has more of them.
+    expect(buildPath({ ...RAW, title: 'Swim like a fish' }, 'swim faster', 'p', true)!.path).toMatchObject({ title: 'Strong arms, strong middle', why: expect.stringMatching(/^Strong arms need a strong middle/) });
   });
 });
 
@@ -207,13 +215,13 @@ describe('the model in Ollama', () => {
 
   it('writes the path, lesson by lesson', async () => {
     const { asked, open, stop } = await ollama(['big:70b', 'qwen3:14b', 'qwen3-vl:4b-instruct'], ANSWER), parts: number[] = [];
-    const path = await planPath('train for a marathon', (p) => { parts.push(p.lessons.length); }, undefined, open);
+    const path = await planPath('a stronger squat', (p) => { parts.push(p.lessons.length); }, undefined, open);
     stop();
-    check(path, 'train for a marathon');
+    check(path, 'a stronger squat');
     expect([path.source, path.exercise, path.lessons.at(-1)!.spec.repsPerSet, parts]).toEqual(['on-device-ai', 'squat', 8, [1, 2, 3]]);
     expect(path.lessons.slice(0, 3).map((l) => l.skill)).toEqual(['squatSteady', 'squatSlow', 'squatDeep']);
-    expect([path.title, path.why]).toEqual(['Strong to the finish', expect.stringMatching(/^The camera cannot follow you outside, so this trains your legs for it\. First you learn/)]);
-    expect(asked).toMatchObject([{ model: 'qwen3-vl:4b-instruct', messages: [{}, { content: expect.stringContaining('train for a marathon') }] }]);
+    expect([path.title, path.why]).toEqual(['Strong to the finish', expect.stringMatching(/^First you learn/)]);
+    expect(asked).toMatchObject([{ model: 'qwen3-vl:4b-instruct', messages: [{}, { content: expect.stringContaining('a stronger squat') }] }]);
   });
   it('says so when there is no model, or its answer is cut off or refused', async () => {
     for (const [models, text, status, why] of [[['big:70b'], ANSWER, 200, 'missing'], [['qwen3:4b'], ANSWER.slice(0, 30), 200, 'failed'], [['qwen3:4b'], ANSWER, 500, 'failed']] as const) {

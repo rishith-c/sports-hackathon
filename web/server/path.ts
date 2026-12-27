@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { chooseWithCodex, warmCodex } from './goal/codex';
 import { buildPath, careFor, type GoalPath, hintFor, type RawPath } from './goal/path';
+import { wantsMix } from './goal/mix';
 import { readSaw, type Saw } from './goal/saw';
 import { movementHint, newId, NOTES, savedPath, tidyGoal, type Why } from './goal/saved';
 
@@ -65,6 +66,8 @@ const LIMIT_MS = 12_000;
 export async function planPath(goal: string, onPart: (soFar: GoalPath) => void, signal?: AbortSignal, open = take, limitMs = LIMIT_MS, saw: Saw | null = null): Promise<GoalPath> {
   const id = newId(), words = tidyGoal(goal), saved = (why: Why) => savedPath(words, NOTES[why], id, saw);
   if (!words) return saved('empty');
+  // Apple's model only knows our own four movements. For a sport the list written by hand is better than what it chose.
+  if (!careFor(words).hurts && wantsMix(words)) return savedPath(words, undefined, id, saw);
 
   let child: ChildProcess | null = null, last: RawPath | null = null, shown = 0, over = false;
   let timer: ReturnType<typeof setTimeout> | undefined;

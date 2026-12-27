@@ -47,9 +47,12 @@ function star(won: boolean) {
 
 /** The cue that was needed most, and what was measured the last time it was. Null when nothing was missed. */
 export function oneFix(spec: GameSpec, reps: Rep[]) {
-  const missed = new Map<string, number[]>();
-  reps.forEach((rep, i) => { const { cue } = assess(spec.rules, rep); if (cue) missed.set(cue, [...missed.get(cue) ?? [], i]); });
-  const [cue, at] = [...missed].sort((a, b) => b[1].length - a[1].length)[0] ?? [];
+  const most = (key: 'cue' | 'next') => {
+    const missed = new Map<string, number[]>();
+    reps.forEach((rep, i) => { const cue = assess(spec.rules, rep)[key]; if (cue) missed.set(cue, [...missed.get(cue) ?? [], i]); });
+    return [...missed].sort((a, b) => b[1].length - a[1].length)[0];
+  };
+  const [cue, at] = most('cue') ?? most('next') ?? [];
   if (!cue || !at) return null;
   const { metric } = spec.rules.find((r) => r.cue === cue)!, last = at[at.length - 1], goal = measurements(spec, []).find((m) => m.metric === metric);
   return { cue, metric, seen: goal ? `${isJump(spec.exercise) ? 'Jump' : 'Rep'} ${last + 1}: ${goal.name.toLowerCase()} ${formatMetric(metric, reps[last][metric])}. Aim for ${goal.target}.` : '' };
@@ -128,9 +131,9 @@ function details(spec: GameSpec, reps: Rep[], foot?: FootJump[]) {
 }
 
 const NOTHING: Record<Why, string> = {
-  feet: 'Your feet were outside the picture. Put the laptop 3 metres away, side on.',
+  feet: 'Your feet were outside the picture. Put the laptop 3 metres away.',
   arms: 'Your arms were outside the picture. Close the screen a little, or move back.',
-  nobody: 'Nobody was in the picture. Stand 3 metres from the laptop, side on.',
+  nobody: 'Nobody was in the picture. Stand 3 metres from the laptop.',
   camera: 'The camera gave no picture. Check it, then try again.',
 };
 
@@ -141,7 +144,7 @@ export function nextStep(title: string, v: Pick<ReturnType<typeof resultView>, '
   const passed = v.stars > 0 || (!!v.free && !v.fix);
   if (passed && next) return { title: `Next: ${next.lesson.title}`, line: next.because, go: 'next' as const };
   if (passed) return { title: 'Well done', line: '', go: 'next' as const };
-  return { title: `Once more: ${title}`, line: !v.measured ? 'Stand side on, with your whole body in view.' : v.fix ? `This time: ${v.fix.cue[0].toLowerCase()}${v.fix.cue.slice(1)}.` : pass ? `To pass: ${pass}` : 'One star is all you need.', go: 'again' as const };
+  return { title: `Once more: ${title}`, line: !v.measured ? 'Keep your whole body in view.' : v.fix ? `This time: ${v.fix.cue[0].toLowerCase()}${v.fix.cue.slice(1)}.` : pass ? `To pass: ${pass}` : 'One star is all you need.', go: 'again' as const };
 }
 
 /** What Astra says after it looked at the pictures: words only, nothing is measured. */

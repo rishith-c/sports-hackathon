@@ -1,6 +1,7 @@
 import { sureCue } from './advice';
 import { isJump, type Exercise, type JumpClip, type Rep, type RepMetrics, type Rule } from './contract';
-import { SIDE_ON, viewOf } from './jump';
+import { viewOf } from './jump';
+import { faults, OFF } from './learn/clear';
 import { frontOn, isPushup, MOVES, notReady, onHands, pushupSeen, type Move } from './moves';
 import { inPosition, jointAngle, lineOff } from './moves/body';
 import { jumpCm } from './screens/stats';
@@ -316,7 +317,7 @@ export class LiveCoach {
     const early = this.total === this.confirmed;
     // The coach counts a moment earlier than the game does. When they disagree, the game is right.
     if (this.total !== this.confirmed) { this.inSet = Math.max(0, this.inSet + this.confirmed - this.total); this.total = this.confirmed; }
-    const wrong = this.lesson.rules.find((x) => broken(x, r)) ?? null;
+    const wrong = faults(this.lesson.rules, r)[0] ?? null;
     if (!wrong || wrong.metric !== this.focus?.metric) this.nags = 0;
     this.focus = wrong;
     this.last = r;
@@ -405,7 +406,6 @@ export class LiveCoach {
       if (box.bottom - box.top < 0.44 && !this.lying) return 'far';
     }
     const { view, move } = this;
-    if (view && view.turned > SIDE_ON + 6 && (move?.view ?? 'side') === 'side') return 'side';
     if (move ? notReady(f, move) : inPosition(f, 'standing') === false || this.at('knee').v < 145) return !move || move.position === 'standing' ? 'stand' : 'position';
     if (box && this.lesson.exercise === 'broadjump' && view?.facing) {
       // A jump of one body height and a third still has to land in the picture.
@@ -563,7 +563,7 @@ export class LiveCoach {
   private line(f: PoseFrame, u: number) {
     const rule = this.lesson.rules.find((r) => r.metric === 'lineOff' && r.is === 'atMost');
     if (!rule || !this.move?.straight || inPosition(f, this.move.position) === false) return;
-    if (this.at('line', 200).v < rule.value + 3) { this.lineSince = null; return; }
+    if (this.at('line', 200).v < rule.value + OFF.lineOff!) { this.lineSince = null; return; }
     this.lineSince ??= f.t;
     if (f.t - this.lineSince < 200 || this.corrected || u > 1.4 || !this.may('lineOff')) return;
     const s = sideJoints(this.view!.side), y = (i: number) => f.joints[i * 3 + 1], x = (i: number) => f.joints[i * 3];

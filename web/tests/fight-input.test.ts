@@ -70,6 +70,17 @@ describe('one AirPod in the fist', () => {
     expect(airpod(9000, (t) => 90 + 80 * Math.sin(t / 200)).heard.swings).toEqual([]);
   });
 
+  it('in an ear it is no guard, while the camera sees the player', () => {
+    const input = new FightInput(), stand = new Athlete('squat', 0, KEY.stand), guards: boolean[] = [];
+    input.begin({ swing: () => true, sure: () => true, guard: (on) => guards.push(on), dodge: () => true, walk() {} });
+    const head = (t: number) => ({ t, turn: 8, up: 0, side: 0, pitch: 0, roll: 0, total: 1, bud: null });
+    for (let t = 0; t < 4000; t += 40) { if (t === 1000) input.counts = true; input.body(seen({ ...stand.body(t).frame, t })); input.airpod(head(t)); input.tick(t); }
+    expect(guards).toEqual([]);
+    // Nobody in the picture any more: now the AirPod is all there is.
+    for (let t = 4000; t < 6000; t += 40) { input.airpod(head(t)); input.tick(t); }
+    expect(guards).toEqual([true]);
+  });
+
   it('a silent AirPod guards nothing', () => {
     const { input, heard } = airpod(4000, () => 0);
     expect(heard.guards.at(-1)?.on).toBe(true);
@@ -159,8 +170,12 @@ it('keys: each has its own rest, Space guards, arrows walk, and they measure not
   input.counts = true;
   for (const t of [0, 100, 200, 400]) input.key('KeyJ', true, t);
   input.key('Space', true); input.key('Space', true); input.key('Space', false);
-  input.key('ArrowLeft', true); input.key('ArrowLeft', false); input.key('ArrowUp', true);
-  expect(input.key('KeyH', true)).toBe(false);
+  input.key('ArrowLeft', true, 500); input.key('ArrowLeft', false, 600); input.key('ArrowUp', true, 700);
+  input.tick(1000);
+  expect([input.key('KeyH', true), input.owns('KeyH'), input.owns('Space'), input.owns('KeyK')]).toEqual([false, false, true, true]);
   expect(said).toEqual(['left jab', 'left jab', 'guard true', 'guard false', 'walk -1', 'walk 0', 'dodge']);
+  // A second after the last arrow he walks by himself again, and a key that was held when the page lost the keys is up.
+  input.tick(1700); input.key('Space', true); input.letGo();
+  expect(said.slice(7)).toEqual(['walk null', 'guard true', 'guard false']);
   expect(input.measured).toEqual({ punches: 0, fastest: null, by: null, keys: 2 });
 });

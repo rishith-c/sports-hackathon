@@ -55,7 +55,7 @@ export class FightInput {
   private up: AirSample | null = null; private stillFrom: number | null = null;
   private middle: number | null = null; private leaned = false; private near = 0;
   private guards = { airpod: false, camera: false, key: false };
-  private arrows = new Set<string>(); private keyRest = 0; private walked = false;
+  private arrows = new Set<string>(); private keyRest = 0; private walked = -Infinity;
   /** False until the fight begins: punches in the air before it do not count. */
   counts = false;
 
@@ -66,7 +66,7 @@ export class FightInput {
 
   /** The next fight. The hardest punch stays known, the counted ones start again. */
   begin(to: Moves) {
-    this.to = to; this.counts = false; this.up = null; this.stillFrom = null; this.arrows.clear(); this.walked = false; this.keyRest = 0;
+    this.to = to; this.counts = false; this.up = null; this.stillFrom = null; this.arrows.clear(); this.walked = -Infinity; this.keyRest = 0;
     Object.assign(this.measured, { punches: 0, fastest: null, by: null, keys: 0 } satisfies Measured);
     this.guards = { airpod: false, camera: false, key: false };
   }
@@ -109,7 +109,9 @@ export class FightInput {
     if (s.turn > STILL.turn) this.stillFrom = null; else this.stillFrom ??= s.t;
     const still = this.stillFrom !== null && s.t - this.stillFrom >= STILL.ms;
     if (still && (!this.counts || !this.up)) this.up = s;
-    this.cover('airpod', still && this.counts && !!this.up && tiltBetween(s, this.up) < STILL.tilt);
+    // In an ear it is nearly always still. While the camera sees the player, only an AirPod that felt a punch is known to be in a fist.
+    const inFist = this.best.airpod > 0 || s.t - this.eyeAt > 600;
+    this.cover('airpod', still && inFist && this.counts && !!this.up && tiltBetween(s, this.up) < STILL.tilt);
   }
 
   body(f: PoseFrame) {
@@ -125,7 +127,8 @@ export class FightInput {
     this.cover('camera', this.near >= 3);
     const p = f.picture;
     if (!seen || !p) return;
-    const x = p[J.nose * 3], ruler = Math.max(0.08, Math.abs(p[J.leftShoulder * 3] - p[J.rightShoulder * 3]));
+    // As wide as the shoulders. Side on they stand behind each other, and then the height of the neck tells it.
+    const x = p[J.nose * 3], neck = Math.abs(p[J.nose * 3 + 1] - (p[J.leftShoulder * 3 + 1] + p[J.rightShoulder * 3 + 1]) / 2), ruler = Math.max(0.08, 1.4 * neck, Math.abs(p[J.leftShoulder * 3] - p[J.rightShoulder * 3]));
     this.middle ??= x;
     const off = (x - this.middle) / ruler;
     if (Math.abs(off) > LEAN) {
@@ -137,7 +140,9 @@ export class FightInput {
     } else { if (Math.abs(off) < LEAN / 2) this.leaned = false; this.middle += (x - this.middle) * 0.05; }
   }
 
-  /** True when the key belongs to the fight. */
+  /** Whether the key belongs to the fight. */
+  owns(code: string): boolean { return code in KEYS || code === 'Space' || code.startsWith('Arrow'); }
+  /** A key goes down or up. Not for the repeats of a key that is held. */
   key(code: string, down: boolean, now = performance.now()): boolean {
     const k = KEYS[code];
     if (k) {
@@ -148,18 +153,20 @@ export class FightInput {
     if (code === 'ArrowDown' || code === 'ArrowUp') { if (down && this.counts) this.to?.dodge(0); return true; }
     if (code !== 'ArrowLeft' && code !== 'ArrowRight') return false;
     if (down) this.arrows.add(code); else this.arrows.delete(code);
-    this.walked = true;
+    this.walked = now;
     const way = Number(this.arrows.has('ArrowRight')) - Number(this.arrows.has('ArrowLeft'));
-    // Without an arrow he stands. He walks by himself again with the next real punch, or in the next fight.
     this.to?.walk(way as -1 | 0 | 1);
     return true;
   }
 
-  /** Call it now and then: a sensor that went silent guards nothing, and keys that were let go let him walk by himself again. */
+  /** The page lost the keys, so none of them is down any more. */
+  letGo() { this.cover('key', false); this.arrows.clear(); }
+
+  /** Call it now and then: a sensor that went silent guards nothing, and a second after the last arrow he walks by himself again. */
   tick(now: number) {
     if (now - this.airAt > 600) this.cover('airpod', false);
     if (now - this.eyeAt > 600) { this.cover('camera', false); this.near = 0; this.middle = null; }
-    if (this.walked && !this.arrows.size && this.last.by !== 'key' && now - this.last.t < 1000) { this.walked = false; this.to?.walk(null); }
+    if (this.walked > 0 && !this.arrows.size && now - this.walked > 1000) { this.walked = -Infinity; this.to?.walk(null); }
   }
   private cover(by: keyof FightInput['guards'], on: boolean) {
     if (this.guards[by] === on) return;
