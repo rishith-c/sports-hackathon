@@ -10,7 +10,7 @@ import { assess, bestJump, jumpCm } from './screens/stats';
 import type { PoseFrame } from './types';
 
 /** How long the measured jump stays up after its replay, and when a replay that never ends is given up. */
-const HOLD_MS = 700, STUCK_MS = 15_000;
+const HOLD_MS = 700, STUCK_MS = 24_000;
 /** Nobody in the picture for this long, and the coach says so. */
 const GONE_MS = 2500;
 /** The session gives up on a player after 600 ms without a body. A busy Mac can stall for longer than that, so a jump game waits this long. */

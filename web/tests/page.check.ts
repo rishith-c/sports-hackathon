@@ -197,7 +197,9 @@ it('brings back the own path and the jumps after a reload, and goes to the coach
   expect(await path()).toEqual(ids);
   await page.waitForTimeout(3000);
   await shot('home-again');
-  await page.click('#screens .home-follow');
+  await page.click('.bar-sports');
+  await shot('sports');
+  await page.click('#screens .sports-coach');
   await page.waitForSelector('#coach button', { timeout: 20_000 });
   await shot('follow');
   await page.click('a:has-text("Back to Somatic")');
@@ -213,7 +215,7 @@ it('opens the locker and the talk from the home page, and plays what the coach o
   const move = { name: 'Pistol squat', kind: 'reps', position: 'standing', joint: 'knee', rest: 170, turn: 80, first: 'down', sides: 'either', view: 'side', straight: false, cue: 'Sit lower', how: ['Stand on one leg.'] };
   await page.route('**/api/talk', (r) => { sent = r.request().postDataJSON(); return r.fulfill({ contentType: 'application/x-ndjson', body: `${JSON.stringify({ talk: { say: 'TEST Try this one.', act: { kind: 'move', move }, source: 'on-device' } })}\n` }); });
   await page.waitForFunction(() => (window as any).somatic?.stage.view);
-  await page.click('#screens .home-me');
+  await page.click('.bar-athlete');
   await page.waitForTimeout(1500);
   await page.click('#screens .locker-choice[data-is=cobalt]');
   await page.waitForTimeout(1500);
