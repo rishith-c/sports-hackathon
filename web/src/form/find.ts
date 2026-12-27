@@ -3,7 +3,7 @@ import { MoveCounter, type Move } from '../moves';
 import { jointAngle, lineOff, nearness } from '../moves/body';
 import { J, sideJoints, type PoseFrame, type Side } from '../types';
 import { feetSeen, Film, half, hips, lean, middle, minus, place, raised, seenAngle, SIDES, stature, type Path } from './path';
-import type { Attempt, Extra } from './types';
+import type { Attempt, Extra, Picture } from './types';
 
 /**
  * Finds every shot, throw, jump and repetition in a tracked film and measures it.
@@ -22,6 +22,22 @@ const LOW = -0.1;
 const known = (v: number) => (Number.isFinite(v) ? v : null);
 const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
 const later = (a: { t: number }, b: { t: number }) => a.t - b.t;
+const visible = (f: Picture, ...ids: number[]) => !f.hidden?.some((i) => ids.includes(i));
+const feetInView = (f: Picture) => feetSeen(f) && visible(f, J.leftAnkle, J.rightAnkle);
+const fullLegs = (f: Picture) => feetInView(f) && visible(f, J.leftKnee, J.rightKnee, J.leftHip, J.rightHip);
+
+/** Check the original pictures, never the repeated frames used to flush a finder. */
+function covered(frames: PoseFrame[], from: number, to: number, check: (f: Picture) => boolean) {
+  let last = from, count = 0;
+  for (const f of frames) {
+    if (f.t < from) continue;
+    if (f.t > to) break;
+    if (!check(f) || f.t - last > 150) return false;
+    last = f.t;
+    count++;
+  }
+  return count > 0 && to - last <= 150;
+}
 
 /** Every moment a number changes fastest, from `least` a second. */
 function peaks(p: Path, film: Film, least: number) {
@@ -43,9 +59,9 @@ interface Push { side: Side; t: number; speed: number; bend: number; straight: n
 
 export function findShots(frames: PoseFrame[]): Attempt[] {
   if (frames.length < 8) return [];
-  const film = new Film(frames), apart = film.path((f) => Math.hypot(...minus(place(f, J.leftWrist), place(f, J.rightWrist))), 45), back = film.path(lean, 45), tall = stature(frames);
+  const film = new Film(frames), apart = film.path((f) => Math.hypot(...minus(place(f, J.leftWrist), place(f, J.rightWrist))), 45), back = film.path(lean, 45), tall = stature(frames.filter(fullLegs));
   /** Hips over the feet, or on the seat of a wheelchair. Not on the floor. */
-  const seat = film.path((f) => hips(f)[1] - Math.min(place(f, J.leftAnkle)[1], place(f, J.rightAnkle)[1]), 45);
+  const seat = film.path((f) => fullLegs(f) ? hips(f)[1] - Math.min(place(f, J.leftAnkle)[1], place(f, J.rightAnkle)[1]) : null, 45);
   const arm = { left: arms(film, 'left'), right: arms(film, 'right') };
   const pushes: Push[] = [];
   for (const side of SIDES) for (const p of peaks(arm[side].elbow, film, PUSH)) {
@@ -55,14 +71,14 @@ export function findShots(frames: PoseFrame[]): Attempt[] {
     if (!(up.highest(p.t, p.t + 250).y > 0.12) || !(up.lowest(p.t - 1500, p.t).y < LOW)) continue;
     // An arm that comes down after the finish opens too, and so do the arms of someone who sinks on a pull-up bar.
     if (!(up.at(p.t + 80) - up.at(p.t - 120) > 0.06 && hand.at(p.t + 80) - hand.at(p.t - 120) > 0.08)) continue;
-    if (!(back.at(p.t) < 45 && seat.at(p.t) > tall * 0.15) || !(apart.lowest(from.t - 60, Math.max(from.t + 60, p.t - 40)).y < TWO_HANDS)) continue;
+    if (!(back.at(p.t) < 45) || seat.at(p.t) <= tall * 0.15 || !(apart.lowest(from.t - 60, Math.max(from.t + 60, p.t - 40)).y < TWO_HANDS)) continue;
     pushes.push({ side, ...p, bend: to.y - from.y, straight: to.y, high: up.at(p.t + 250) || 0 });
   }
   // Both arms push, and the quickest one leads. A second ball needs at least a second.
   const groups: Push[][] = [];
   for (const p of pushes.sort(later)) { const g = groups.at(-1); if (g && p.t - g[0].t < 1000) g.push(p); else groups.push([p]); }
 
-  const knee = film.path((f) => { const k = SIDES.map((s) => seenAngle(f, 'knee', s)).filter((v) => v !== null); return k.length ? mean(k) : null; }), feet = film.path((f) => (feetSeen(f) ? f.footHeight : null), 24);
+  const knee = film.path((f) => { const k = SIDES.map((s) => seenAngle(f, 'knee', s)).filter((v) => v !== null); return k.length ? mean(k) : null; }), feet = film.path((f) => (feetInView(f) ? f.footHeight : null), 24);
   return groups.flatMap((group, i): Attempt[] => {
     const push = shootingArm(group), { side } = push, { elbow, up, rise } = arm[side];
     const before = groups[i - 1]?.[0].t ?? -Infinity, next = groups[i + 1]?.[0].t ?? Infinity;
@@ -76,8 +92,9 @@ export function findShots(frames: PoseFrame[]): Attempt[] {
     const release = elbow.first(go, push.t + 350, (v) => v > most.y + 0.8 * (final - most.y)) ?? push.t;
     const dip = knee.lowest(Math.max(release - 900, before + 250), release - 40);
 
-    const stand = middle(frames.filter((f) => f.t > release - 1200 && f.t < release - 350).map((f) => f.footHeight)) || 0;
-    const top = feet.highest(release - 250, release + 450), air = top.y - stand;
+    const stand = middle(frames.filter((f) => f.t > release - 1200 && f.t < release - 350 && feetInView(f)).map((f) => f.footHeight));
+    const top = feet.highest(release - 250, release + 450);
+    const air = covered(frames, release - 250, Math.min(film.to, release + 450), feetInView) ? top.y - stand : NaN;
     const land = air > 0.04 ? feet.first(top.t, Math.min(top.t + 700, film.to), (v) => v < stand + 0.02) : null;
 
     // The finish ends when the hand comes down or the elbow folds, and stays that way for a moment.
@@ -127,7 +144,7 @@ const HAND_SPEED = 3.2;
 
 export function findThrows(frames: PoseFrame[]): Attempt[] {
   if (frames.length < 8) return [];
-  const film = new Film(frames), tall = stature(frames), back = film.path(lean, 45);
+  const film = new Film(frames), tall = stature(frames.filter(fullLegs)), back = film.path(lean, 45);
   const face = [0, 2].map((k) => film.path((f) => place(f, J.nose)[k] - half(place(f, J.leftEar), place(f, J.rightEar))[k], 60)), found: (Attempt & { speed: number; at: number })[] = [];
   for (const side of SIDES) {
     const s = sideJoints(side), reach = [0, 1, 2].map((k) => film.path((f) => place(f, s.wrist)[k] - hips(f)[k], 26));
@@ -155,14 +172,15 @@ export function findThrows(frames: PoseFrame[]): Attempt[] {
       if (low === null || !(back.highest(at, low + 200).y < 72)) continue;
       last = at;
       const around = frames.filter((f) => f.t > cock - 300 && f.t < at + 150);
-      const step = Math.max(...around.map((f) => { const d = minus(place(f, J.leftAnkle), place(f, J.rightAnkle)); return Math.hypot(d[0], d[2]); }));
-      const stepAt = around.find((f) => { const d = minus(place(f, J.leftAnkle), place(f, J.rightAnkle)); return Math.hypot(d[0], d[2]) > step * 0.95; })?.t ?? cock;
+      const stride = (f: PoseFrame) => { const d = minus(place(f, J.leftAnkle), place(f, J.rightAnkle)); return Math.hypot(d[0], d[2]); };
+      const step = around.length && around.every(feetInView) ? Math.max(...around.map(stride)) : NaN;
+      const stepAt = around.find((f) => stride(f) > step * 0.95)?.t;
       // A thrower turns sideways, so the chest says nothing here. What counts is that the throw goes across the picture.
       const unseen = Math.abs(v[2]) > Math.abs(v[0]) * 1.73, level: number[] = [];
       for (let x = cock; x <= at; x += 10) level.push(shoulder.at(x));
       found.push({
         skill: 'throw', side, speed: all, at, frames: film.cut(cock - 700, low + 500),
-        moments: [{ label: 'Arm back', t: cock }, { label: 'Step', t: stepAt }, { label: 'Release', t: at }, { label: 'Finish', t: low }].sort(later),
+        moments: [{ label: 'Arm back', t: cock }, ...(stepAt === undefined ? [] : [{ label: 'Step', t: stepAt }]), { label: 'Release', t: at }, { label: 'Finish', t: low }].sort(later),
         values: { elbowHigh: known(middle(level)), cockElbow: unseen ? null : known(bent.y), stride: unseen || !tall ? null : known(step / tall), reach: known(long), handSpeed: known(all) },
       });
     }
@@ -184,13 +202,28 @@ export function findJumps(frames: PoseFrame[], kind: 'broadjump' | 'highjump', {
     const clip = watcher.push(f);
     if (!clip) continue;
     const { rep, takeoff, top, land } = clip, { side } = viewOf(clip.frames.length ? clip.frames : frames);
+    const before = covered(frames, takeoff - 100, takeoff + 90, feetInView);
+    const after = covered(frames, land - 90, land + 100, feetInView);
+    const dip = covered(frames, rep.bottom - 160, Math.min(rep.bottom + 160, takeoff - 40), fullLegs);
+    const swing = covered(frames, Math.max(frames[0].t, rep.start - 150), takeoff - 40, f => {
+      const j = sideJoints(side);
+      return visible(f, j.hip, j.shoulder, j.elbow, j.wrist);
+    });
+    const moments = [{ label: 'Dip', t: rep.bottom }];
+    if (before) moments.push({ label: 'Take-off', t: takeoff });
+    if (before && after) moments.push({ label: 'Top', t: top });
+    if (after) moments.push({ label: 'Landing', t: land });
     out.push({
       skill: kind, side, frames: clip.frames.filter((x) => x.t <= end),
-      moments: [{ label: 'Dip', t: rep.bottom }, { label: 'Take-off', t: takeoff }, { label: 'Top', t: top }, { label: 'Landing', t: land }],
+      moments,
       values: {
-        dip: rep.lowAngle, arms: rep.armSwing ?? null, legs: rep.extendAngle ?? null, height: rep.heightCm ?? null, distance: rep.distanceCm ?? null,
+        dip: dip ? rep.lowAngle : null, arms: swing ? rep.armSwing ?? null : null,
+        legs: covered(frames, takeoff - 100, takeoff + 90, fullLegs) ? rep.extendAngle ?? null : null,
+        height: before && after ? rep.heightCm ?? null : null,
+        distance: before && after && covered(frames, takeoff - 700, takeoff - 130, feetInView)
+          && covered(frames, land + 70, land + 420, feetInView) ? rep.distanceCm ?? null : null,
         // The knees go on sinking after the feet touch down. A film that ends there did not show it.
-        landing: end > land + 350 ? rep.landAngle ?? null : null,
+        landing: after && end > land + 350 && covered(frames, land, Math.min(end, land + 650), fullLegs) ? rep.landAngle ?? null : null,
       },
     });
   }
