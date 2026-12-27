@@ -9,12 +9,12 @@ const body = (t: number): PoseFrame => ({ t, joints: new Array(99).fill(0.5), fo
 const state = (s: Partial<CameraState>): CameraState => ({ phase: 'live', cameras: [{ id: 'a', label: 'iPhone' }, { id: 'b', label: 'FaceTime HD' }], current: { id: 'a', label: 'iPhone' }, width: 1920, height: 1080, arriving: 30, read: 30, delay: 40, text: '', ...s });
 
 /** One camera, driven by the test. */
-const dev = vi.hoisted(() => ({ all: [] as { frame: (t: number) => void; change: (s: unknown) => void; settled: () => void; failed: (e: Error) => void; stopped: number; chosen: string[]; stream: unknown }[] }));
+const dev = vi.hoisted(() => ({ all: [] as { frame: (t: number) => void; change: (s: unknown) => void; settled: () => void; failed: (e: Error) => void; stopped: number; chosen: string[]; stream: unknown; hold: boolean }[] }));
 vi.mock('../src/camera', () => ({
   Camera: class {
-    stream: unknown = null; stopped = 0; chosen: string[] = []; settled = () => {}; failed: (e: Error) => void = () => {};
+    hold = false; stream: unknown = null; stopped = 0; chosen: string[] = []; settled = () => {}; failed: (e: Error) => void = () => {};
     constructor(_v: unknown, public frame: (t: number) => void, public change: (s: unknown) => void) { dev.all.push(this); }
-    start() { return new Promise<void>((done, fail) => { this.settled = done; this.failed = fail; }); }
+    start(initial?: MediaStream) { this.stream = initial; return new Promise<void>((done, fail) => { this.settled = done; this.failed = fail; }); }
     choose(id: string) { this.chosen.push(id); return this.start(); }
     stop() { this.stopped++; }
   },
@@ -65,6 +65,55 @@ describe('the camera', () => {
     const camera = await opening; await settle();
     return { camera, device };
   }
+  it('opens only once and hands the permission stream to the camera while it is live', async () => {
+    const stop = vi.fn(), stream = { getTracks: () => [{ stop }] };
+    const ask = vi.fn(async () => stream);
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: ask } });
+    const { camera, device } = await start();
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(device.stream).toBe(stream);
+    expect(stop).not.toHaveBeenCalled();
+    camera.close();
+  });
+  it('times out an unanswered prompt and stops a stream that arrives after that', async () => {
+    vi.useFakeTimers();
+    const stop = vi.fn();
+    let allow!: () => void;
+    const request = new Promise(resolve => { allow = () => resolve({ getTracks: () => [{ stop }] }); });
+    vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => request } });
+    const failed = expect(tools.open()).rejects.toThrow('permission is still pending');
+    await vi.advanceTimersByTimeAsync(30_000);
+    await failed;
+    expect(dev.all).toHaveLength(0);
+    allow();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(stop).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('holds the input through a take and never scores a replacement camera against the old film', async () => {
+    const { camera, device } = await start(), told: (PoseFrame | null)[] = [], hints: (string | null)[] = [];
+    camera.onFrame(f => told.push(f));
+    camera.onChange!(s => hints.push(s.hint));
+    camera.record();
+    const t = performance.now();
+    device.frame(t + 40);
+    camera.record(); // A second press cannot drop the first pictures.
+    expect(device.hold).toBe(true);
+    await camera.use!('b');
+    expect(device.chosen).toEqual([]);
+    device.stream = {};
+    device.change(state({ current: { id: 'b', label: 'FaceTime HD' } }));
+    device.frame(t + 90);
+    const got = await camera.stop();
+    expect(got.frames).toHaveLength(1);
+    expect(told.at(-1)).toBeNull();
+    expect(hints.at(-1)).toContain('camera changed');
+    expect(device.hold).toBe(false);
+    camera.record();
+    expect(device.hold).toBe(true);
+    camera.close();
+    expect(device.hold).toBe(false);
+  });
   it('opens with the first picture, and is busy until the best picture was found', async () => {
     const { camera, device } = await start();
     expect(camera.busy!()).toBe(true);

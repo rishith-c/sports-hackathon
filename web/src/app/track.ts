@@ -1,3 +1,4 @@
+import type { Landmark, NormalizedLandmark } from '@mediapipe/tasks-vision';
 import { J, type PoseFrame } from '../types';
 import { MIN_CONFIDENCE, type Framing } from './sensors';
 
@@ -73,10 +74,34 @@ export interface Body {
   close(): void;
 }
 
+/** Evaluate landmarks on the page for both the camera worker and the synchronous detector. */
+export async function bodyFrames() {
+  const { FloorTracker } = await import('../pose');
+  const visibility = new BodyVisibility();
+  let floor = new FloorTracker();
+  return {
+    read(t: number, aspect: number, world?: Landmark[], image?: NormalizedLandmark[], whole = true): Seen {
+      if (world?.length !== 33 || image?.length !== 33) {
+        visibility.reset();
+        return { frame: null, framing: { confidence: 0 }, hidden: [] };
+      }
+      const hidden = whole ? [] : image.flatMap((p, i) => p.x < -.02 || p.x > 1.02 || p.y < -.02 || p.y > 1.02 ? [i] : []);
+      const { confidence, skip } = visibility.read(t, world, hidden);
+      if (skip) return { framing: { confidence }, hidden };
+      const framing = { confidence, tooClose: tooClose(image) };
+      if ((whole && framing.tooClose) || confidence < MIN_CONFIDENCE
+          || world.some(p => !Number.isFinite(p.x + p.y + p.z))
+          || image.some(p => !Number.isFinite(p.x + p.y))) return { frame: null, framing, hidden };
+      return { frame: floor.place(t, world, image, aspect), framing, hidden };
+    },
+    reset() { floor = new FloorTracker(); visibility.reset(); },
+  };
+}
+
 /** Loads the tracker. Import from './app/track' directly to keep MediaPipe out of Session. */
 export async function openBody(model: 'full' | 'lite' = 'full'): Promise<Body> {
-  const [{ FilesetResolver, PoseLandmarker }, { FloorTracker }] = await Promise.all([
-    import('@mediapipe/tasks-vision'), import('../pose'),
+  const [{ FilesetResolver, PoseLandmarker }, frames] = await Promise.all([
+    import('@mediapipe/tasks-vision'), bodyFrames(),
   ]);
   const files = await FilesetResolver.forVisionTasks('./wasm');
   const create = (delegate: 'CPU' | 'GPU') => PoseLandmarker.createFromOptions(files, {
@@ -85,29 +110,16 @@ export async function openBody(model: 'full' | 'lite' = 'full'): Promise<Body> {
   });
   const delegate = delegateFor(navigator.userAgent);
   const detector = await create(delegate).catch((error: unknown) => { if (delegate === 'CPU') throw error; return create('CPU'); });
-  const visibility = new BodyVisibility();
-  let floor = new FloorTracker(), closed = false;
+  let closed = false;
   return {
     read(video, t, whole = true) {
       if (closed || !video.videoWidth || !video.videoHeight || video.readyState < 2) return { frame: null, framing: {}, hidden: [] };
       const result = detector.detectForVideo(video, t);
       try {
-        const world = result.worldLandmarks[0], image = result.landmarks[0];
-        if (world?.length !== 33 || image?.length !== 33) {
-          visibility.reset();
-          return { frame: null, framing: { confidence: 0 }, hidden: [] };
-        }
-        const hidden = whole ? [] : image.flatMap((p, i) => p.x < -.02 || p.x > 1.02 || p.y < -.02 || p.y > 1.02 ? [i] : []);
-        const { confidence, skip } = visibility.read(t, world, hidden);
-        if (skip) return { framing: { confidence }, hidden };
-        const framing = { confidence, tooClose: tooClose(image) };
-        if ((whole && framing.tooClose) || confidence < MIN_CONFIDENCE
-            || world.some(p => !Number.isFinite(p.x + p.y + p.z))
-            || image.some(p => !Number.isFinite(p.x + p.y))) return { frame: null, framing, hidden };
-        return { frame: floor.place(t, world, image, video.videoWidth / video.videoHeight), framing, hidden };
+        return frames.read(t, video.videoWidth / video.videoHeight, result.worldLandmarks[0], result.landmarks[0], whole);
       } finally { result.close(); }
     },
-    reset() { floor = new FloorTracker(); visibility.reset(); },
+    reset: frames.reset,
     close() { if (!closed) { closed = true; detector.close(); } },
   };
 }

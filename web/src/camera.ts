@@ -238,11 +238,24 @@ export class Camera {
   private mayOpen = true;
 
   /** onFrame gets the time the frame was filmed. onChange is called when anything in `state` changes. */
-  constructor(private video: HTMLVideoElement, private onFrame: (t: number) => void, private onChange: (s: CameraState) => void) {
-    navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (this.timer) void this.list(); });
-    document.addEventListener('visibilitychange', () => { this.lastFrame = performance.now(); });
-    // Allowed after all, in the browser's own menu: start without a reload.
-    void this.permission().then((p) => p?.addEventListener('change', () => { if (p.state === 'granted' && this.state.phase === 'blocked') void this.start(); }));
+  constructor(private video: HTMLVideoElement, private onFrame: (t: number) => void, private onChange: (s: CameraState) => void) {}
+
+  private listeners: AbortController | null = null;
+  private frameHandle: number | null = null;
+  private listen() {
+    this.listeners?.abort();
+    const { signal } = this.listeners = new AbortController();
+    navigator.mediaDevices?.addEventListener?.('devicechange', () => {
+      if (this.timer) void this.list().catch(() => {});
+    }, { signal });
+    document.addEventListener('visibilitychange', () => { this.lastFrame = performance.now(); }, { signal });
+    // A permission query can finish after the player has left the lesson.
+    void this.permission().then((p) => {
+      if (!p || signal.aborted) return;
+      p.addEventListener('change', () => {
+        if (p.state === 'granted' && this.state.phase === 'blocked') void this.start();
+      }, { signal });
+    });
   }
 
   private async permission(): Promise<PermissionStatus | null> {
@@ -263,7 +276,8 @@ export class Camera {
 
   /** Names are secret until the player allows a camera, and Firefox can hide them again: a name once seen is kept. */
   private async list(): Promise<CameraInfo[]> {
-    const now = performance.now(), all = await navigator.mediaDevices.enumerateDevices();
+    const run = this.run, now = performance.now(), all = await navigator.mediaDevices.enumerateDevices();
+    if (run !== this.run) return [];
     this.at.listed = now;
     const cameras = all.filter((d) => d.kind === 'videoinput').map((d) => {
       if (d.label) this.names.set(d.deviceId, d.label);
@@ -290,24 +304,27 @@ export class Camera {
   }
   private mine = saved();
 
-  async start() {
+  /** Reuse a stream opened by the player's click, including during a permission prompt. */
+  async start(initial?: MediaStream) {
     this.run++;
     this.close();
+    this.listen();
+    this.stream = initial ?? null;
     this.failed.clear();
     this.working = false;
     this.was = null;
     this.set({ phase: 'starting', current: null, arriving: null, read: null, delay: null, why: null, note: null });
     clearInterval(this.timer);
-    if (!navigator.mediaDevices?.getUserMedia) { this.set({ phase: 'none', why: 'insecure' }); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { this.close(); this.set({ phase: 'none', why: 'insecure' }); return; }
     this.at.beat = this.at.drawn = this.lastFrame = performance.now();
     this.timer = window.setInterval(() => this.watch(), 250);
     const mine = this.timer, draw = () => { if (mine !== this.timer) return; this.at.drawn = performance.now(); requestAnimationFrame(draw); };
     draw();
-    await this.find();
+    await this.find(initial);
   }
 
   /** Opens the best camera that did not just fail. Called again and again until there is a picture. */
-  private async find() {
+  private async find(initial?: MediaStream) {
     if (this.working) return;
     this.working = true;
     const run = this.run;
@@ -315,6 +332,11 @@ export class Camera {
     try {
       const cameras = await this.list(), now = performance.now(), named = cameras.some((x) => x.label);
       if (run !== this.run) return;
+      const track = initial?.getVideoTracks()[0];
+      const available = track && track.readyState !== 'ended' && usable({ id: '', label: track.label });
+      const opened = available ? { id: track.getSettings?.().deviceId ?? '', label: track.label } : null;
+      // The device list can lag the permission response, especially on Safari.
+      if (initial && opened && !cameras.length) return await this.show(initial, opened);
       if (!cameras.length) { this.set({ phase: 'none', why: 'none', current: null }); return; }
       c = nextCamera(cameras, { saved: this.mine, current: null, hold: false, failed: this.failed, now });
       if (!c) {
@@ -324,6 +346,23 @@ export class Camera {
       }
       this.at.tried = now;
       const asks = !named || !(this.mayOpen = await this.quietly());
+      if (run !== this.run) return;
+      // A usable permission stream is already the chosen camera in the usual case.
+      if (initial && opened) {
+        const same = opened.id && c?.id ? opened.id === c.id : opened.label === c?.label;
+        if (same || asks || !c) return await this.show(initial, same && c ? c : opened);
+        // Only open another camera if a preferred device (e.g. iPhone) really differs.
+        let better: MediaStream;
+        try { better = await within(ask(c), OPEN_MS); }
+        catch {
+          if (run !== this.run) return;
+          this.failed.add(c.id, performance.now());
+          return await this.show(initial, opened);
+        }
+        if (run !== this.run) { end(better); return; }
+        return await this.show(better, c);
+      }
+      if (initial) this.close();
       // A late picture of the old camera must not count for the new one.
       this.frames++;
       if (named) this.set({ phase: 'starting', current: c, arriving: null, read: null, delay: null });
@@ -331,9 +370,11 @@ export class Camera {
       const stream = await (asks ? ask(named ? c : null, this.mine?.id) : within(ask(c), OPEN_MS));
       if (run !== this.run) { end(stream); return; }
       if (asks) this.mayOpen = await this.quietly();
+      if (run !== this.run) { end(stream); return; }
       await this.show(stream, asks ? null : c);
     } catch (e) {
       if (run !== this.run) return;
+      if (initial && this.stream === initial) this.close();
       const why = trouble(e);
       if (c) this.failed.add(c.id, performance.now());
       if (why === 'refused' || why === 'dismissed' || why === 'system') this.set({ phase: 'blocked', why });
@@ -401,9 +442,10 @@ export class Camera {
     this.clock = new FrameClock();
     this.rate = new FrameRate();
     let told = 0;
-    const next = () => this.video.requestVideoFrameCallback((now, meta) => {
+    const next = () => this.frameHandle = this.video.requestVideoFrameCallback((now, meta) => {
       if (mine !== this.frames) return;
       next();
+      if (document.hidden) return;
       this.lastFrame = performance.now();
       this.rate.add(now, meta.presentedFrames);
       const t = this.clock.at(now, meta), { phase } = this.state;
@@ -482,6 +524,8 @@ export class Camera {
 
   private close() {
     this.frames++;
+    if (this.frameHandle !== null) this.video.cancelVideoFrameCallback?.(this.frameHandle);
+    this.frameHandle = null;
     end(this.stream);
     this.stream = null;
     this.video.srcObject = null;
@@ -489,6 +533,8 @@ export class Camera {
 
   stop() {
     this.run++;
+    this.listeners?.abort();
+    this.listeners = null;
     clearInterval(this.timer);
     this.timer = 0;
     this.working = false;

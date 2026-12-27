@@ -48,6 +48,18 @@ session.subscribe((s) => {
   if (key !== shown && s.phase !== 'reading') { shown = key; scene(s); }
   court.inset(drawForm(host, s, session, court));
 });
+// Finish only the part actually recorded. Never keep a countdown running off-screen.
+function leaveCamera() {
+  const s = session.state;
+  if (s.phase !== 'record') return;
+  if (s.seconds !== null) void session.stop();
+  else if (s.camera === 'on' || s.countdown !== null) session.again();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) leaveCamera(); });
+addEventListener('pagehide', () => {
+  leaveCamera();
+  if (session.state.phase === 'record') session.back();
+});
 void court.load();
 if (import.meta.env.DEV) Object.assign(window, { session, court });
 if (camera) void import('./pretend').then((p) => p.pretend(camera));
