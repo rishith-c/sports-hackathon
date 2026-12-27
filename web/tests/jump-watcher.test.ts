@@ -37,7 +37,7 @@ describe('JumpWatcher, on made-up jumps through the page\'s own tracking', () =>
       if (kind === 'broadjump') distance.push(clip.rep.distanceCm! - truth.distanceCm); else expect(clip.rep.distanceCm).toBeNull();
     }
     expect(spread(height).typical).toBeLessThan(5);
-    expect(inside).toBeGreaterThanOrEqual(19);
+    expect(inside).toBeGreaterThanOrEqual(23);
     if (distance.length) expect(spread(distance).typical).toBeLessThan(6);
     expect(Math.max(...late)).toBeLessThan(900);
   }, 60_000);
@@ -93,6 +93,25 @@ describe('JumpWatcher, on made-up jumps through the page\'s own tracking', () =>
   it('leaves the distance empty without a body height, and the angles empty when the player faces the camera', () => {
     expect(play('broadjump', 9, camera(30), { bodyHeightCm: null }).clips[0].clip.rep).toMatchObject({ distanceCm: null, heightCm: expect.any(Number) });
     expect(play('highjump', 9, { ...camera(30), turned: 80 }).clips[0].clip.rep).toMatchObject({ lowAngle: null, extendAngle: null, landAngle: null, armSwing: null, heightCm: expect.any(Number) });
+  });
+
+  it('says how far the player is turned away, and measures no broad jump beyond 20 degrees', () => {
+    for (const turned of [0, 15, 30, 45]) {
+      const d = dice(31), a = new Athlete('broadjump', 0).to(null, 2200), w = new JumpWatcher({ exercise: 'broadjump', bodyHeightCm: HEIGHT });
+      expect(w.turned).toBeNull();
+      webFilm(a, a.end, { ...camera(30), turned }, d).forEach((f) => w.push(f));
+      expect(Math.abs(w.turned! - turned)).toBeLessThan(6);
+    }
+    expect(play('broadjump', 11, { ...camera(30), turned: 30 }).clips[0].clip).toMatchObject({ heightError: null, rep: { distanceCm: null, heightCm: null, flightMs: null, takeoffAngle: null } });
+    expect(play('highjump', 11, { ...camera(30), turned: 60 }).clips[0].clip.rep.heightCm).toEqual(expect.any(Number));
+  });
+
+  it('gives no distance when the tracker had lost the body just before the jump', () => {
+    const d = dice(8), a = new Athlete('broadjump', 0).to(null, 2200).jump(randomPlan('broadjump', d)).to(null, 1200), t = a.jumps[0].takeoff, w = new JumpWatcher({ exercise: 'broadjump', bodyHeightCm: HEIGHT });
+    w.begin(0);
+    const lost = webFilm(a, a.end, camera(30), d).map((f) => (f.t > t - 1300 && f.t < t - 500 ? { ...f, joints: f.joints.map((v, i) => (i % 3 === 0 ? f.joints[69] + (v - f.joints[69]) * 0.6 : v * 0.6)) } : f));
+    const clip = lost.map((f) => w.push(f)).find((c) => c);
+    expect(clip?.rep.distanceCm).toBeNull();
   });
 
   it.each(Object.keys(NOT_JUMPS).filter((k) => k !== 'picking up the phone'))('does not take %s for a jump', (what) => {
