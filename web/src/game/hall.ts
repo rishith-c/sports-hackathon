@@ -101,17 +101,22 @@ export async function hall(renderer: THREE.WebGLRenderer, scene: THREE.Scene): P
     fragmentShader: `uniform sampler2D map; uniform vec3 eye; uniform float blur, gain, time, cheer; varying vec3 vAt;
       float h21(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float cloud(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+      // How high one seat jumps, and the same blended over the seats around, so that no seat ends in a hard edge.
+      float jump(vec2 i) { float own = h21(i); return abs(sin(time * (4.2 + 2.4 * own) + own * 40.)); }
+      float jumps(vec2 p) { p -= .5; vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(jump(i), jump(i + vec2(1, 0)), f.x), mix(jump(i + vec2(0, 1)), jump(i + vec2(1, 1)), f.x), f.y); }
       vec3 look(vec2 uv, float lod) { vec3 c = textureLod(map, uv, lod).rgb; return c * c * c * 3.; }
       void main() { vec3 d = normalize(vAt - eye); vec2 uv = vec2(atan(d.z, d.x) * .15915494 + .5, asin(clamp(d.y, -1., 1.)) * .31830989 + .5); uv.y = (uv.y - ${LOWEST.toFixed(5)}) / ${(1 - LOWEST).toFixed(5)};
         // People shift in their seats, and jump up when the ball goes in. Boards, suites and roof stay still.
         float people = smoothstep(1.5, 2.1, vAt.y) * (1. - smoothstep(9.2, 9.8, vAt.y) * (1. - smoothstep(15.4, 16., vAt.y))) * (1. - smoothstep(23., 24., vAt.y)); vec2 seat = uv * vec2(260., 60.);
-        float own = h21(floor(seat)), hop = abs(sin(time * (4.2 + 2.4 * own) + own * 40.)) * cheer;
+        float hop = cheer > .001 ? jumps(seat) * cheer : 0.;
         uv += people * vec2((cloud(seat + vec2(time * .5, 0.)) - .5) * .0011, (cloud(seat * 1.3 + vec2(7., time * .7)) - .5) * .0022 - hop * .0042);
         // A round lens blur: bright spots turn into discs, as they do in a photo.
         vec2 px = vec2(1. / 6144., 1. / 1758.) * exp2(blur) * 2.1; vec3 c = vec3(0.); float w = 0.;
         for (int i = 0; i < 22; i++) { float r = sqrt((float(i) + .5) / 22.), a = float(i) * 2.39996; vec3 s = look(uv + vec2(cos(a), sin(a)) * r * px, max(0., blur - 1.1)); float k = 1. + 3. * dot(s, vec3(.33)); c += s * k; w += k; }
         c /= w; float l = dot(c, vec3(.2126, .7152, .0722)), lamp = smoothstep(.5, 1.6, l);
         c = mix(vec3(l), c, mix(.74, 1., lamp)) * mix(.66, 1., lamp); // the crowd sits in the dark, the court does not
+        // Steel and haze under the roof, as a camera sees them when it looks up.
+        float high = smoothstep(24., 27.5, vAt.y); c = c * (1. + 5.5 * high * (1. - lamp)) + high * vec3(.0050, .0060, .0085);
         gl_FragColor = vec4(c * gain, 1.); }`,
   });
   const spots: THREE.Vector3[] = [];

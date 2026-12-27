@@ -96,8 +96,21 @@ type Picture = HTMLVideoElement | ImageBitmap;
 /** The body, and the two answers of the model it was made from. */
 export interface Read { frame: PoseFrame; world: Landmark[]; image: NormalizedLandmark[] }
 
-/** `base` is the folder of the page. A thread of its own needs it, and needs the module kind of the tracker. */
-export async function createReader(model: 'full' | 'lite', base = '.', thread = false) {
+export interface Reader { read(picture: Picture, t: number): Read | null; close(): void }
+export interface ReaderSetup {
+  /** The folder of the page. A thread of its own needs it, and needs the module kind of the tracker. */
+  base?: string;
+  thread?: boolean;
+  /** The graphics chip or the processor. Which one is faster depends on the computer. */
+  delegate?: 'GPU' | 'CPU';
+  /** So that a new reader keeps the floor of the one before. */
+  floor?: FloorTracker;
+  /** Jump measurements already compensate for the lens and need raw world coordinates. */
+  alignToImage?: boolean;
+}
+
+export async function createReader(model: 'full' | 'lite', setup: ReaderSetup = {}): Promise<Reader> {
+  const { base = '.', thread = false, floor = new FloorTracker(), alignToImage = true } = setup;
   const files = await FilesetResolver.forVisionTasks(`${base}/wasm`, thread);
   const create = (delegate: 'CPU' | 'GPU') => PoseLandmarker.createFromOptions(files, {
     baseOptions: { modelAssetPath: `${base}/models/pose_landmarker_${model}.task`, delegate },
@@ -106,14 +119,15 @@ export async function createReader(model: 'full' | 'lite', base = '.', thread = 
     minPoseDetectionConfidence: 0.5,
     minTrackingConfidence: 0.5,
   });
-  const delegate = delegateFor(navigator.userAgent);
+  // An adaptive tracker may ask for GPU again after trying CPU. Never start
+  // GPU detection on WebKit, where even the first frame can freeze the page.
+  const delegate = setup.delegate === 'CPU' ? 'CPU' : delegateFor(navigator.userAgent);
   const landmarker = await create(delegate).catch((error: unknown) => {
     if (delegate === 'CPU') throw error;
     return create('CPU');
   });
-  const floor = new FloorTracker();
   let last = -Infinity, closed = false;
-  const read = (picture: Picture, t: number, alignToImage = true): Read | null => {
+  const read = (picture: Picture, t: number): Read | null => {
     if (closed || !Number.isFinite(t) || t <= last) return null;
     const [w, h] = 'videoWidth' in picture ? [picture.videoWidth, picture.videoHeight] : [picture.width, picture.height];
     if (!w || !h) return null;
@@ -128,13 +142,13 @@ export async function createReader(model: 'full' | 'lite', base = '.', thread = 
       return { frame: floor.place(t, joints, image, w / h), world, image };
     } finally { r.close(); }
   };
-  return Object.assign(read, { close() { if (!closed) { closed = true; landmarker.close(); } } });
+  return { read, close() { if (!closed) { closed = true; landmarker.close(); } } };
 }
 
 /** Only the body. It reads in the page itself: tracker.ts does the same in a thread of its own. */
 export async function createPoseReader(model: 'full' | 'lite') {
-  const read = await createReader(model);
-  return Object.assign((video: HTMLVideoElement, t: number): PoseFrame | null => read(video, t, false)?.frame ?? null, { close: read.close });
+  const reader = await createReader(model, { alignToImage: false });
+  return Object.assign((video: HTMLVideoElement, t: number): PoseFrame | null => reader.read(video, t)?.frame ?? null, { close: reader.close });
 }
 
 /** How long the model may take to load, and for its first picture. After that, one second without an answer looks broken. */

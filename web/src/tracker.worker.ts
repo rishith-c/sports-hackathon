@@ -6,7 +6,7 @@ let looker: Looker | null = null;
 
 page.onmessage = async ({ data }) => {
   if (data.open) {
-    try { looker = await Looker.open(data.open.model, data.open.base, true); page.postMessage({ ready: true }); }
+    try { looker = await Looker.open(data.open.model, { base: data.open.base, thread: true }); page.postMessage({ ready: true }); }
     catch (e) { page.postMessage({ failed: String(e) }); }
     return;
   }

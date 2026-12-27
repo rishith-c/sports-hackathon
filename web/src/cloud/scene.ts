@@ -15,6 +15,7 @@ import { ready } from './gym-ready';
 import { gym, mood, type Mood, Strip } from './gym';
 import { madeUpJump, move } from './moves';
 import { LiveBody } from '../live';
+import { covered } from '../pace';
 import { Pace } from './pace';
 
 /** The bright studio, or the dark gym with ?dark. index.html decides before anything is drawn. */
@@ -102,6 +103,7 @@ export class CourtStage {
   private cut = true;
   private heat: Heat = { ...COLD };
   private last = 0;
+  private hidden = false; private looked = -Infinity;
   private drawn = 0; private since = 0; private pace = new Pace(kept()); private ratio = Math.min(devicePixelRatio, this.pace.look.ratio);
   private glow: UnrealBloomPass; private floor: THREE.Object3D | null = null;
   private clock = 0;
@@ -251,7 +253,19 @@ export class CourtStage {
   }
 
   private frame(now: number) {
-    if (document.hidden || this.renderer.getContext().isContextLost()) return;
+    // Cap fast displays at roughly 60–80 drawings per second. Cloud Pace
+    // remains the single source of adaptive quality and saved settings.
+    if (now - this.last < 12.5) return;
+    if (document.hidden || this.renderer.getContext().isContextLost()) {
+      this.last = now; this.drawn = this.since = 0; return;
+    }
+    // A covered stage should leave the GPU free for the camera. A replay
+    // still advances so its moment and end events cannot get stuck.
+    if (now - this.looked > 300) { this.looked = now; this.hidden = covered(this.renderer.domElement); }
+    if (this.hidden) {
+      if (this.play && !this.view) this.replay(Math.min(0.05, (now - this.last) / 1000));
+      this.last = now; this.drawn = this.since = 0; return;
+    }
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now; this.clock += dt * 1000;
     this.grip(!this.view && this.sample === 'dink');
@@ -259,7 +273,9 @@ export class CourtStage {
     this.aim({ ...want, ...this.fixed }, dt);
     this.contact.clear();
     for (const [f, a] of [...this.standing].reverse()) if (a.group.visible) this.contact.add(f, a.group);
-    this.composer.render();
+    // The locker installs its own transition pass, even on slower devices.
+    if (!this.pace.look.glow && this.view?.mood !== 'locker') this.renderer.render(this.scene, this.camera);
+    else this.composer.render();
     this.cut = false;
     this.drawn++;
     if (now - this.since > 1000) {
@@ -274,6 +290,10 @@ export class CourtStage {
   private dress() {
     const l = this.pace.look; this.floor ??= this.scene.children.find((o) => (o as { isReflector?: boolean }).isReflector) ?? null;
     if (this.floor) this.floor.visible = l.mirror;
+    const shadow = this.sun.shadow, size = l.mirror ? 2048 : 1024;
+    if (shadow.mapSize.x !== size) {
+      shadow.mapSize.set(size, size); shadow.map?.dispose(); shadow.map = null;
+    }
     this.glow.enabled = l.glow && !WHITE; document.documentElement.classList.toggle('so-light', !l.glass);
     const ratio = Math.min(devicePixelRatio, l.ratio, this.view?.mood === 'locker' ? 1 : Infinity);
     if (ratio !== this.ratio) { this.ratio = ratio; this.resize(); }
