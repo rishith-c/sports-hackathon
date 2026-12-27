@@ -57,7 +57,7 @@ it('refuses what is no picture, too much of it, and other pages', async () => {
     { job, sheets: [sheet(0, 2, Buffer.alloc(5000, 1).toString('base64'))] }, { job, sheets: [sheet(0, 2, '../../etc/passwd')] }, { job: { exercise: 'x' }, sheets: [sheet()] }, { sheets: [sheet()] }, '{', 'null'];
   for (const b of bad) expect((await post(b)).status, JSON.stringify(b).slice(0, 80)).toBe(400);
   expect((await post({ job, sheets: [sheet(0, 2, jpeg(4000, 900))] })).status).toBe(413);
-  expect((await post({ job, sheets: [sheet(0, 12, jpeg(100, 100, 1_000_000))] })).status).toBe(413);
+  expect((await post({ job, sheets: [sheet(0, 12, jpeg(100, 100, 500_000))] })).status).toBe(413);
   expect((await post({ job, sheets: [sheet()] }, 'https://evil.example')).status).toBe(403);
   expect(asked).toBe(0);
 });
