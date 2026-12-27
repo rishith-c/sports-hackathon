@@ -1,0 +1,299 @@
+import { METRICS, type GameState, type HeadSample, type JumpClip, type Rep } from '../contract';
+import { currentLesson, finishLesson, finishOwnGoal, LESSONS, newProgress, statusOf, type Progress } from '../learn';
+import { findMove, MoveCounter, type MoveId } from '../moves';
+import type { PoseFrame } from '../types';
+import { Game, type GameEngine } from './game';
+import { fallback, jumpPlan, lessonPlan, movePlan, plannedGoal, type Plan } from './plans';
+import { HeadReadings, issue, NO_BODY, type Framing } from './sensors';
+import type { Active, Home, Result, SessionOptions, SessionState } from './types';
+
+const READY_MS = 1000, LOST_MS = 600, PLAN_MS = 15_000;
+const SAVE_FAILED = 'Progress could not be saved. Your result is still here.';
+const home = (progress: Progress, message: string | null = null, closest: MoveId | null = null): Home =>
+  ({ phase: 'home', progress, message, closest, busy: false });
+
+function active(s: SessionState): s is Active {
+  return s.phase === 'getReady' || s.phase === 'playing' || s.phase === 'rest';
+}
+
+type Listener = (state: SessionState) => void;
+
+/** One player's session. Frame, head, clip and tick timestamps must use the same clock. */
+export class Session {
+  private readonly listeners = new Set<Listener>();
+  private readonly lessons;
+  private current: SessionState;
+  private engine: GameEngine | null = null;
+  private counter: MoveCounter | null = null;
+  private readings = new HeadReadings();
+  private readySince: number | null = null;
+  private lastFrame = -Infinity;
+  private segmentStart = -Infinity;
+  private cancelPlan?: () => void;
+  private saving?: Promise<void>;
+
+  constructor(private readonly options: SessionOptions) {
+    this.lessons = options.lessons ?? LESSONS;
+    this.current = home(options.progress ?? newProgress());
+  }
+
+  get state() { return this.current; }
+  get currentLesson() { return currentLesson(this.current.progress, this.lessons); }
+
+  subscribe(listener: Listener) {
+    this.listeners.add(listener);
+    listener(this.current);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  private publish(next: SessionState) {
+    this.current = next;
+    for (const cb of this.listeners) {
+      if (this.current !== next) break;
+      cb(next);
+    }
+  }
+
+  choose(id: string) {
+    if (this.current.phase !== 'home') return;
+    this.cancelPlan?.();
+    const lesson = this.lessons.find(l => l.id === id);
+    if (!lesson || statusOf(this.current.progress, id, this.lessons) === 'locked') {
+      this.publish(home(this.current.progress, lesson ? 'Finish the previous lesson first.' : 'Lesson not found.'));
+      return;
+    }
+    this.select(lessonPlan(lesson));
+  }
+
+  private select(plan: Plan) {
+    this.publish({ phase: 'lesson', progress: this.current.progress, message: plan.saved ? 'Saved game' : null, ...plan });
+  }
+
+  async goal(text: string): Promise<void> {
+    if (this.current.phase !== 'home') return;
+    this.cancelPlan?.();
+    const goal = text.trim(), { progress } = this.current;
+    if (!goal) return this.publish(home(progress, 'Enter a training goal.'));
+    const found = findMove(goal);
+    if (found?.as === 'no') return this.publish(home(progress, found.why, found.closest));
+    if (found?.as === 'jump') return this.select(jumpPlan(found.exercise, goal));
+    if (found?.as === 'move') return this.select(movePlan(found.move, goal, true));
+    const planner = this.options.planGame;
+    if (!planner) return this.select(fallback());
+
+    // Only the latest request can change the screen. Back also releases the timeout.
+    const pending: Home = { ...home(progress), busy: true };
+    let cancel!: () => void;
+    const deadline = new Promise<null>(resolve => { cancel = () => resolve(null); });
+    this.cancelPlan = cancel;
+    const timeout = setTimeout(cancel, PLAN_MS);
+    this.publish(pending);
+    try {
+      if (this.current !== pending) return;
+      const answer = await Promise.race([planner(goal), deadline]);
+      if (this.current !== pending) return;
+      const plan = plannedGoal(goal, answer);
+      if ('why' in plan) this.publish(home(progress, plan.why));
+      else this.select(plan);
+    } catch {
+      if (this.current === pending) this.select(fallback());
+    } finally {
+      clearTimeout(timeout);
+      if (this.cancelPlan === cancel) this.cancelPlan = undefined;
+    }
+  }
+
+  start() {
+    const s = this.current;
+    if (s.phase !== 'lesson' && s.phase !== 'result') return;
+    const { lesson, move, source, saved, progress } = s;
+    this.engine = this.options.makeGame?.(lesson.spec) ?? new Game(lesson.spec);
+    this.lastFrame = -Infinity;
+    this.resetTracking();
+    this.publish({
+      phase: 'getReady', lesson, move, source, saved, progress, message: NO_BODY,
+      game: { ...this.engine.state }, reps: [], lastJump: null, heldMs: 0, paused: false,
+    });
+  }
+
+  private resetTracking() {
+    this.readySince = null;
+    this.counter = null;
+    this.readings = new HeadReadings();
+  }
+
+  private interrupt(s: Active, message: string, paused = false) {
+    this.resetTracking();
+    const phase = s.phase === 'rest' ? 'rest' : 'getReady';
+    if (s.phase !== phase || s.message !== message || s.paused !== paused) {
+      const game = phase === 'rest' ? s.game : { ...s.game, phase: 'ready' as const };
+      this.publish({ ...s, phase, game, message, paused, heldMs: 0 });
+    }
+  }
+
+  cameraLost() {
+    const s = this.current;
+    if (active(s) && !s.paused) this.interrupt(s, 'Camera disconnected. Reconnect to continue.');
+  }
+
+  pause() {
+    const s = this.current;
+    if (active(s) && !s.paused) this.interrupt(s, 'Paused.', true);
+  }
+
+  resume() {
+    const s = this.current;
+    if (active(s) && s.paused) this.interrupt(s, s.phase === 'rest' ? 'Rest between sets.' : NO_BODY);
+  }
+
+  frame(frame: PoseFrame | null, framing: Framing = {}) {
+    let s = this.current;
+    if (!active(s) || s.paused || s.phase === 'rest') return;
+    if (frame && (!Number.isFinite(frame.t) || frame.t <= this.lastFrame)) return;
+    const gap = frame ? frame.t - this.lastFrame : Infinity;
+    if (frame) this.lastFrame = frame.t;
+    const reason = issue(frame, s.move, s.phase === 'getReady', framing);
+    if (!frame || reason) return this.interrupt(s, reason ?? NO_BODY);
+    if (gap > LOST_MS) {
+      this.resetTracking();
+      if (s.phase === 'playing') {
+        this.interrupt(s, NO_BODY);
+        s = this.current;
+        if (s.phase !== 'getReady' || s.paused) return;
+        const wrong = issue(frame, s.move, true, framing);
+        if (wrong) return this.interrupt(s, wrong);
+      }
+    }
+    if (s.phase === 'getReady') {
+      this.readySince ??= frame.t;
+      if (frame.t - this.readySince < READY_MS) {
+        const message = 'Hold this position for one second.';
+        if (s.message !== message) this.publish({ ...s, message });
+        return;
+      }
+      this.segmentStart = frame.t;
+      this.counter = s.move ? new MoveCounter(s.move) : null;
+      this.counter?.push(frame);
+      const game = this.engine!.tick(frame.t);
+      this.publish({ ...s, phase: 'playing', game: { ...game }, message: null });
+      return;
+    }
+    if (!this.counter) return;
+    const rep = this.counter.push(frame);
+    if (rep) {
+      const ears = (s.lesson.spec.airpods ?? 'ears') === 'ears';
+      this.accept(s, ears ? this.readings.addTo(rep) : rep, null);
+    } else if (s.heldMs !== this.counter.held) {
+      this.publish({ ...s, heldMs: this.counter.held });
+    }
+  }
+
+  head(sample: HeadSample) {
+    if (this.current.phase === 'playing' && this.counter && sample.t >= this.segmentStart) this.readings.push(sample);
+  }
+
+  jump(clip: JumpClip) {
+    const s = this.current;
+    if (s.phase !== 'playing' || s.move || clip.exercise !== s.lesson.spec.exercise) return;
+    const { takeoff, top, land, rep, frames } = clip;
+    // A second delivery can have a longer tail, but it cannot repeat the same flight.
+    if (s.lastJump && takeoff <= s.lastJump.land) return;
+    if (rep.seenBy === 'airpods' || !(rep.start <= takeoff && takeoff < top && top < land && land <= rep.end)) return;
+    if (!frames.length || frames[0].t > takeoff || frames[frames.length - 1].t < land) return;
+    if (frames.some((f, i) => !Number.isFinite(f.t) || (i > 0 && (f.t <= frames[i - 1].t || f.t - frames[i - 1].t > LOST_MS)))) return;
+    this.accept(s, rep, clip);
+  }
+
+  private accept(s: Active, raw: Rep, clip: JumpClip | null) {
+    // A fresh MoveCounter has only seen this segment. Its smoothing can put the
+    // estimated start a few frames earlier. External clips need a strict time fence.
+    if ((clip && raw.start < this.segmentStart) || !Number.isFinite(raw.start)
+        || !(raw.start <= raw.bottom && raw.bottom <= raw.end && raw.bottom >= this.segmentStart)
+        || !Number.isFinite(raw.end) || raw.end <= (s.reps.at(-1)?.end ?? -Infinity)) return;
+    const rep = { ...raw, n: s.reps.length + 1 };
+    for (const key of METRICS) {
+      if (rep[key] !== undefined && !Number.isFinite(rep[key])) rep[key] = null;
+    }
+    if (!METRICS.some(k => rep[k] != null)) return;
+    if (clip) this.lastFrame = Math.max(this.lastFrame, clip.frames[clip.frames.length - 1].t);
+    const game = this.engine!.onRep(rep);
+    const lastJump = clip ? { ...clip, rep } : null;
+    this.advance({ ...s, reps: [...s.reps, rep], heldMs: this.counter?.held ?? 0, lastJump }, game);
+  }
+
+  tick(now: number) {
+    const s = this.current;
+    if (!active(s) || s.paused || !Number.isFinite(now)) return;
+    if (s.phase !== 'rest' && now - this.lastFrame > LOST_MS) {
+      if (s.phase === 'playing' || this.readySince !== null) this.interrupt(s, NO_BODY);
+      return;
+    }
+    if (s.phase === 'getReady') return;
+    const game = this.engine!.tick(now);
+    if (game.phase !== s.game.phase || game.set !== s.game.set || game.cue !== s.game.cue) this.advance(s, game);
+  }
+
+  private advance(s: Active, game: GameState) {
+    const next = { ...s, game: { ...game } };
+    if (game.phase === 'done') return this.finish(next);
+    if (game.phase === 'rest' || game.set !== s.game.set || s.phase === 'rest') {
+      this.resetTracking();
+      const rest = game.phase === 'rest';
+      if (!rest) next.game.phase = 'ready';
+      this.publish({ ...next, phase: rest ? 'rest' : 'getReady', message: rest ? 'Rest between sets.' : NO_BODY, heldMs: 0 });
+    } else this.publish({ ...next, message: game.cue });
+  }
+
+  stop() {
+    const s = this.current;
+    if (s.phase === 'home' && s.busy) return this.back();
+    if (!active(s)) return;
+    this.resetTracking();
+    this.engine = null;
+    this.select({ source: s.source, lesson: s.lesson, move: s.move, saved: s.saved });
+  }
+
+  back() {
+    this.cancelPlan?.();
+    this.resetTracking();
+    this.engine = null;
+    this.publish(home(this.current.progress));
+  }
+
+  private finish(s: Active) {
+    const today = this.options.today?.() ?? new Date();
+    const settled = s.source === 'lesson'
+      ? finishLesson(s.progress, s.lesson, s.game, s.reps, today)
+      : finishOwnGoal(s.progress, s.lesson.spec, s.game, s.reps, today);
+    if (s.source === 'lesson' && this.options.lessons && settled.earned.measured) {
+      const unlocked = this.lessons.find(l => !l.optional && statusOf(s.progress, l.id, this.lessons) === 'locked'
+        && statusOf(settled.progress, l.id, this.lessons) === 'open');
+      settled.earned.unlocked = unlocked?.id ?? null;
+    }
+    this.engine = null;
+    this.resetTracking();
+    const result: Result = { ...s, ...settled, phase: 'result', message: null, saveError: null };
+    this.publish(result);
+    if (settled.earned.measured) this.persist(result);
+  }
+
+  /** Preserve write order when a phone store saves asynchronously. A late failure
+   * must not replace a newer screen or replay the settlement. */
+  private persist(result: Result) {
+    const failed = () => {
+      if (this.current === result) this.publish({ ...result, message: SAVE_FAILED, saveError: SAVE_FAILED });
+    };
+    const write = () => {
+      try {
+        const saved = this.options.save(result.progress);
+        if (saved === false) failed();
+        if (typeof saved === 'object') return saved.then(ok => { if (ok === false) failed(); }, failed);
+      } catch { failed(); }
+    };
+    const pending = this.saving ? this.saving.then(write) : write();
+    if (pending) {
+      this.saving = pending;
+      void pending.then(() => { if (this.saving === pending) this.saving = undefined; });
+    }
+  }
+}

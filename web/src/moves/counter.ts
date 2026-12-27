@@ -9,6 +9,10 @@ const BLUR = 45;
 /** After a gap this long the body may be doing something else, so a half-seen repetition is dropped. */
 const LOST = 600;
 const MEMORY = 20_000;
+/** Share of the ideal way from rest to the far end: where a repetition may begin, and how much of it has to be done to count. */
+const START = 0.25, COUNTS = 0.4;
+/** Nobody lowers or lifts in less time than this. Shorter is the tracker jumping. */
+const QUICKEST = 90;
 /** One Rep for each piece of a hold. */
 export const HOLD_PIECE = 5000;
 
@@ -100,7 +104,7 @@ class Follower {
       let base = p.u;
       for (let i = this.points.length - 1; i >= 0 && this.points[i].t >= Math.max(this.restFrom, p.t - 3000); i--) base = Math.min(base, this.points[i].u);
       const allowed = Math.max(0.45, 30 / Math.abs(this.range));
-      if (p.u - base > 0.35 && Math.abs(base) <= allowed) {
+      if (p.u - base > START && Math.abs(base) <= allowed) {
         this.out = true; this.outAt = p.t; this.base = base; this.peak = { t: p.t, u: p.u }; this.low = { t: p.t, u: p.u };
       }
       return null;
@@ -116,7 +120,8 @@ class Follower {
     if (!settled && !again && !stopped) return null;
     this.out = false;
     this.restFrom = this.low.t;
-    return size >= 0.5 ? this.measure(size) : null;
+    // Real tracking reads less bend than there is, so a repetition needs under half of the ideal way, but always a clear number of degrees.
+    return size >= COUNTS && size * Math.abs(this.range) >= 15 ? this.measure(size) : null;
   }
 
   private before(t: number): Point | null {
@@ -145,7 +150,7 @@ class Follower {
     const away = this.phase(a15, a85, this.peak.t), back = this.phase(b85, b15, this.raw[this.raw.length - 1].t, this.peak.t);
     const start = away.from, end = Math.max(back.to, this.peak.t);
     // Quicker than this is tracking noise. Standing still for this long at the far end is no longer one repetition.
-    if (end - start < 300 || b85 - a85 > 6000) return null;
+    if (end - start < 300 || b85 - a85 > 6000 || away.ms < QUICKEST || back.ms < QUICKEST) return null;
     const share = (from: number, to: number) => { const near = this.raw.filter((r) => r.t >= from && r.t <= to); return near.length > 0 && near.filter((r) => r.placed).length >= near.length / 2; };
     if (!share(start - 200, start + 100) || !share(end - 100, end + 200)) return null;
     const lines = pts.filter((p) => p.t >= start && p.t <= end && p.line !== null).map((p) => p.line!);
