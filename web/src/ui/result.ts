@@ -6,7 +6,7 @@ import type { LoopState, Verdict } from '../loop';
 import type { PathLesson } from '../goal';
 import { rewards } from '../screens/learning';
 import { assess, bestJump, detailMetrics, formatMetric, jumpCm, measurements, metricName } from '../screens/stats';
-import { button, drawing, drop, el, mount, outline, partsSeen, type Why } from './game';
+import { button, counts, drawing, drop, el, mount, outline, partsSeen, type Why } from './game';
 import { steps } from './lesson';
 import { arrive, burst, count, still } from './motion';
 
@@ -55,7 +55,7 @@ export function oneFix(spec: GameSpec, reps: Rep[]) {
   const [cue, at] = most('cue') ?? most('next') ?? [];
   if (!cue || !at) return null;
   const { metric } = spec.rules.find((r) => r.cue === cue)!, last = at[at.length - 1], goal = measurements(spec, []).find((m) => m.metric === metric);
-  return { cue, metric, seen: goal ? `${isJump(spec.exercise) ? 'Jump' : 'Rep'} ${last + 1}: ${goal.name.toLowerCase()} ${formatMetric(metric, reps[last][metric])}. Aim for ${goal.target}.` : '' };
+  return { cue, metric, seen: goal ? `${counts(spec)[0]} ${(last + 1) * counts(spec)[1]}: ${goal.name.toLowerCase()} ${formatMetric(metric, reps[last][metric])}. Aim for ${goal.target}.` : '' };
 }
 
 /** Where this game leaves the player on the path: at its end, or still in need of a first star. */
@@ -76,7 +76,7 @@ export function resultView(spec: GameSpec, state: GameState, reps: Rep[], earned
   // Only the jumps that were measured can be compared.
   const { title } = spec, seen = reps.filter((r) => jumpCm(spec.exercise, r) !== null).length;
   // Every real repetition counts, and each is clean or not.
-  const hand = handOnly(spec, reps), clean = reps.filter((r) => assess(spec.rules, r).outcome === 'good').length;
+  const [name, each] = counts(spec), hand = handOnly(spec, reps), clean = reps.filter((r) => assess(spec.rules, r).outcome === 'good').length;
   // Only the AirPod on the foot was there: a distance with its error, and nothing about the form. So no form is praised.
   const felt = spec.exercise === 'broadjump' && reps.length > 0 && reps.every((r) => r.seenBy === 'airpods'), cue = felt && foot?.cue;
   // A game that only asks for a jump has no form to judge. What was measured still counts.
@@ -85,7 +85,7 @@ export function resultView(spec: GameSpec, state: GameState, reps: Rep[], earned
   const fix = cue ? { cue: cue.say.replace(/\.$/, ''), seen: `${cue.seen}. Aim: ${cue.target[0].toLowerCase()}${cue.target.slice(1)}.${cue.study ? '' : ' That is our own rule of thumb.'}` } : felt ? null : oneFix(spec, reps);
   const big = hand ? { name: `${title}, hand speed`, value: String(Math.round(Math.max(...reps.map((r) => r.handSpeed!)))), unit: '°/s' }
     : !won.measured && best === null ? { name: title, value: 'Nothing measured', unit: '' }
-    : !jump ? { name: title, value: String(reps.length), unit: `done, ${clean} clean` }
+    : !jump ? { name: title, value: String(reps.length * each), unit: `${name === 'Second' ? 'seconds' : 'done'}, ${clean * each} clean` }
     : best === null ? { name: title, value: spec.exercise === 'broadjump' ? 'No distance' : 'No height', unit: '' } : { name: felt ? `${seen > 1 ? `Best of ${seen}` : title}, ${off ? `give or take ${Math.round(off)} cm` : 'about'}` : seen > 1 ? `${title}, best of ${seen}` : title, value: String(Math.round(best)), unit: 'cm' };
   // A zero says nothing, so it is left out.
   const facts = !measured ? [] : won.xp ? [[`+${won.xp}`, 'XP']] : won.xp === null && state.score && !felt ? [[String(state.score), 'points']] : [];
@@ -114,14 +114,14 @@ function table(name: string, head: string[], rows: string[][]) {
 }
 
 function details(spec: GameSpec, reps: Rep[], foot?: FootJump[]) {
-  const box = el('details', 'sp-table'), each = isJump(spec.exercise) ? 'Jump' : 'Rep', metrics = detailMetrics(spec, reps);
+  const box = el('details', 'sp-table'), [name, each] = counts(spec), metrics = detailMetrics(spec, reps);
   const about = (r: Reading | null, unit: string) => (r ? `${Math.round(r.value)} ± ${Math.round(r.off)}${unit}` : 'Not felt');
   const sheet = el('div', '', ...(foot ? [table('Measurements for each jump', ['Jump', 'Distance', 'Time in the air', 'Toes up at the landing', 'Step after the landing'],
     foot.map((j, i) => [String(i + 1), about(j.distanceCm, ' cm'), about(j.airMs, ' ms'), about(j.toesUp, '°'), j.clean === null ? 'Not felt' : j.clean ? 'No' : 'Yes']))] : [
     table('Measurements', ['Measurement', 'Average', 'Target'],
       measurements(spec, reps).map((m) => [m.missed && m.missed < reps.length ? `${m.name}, ${m.missed} not seen` : m.name, m.average, m.target])),
-    table('Measurements for each rep', [each, ...metrics.map((m) => metricName(m, spec.exercise))],
-      reps.map((rep, i) => [String(i + 1), ...metrics.map((m) => formatMetric(m, rep[m]))]))]));
+    table('Measurements for each rep', [name, ...metrics.map((m) => metricName(m, spec.exercise))],
+      reps.map((rep, i) => [String((i + 1) * each), ...metrics.map((m) => formatMetric(m, rep[m]))]))]));
   sheet.tabIndex = 0;
   sheet.setAttribute('role', 'region');
   sheet.setAttribute('aria-label', 'Rep details');
