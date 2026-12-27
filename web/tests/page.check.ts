@@ -49,6 +49,49 @@ it.runIf(process.env.FILM)('tracks a person in a film and shows them in 3D', asy
   expect(errors).toEqual([]);
 }, 60000);
 
+/**
+ * CAMERA=<an .mjpeg of a person jumping, side on> becomes Chrome's camera, so everything runs as with a real one: camera,
+ * tracking, recorder, jumps and the Astra button. Astra's answer is made up here: no picture leaves this Mac.
+ */
+it.runIf(process.env.CAMERA)('plays with a filmed person as the camera, and films the jump for Astra', async () => {
+  const real = await chromium.launch({ channel: 'chrome', args: ['--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${process.env.CAMERA}`, '--use-fake-ui-for-media-stream', '--use-angle=metal', '--enable-gpu'] });
+  try {
+    const page = await real.newPage({ viewport: { width: 1440, height: 900 } }), errors: string[] = [], sent: { job: any; film: Buffer }[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route('**/api/note', async (r) => {
+      sent.push({ job: JSON.parse(r.request().headers()['x-jump']), film: r.request().postDataBuffer()! });
+      await r.fulfill({ json: { note: { good: 'TEST good', fix: 'TEST fix', why: 'TEST why', cue: 'TEST cue', moments: [], clear: true } } });
+    });
+    await page.goto(PAGE);
+    await page.fill('#controls input', '178');
+    await page.fill('#screens input', 'jump further');
+    const asked = Date.now();
+    await page.click('#screens form button[type=submit]');
+    await page.waitForFunction(() => { const { play } = (window as any).somatic; return play.session.lessons?.[0]?.spec.exercise === 'broadjump'; }, null, { timeout: 20_000 });
+    console.log('goal answered in', Date.now() - asked, 'ms:', await page.textContent('#controls'));
+    await page.click('#screens .sm-step[aria-current]');
+    await page.click('#screens .sm-primary');
+    const seen: string[] = [], end = Date.now() + 80_000;
+    let pictures = 0;
+    while (Date.now() < end) {
+      const now = await page.evaluate(() => { const p = (window as any).somatic.play, s = p.session.state, j = s.lastJump; return [s.phase, s.message ?? '', p.missed ?? '', s.reps?.length ?? 0, p.replay ? 'replay' : '', j ? `${j.rep.distanceCm} cm, ${Math.round(j.rep.flightMs)} ms, knee ${j.rep.lowAngle}, arms ${j.rep.armSwing}` : ''].join(' / '); });
+      if (now !== seen.at(-1)) { seen.push(now); if (now.includes('replay') && pictures++ < 2) { await page.waitForTimeout(1500); if (SHOTS) await page.screenshot({ path: `${SHOTS}/person-${pictures}.png` }); } }
+      if (now.startsWith('result') && !now.includes('replay')) break;
+      await page.waitForTimeout(100);
+    }
+    console.log(seen.join('\n'));
+    console.log(await page.textContent('#camera-status'), await page.textContent('#controls'));
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/person-end.png` });
+    const button = page.locator('#controls button', { hasText: 'Ask Astra' });
+    expect(sent).toHaveLength(0);
+    await button.click({ timeout: 5000 });
+    await page.waitForFunction(() => document.querySelector('#controls')!.textContent!.includes('TEST good'));
+    console.log('sent', JSON.stringify(sent[0].job), sent[0].film.length);
+    if (SHOTS) { const { writeFileSync } = await import('node:fs'); writeFileSync(`${SHOTS}/sent.mp4`, sent[0].film); writeFileSync(`${SHOTS}/sent.json`, JSON.stringify(sent[0].job)); await page.screenshot({ path: `${SHOTS}/person-astra.png` }); }
+    expect(errors).toEqual([]);
+  } finally { await real.close(); }
+}, 150_000);
+
 /** How bright the 3D picture is, 0 to 255. A camera behind a wall gives 0. */
 const light = (page: Page) => page.evaluate(() => {
   const { stage } = (window as any).somatic, o = document.createElement('canvas'), x = o.getContext('2d')!;
