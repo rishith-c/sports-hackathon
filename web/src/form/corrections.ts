@@ -18,14 +18,14 @@ export function feedback(attempt: Attempt, stats: Stat[]) {
 
 /** One line for the newest completed attempt. Redraws, countdown ticks and
  * camera updates must not repeat it. Playback uses the app's shared voice. */
-export function coachUpdates(say: (cue: string) => void, silence: () => void) {
+export function coachUpdates(say: (cue: string, options?: { urgent: boolean }) => void, silence: () => void) {
   let count = 0, clean = 0, resultShown = false, recording = false;
   return (state: FormState) => {
     if (state.phase === 'record' && state.seconds !== null) {
       recording = true;
       if (state.found <= count) return;
       count = state.found;
-      if (state.correction && state.inView) say(state.correction);
+      if (state.correction && state.inView) say(state.correction, { urgent: true });
       else if (state.inView && (state.clean ?? 0) > clean) say(String(count));
       clean = state.clean ?? 0;
     } else if (state.phase === 'record' && state.countdown !== null) {

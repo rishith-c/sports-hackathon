@@ -47,7 +47,7 @@ function scene(s: FormState) {
 
 // Prepare the recorded voice before the first click, including clip uploads.
 feel.prepare();
-const coach = coachUpdates(cue => { if (!document.hidden) speak(cue); }, hush);
+const coach = coachUpdates((cue, options) => { if (!document.hidden) speak(cue, options); }, hush);
 let shown = '';
 session.subscribe((s) => {
   coach(s);

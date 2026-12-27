@@ -61,7 +61,9 @@ export function lessonPanel(panel: HTMLElement, s: Phase<'lesson'>, a: FormActio
     details.append(el('summary','','What we measure'),lines);
     focus.append(details);
   } else focus.append(lines);
-  panel.append(focus,setup(skill.setup));
+  panel.append(focus,setup(lesson.skill === 'pushup'
+    ? 'Face the camera for depth and reps. Film your whole body from the side for a full form grade.'
+    : skill.setup));
   const settings = devices(panel,a);
   const buttons = el('div','actions');
   buttons.append(button('Record', () => a.openCamera(),'primary','camera'),upload(a));

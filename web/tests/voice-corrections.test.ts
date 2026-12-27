@@ -88,6 +88,14 @@ describe('Form Studio uses the shared voice', () => {
     expect(heard).toEqual(['go lower']);
   });
 
+  it('interrupts a stale count when the next rep needs a correction', () => {
+    const { state, heard, onUpdate, cancel } = harness();
+    onUpdate({ ...state, correction: null, clean: 1 });
+    onUpdate({ ...state, found: 2, clean: 1, correction: 'Straighten your arms' });
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(heard).toEqual(['n1', 'straighten your arms']);
+  });
+
   it('counts a clean rep aloud only when its clean total increases', () => {
     const { state, heard, onUpdate } = harness();
     onUpdate({ ...state, correction: null, clean: 1 });
