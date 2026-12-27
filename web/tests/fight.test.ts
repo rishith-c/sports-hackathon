@@ -21,10 +21,10 @@ function play(level: number, skill: keyof typeof SKILLS | null, seed: number) {
 }
 
 describe('200 made-up fights for each opponent and skill', () => {
-  const N = 200, table = Object.fromEntries((Object.keys(SKILLS) as (keyof typeof SKILLS)[]).map((skill) => [skill, LEVELS.map((_, level) => {
+  const N = 200, rows = (skill: keyof typeof SKILLS) => LEVELS.map((_, level) => {
     const all = Array.from({ length: N }, (_, i) => play(level, skill, i + 1));
-    return { won: all.filter((f) => f.fight.winner === 'you').length / N, seconds: all.map((f) => f.seconds).sort((a, b) => a - b)[N / 2], least: Math.min(...all.map((f) => f.least)), idle: 0 };
-  })])) as Record<keyof typeof SKILLS, { won: number; seconds: number; least: number }[]>;
+    return { won: all.filter((f) => f.fight.winner === 'you').length / N, seconds: all.map((f) => f.seconds).sort((a, b) => a - b)[N / 2], least: Math.min(...all.map((f) => f.least)) };
+  }), table = { beginner: rows('beginner'), regular: rows('regular'), strong: rows('strong') };
   for (const [skill, row] of Object.entries(table)) console.log(skill.padEnd(9), row.map((r, i) => `${LEVELS[i].name} ${Math.round(r.won * 100)} % ${Math.round(r.seconds)} s`).join('   '));
 
   it('a beginner mostly beats Rookie and loses to Champion', () => {
