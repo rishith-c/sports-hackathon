@@ -55,6 +55,7 @@ import { podsScreen } from './ui/pods';
 import { progressScreen } from './ui/progress';
 import { resultAstra, resultScreen } from './ui/result';
 import { type SportId, sportsRoom, sportsScreen } from './ui/sports';
+import { studyScreen } from './ui/study';
 import { type Answers, forPlan, startScreen } from './ui/start';
 
 /** The Somatic page: ?practice runs it with a made-up player and no camera, ?camera shows only the camera and the 3D body. */
@@ -160,12 +161,13 @@ function advise() {
   if (!playing()) advised = null;
   const a = auto.state, w = advised;
   coach.eyes = a.on === true && !madeUp();
-  if (!a.on && w?.over === null) { w.over = 'own'; return coach.own(); }
-  if (w && w.over === null) {
-    const mine = a.clip === w.clip;
-    if (mine && a.fix) { w.over = 'astra'; speak(a.fix); } else if ((mine && (a.k === 'no' || a.k === 'note')) || performance.now() - w.since > WAIT_MS) { w.over = 'own'; coach.own(); }
-  } else if (a.uncounted && a.note && a.note !== spokenOf && a.fix) { spokenOf = a.note; speak(a.fix); }
+  const mine = !!w && a.clip === w.clip, tell = (note: NonNullable<AutoState['note']>) => { spokenOf = note; said.push(note.say); speak(note.say); };
+  if (w && w.over !== 'astra' && mine && a.note?.clear) { w.over = 'astra'; tell(a.note); }
+  else if (w?.over === null && (!a.on || (mine && (a.k === 'no' || a.k === 'note')) || performance.now() - w.since > WAIT_MS)) { w.over = 'own'; coach.own(); }
+  else if (a.uncounted && a.note?.clear && a.note !== spokenOf) tell(a.note);
 }
+/** What the game shows of it: that Astra looks, then its short line. */
+const astraNow = () => (auto.state.on && !madeUp() ? { waits: advised?.over === null && !auto.state.fix, fix: advised?.over === 'own' ? null : auto.state.note?.cue || auto.state.fix } : null);
 let astra: { ready: boolean; text: string | null } = { ready: false, text: null };
 
 // The coach's voice. He watches every frame, and the visor shows when he speaks.
@@ -269,7 +271,7 @@ const air = new AirLink(params.has('airpod') || ['localhost', '127.0.0.1'].inclu
 let last: { spec: GameSpec; facts: ReturnType<typeof nowOf> } | null = null, told: SessionState | null = null;
 
 /** Where the player is. The session knows most of it. The other pages lie over the home page. */
-type Over = 'start' | 'sports' | 'progress' | 'pods' | 'locker' | 'talk';
+type Over = 'start' | 'sports' | 'study' | 'progress' | 'pods' | 'locker' | 'talk';
 type Place = 'home' | Over | 'lesson' | 'framing' | 'play' | 'replay' | 'result';
 let over: Over | null = null, at: Place | null = null, built: unknown = null;
 function where(): Place {
@@ -289,8 +291,8 @@ function visit(to: typeof over) {
   if (play.session.state.phase === 'home') draw(); else play.session.back();
 }
 /** From left to right in the top bar, and then deeper into a game. */
-const ORDER: Place[] = ['start', 'home', 'talk', 'sports', 'progress', 'locker', 'pods', 'lesson', 'framing', 'play', 'replay', 'result'];
-const TAB: Partial<Record<Place, Page>> = { home: 'learn', talk: 'learn', lesson: 'learn', result: 'learn', sports: 'sports', progress: 'progress', locker: 'athlete', pods: 'pods' };
+const ORDER: Place[] = ['start', 'home', 'talk', 'sports', 'study', 'progress', 'locker', 'pods', 'lesson', 'framing', 'play', 'replay', 'result'];
+const TAB: Partial<Record<Place, Page>> = { home: 'learn', talk: 'learn', lesson: 'learn', result: 'learn', sports: 'sports', study: 'sports', progress: 'progress', locker: 'athlete', pods: 'pods' };
 const bar = topBar(document.body, { go: (to) => visit(to === 'learn' ? null : to === 'athlete' ? 'locker' : to) });
 
 /** Where the player wears the AirPod. */
@@ -306,7 +308,7 @@ function train(way: Way | null, has: Exercise[] = []) {
   if (l) choose(l.id); else draw();
 }
 const LOOKS: Record<SportId, Exercise> = { jump: 'broadjump', pushups: 'pushup', squats: 'squat', pickleball: 'dink', boxing: 'punch', coach: 'squat', form: 'highjump' };
-let looks: Exercise | null = 'broadjump', sports: ReturnType<typeof sportsScreen> | null = null, progressPage: ReturnType<typeof progressScreen> | null = null, starting: ReturnType<typeof startScreen> | null = null;
+let looks: Exercise | null = 'broadjump', sports: ReturnType<typeof sportsScreen> | null = null, progressPage: ReturnType<typeof progressScreen> | null = null, starting: ReturnType<typeof startScreen> | null = null, study: ReturnType<typeof studyScreen> | null = null;
 /** The court knows most movements itself. Null: he stands. */
 const shown = () => (looks === 'punch' ? boxing : looks ? null : company);
 function look(kind: Exercise | null) {
@@ -321,6 +323,14 @@ function openSport(id: SportId) {
   const kind = LOOKS[id], own = course.path;
   if (id === 'jump') train(own && isJump(own.exercise) ? own : HOME[0]);
   else train([...SPORTS, ...UNITS].find((u) => u.lessons.some((l) => l.spec.exercise === kind)) ?? null, [kind]);
+}
+
+/** Opens the lesson that trains what the film showed. The study speaks of the skills of the broad jump. */
+function practise(skill: string) {
+  const l = far.lessons.find((l) => 'skill' in l && l.skill === skill);
+  usePath(HOME[0]);
+  over = null;
+  if (l) play.session.begins(l); else train(HOME[0], ['broadjump']);
 }
 
 /** The first visit: the path is written while the player reads, and used when he starts. */
@@ -367,7 +377,7 @@ const game: Shown = {
     const { spec } = s.lesson, dark = !madeUp() && !play.handOnly && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && !play.handOnly && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
     // The help card says it all by itself.
     gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck, onSample: () => play.sample(), onSitting: sitting, onSkip: () => play.skip(),
-      astra: auto.state.on && !madeUp() ? { waits: advised?.over === null, fix: advised?.over === 'own' ? null : auto.state.note?.cue || auto.state.fix } : null });
+      astra: astraNow() });
   },
 };
 /** The feet stand above the words of this page, however many they are. */
@@ -390,16 +400,26 @@ const places: Record<Place, Shown> = {
   sports: {
     view: shown, inset: sportsRoom, leave() { sports?.leave(); sports = null; },
     draw() {
-      sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, back: () => go(null),
+      sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, study: () => go('study'), back: () => go(null),
         // Taught by the form coach. He has no shot or throw of his own here, so he stands and waits.
         ball: { look: () => look(null), open: (skill) => openForm(`app.html?skill=${skill}`) } });
       sports.draw({ progress: play.session.state.progress, lessons: ALL });
     },
   },
+  study: {
+    once: () => true, view: () => study?.view ?? floor, inset: () => study?.inset() ?? {}, leave() { study?.leave(); study = null; },
+    draw() {
+      study = studyScreen(host, {
+        height: () => (practice ? MADE_UP_HEIGHT : Number(tall()) || null), onHeight: setHeight, stream: () => camera.stream,
+        astra: () => auto.state.on === true, onAstra: (on) => auto.set(on),
+        onInset: frame, onPractise: practise, onBack: () => go('sports'),
+      });
+    },
+  },
   progress: {
     view: () => floor, leave() { progressPage?.leave(); progressPage = null; },
     draw() {
-      progressPage ??= progressScreen(host, { onPractise: (id) => { over = null; choose(id); }, onJump: (kind) => { over = null; void play.session.goal(kind === 'broadjump' ? 'broad jump' : 'high jump'); } });
+      progressPage ??= progressScreen(host, { onPractise: (id) => { over = null; choose(id); }, onJump: (kind) => { over = null; void play.session.goal(kind === 'broadjump' ? 'broad jump' : 'high jump'); }, onStudy: () => go('study') });
       progressPage.draw({ course, progress: play.session.state.progress, lessons: path?.lessons ?? ALL, now: new Date(), practice });
     },
   },
@@ -550,7 +570,8 @@ function body(f: PoseFrame) {
 const camera = new Camera(video, (t) => {
   film.saw(t);
   auto.saw(video, t);
-  read?.(video, t);
+  // The film study reads its own film: two at once are slow.
+  if (at !== 'study') read?.(video, t);
 }, (c) => {
   if (c.phase !== 'live') { if (c.phase !== 'starting') play.session.cameraLost(); film.stop(); filmed = null; }
   else if (camera.stream && camera.stream !== filmed && film.start(camera.stream)) filmed = camera.stream;
