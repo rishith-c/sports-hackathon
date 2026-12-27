@@ -8,7 +8,7 @@ import farBin from './assets/figure-far.bin?url';
 import farMap from './assets/figure-far.json';
 import nearBin from './assets/figure.bin?url';
 import nearMap from './assets/figure.json';
-import { finish, signal, type Part } from './finish';
+import { dress, finish, signal, type Part } from './finish';
 
 type Made = { look: Part; geometry: THREE.BufferGeometry }[];
 const files = new Map<string, Promise<Made>>();
@@ -59,7 +59,7 @@ export class Figure implements BodyView {
     if (this.still === undefined) signal.wrong.value = Math.max(heat.knee, heat.hip, heat.elbow, heat.hand);
   }
   /** Puts on the look the player chose. */
-  wear(_: Avatar) {}
+  wear(a: Avatar) { dress(a); }
   setForm() {}
   dispose() { this.rig.dispose(); for (const m of this.group.children) ((m as THREE.SkinnedMesh).material as THREE.Material).dispose(); }
 }
