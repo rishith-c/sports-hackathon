@@ -418,7 +418,7 @@ const places: Record<Place, Shown> = {
   sports: {
     view: shown, inset: sportsRoom, leave() { sports?.leave(); sports = null; },
     draw() {
-      sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, study: () => go('study'), back: () => go(null),
+      sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, study: () => go('study'), any: () => go('any'), back: () => go(null),
         // Taught by the form coach. He has no shot or throw of his own here, so he stands and waits.
         ball: { look: () => look(null), open: (skill) => openForm(`app.html?skill=${skill}`) } });
       sports.draw({ progress: play.session.state.progress, lessons: ALL });
@@ -449,9 +449,9 @@ const places: Record<Place, Shown> = {
     },
   },
   pods: {
-    view: () => podsPage?.view ?? company, inset: () => ({ top: 70, bottom: 20, left: innerWidth * 0.44 }), leave() { podsPage?.leave(); podsPage = null; },
+    view: () => podsPage?.view ?? company, inset: () => podsPage?.inset() ?? {}, leave() { podsPage?.leave(); podsPage = null; },
     draw() {
-      podsPage ??= podsScreen(host, { onSpot(s) { spot = s; try { localStorage.setItem(SPOT, s); } catch { /* Then it is only for now. */ } draw(); }, onDone: () => go(null) });
+      podsPage ??= podsScreen(host, { onSpot(s) { spot = s; try { localStorage.setItem(SPOT, s); } catch { /* Then it is only for now. */ } draw(); }, onDone: () => go(null), onPlay: (kind) => (kind === 'punch' ? openSport('boxing') : train(HOME[0], ['broadjump'])) });
       podsPage.draw({ link: air, spot });
     },
   },
@@ -574,7 +574,9 @@ function corner(s: typeof play.session.state) {
     path: at === 'home' && !!path,
     // Boxing needs no camera while an AirPod in the hand moves.
     byHand: 'lesson' in s && s.lesson?.spec.exercise === 'punch' && air.state(performance.now()).status === 'moving',
-    lines: [
+    ask: at === 'any' && !practice && astra.ready && auto.state.on === null, look: at === 'any' && !practice ? auto.state : null,
+    // While the player is stuck the game says why, in big.
+    lines: play.stuck ? [] : [
       play.missed, 'saveError' in s ? s.saveError : null,
       !practice && spec?.exercise === 'broadjump' && !cm ? 'No distance without your height. Open Camera and type it before you start.' : null,
       play.facing && at === 'play' ? TURN : null,
@@ -649,7 +651,7 @@ if (practice) {
   const player = new MadeUp(body);
   setInterval(() => player.step(performance.now(), play.session.state, !!play.replay), 33);
 } else {
-  void createPoseWatcher(params.get('model') === 'lite' ? 'lite' : 'full', (f) => { lookedAt = performance.now(); play.picture(lookedAt); const g = steady.push(f, lookedAt); lens?.draw(g, lookedAt); if (g) body(g); }).then((r) => { read = r; }, (e) => { $('prompt').textContent = `Body tracking did not load: ${e}`; });
+  void createPoseWatcher(params.get('model') === 'lite' ? 'lite' : 'full', (f) => { lookedAt = performance.now(); play.picture(lookedAt); const now = play.session.state; steady.boxing = 'lesson' in now && now.lesson?.spec.exercise === 'punch'; const g = steady.push(f, lookedAt); lens?.draw(g, lookedAt); if (g) body(g); }).then((r) => { read = r; }, (e) => { $('prompt').textContent = `Body tracking did not load: ${e}`; });
   const from = params.get('video');
   // The first visit asks for the camera only when the player starts.
   if (from) void camera.film(from); else if (over !== 'start') void camera.start();
