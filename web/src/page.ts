@@ -11,6 +11,7 @@ import { wear } from './cloud/look-words';
 import { Marks } from './cloud/marks';
 import { CourtStage, type View } from './cloud/scene';
 import { madeUpJump } from './cloud/moves';
+import { withTeacher } from './cloud/teacher';
 import { sweepFirst } from './cloud/sweep-first';
 import { Trail } from './cloud/trail';
 import { standing } from './cloud/trail-body';
@@ -146,7 +147,12 @@ function boxer(): View {
 }
 /** The floor alone, for a page that covers the middle. */
 const floor: View = { frame(dt, c) { const shot = company.frame(dt, c); c.hero.group.visible = false; return shot; } };
-const company = athlete(2.5), player = athlete(2.45), boxing = boxer();
+const company = athlete(2.5), boxing = boxer();
+const player = withTeacher(athlete(2.45), () => {
+  const s = play.session.state;
+  if (s.phase !== 'playing' || s.paused || s.madeUp) return null;
+  return s.move === MOVES.pushup ? 'pushup' : s.move === MOVES.squat ? 'squat' : null;
+});
 const trail = new Trail({ pick: (id) => choose(id) });
 let locker = new Locker();
 $('stage').style.opacity = '0'; // the page's own paper (or the dark) until the world is ready
