@@ -109,8 +109,8 @@ export function checkSet(raw: unknown, reps: SetRep[]): AstraNote {
   }) };
 }
 
-/** Astra's note on a set, already checked. onFix gets the fix once, early. */
-export async function astraOnSet(job: SetJob, sheets: SheetIn[], onFix: (fix: string) => void, signal: AbortSignal, effort: Effort = 'low'): Promise<AstraNote> {
+/** Astra's note on a set, already checked. onFix gets the fix once, early. A set gets more thought than a jump: about 16 s instead of 7. Measured for twelve push-ups: low 12.5 s, high 15.6 s, max 21.4 s. */
+export async function astraOnSet(job: SetJob, sheets: SheetIn[], onFix: (fix: string) => void, signal: AbortSignal, effort: Effort = 'high'): Promise<AstraNote> {
   let told = false;
   const early = (half: string) => { const fix = told ? null : fixIn(half); if (fix) { told = true; onFix(fix); } };
   for (let left = 2; ; left--) {
