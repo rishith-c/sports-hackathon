@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { Body } from '../src/fight/body';
+import { Arms, Body } from '../src/fight/body';
 import { COATS } from '../src/fight/coats';
 import { Bits, ORANGE } from '../src/fight/effects';
 import { MadeUpFighter, SKILLS } from '../src/fight/madeup';
 import { HIGH } from '../src/fight/platform';
-import { FORE, SHIN, THIGH, UPPER } from '../src/fight/poses';
+import { build, FORE, SHIN, STANCE, THIGH, UPPER } from '../src/fight/poses';
 import { dice, Fight } from '../src/fight/rules';
 import { type Hit, PLATFORM } from '../src/fight/types';
 import { J } from '../src/types';
@@ -49,4 +49,26 @@ describe('the bodies in a made-up fight', () => {
   it('are always whole: every number is one, and no bone grows or shrinks, not even in a turn', () => { for (const w of all) { expect(w.odd).toBe(0); expect(w.bone).toBeLessThan(0.05); } });
   it('stay on the platform, and never jump from one place to another', () => { for (const w of all) { expect(w.floor).toBeGreaterThan(-0.03); expect(w.jump).toBeLessThan(0.45); } });
   it('reach the other with the fist that hits, and do not stand in each other', () => { for (const w of all) { expect(w.hits).toBeGreaterThan(5); expect(w.reach).toBeLessThan(0.5); expect(w.near).toBeGreaterThan(0.35); } });
+});
+
+describe('the real arms on the boxer', () => {
+  type P = [number, number, number];
+  /** Somebody who looks along `turn` (0 is into the camera). The hands are given from the shoulder: to his right, up, ahead. */
+  const person = (turn: number, right: [P, P], left: [P, P]) => {
+    const joints = new Array<number>(99).fill(0), c = Math.cos(turn), s = Math.sin(turn);
+    const put = (i: number, [r, y, a]: P) => { joints[i * 3] = -r * c + a * s; joints[i * 3 + 1] = y; joints[i * 3 + 2] = r * s + a * c; };
+    put(J.nose, [0, 1.57, 0.1]); put(J.leftEar, [-0.07, 1.6, 0]); put(J.rightEar, [0.07, 1.6, 0]);
+    for (const [side, arm, S, E, W] of [[1, right, J.rightShoulder, J.rightElbow, J.rightWrist], [-1, left, J.leftShoulder, J.leftElbow, J.leftWrist]] as const) { const at: P = [side * 0.18, 1.4, 0]; put(S, at); put(E, at.map((v, i) => v + arm[0][i]) as P); put(W, at.map((v, i) => v + arm[1][i]) as P); }
+    return { t: 0, joints, footHeight: 0 };
+  };
+  const ahead: [P, P] = [[0, 0, 0.28], [0, 0, 0.54]], up: [P, P] = [[0.02, 0.27, 0.02], [0.02, 0.53, 0.04]], guard: [P, P] = [[0.04, -0.26, 0.08], [-0.04, 0.02, 0.24]];
+  const shown = (turn: number, right: [P, P], left: [P, P], flip: boolean) => {
+    const arms = new Arms(), f = person(turn, right, left); for (let i = 0; i < 400; i++) arms.see(f, 1 / 60, true);
+    const j = build(arms.on(STANCE, flip), flip), from = (a: number, b: number) => [0, 1, 2].map((k) => j[b * 3 + k] - j[a * 3 + k]); return { right: from(J.rightShoulder, J.rightWrist), left: from(J.leftShoulder, J.leftWrist) };
+  };
+  for (const flip of [false, true]) for (const turn of [0, 0.6, -1.2]) it(`shows the same hand, as far ahead and up, ${flip ? 'to the left' : 'to the right'}, for a player turned by ${turn}`, () => {
+    const a = shown(turn, ahead, guard, flip), b = shown(turn, guard, up, flip);
+    expect(a.right[0]).toBeGreaterThan(0.45); expect(Math.abs(a.right[1])).toBeLessThan(0.12); expect(a.left[0]).toBeLessThan(0.35);
+    expect(b.left[1]).toBeGreaterThan(0.4); expect(b.right[1]).toBeLessThan(0.15);
+  });
 });

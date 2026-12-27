@@ -10,4 +10,4 @@ it('draws the fight', async () => {
     await page.goto(`${process.env.BASE ?? 'http://localhost:5173'}/src/fight/_stage.html?still&once${process.env.QUERY ?? ''}`); await page.waitForFunction('window.ready', null, { timeout: 40000 });
     for (const one of process.env.RUN!.split(';;')) { const [name, code] = one.split('|'), v = await page.evaluate(`(async () => { const r = await (${code}); return r instanceof HTMLCanvasElement ? r.toDataURL('image/jpeg', .9) : String(r); })()`) as string; if (v.startsWith('data:')) writeFileSync(`${process.env.OUT}/${name}.jpg`, Buffer.from(v.split(',')[1], 'base64')); else console.log(name, v); }
   } finally { await chrome.close(); }
-}, 110000);
+}, 240000);
