@@ -48,3 +48,36 @@ it.runIf(process.env.FILM)('tracks a person in a film and shows them in 3D', asy
   console.log(await page.textContent('#camera-status'), await page.evaluate(() => (window as any).somatic.bodies), errors);
   expect(errors).toEqual([]);
 }, 60000);
+
+it('plays a whole jump game with the made-up player, from the goal to the stars', async () => {
+  const { page, errors, shot } = await open('?practice');
+  await page.waitForSelector('#screens form');
+  await page.waitForTimeout(1500);
+  await shot('play-home');
+  await page.fill('#screens input', 'jump further');
+  await page.click('#screens form button[type=submit]');
+  await page.waitForFunction(() => document.querySelector('#controls')!.textContent!.includes('saved'));
+  await shot('play-path');
+  await page.click('#screens .sm-step[aria-current]');
+  await page.waitForTimeout(1200);
+  await shot('play-lesson');
+  await page.click('#screens .sm-primary');
+  const phase = () => page.evaluate(() => { const p = (window as any).somatic.play; return [p.session.state.phase, !!p.replay, p.session.state.reps?.length ?? 0].join(' '); });
+  await page.waitForTimeout(1000);
+  await shot('play-ready');
+  const seen: string[] = [];
+  let pictures = 0;
+  for (const stop = Date.now() + 150_000; Date.now() < stop;) {
+    const now = await phase();
+    if (now !== seen.at(-1)) { seen.push(now); if (now.includes('true') && pictures < 2) { await page.waitForTimeout(2200); await shot(`play-replay-${pictures++}`); } }
+    if (now.startsWith('result false')) break;
+    await page.waitForTimeout(150);
+  }
+  console.log(seen.join(' | '), errors);
+  await page.waitForTimeout(500);
+  await shot('play-result');
+  expect(seen.at(-1)).toMatch(/^result false/);
+  expect(await page.textContent('#controls')).toContain('made-up player');
+  expect(await page.evaluate(() => localStorage.getItem('somatic.progress'))).toBeNull();
+  expect(errors).toEqual([]);
+}, 200_000);
