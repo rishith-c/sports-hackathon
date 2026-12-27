@@ -399,9 +399,13 @@ const TURN_MS = 1.6, TURN_MS_UP = 0.6;
 const TOO_FAR_TURNED = 40;
 
 const pic = (f: PoseFrame, i: number, c = 0) => f.picture![i * 3 + c];
-/** The same limit as in pose.ts: the model also puts bodies on trees, and then it does not see the legs. */
+/**
+ * The same limit as in pose.ts: the model also puts bodies on trees, and then it does not see the legs. Someone at a desk gets
+ * legs too, sometimes with a high score, but under the picture.
+ */
 export function legSeen(f: PoseFrame): boolean {
   if (!f.picture) return true;
+  if ([J.leftKnee, J.rightKnee, J.leftAnkle, J.rightAnkle].some((i) => pic(f, i, 1) > 1.02)) return false;
   const leg = (s: Side) => { const j = sideJoints(s); return pic(f, j.knee, 2) + pic(f, j.ankle, 2); };
   return Math.max(leg('left'), leg('right')) >= 1;
 }

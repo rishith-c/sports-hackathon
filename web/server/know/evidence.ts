@@ -26,8 +26,8 @@ export interface Evidence {
   /** Which lessons it speaks for, and which broken rules. */
   skills: SkillId[];
   faults: Rule['metric'][];
-  /** Not about a fault but about how to practise. */
-  about?: 'practice' | 'feedback';
+  /** Not about a fault but about how to practise. no-difference: it speaks against a lesson, so it never stands behind one on the screen. */
+  about?: 'practice' | 'feedback' | 'no-difference';
 }
 
 const JUMPS: Exercise[] = ['broadjump', 'highjump'], FLOOR: Exercise[] = ['squat', 'pushup'], ALL: Exercise[] = [...JUMPS, ...FLOOR, 'dink', 'punch'];
@@ -129,7 +129,7 @@ export const EVIDENCE = {
     why: 'squats without weights made legs stronger in 6 weeks',
     who: '13 inactive young women', effect: 'In 6 weeks, twice a week, squats without a bar made legs as much stronger as squats with one', sure: 'weak',
     source: 'Effects of progressive body-weight versus barbell back squat training on strength, hypertrophy and body fat among sedentary young women', year: 2023, link: 'https://doi.org/10.1038/s41598-023-40319-x',
-    skills: ['squatDeep', 'squatFast'], faults: [], about: 'practice',
+    skills: ['squatDeep'], faults: [], about: 'practice',
   },
   'push-deep': {
     movement: ['pushup'], say: 'Lower your chest all the way, then push the floor away.', drill: 'Put your hands on a table edge and go all the way down.',
@@ -143,14 +143,14 @@ export const EVIDENCE = {
     why: 'harder and harder push-ups built strength in 4 weeks',
     who: '23 moderately trained men', effect: 'In 4 weeks, three days a week, harder and harder push-ups built strength like the bench press, and push-ups improved more', sure: 'some',
     source: 'Effect of Progressive Calisthenic Push-up Training on Muscle Strength and Thickness', year: 2018, link: 'https://doi.org/10.1519/jsc.0000000000002345',
-    skills: ['pushDeep', 'pushLine'], faults: ['lineOff'], about: 'practice',
+    skills: ['pushDeep'], faults: [], about: 'practice',
   },
   'tempo-free': {
     movement: FLOOR, say: 'Slow or fast, both build muscle. Keep control.', drill: 'Do the set at the speed you can keep the same.',
     why: 'slow and fast built about the same muscle',
     who: 'Healthy adults in 14 studies', effect: 'Slow and fast repetitions built about the same muscle (difference 0.09)', sure: 'strong',
     source: 'How Slow Should You Go? A Systematic Review With Meta-Analysis of the Effect of Resistance Training Repetition Tempo', year: 2025, link: 'https://doi.org/10.1519/jsc.0000000000005302',
-    skills: ['squatSlow', 'squatSmooth', 'pushSlow', 'pushSmooth'], faults: ['downMs', 'upMs'],
+    skills: ['squatSlow', 'squatSmooth', 'pushSlow', 'pushSmooth'], faults: ['downMs', 'upMs'], about: 'no-difference',
   },
   'little-is-enough': {
     movement: FLOOR, say: 'One or two sets, once a week, is a real start.', drill: 'Pick one day and do two sets.',
@@ -168,17 +168,17 @@ export const EVIDENCE = {
   },
   'dink-target': {
     movement: ['dink'], say: 'Look at the spot where the ball should land.', drill: 'Put a towel just over the net and drop the ball on it.',
-    why: 'beginners in other racket sports hit better this way',
+    why: 'racket beginners hit better thinking of the target',
     who: '452 players in 9 studies of other racket sports, most of them beginners', effect: 'Thinking of the ball or the target was usually more accurate than thinking of the arm. The studies are not of high quality, and none is about the dink', sure: 'weak',
     source: 'Attentional focus strategies in racket sports: A systematic review', year: 2024, link: 'https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0285239',
-    skills: [], faults: ['speedOff', 'handSpeed'],
+    skills: [], faults: [],
   },
   'dink-smooth': {
     movement: ['dink'], say: 'Feel one smooth, easy push.', drill: 'Play soft shots and think only of how smooth they feel.',
-    why: 'table tennis beginners improved most this way',
+    why: 'table tennis beginners did best thinking of smoothness',
     who: '80 students with little skill, table tennis', effect: 'Those who thought of a smooth, flowing stroke improved the most, also some time later', sure: 'weak',
     source: 'Is holistic focus of attention equally effective to external focus in performing accuracy table tennis forehand stroke in low-skilled players?', year: 2025, link: 'https://doi.org/10.1186/s13102-025-01133-2',
-    skills: [], faults: ['shake', 'beatOff', 'speedOff'],
+    skills: [], faults: [],
   },
   'mix-it-up': {
     movement: ['dink', 'punch'], say: 'Once it works, mix your shots.', drill: 'Change where you aim after every try.',
@@ -192,14 +192,14 @@ export const EVIDENCE = {
     why: 'boxers hit 5 % harder thinking of the target',
     who: '15 trained boxers and kickboxers', effect: 'Thinking of the target made punches 4 % faster and 5 % harder than thinking of the arm', sure: 'some',
     source: 'The effects of attentional focus instructions on punching velocity and impact forces among trained combat athletes', year: 2017, link: 'https://ro.ecu.edu.au/ecuworkspost2013/2723',
-    skills: [], faults: ['elbowAngle', 'handSpeed'],
+    skills: [], faults: ['handSpeed'],
   },
   'jab-number': {
     movement: ['punch'], say: 'Beat the number of your last punch.', drill: 'Do a few jabs and try to beat the last one each time.',
     why: 'hearing a number helped the jab a little',
     who: '8 beginners and 8 experts', effect: 'Hearing how hard each jab was may help a little (d 0.29 to 0.41)', sure: 'weak',
     source: 'The Effects of Biofeedback on Performance and Technique of the Boxing Jab', year: 2021, link: 'https://doi.org/10.1177/00315125211013251',
-    skills: [], faults: ['handSpeed', 'callMs'], about: 'feedback',
+    skills: [], faults: ['handSpeed'], about: 'feedback',
   },
   'show-the-number': {
     movement: [...JUMPS, ...FLOOR], say: 'See your number after every try, then beat it.', drill: 'Look at your last result before the next try.',

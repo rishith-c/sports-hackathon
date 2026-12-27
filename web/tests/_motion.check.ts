@@ -70,7 +70,7 @@ it('changes the page without a jump', async () => {
       if (who === 'stage' || who === 'bar') expect(Math.max(...t.map((r) => Math.abs(r.x - t[0].x) + Math.abs(r.y - t[0].y)))).toBe(0);
     }
     // After .2 s no word of the old page is left, also not the names on the path.
-    for (const r of all[13]) if (/^old (\d+|names)$/.test(r.who)) expect(r.o, `${r.who} after 217 ms`).toBeLessThan(0.001);
+    for (const r of all[13]) if (/^old (\d+|names)$/.test(r.who)) expect.soft(r.o, `${r.who} after 217 ms`).toBeLessThan(0.001);
     expect(all[0].some((r) => r.who === 'old names'), 'the names on the path are looked at').toBe(true);
     const o0 = track(all, 'old 0'), n0 = track(all, 'new 0');
     say(`steps with the old panel half gone: ${seen}; biggest step ${worstX.toFixed(1)} px and ${worstO.toFixed(2)} opacity in one frame`);

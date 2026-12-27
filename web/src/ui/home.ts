@@ -1,8 +1,8 @@
 import type { TrailStep } from '../cloud/trail';
 import { type Progress, type Unit, statusOf } from '../learn';
 import type { Climb } from '../course';
-import { formDoors } from '../form/door';
 import { pathData } from '../screens/learning';
+import { formDoors } from '../form/door';
 import { arrive } from './motion';
 import './tokens.css';
 import './home.css';
