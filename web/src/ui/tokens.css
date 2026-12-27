@@ -1,0 +1,25 @@
+/* One look for the whole app: the live gym is the ground, dark glass on top, titanium for detail, one orange for the thing to do now. */
+.so {
+  --text: #f4f1ec; --soft: #a9a59d; --titanium: #cebfad; --orange: #ff7a1f; --on-orange: #1c0e04;
+  --glass: rgb(14 15 17 / .72); --glass-deep: rgb(10 11 12 / .88); --lift: rgb(244 241 236 / .08); --lift-more: rgb(244 241 236 / .15); --hair: rgb(206 191 173 / .22);
+  --r-s: 12px; --r-m: 18px; --r-l: 28px; --edge: clamp(28px, 3.6vw, 60px);
+  --spring: linear(0, .009, .035 2.1%, .141, .281 6.7%, .723 12.9%, .938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, .991, .977 51%, .974 53.8%, .975 57.1%, .997 69.8%, 1.003 76.9%, 1.004 83.8%, 1);
+  --out: cubic-bezier(.2, .8, .2, 1);
+  color: var(--text); font: 400 18px/1.4 -apple-system, "SF Pro Display", system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+}
+.so *, .so *::before { box-sizing: border-box; margin: 0; padding: 0; }
+.so [hidden] { display: none !important; }
+.so button, .so input { font: inherit; color: inherit; background: none; border: 0; }
+.so button { cursor: pointer; }
+.so button:disabled { cursor: default; }
+.so :focus-visible { outline: 2.5px solid var(--titanium); outline-offset: 3px; }
+.so-glass { background: var(--glass); -webkit-backdrop-filter: blur(26px) saturate(1.25); backdrop-filter: blur(26px) saturate(1.25); border-radius: var(--r-l); }
+/* The one main action on a screen. */
+.so .so-go { display: inline-flex; align-items: center; justify-content: center; gap: 12px; height: 64px; padding: 0 32px; border-radius: 32px; background: var(--orange); color: var(--on-orange); font-size: 21px; font-weight: 650; transition: transform .35s var(--spring), background .2s; }
+.so .so-go:hover { background: #ff8c3d; transform: scale(1.025); }
+.so .so-go:active { transform: scale(.965); transition-duration: .09s; }
+/* Every other action. */
+.so .so-quiet { display: inline-flex; align-items: center; justify-content: center; gap: 10px; height: 48px; padding: 0 20px; border-radius: 24px; background: var(--lift); font-size: 17px; font-weight: 550; transition: transform .35s var(--spring), background .2s; }
+.so .so-quiet:hover { background: var(--lift-more); }
+.so .so-quiet:active { transform: scale(.965); transition-duration: .09s; }
+@media (prefers-reduced-motion: reduce) { .so, .so * { transition: none !important; animation: none !important; } }
