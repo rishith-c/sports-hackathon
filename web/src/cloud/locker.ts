@@ -175,7 +175,7 @@ const TALL = 0.1, WIDE = 0.68, RING = 0.652;
 export const SPOT = { x: 4.3, z: 0, yaw: 0.44 };
 /** Where the camera goes for each part, above the platform, and how far the athlete turns away from it. */
 export const FRAMING: Record<'all' | 'head' | 'feet' | 'chest', { y: number; tall: number; wide: number; rise: number; face: number }> = {
-  all: { y: 0.8, tall: 2.24, wide: 1.3, rise: 0.06, face: 0.42 }, head: { y: 1.55, tall: 0.68, wide: 0.6, rise: 0.02, face: 0.5 },
+  all: { y: 0.73, tall: 2.34, wide: 1.3, rise: 0.06, face: 0.42 }, head: { y: 1.55, tall: 0.68, wide: 0.6, rise: 0.02, face: 0.5 },
   feet: { y: 0.15, tall: 0.8, wide: 0.85, rise: 0.22, face: 0.8 }, chest: { y: 1.27, tall: 0.98, wide: 0.8, rise: 0.04, face: 0.14 },
 };
 export const placeOf = (p: AvatarPart | null): keyof typeof FRAMING => (p === 'visor' || p === 'head' || p === 'light' || p === 'hair' || p === 'hairColor' ? 'head' : p === 'shoes' ? 'feet' : p === 'number' ? 'chest' : 'all');
@@ -204,14 +204,14 @@ function platform() {
   };
   // The ring let into the top, its shine on the dark top, and its light on the floor all round.
   light(WIDE - 0.006, TALL + 0.0012, '.16 * exp(-d * 38.) + .05 * exp(-d * 7.)', RING);
-  light(1.95, 0.0075, '(.2 * exp(-d * 15.) + .05 * exp(-d * 4.)) * step(WIDE1, r) * smoothstep(1.95, 1.2, r)'.replace('WIDE1', (WIDE - 0.046).toFixed(3)), WIDE - 0.03);
+  light(1.95, 0.0075, '(.2 * exp(-d * 15.) + .05 * exp(-d * 4.)) * step(WIDE1, r) * (1. - smoothstep(1.2, 1.95, r))'.replace('WIDE1', (WIDE - 0.046).toFixed(3)), WIDE - 0.03);
   return { group: g, glow, dispose: () => { for (const d of made) d.dispose(); } };
 }
 
 /** Takes light away behind the athlete, so the room falls back and the metal stands out. */
 function shade() {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(14, 6.4).translate(0, 3.2, 0), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, vertexShader: 'varying vec2 at; void main() { at = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: 'varying vec2 at; void main() { gl_FragColor = vec4(.004, .0045, .006, .56 * smoothstep(0., 1.2, at.y) * smoothstep(7., 4., abs(at.x))); }' }));
+    fragmentShader: 'varying vec2 at; void main() { gl_FragColor = vec4(.004, .0045, .006, .56 * smoothstep(0., 1.2, at.y) * (1. - smoothstep(4., 7., abs(at.x)))); }' }));
   m.renderOrder = 1; return m;
 }
 
@@ -220,6 +220,7 @@ class Glide { v = 0; constructor(public x: number) {} to(goal: number, w: number
 
 /** The player's athlete on show: a slow camera, a platform to turn by hand, and an athlete that is never quite still. */
 export class Locker implements View {
+  readonly mood = 'locker';
   private avatar: Avatar | null = null;
   private part: AvatarPart | null = null;
   private table = new Turntable();
@@ -227,7 +228,6 @@ export class Locker implements View {
   private contact: Contact | null = null;
   private dim: THREE.Mesh | null = null;
   private lamp = new THREE.PointLight('#fff', 0, 1.6, 1.6);
-  private lights: [THREE.Light, number][] = [];
   private off: (() => void)[] = [];
   private time = 0;
   private act: { name: ActName; t: number } | null = null;
@@ -276,9 +276,6 @@ export class Locker implements View {
     this.stand = platform(); this.contact = new Contact(); this.contact.mesh.position.set(SPOT.x, TALL + 0.0006, SPOT.z); this.contact.mesh.scale.set(0.115, 1, 0.184);
     this.stand.group.position.set(SPOT.x, 0, SPOT.z); this.dim = shade();
     c.scene.add(this.stand.group, this.contact.mesh, this.dim, this.lamp);
-    // The stage's own lamps, set for a portrait: less from the front, more from behind and the side.
-    this.lights = c.scene.children.filter((o): o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight).map((l) => [l, l.intensity]);
-    this.lights.forEach(([l], i) => { l.intensity = PORTRAIT[i] ?? l.intensity; });
     this.table = new Turntable(); this.table.angle = this.home() - 0.9; this.table.to(this.home(), 0, 1.7);
     this.act = null; this.left.clear(); this.time = 0; this.restAt = 9; this.weightAt = 3;
     const h = c.host, on = <K extends keyof HTMLElementEventMap>(k: K, f: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => { h.addEventListener(k, f, o); this.off.push(() => h.removeEventListener(k, f, o)); };
@@ -302,7 +299,6 @@ export class Locker implements View {
     for (const f of this.off.splice(0)) f();
     if (this.stand) { c.scene.remove(this.stand.group); this.stand.dispose(); } if (this.contact) { c.scene.remove(this.contact.mesh); this.contact.mesh.geometry.dispose(); (this.contact.mesh.material as THREE.Material).dispose(); }
     if (this.dim) { c.scene.remove(this.dim, this.lamp); this.dim.geometry.dispose(); (this.dim.material as THREE.Material).dispose(); }
-    for (const [l, i] of this.lights) l.intensity = i;
     this.stand = this.contact = this.dim = null; signal.talk.value = 0;
   }
 
@@ -318,7 +314,7 @@ export class Locker implements View {
     g.position.set(SPOT.x, TALL, SPOT.z); g.rotation.set(0, this.table.angle, 0); c.pose(frame);
     const s = this.stand!; s.group.rotation.y = this.table.angle; this.contact!.clear(); this.contact!.add(frame, g);
     this.pulse *= Math.exp(-dt * 2.4); s.glow.power.value = 0.8 + 0.9 * this.pulse + 0.05 * Math.sin(t * 1.5);
-    s.glow.color.value.lerp(tint.set(LIGHTS[this.avatar?.light ?? 'white'].color), 1 - Math.exp(-dt * 9));
+    s.glow.color.value.lerp(tint.set(LIGHTS[this.avatar?.body === 'machine' ? this.avatar.light : 'white'].color), 1 - Math.exp(-dt * 9));
     // The line on the visor blinks now and then.
     if (t > this.blinkAt + 0.16) this.blinkAt = t + 2.4 + Math.random() * 4;
     signal.talk.value = t > this.blinkAt ? -1.35 * Math.sin(((t - this.blinkAt) / 0.16) * Math.PI) : 0.5 * this.pulse;
@@ -362,7 +358,7 @@ export class Locker implements View {
   }
 }
 /** Sun, rim and front light while the locker is open. */
-const PORTRAIT = [1.7, 4.2, 0.45], tint = new THREE.Color();
+const tint = new THREE.Color();
 
 // ---- Little pictures of the real pieces, for the panel.
 

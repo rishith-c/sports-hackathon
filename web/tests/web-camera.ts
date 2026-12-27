@@ -9,6 +9,8 @@ import type { Dice } from './flow-noise';
  * for one person, and then the page's own FloorTracker. The noise is made up. The path through the code is the real one.
  */
 export interface WebCamera {
+  /** As in the real films: the body is judged along the camera's line of sight, and the toe and heel points lie inside the shoe. */
+  strict?: boolean;
   fps: number;
   /** How far each joint is off in the picture and in depth, in metres, root mean square. */
   jitter: number;
@@ -40,7 +42,12 @@ export function webFilm(a: Athlete, to: number, c: WebCamera, d: Dice, people = 
   for (let t = d.between(0, step); t < to; t += step) {
     for (let i = 0; i < 99; i++) drift[i] = drift[i] * keep + d.normal() * sd * Math.sqrt(1 - keep * keep);
     if (d.next() < c.drop) continue;
-    const j = a.body(t).frame.joints, seen: [number, number, number][] = [];
+    const j = [...a.body(t).frame.joints], seen: [number, number, number][] = [];
+    // The model marks toes and heels inside the shoe: about 3 cm behind the tip and 5.5 cm in front of the back, on the films.
+    if (c.strict) for (const [heel, toe] of [[J.leftHeel, J.leftFoot], [J.rightHeel, J.rightFoot]]) {
+      const way = [0, 1, 2].map((k) => j[toe * 3 + k] - j[heel * 3 + k]), long = Math.hypot(...way) || 1;
+      way.forEach((v, k) => { j[toe * 3 + k] -= (v / long) * 0.03; j[heel * 3 + k] += (v / long) * 0.055; });
+    }
     for (let i = 0; i < 33; i++) {
       const [x0, y0, z0] = [0, 1, 2].map((k) => j[i * 3 + k] + drift[i * 3 + k] + d.normal() * sd);
       const x = (x0 - 0.6) * Math.cos(turn) + z0 * Math.sin(turn), z = far - (-(x0 - 0.6) * Math.sin(turn) + z0 * Math.cos(turn)), y = y0 - high;
@@ -49,7 +56,12 @@ export function webFilm(a: Athlete, to: number, c: WebCamera, d: Dice, people = 
     const dt = Number.isFinite(last) ? (t - last) / 1000 : step / 1000, mid = [0, 1, 2].map((k) => (seen[J.leftHip][k] + seen[J.rightHip][k]) / 2);
     last = t;
     const picture = seen.map(([x, y, z], i) => ({ x: image[i * 2].next(0.5 + (zoom * x) / z / aspect, dt, 0.6 / aspect), y: image[i * 2 + 1].next(0.5 - (zoom * y) / z, dt, 0.6) })) as NormalizedLandmark[];
-    const metres = seen.map((p, i) => ({ x: world[i * 3].next((p[0] - mid[0]) * people, dt, 1), y: world[i * 3 + 1].next(-(p[1] - mid[1]) * people, dt, 1), z: world[i * 3 + 2].next((p[2] - mid[2]) * people, dt, 1) })) as Landmark[];
+    // The model sees a body along the camera's line of sight, so at the edge of the picture everyone looks turned.
+    const sight = c.strict ? Math.atan(mid[0] / mid[2]) : 0, cos = Math.cos(sight), sin = Math.sin(sight);
+    const metres = seen.map((p, i) => {
+      const [x, y, z] = [0, 1, 2].map((k) => (p[k] - mid[k]) * people);
+      return { x: world[i * 3].next(x * cos - z * sin, dt, 1), y: world[i * 3 + 1].next(-y, dt, 1), z: world[i * 3 + 2].next(x * sin + z * cos, dt, 1) };
+    }) as Landmark[];
     out.push(floor.place(t, metres, picture, aspect));
   }
   return out;

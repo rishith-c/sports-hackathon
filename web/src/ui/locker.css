@@ -82,7 +82,7 @@
 
 .locker-foot { display: flex; gap: 12px; }
 .so .locker-foot .so-quiet { flex: 1; height: 64px; border-radius: 32px; font-size: 19px; } .so .locker-foot .so-go { flex: 1.25; }
-.locker-hint { background: var(--glass-deep); position: absolute; left: 0; right: 528px; bottom: 36px; width: fit-content; margin: 0 auto; padding: 12px 22px; border-radius: 24px; font-size: 18px; animation: locker-hint .6s 1.4s var(--out) both; transition: opacity .5s; } .locker-hint.gone { opacity: 0 !important; }
+.locker-hint { background: var(--glass-deep); position: absolute; left: 0; right: 528px; bottom: 1.1vh; width: fit-content; margin: 0 auto; padding: 9px 20px; border-radius: 21px; font-size: 17px; line-height: 24px; animation: locker-hint .6s 1.4s var(--out) both; transition: opacity .5s; } .locker-hint.gone { opacity: 0 !important; }
 @keyframes locker-hint { from { opacity: 0; transform: translateY(8px); } }
 @media (max-height: 800px) { .locker-panel { top: 16px; bottom: 16px; padding: 20px 26px 18px; } .locker h1 { font-size: 32px; } .locker-tabs { margin-top: 14px; } .locker-pages { margin: 16px 0 14px; } .locker-list { margin-top: 8px; } .as-picture .locker-face { height: 116px; } .as-picture canvas { height: 116px; width: 120px; margin-left: -60px; } .locker-plate { height: 84px; } .so .locker-plate input { font-size: 70px; }
   .as-ball.of-shell { --n: 6; --d: 58px; } .as-ball span span { font-size: 15px; } .of-skin { --n: 6; --d: 54px; } .of-skin .locker-face span { font-size: 15px; } }
