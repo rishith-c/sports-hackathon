@@ -4,7 +4,7 @@ import { J, type PoseFrame } from '../types';
 import { LIGHTS, readAvatar, type Avatar } from './avatar';
 import { Figure } from './figure';
 import { finish, reflections, signal } from './finish';
-import { Lines, Morph, Pieces, type Stand } from './locker-look';
+import { canBeHuman, Edge, Lines, link, Morph, Pieces, tell, touched, type Stand } from './locker-look';
 import { feel } from '../feel';
 import { Contact } from './ground';
 import type { Cast, Shot, View } from './scene';
@@ -160,7 +160,7 @@ export function reaction(from: Avatar, to: Avatar): ActName | null {
 /** Turns like something heavy: a hand pulls it, it runs on when let go, and it can glide to an angle. */
 export class Turntable {
   angle = 0; speed = 0;
-  private goal: number | null = null; private pace = 3; private held = false;
+  private goal: number | null = null; private pace = 3; held = false;
   hold() { this.held = true; this.goal = this.angle; }
   pull(by: number) { if (this.held) this.goal! += by; }
   letGo() { this.held = false; this.goal = null; this.speed = clamp(this.speed, -9, 9); }
@@ -249,7 +249,11 @@ export class Locker implements View {
   private off: (() => void)[] = [];
   private lines: Lines | null = null;
   /** The body on show, and the moment one body turns into the other: seconds since the line left the platform. */
-  private human = false; private turn: number | null = null;
+  private human = false; private turn: number | null = null; private man: Cast['hero']['human'] | null = null;
+  /** When this view was last left. The finer athlete comes in with a leave and an enter at once, and nothing may jump then. */
+  private left0 = -Infinity;
+  /** The edge light: what the pointer is over, on the body or in the panel, and a short flash for a part just opened. */
+  private edge: Edge | null = null; private point: { x: number; y: number } | null = null; private over: AvatarPart | null = null; private asked: AvatarPart | null = null; private flash = 0;
   private pieces: Pieces | null = null; private morph: Morph | null = null; private kick = { x: 0, v: 0 };
   private halos: ReturnType<typeof halo>[] = []; private lit = 0;
   private time = 0;
@@ -266,14 +270,14 @@ export class Locker implements View {
   /** The part being changed. The camera glides there. */
   focus(part: AvatarPart | null) {
     if (part === this.part) return;
-    const moved = placeOf(part) !== placeOf(this.part); this.part = part;
+    const moved = placeOf(part) !== placeOf(this.part); this.part = part; this.flash = part ? 0.75 : 0;
     if (moved) { this.zoom = 1; this.reach = 0; this.tip = 0; this.table.to(this.home(), 0, 3.4); }
   }
   /** The look that is on now. When it changed, the athlete reacts. */
   wear(a: Avatar) {
     const was = this.avatar, act = was && reaction(was, a);
     this.avatar = { ...a };
-    if (was && was.body === a.body && a.body === 'machine') this.pieces?.change(was, a);
+    if (was && was.body === a.body && !this.human) this.pieces?.change(was, a);
     if (!act) return;
     this.pulse = 1; this.sag.v += 0.16;
     // Another body: he stands still for the line, and looks at his new hands after it.
@@ -302,19 +306,28 @@ export class Locker implements View {
     this.stand = platform(); this.contact = new Contact(); this.contact.mesh.position.set(SPOT.x, TALL + 0.0006, SPOT.z); this.contact.mesh.scale.set(0.115, 1, 0.184);
     this.stand.group.position.set(SPOT.x, 0, SPOT.z); this.dim = shade();
     c.scene.add(this.stand.group, this.contact.mesh, this.dim, this.lamp);
-    void c.hero.human.prepare(this.avatar ?? readAvatar({})); this.human = c.hero.human.on; this.turn = null;
+    // The human can be chosen once he is loaded, and never before.
+    const man = this.man = c.hero.human, loaded = () => { if (this.man === man) canBeHuman(man.touch.size > 0); };
+    canBeHuman(man.touch.size > 0 && man.on); man.prepare(this.avatar ?? readAvatar({})).then(loaded, (e) => { console.error('No human yet', e); canBeHuman(false); }); this.human = man.on; this.turn = null;
     this.pieces = new Pieces(c.hero.group); this.morph = new Morph(c.hero.group);
+    this.edge = new Edge(c.hero.group); c.scene.add(this.edge.group);
     this.halos = [halo(), halo(), halo()]; for (const h of this.halos) { h.visible = false; c.scene.add(h); }
     // The line is where the front of the ring is, as the camera sees it.
     this.lines = new Lines(c.hero.group, c.renderer, c.composer, (y) => tip.set(SPOT.x + Math.sin(this.cam.yaw.x) * ROUND, y, SPOT.z + Math.cos(this.cam.yaw.x) * ROUND).project(c.camera).y * 0.5 + 0.5);
-    this.table = new Turntable(); this.table.angle = this.home() - 0.9; this.table.to(this.home(), 0, 1.7);
-    this.act = null; this.left.clear(); this.time = 0; this.restAt = 9; this.weightAt = 3;
+    if (performance.now() - this.left0 > 60) {
+      this.table = new Turntable(); this.table.angle = this.home() - 0.9; this.table.to(this.home(), 0, 1.7);
+      this.act = null; this.left.clear(); this.time = 0; this.restAt = 9; this.weightAt = 3;
+    }
     const h = c.host, on = <K extends keyof HTMLElementEventMap>(k: K, f: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => { h.addEventListener(k, f, o); this.off.push(() => h.removeEventListener(k, f, o)); };
-    let drag: { id: number; x: number; y: number } | null = null;
+    let drag: { id: number; x: number; y: number; far: number } | null = null;
+    // The pointer over the body lights a part, and a click without a drag opens it.
+    const see = (e: PointerEvent) => { const b = h.getBoundingClientRect(); this.point = e.pointerType !== 'touch' && !(e.target as Element).closest('button, input, label, a') ? { x: ((e.clientX - b.left) / b.width) * 2 - 1, y: 1 - ((e.clientY - b.top) / b.height) * 2 } : null; };
+    on('pointermove', see); on('pointerleave', () => { this.point = null; });
+    const asked = (e: Event) => { this.asked = (e as CustomEvent<AvatarPart | null>).detail; }; link.addEventListener('over', asked); this.off.push(() => link.removeEventListener('over', asked));
     const css = { cursor: h.style.cursor, touch: h.style.touchAction }; h.style.cursor = 'grab'; h.style.touchAction = 'none';
-    on('pointerdown', (e) => { if (e.button || (e.target as Element).closest('button, input, label, a')) return; drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; h.setPointerCapture(e.pointerId); h.style.cursor = 'grabbing'; this.table.hold(); });
-    on('pointermove', (e) => { if (!drag || e.pointerId !== drag.id) return; this.table.pull(((e.clientX - drag.x) / Math.max(400, h.clientHeight)) * 5.4); this.tip = clamp(this.tip + ((e.clientY - drag.y) / h.clientHeight) * 1.1, -0.12, 0.5); drag.x = e.clientX; drag.y = e.clientY; });
-    const end = (e: PointerEvent) => { if (drag?.id !== e.pointerId) return; drag = null; h.style.cursor = 'grab'; this.table.letGo(); };
+    on('pointerdown', (e) => { if (e.button || (e.target as Element).closest('button, input, label, a')) return; drag = { id: e.pointerId, x: e.clientX, y: e.clientY, far: 0 }; h.setPointerCapture(e.pointerId); h.style.cursor = 'grabbing'; this.table.hold(); });
+    on('pointermove', (e) => { if (!drag || e.pointerId !== drag.id) return; this.table.pull(((e.clientX - drag.x) / Math.max(400, h.clientHeight)) * 5.4); this.tip = clamp(this.tip + ((e.clientY - drag.y) / h.clientHeight) * 1.1, -0.12, 0.5); drag.far += Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y); drag.x = e.clientX; drag.y = e.clientY; });
+    const end = (e: PointerEvent) => { if (drag?.id !== e.pointerId) return; const click = e.type === 'pointerup' && drag.far < 6; drag = null; h.style.cursor = 'grab'; this.table.letGo(); if (click && this.over) tell('touch', this.over); };
     on('pointerup', end); on('pointercancel', end);
     on('wheel', (e) => {
       e.preventDefault();
@@ -327,11 +340,13 @@ export class Locker implements View {
     this.off.push(() => { h.style.cursor = css.cursor; h.style.touchAction = css.touch; });
   }
   leave(c: Cast) {
+    this.left0 = performance.now(); this.man = null;
     for (const f of this.off.splice(0)) f();
     if (this.stand) { c.scene.remove(this.stand.group); this.stand.dispose(); } if (this.contact) { c.scene.remove(this.contact.mesh); this.contact.mesh.geometry.dispose(); (this.contact.mesh.material as THREE.Material).dispose(); }
     if (this.dim) { c.scene.remove(this.dim, this.lamp); this.dim.geometry.dispose(); (this.dim.material as THREE.Material).dispose(); }
     if (this.turn !== null) c.hero.change(null); this.turn = null;
     this.morph?.stop(); if (this.avatar) this.pieces?.stop(this.avatar); this.pieces = this.morph = null;
+    if (this.edge) { c.scene.remove(this.edge.group); this.edge.dispose(); } this.edge = null; this.point = this.over = this.asked = null;
     this.lines?.dispose(); this.lines = null; for (const h of this.halos.splice(0)) { c.scene.remove(h); h.geometry.dispose(); h.material.dispose(); }
     this.stand = this.contact = this.dim = null; signal.talk.value = 0;
   }
@@ -360,12 +375,19 @@ export class Locker implements View {
     }
     const s = this.stand!; s.group.rotation.y = this.table.angle; this.contact!.clear(); this.contact!.add(frame, g);
     this.pulse *= Math.exp(-dt * 2.4); s.glow.power.value = 0.8 + 0.9 * this.pulse + 0.05 * Math.sin(t * 1.5);
-    s.glow.color.value.lerp(tint.set(LIGHTS[this.avatar?.body === 'machine' ? this.avatar.light : 'white'].color), 1 - Math.exp(-dt * 9));
+    s.glow.color.value.lerp(tint.set(LIGHTS[this.avatar && !this.human ? this.avatar.light : 'white'].color), 1 - Math.exp(-dt * 9));
     // The line on the visor blinks now and then.
     if (t > this.blinkAt + 0.16) this.blinkAt = t + 2.4 + Math.random() * 4;
     signal.talk.value = t > this.blinkAt ? -1.35 * Math.sin(((t - this.blinkAt) / 0.16) * Math.PI) : 0.5 * this.pulse;
     const sx = Math.sin(cam.yaw.x), cz = Math.cos(cam.yaw.x);
     this.dim!.position.set(SPOT.x - sx * 1.5, 0, SPOT.z - cz * 1.5); this.dim!.rotation.y = cam.yaw.x;
+    // The part under the pointer lights up along its edge.
+    const free = this.turn === null && !this.table.busy && !runs0(this.lines!);
+    this.over = this.point && free ? touched(sight(this.point, c), frame, this.human) : null;
+    if (!this.table.held) c.host.style.cursor = this.over ? 'pointer' : 'grab';
+    this.flash = Math.max(0, this.flash - dt); const lit = this.over ?? this.asked ?? (this.flash > 0 ? this.part : null);
+    this.edge!.show(lit, this.over || this.asked ? 1 : 0.8); this.edge!.step(dt, s.glow.color.value, this.human);
+
     // A new look runs up the body behind a ring of light that leaves the platform. Close up it only crosses what can be seen.
     const half = cam.tall.x * 0.56, low = Math.max(TALL - 0.02, cam.y.x - half), high = Math.min(TALL + 1.92, cam.y.x + half);
     if (ring !== null) this.lines!.skip(); else this.lines!.step(dt, low, Math.max(high, low + 0.3));
@@ -411,6 +433,10 @@ export class Locker implements View {
     return b;
   }
 }
+const eye = new THREE.Raycaster(), spot = new THREE.Vector2();
+/** The line of sight through a point of the picture, in the athlete's own space. */
+const sight = (p: { x: number; y: number }, c: Cast) => { eye.setFromCamera(spot.set(p.x, p.y), c.camera); return eye.ray.clone().applyMatrix4(c.hero.group.matrixWorld.clone().invert()); };
+const runs0 = (l: Lines) => l.lines.length > 0;
 /** Where the head is, where it looks, and how high the feet are. */
 function standOf(f: PoseFrame): Stand {
   const at = (i: number) => new V(f.joints[i * 3], f.joints[i * 3 + 1], f.joints[i * 3 + 2]), head = at(J.leftEar).add(at(J.rightEar)).multiplyScalar(0.5), ahead = at(J.nose).sub(head); ahead.y = 0;
