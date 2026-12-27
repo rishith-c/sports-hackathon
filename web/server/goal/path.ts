@@ -165,9 +165,9 @@ const opposite = (a: SkillId, b: SkillId) => {
 };
 /** One star needs half of the points, and a try that nobody saw does not count against the player. */
 export const passFor = (skill: SkillId, exercise: Exercise, tries: number) => `${Math.ceil(tries / 2)} of ${tries} ${exercise === 'pushup' ? 'push-ups' : exercise === 'squat' ? 'squats' : 'jumps'} with ${WORDS[skill].good}`;
-/** Our own estimate: half a minute to read, the warm-up, and 20 s for a jump, 6 s for a rep, 5 s for a piece of a hold and 1 s for a step. */
+/** Our own estimate: half a minute to read, the warm-up, and 20 s for a jump, 6 s for a rep, 5 s for a piece of a hold and 2 s for two steps. */
 export const minutesFor = (spec: PathLesson['spec'], warmUp?: string) =>
-  Math.max(1, Math.round((30 + (warmUp ? 40 : 0) + spec.sets * spec.repsPerSet * (spec.move ? { reps: 6, hold: 5, cycle: 1 }[spec.move.kind] : isJump(spec.exercise) ? 20 : 6) + (spec.sets - 1) * spec.restSeconds) / 60));
+  Math.max(1, Math.round((30 + (warmUp ? 40 : 0) + spec.sets * spec.repsPerSet * (spec.move ? { reps: 6, hold: 5, cycle: 2 }[spec.move.kind] : isJump(spec.exercise) ? 20 : 6) + (spec.sets - 1) * spec.restSeconds) / 60));
 
 const isSkill = (id: string): id is SkillId => Object.hasOwn(SKILLS, id);
 

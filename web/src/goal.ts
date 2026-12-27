@@ -13,8 +13,8 @@ export const GOES = `Your goal goes to Astra at OpenAI, which writes the path.${
 /** Said wherever the page asks for pictures of the player. */
 export const PICTURES = `Pictures go to OpenAI${AWAY ? ', through our own computer' : ''}.`;
 
-/** Nobody waits longer than this. Astra has 9 seconds, and the answer of this Mac is ready by then. */
-const LIMIT_MS = 10_000;
+/** Nobody waits longer than this. Astra has 9 seconds, and the answer of this Mac is ready by then. On the web the way there and back took up to 5 seconds more. */
+const LIMIT_MS = AWAY ? 20_000 : 10_000;
 export const LATE = 'Astra did not answer in time, so this is a saved path.', GONE = 'Astra could not be reached, so this is a saved path.';
 
 /**

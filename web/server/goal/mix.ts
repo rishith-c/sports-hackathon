@@ -16,7 +16,9 @@ import { WORDS } from './words';
 const ONE = /jump|leap|\bhop(s|ping)?\b|dunk|vertical|\bland(ing|ings)?\b|bounc|squat|push.?ups?\b|press.?ups?\b/i;
 const SPORT = /basketball|volleyball|soccer|football|tennis|danc|\brun|\bkick/i;
 /** `mix` is what Astra chose. For words we do not know, in another language for example, she may say that it is one movement after all. */
-export function wantsMix(goal: string, mix?: RawPath['mix']): boolean {
+export function wantsMix(said: string, mix?: RawPath['mix']): boolean {
+  // A jump shot is a shot.
+  const goal = said.replace(/\bjump.?shots?\b/gi, 'basketball shot');
   if (!goal.trim()) return false;
   if (ONE.test(goal)) return SPORT.test(goal) && !/jump|dunk|vertical|squat|push.?up|press.?up/i.test(goal);
   return !mix || mix.length > 0 || WRITTEN.some((w) => w.goal.test(goal));
@@ -32,10 +34,10 @@ export const WRITTEN: Written[] = [
     gives: 'Running is a row of small jumps from one leg to the other, so you train your knees, each leg on its own, your push and a middle that holds still.',
     mix: [['running', RUN], ['lunge', 'Every step lands on one leg, so each leg has to carry you alone.'], ['broadjump', 'Every step is a push off the ground, and this is the biggest push you have.'],
       ['plank', 'A middle that holds still sends your push forward.'], ['running', 'The same steps again, now with stronger legs and a still middle.']] },
-  { goal: /basketball|\bhoops\b|\bnba\b|rebound|lay-?up/i, title: 'Better at basketball',
-    gives: 'Basketball is jumping, shooting and staying low, so you train each of them alone first and put them together at the end.',
-    mix: [['highjump', 'Rebounds and jump shots start with this jump.'], ['shot', 'The same finish every time makes a shot you can repeat.'], ['squatDeep', 'You defend and drive from a low stance.'],
-      ['lunge', 'A layup goes up from one leg.'], ['shot', 'Your shot again, now that your legs are awake.']] },
+  { goal: /basketball|\bhoops\b|\bnba\b|rebound|lay-?up|jump.?shot|free throw|three.?point|\bmy shot\b|shooting form/i, title: 'Better at basketball',
+    gives: 'Basketball is jumping, shooting, dribbling and staying low, so you train each of them alone first and then jump with all of it.',
+    mix: [['highjump', 'Rebounds and jump shots start with this jump.'], ['shot', 'The same finish every time makes a shot you can repeat.'], ['dribble', 'A ball you control without looking leaves your eyes for the game.'],
+      ['squatDeep', 'You defend and drive from a low stance.'], ['shot', 'Your shot again, now that your legs are awake.']] },
   { goal: /volleyball|\bspike/i, title: 'Better at volleyball',
     gives: 'Volleyball is a jump with a fast arm on top, so you train your legs, your arm and the middle that joins them.',
     mix: [['highjump', 'Every spike and every block starts with this jump.'], ['throw', 'A spike and a serve use the same path of the arm.'], ['squatDeep', 'You wait for the ball in a low stance.'],
@@ -46,12 +48,12 @@ export const WRITTEN: Written[] = [
       ['highjump', 'A header is won with this jump.'], ['plank', 'A still middle keeps you on your feet.']] },
   { goal: /\bkick|karate|taekwondo|capoeira|martial|muay|kung/i, title: 'Kick higher', ends: 'legraise',
     gives: 'In a high kick one leg carries you and the other one flies, so you train both of them and the middle that joins them.',
-    mix: [['legraise', 'This is the lift of a kick, lying down, so nothing else gets in the way.'], ['lunge', 'The leg you stand on carries the whole kick.'], ['hinge', 'The back of your legs has to let the kick go up.'],
-      ['sideplank', 'Your side holds you up while one leg is in the air.'], ['lunge', 'The standing leg again, a little lower.']] },
+    mix: [['balance', 'You kick from one leg, so this one has to stand still first.'], ['legraise', 'This is the lift of a kick, lying down, so nothing else gets in the way.'], ['lunge', 'A stronger standing leg carries a higher kick.'],
+      ['sideplank', 'Your side holds you up while one leg is in the air.'], ['balance', 'One leg again, now with a side that holds.']] },
   { goal: /danc|ballet|salsa|zumba|hip.?hop|cheer|gymnast/i, title: 'Dance with more spring',
     gives: 'Dancing is light feet, strong legs and arms that keep the beat, so you train one of them at a time and then all of them in one jump.',
-    mix: [['jumpingjack', 'Arms and legs on one beat, as in every dance.'], ['running', 'Quick, light feet under a tall body.'], ['lunge', 'A big step needs one leg that carries you alone.'],
-      ['sideplank', 'A strong side keeps you tall in a turn.'], ['landing', 'A leap looks light when you hear nothing as it lands.']] },
+    mix: [['jumpingjack', 'Arms and legs on one beat, as in every dance.'], ['running', 'Quick, light feet under a tall body.'], ['balance', 'A turn starts on one still leg.'],
+      ['lunge', 'A big step needs one leg that carries you alone.'], ['landing', 'A leap looks light when you hear nothing as it lands.']] },
   { goal: /\bserve|tennis|badminton|squash|padel|racket/i, title: 'A stronger serve',
     gives: 'A serve starts in your legs and ends in your hand, so you train the push, the middle and the arm, and then the push at full power.',
     mix: [['throw', 'This is the path of your serve, without a racket.'], ['highjump', 'The power of a serve starts with a push from your legs.'], ['plank', 'A still middle passes that push on to your arm.'],
