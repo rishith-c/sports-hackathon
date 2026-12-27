@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shot form: Klay Thompson and Ray Allen</title>
+<style>
+  :root { color-scheme: dark; font: 15px/1.4 -apple-system, "SF Pro Text", system-ui, sans-serif; color: #f4f1ec; background: #0d0e10; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; overflow: hidden; }
+  #view, #view canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  body::after { content: ""; position: fixed; inset: auto 0 0; height: 230px; background: linear-gradient(transparent, rgb(8 9 11 / .82)); pointer-events: none; }
+  header, footer { position: fixed; z-index: 1; left: 32px; right: 32px; display: flex; justify-content: space-between; pointer-events: none; }
+  header { top: 28px; align-items: flex-start; } footer { bottom: 24px; flex-direction: column; gap: 14px; }
+  header > *, footer > * { pointer-events: auto; }
+  h1 { margin: 0; font-size: 34px; line-height: 1.05; font-weight: 700; letter-spacing: -.02em; }
+  h1 + p { margin: 8px 0 0; max-width: 34ch; color: #d3cec6; }
+  .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: rgb(20 21 24 / .72); }
+  button { font: inherit; font-weight: 600; color: #cfcac2; background: none; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  button:hover { color: #fff; } button:active { transform: scale(.97); } button[aria-pressed=true] { background: #f4f1ec; color: #121315; }
+  :focus-visible { outline: 2px solid #ff9d4d; outline-offset: 2px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .nums { display: flex; gap: 32px; align-items: flex-end; font-variant-numeric: tabular-nums; }
+  .nums div { display: grid; } .nums b { font-size: 26px; line-height: 1.1; font-weight: 650; letter-spacing: -.01em; } .nums span { color: #bdb7ae; font-size: 13px; }
+  .bar { position: relative; padding-top: 22px; } .bar input { width: 100%; margin: 0; accent-color: #ff8a34; display: block; }
+  .bar i { position: absolute; top: 0; transform: translateX(-50%); font-style: normal; font-size: 13px; color: #a9a39a; white-space: nowrap; } .bar i.on { color: #ffb27a; }
+  .note { margin: 0; font-size: 13px; color: #a9a39a; }
+  @media (max-width: 720px) { header, footer { left: 16px; right: 16px; } header { flex-direction: column; gap: 12px; } h1 { font-size: 26px; } .nums { gap: 18px; } .nums b { font-size: 20px; } .bar i { font-size: 11px; } }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<header>
+  <div><h1 id="name"></h1><p id="about"></p></div>
+  <div class="seg" id="who"><button data-v="klay">Klay Thompson</button><button data-v="ray">Ray Allen</button></div>
+</header>
+<footer>
+  <div class="nums">
+    <div><b id="clock"></b><span>since the dip</span></div><div><b id="knee"></b><span>knee</span></div>
+    <div><b id="elbow"></b><span>elbow</span></div><div><b id="air"></b><span>off the floor</span></div>
+  </div>
+  <div class="bar" id="bar"><input id="time" type="range" step="0.001" aria-label="Time in the shot"></div>
+  <div class="row">
+    <button id="play" style="background:#ff8a34;color:#1b0f05"></button>
+    <div class="seg" id="speed"><button data-v="slow">Slow motion</button><button data-v="real">Real speed</button></div>
+    <div class="seg" id="cam"><button data-v="auto">Follow</button><button data-v="side">Side</button><button data-v="front">Front</button><button data-v="back">Behind</button></div>
+    <p class="note">Timing read from game video, angles from published studies. Some angles are estimates.</p>
+  </div>
+</footer>
+<script type="module" src="/src/game/arena.ts"></script>
+</body>
+</html>
