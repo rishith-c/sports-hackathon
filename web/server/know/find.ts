@@ -20,14 +20,14 @@ const study = ({ id, why, year, link }: Found): Study => ({ id, why, year, link 
 
 /** The study behind one lesson: one the planner named when it fits, or else the surest we have. Null when there is none. */
 export function studyFor(movement: Exercise, skill: SkillId, named: readonly string[] = []): Study | null {
-  const fit = all.filter((e) => e.movement.includes(movement) && e.skills.includes(skill))
+  const fit = all.filter((e) => e.about !== 'no-difference' && e.movement.includes(movement) && e.skills.includes(skill))
     .sort((a, b) => +named.includes(b.id) - +named.includes(a.id) || +!!a.about - +!!b.about || SURE[a.sure] - SURE[b.sure]);
   return fit[0] ? study(fit[0]) : null;
 }
 
 /** The study behind the fix on the result screen. Null when there is none. */
 export function studyOfFault(movement: Exercise, fault: Rule['metric']): Study | null {
-  const [e] = evidenceFor(movement, fault, 1);
+  const e = evidenceFor(movement, fault, 99).find((x) => x.about !== 'no-difference');
   return e ? study(e) : null;
 }
 

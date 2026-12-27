@@ -47,6 +47,9 @@ describe('finding a study', () => {
     // Our leg lesson talks about the legs, which is what these two studies found no help in, so they may not stand behind it.
     expect(['far-target', 'no-body-talk']).not.toContain(studyFor('broadjump', 'legs')?.id);
     expect(studyFor('squat', 'squatSteady')).toBeNull();
+    // It found that slow is no better, so it may not be the reason for a slow lesson. The coach still knows it.
+    expect([studyFor('squat', 'squatSlow'), studyOfFault('pushup', 'downMs')]).toEqual([null, null]);
+    expect(evidenceIn('should I do my squats slowly?').map((e) => e.id)).toContain('tempo-free');
   });
   it('fits a question, and stays quiet about anything else', () => {
     expect(evidenceIn('how many days a week should I train my broad jump?').every((e) => e.about === 'practice')).toBe(true);
