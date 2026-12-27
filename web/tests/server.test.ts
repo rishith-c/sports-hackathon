@@ -8,7 +8,7 @@ import { around, closer, movingBox, plan, type CutFilm } from '../server/cut';
 import { ofJump, ofRep, tryHeader } from '../src/coach';
 import { EXERCISES, type JumpClip, type Rep } from '../src/contract';
 
-const NOTE = { good: 'a', fix: 'b', why: 'c', drill: 'e', cue: 'd', moments: [], clear: true };
+const NOTE = { good: 'a', fix: 'b', why: 'c', drill: 'e', cue: 'd', say: 'f', better: 'first' as const, moments: [], clear: true };
 const FILM = Buffer.concat([Buffer.from('\0\0\0\u0018ftypmp42'), Buffer.alloc(5000)]);
 const JUMP = JSON.stringify({ exercise: 'broadjump', goal: 'jump further', times: { bottom: 1 }, numbers: { heightCm: 30 } });
 const logs: string[] = [];
@@ -140,7 +140,7 @@ it('counts times from the first picture of the film, and sends any goal', () => 
   const clip = { exercise: 'broadjump', takeoff: 9170, top: 9400, land: 9680, rep: { bottom: 8900, heightCm: 31.2, distanceCm: null } } as unknown as JumpClip;
   const h = tryHeader({ blob: new Blob(), start: 8000 }, ofJump(clip, 'Más lejos 🦘\n"ya"'));
   expect(h).toMatch(/^[\x20-\x7e]*$/);
-  expect(readJob(h)).toEqual({ exercise: 'broadjump', goal: 'Más lejos 🦘 "ya"', teaches: '', times: { bottom: 900, takeoff: 1170, top: 1400, land: 1680 }, numbers: { heightCm: 31.2 } });
+  expect(readJob(h)).toEqual({ exercise: 'broadjump', goal: 'Más lejos 🦘 "ya"', teaches: '', times: { bottom: 900, takeoff: 1170, top: 1400, land: 1680 }, numbers: { heightCm: 31.2 }, before: [] });
 });
 
 it('picks pictures around the measured jump, or spreads them out without times', () => {
@@ -160,7 +160,7 @@ it('picks pictures around the measured jump, or spreads them out without times',
 it('takes any movement we measure, with its own moments and what the lesson teaches', () => {
   const rep = { n: 1, start: 8300, bottom: 8900, end: 9400, lowAngle: 88, elbowAngle: null, guardMs: 420, punch: 'hook' } as unknown as Rep;
   const job = (e: 'squat' | 'pushup' | 'dink' | 'punch') => readJob(tryHeader({ blob: new Blob(), start: 8000 }, ofRep(e, rep, 'get better', 'Hands <home>')));
-  expect(job('squat')).toEqual({ exercise: 'squat', goal: 'get better', teaches: 'Hands  home', times: { start: 300, bottom: 900, end: 1400 }, numbers: { lowAngle: 88, guardMs: 420 } });
+  expect(job('squat')).toEqual({ exercise: 'squat', goal: 'get better', teaches: 'Hands  home', times: { start: 300, bottom: 900, end: 1400 }, numbers: { lowAngle: 88, guardMs: 420 }, before: [] });
   expect(job('punch')).toMatchObject({ kind: 'hook', times: { start: 300, bottom: 980, end: 1300 } });
   expect(prompt(job('punch'), film)).toContain('a hook into the air');
   expect(prompt(job('punch'), film)).not.toContain('straight line');
@@ -193,7 +193,7 @@ it('crops to what moves', () => {
 
 const pictures = [{ n: 1, t: 500, what: 'top' }, { n: 2, t: 900, what: '' }];
 const film: CutFilm = { pictures, sheets: [{ file: '', pictures }], measured: true };
-const answer = (o: object) => ({ clear: true, seen: '', good: 'Your arms finish high.', fix: 'Reach your feet out.', why: 'You land further.', drill: 'Hop onto a line.', cue: 'Feet out', moments: [{ picture: 2, text: 'Feet under you' }], ...o });
+const answer = (o: object) => ({ clear: true, seen: '', good: 'Your arms finish high.', fix: 'Reach your feet out.', why: 'You land further.', drill: 'Hop onto a line.', cue: 'Feet out', say: 'Your feet came down under your hips. Shoot your heels out in front.', better: 'yes', moments: [{ picture: 2, text: 'Feet under you' }], ...o });
 
 it('lets Astra pick pictures, and gives the time itself', () => {
   expect(check(answer({}), film).moments).toEqual([{ t: 900, text: 'Feet under you' }]);
@@ -201,11 +201,20 @@ it('lets Astra pick pictures, and gives the time itself', () => {
 });
 
 it('lets no number and no health talk through', () => {
-  for (const bad of [{ good: 'You flew 40 cm.' }, { why: 'It prevents injury.' }, { drill: 'Do ten slow ones.' }, { drill: '' }, { cue: '' }, { clear: 'yes' }]) expect(() => check(answer(bad), film)).toThrow();
+  for (const bad of [{ good: 'You flew 40 cm.' }, { why: 'It prevents injury.' }, { drill: 'Do ten slow ones.' }, { drill: '' }, { cue: '' }, { say: '' }, { say: 'You flew 40 cm.' }, { say: 'word '.repeat(61) }, { clear: 'yes' }]) expect(() => check(answer(bad), film)).toThrow();
 });
 
 it('gives no coaching for a film that is not clear', () => {
-  expect(check(answer({ clear: false }), film)).toEqual({ good: '', fix: 'Reach your feet out.', why: 'You land further.', drill: '', cue: '', moments: [], clear: false });
+  expect(check(answer({ clear: false }), film)).toEqual({ good: '', fix: 'Reach your feet out.', why: 'You land further.', drill: '', cue: '', say: 'You land further. Reach your feet out.', better: 'first', moments: [], clear: false });
+});
+
+it('tells Astra the last two pieces of advice, and nothing else that a page puts there', () => {
+  const before = [{ fix: 'old', cue: 'o' }, { fix: 'Long <b> arms', cue: 'c'.repeat(99), x: 1 }, { fix: 'Heels out', cue: 'Heels' }, null];
+  const job = readJob(JSON.stringify({ exercise: 'broadjump', before: before.slice(0, 3) }));
+  expect(job.before).toEqual([{ fix: 'Long  b  arms', cue: 'c'.repeat(60) }, { fix: 'Heels out', cue: 'Heels' }]);
+  expect(prompt(job, film)).toContain('Heels out (you called: "Heels")');
+  expect(readJob(JSON.stringify({ exercise: 'broadjump', before })).before).toEqual([{ fix: 'Heels out', cue: 'Heels' }]);
+  expect(readJob(JSON.stringify({ exercise: 'broadjump', before: 'x' })).before).toEqual([]);
 });
 
 it('gives the fix early only when it is whole, clear and in words we show', () => {
