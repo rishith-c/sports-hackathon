@@ -16,11 +16,14 @@ const V = THREE.Vector3, Q = THREE.Quaternion;
 // ---- The AirPod: one smooth body in millimetres, along the axes of the sensor. x right, y along the nose, z up. This is the left one.
 
 const hill = (a: number, b: number, k: number) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - (h * h * k) / 4; };
-const rod = (p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number) => { const ab = b.clone().sub(a), u = THREE.MathUtils.clamp(p.clone().sub(a).dot(ab) / ab.lengthSq(), 0, 1); return p.distanceTo(a.clone().addScaledVector(ab, u)) - (ra + (rb - ra) * u); };
+function rod(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, ra: number, rb: number) {
+  const x = b.x - a.x, y = b.y - a.y, z = b.z - a.z, u = Math.min(1, Math.max(0, ((p.x - a.x) * x + (p.y - a.y) * y + (p.z - a.z) * z) / (x * x + y * y + z * z)));
+  return Math.hypot(p.x - a.x - x * u, p.y - a.y - y * u, p.z - a.z - z * u) - (ra + (rb - ra) * u);
+}
 const TOP = new V(-2.2, 0.6, 1), END = new V(-3.4, 3.4, -20), HEAD = new V(0, 0, 3), NOZZLE = new V(6.5, 2.2, 5), MOUTH = new V(10.5, 3.4, 6);
 function shell(p: THREE.Vector3): number {
-  const e = p.clone().sub(HEAD).divide(new V(8.2, 9.2, 7.8));
-  return hill(hill((e.length() - 1) * 7.8, rod(p, TOP, END, 3.4, 2.75), 5), rod(p, HEAD, NOZZLE, 6, 4.4), 4);
+  const round = Math.hypot((p.x - HEAD.x) / 8.2, (p.y - HEAD.y) / 9.2, (p.z - HEAD.z) / 7.8);
+  return hill(hill((round - 1) * 7.8, rod(p, TOP, END, 3.4, 2.75), 5), rod(p, HEAD, NOZZLE, 6, 4.4), 4);
 }
 const pure = (color: string, roughness: number, more: THREE.MeshPhysicalMaterialParameters = {}) => new THREE.MeshPhysicalMaterial({ color, roughness, ...more });
 
@@ -30,13 +33,13 @@ function airPod(): THREE.Group {
   const at = (i: number) => ((i - size / 2) / (size / 2)) * box;
   for (let z = 0; z < size; z++) for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) mc.setCell(x, y, z, -shell(p.set(at(x), at(y), at(z)).add(middle)));
   mc.update();
-  const n = mc.geometry.drawRange.count, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), g = new THREE.BufferGeometry(), d = 0.05;
+  const index = mc.indexArray.slice(0, mc.geometry.drawRange.count), n = index.reduce((a, b) => Math.max(a, b), -1) + 1, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), g = new THREE.BufferGeometry(), d = 0.05;
   for (let i = 0; i < n; i++) {
     p.fromArray(mc.positionArray, i * 3).multiplyScalar(box).add(middle).toArray(pos, i * 3);
     const slope = (a: 'x' | 'y' | 'z') => { p[a] += d; const up = shell(p); p[a] -= 2 * d; const low = shell(p); p[a] += d; return up - low; };
     new V(slope('x'), slope('y'), slope('z')).normalize().toArray(nor, i * 3);
   }
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(new THREE.BufferAttribute(index, 1));
   mc.geometry.dispose();
 
   const white = pure('#efeeea', 0.24, { clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 0.9 }), dark = pure('#0b0c0e', 0.55), metal = pure('#b9b6b0', 0.28, { metalness: 1 }), soft = pure('#d9d7d2', 0.72);
@@ -114,9 +117,9 @@ class PodsView implements View {
     this.body = bodyFrame(b); c.pose(this.body);
 
     const pod = this.pod!, t = this.tapped, jump = t < 0.7 ? Math.sin(Math.min(1, t / 0.7) * Math.PI * 2) * Math.exp(-t * 4) : 0;
-    pod.position.copy(AT).add(new V(Math.sin(YAW) * 1.5 - Math.cos(YAW) * 0.6, 0.34 + jump * 0.08, Math.cos(YAW) * 1.5 + Math.sin(YAW) * 0.6));
+    pod.position.copy(AT).add(new V(Math.sin(YAW) * 1.5 - Math.cos(YAW) * 0.4, 0.3 + jump * 0.08, Math.cos(YAW) * 1.5 + Math.sin(YAW) * 0.4));
     pod.quaternion.copy(this.spot === 'ears' ? ATHLETE : PLAYER).multiply(this.now);
-    const s = 0.0135 * (1 + jump * 0.22); pod.scale.set(this.bud === 'right' ? -s : s, s, s);
+    const s = 0.0125 * (1 + jump * 0.22); pod.scale.set(this.bud === 'right' ? -s : s, s, s);
     return { at: AT, yaw: YAW, rise: 0.05, tall: 2.35, wide: 1.9 };
   }
 }
