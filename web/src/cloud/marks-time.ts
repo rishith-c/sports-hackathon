@@ -101,30 +101,28 @@ export function glide(keys: Eye[], s: number): Omit<Eye, 's'> {
   return { x: get('x'), y: get('y'), z: get('z'), yaw: get('yaw'), rise: get('rise'), tall: get('tall'), wide: get('wide') };
 }
 
-/** What the camera needs to know: how long or high the jump was in metres, and where the limb to fix is. */
-export interface Scene { high: boolean; far: number; fix: { x: number; y: number } | null }
+/** What the camera needs to know: how long or high the jump was in metres, the highest his hands get, where the limb to fix is, and the left and right end of all that must be seen with it. */
+export interface Scene { high: boolean; far: number; reach: number; fix: { y: number; from: number; to: number } | null }
 
 /** The one camera move: side on, then low and close from behind him round to the front, then back for the number. */
 export function eyes(b: Score['beat'], v: Scene): Eye[] {
   const k = (s: number, x: number, y: number, yaw: number, rise: number, tall: number, wide: number, z = 0): Eye => ({ s, x, y, z, yaw, rise, tall, wide });
-  const D = v.far, out: Eye[] = [];
+  const D = v.far, out: Eye[] = [], full = v.reach + 0.42, mid = full / 2 - 0.2;
+  // Close on the limb, with the number still whole in the picture. A fix up at the shoulders needs a taller one.
+  const near = (s: number, yaw: number) => { const { y, from, to } = v.fix!, up = Math.max(0, y - 0.6); return k(s, (from + to) / 2, 0.74 + up * 0.36, yaw, 0.03, 1.74 + up * 0.5, to - from); };
   if (v.high) {
     // With his arms up he is 2.7 m tall at the top, so the picture is tall and its floor low.
-    out.push(k(0, 0.1, 1.38, 0.1, 0.02, 3.25, 1.9), k(b.rewind!, 0.1, 1.38, 0.14, 0.02, 3.2, 1.9), k(b.slow!, 0.05, 0.86, 0.8, -0.12, 2.15, 1.4), k(b.takeoff!, 0.08, 1.15, 0.72, -0.16, 2.65, 1.5));
-    out.push(k(b.top! + 0.1, 0.35, 1.26 + D * 0.25, 0.46, -0.13, 3.1, 2.2), k(b.number! + 1.05, 0.62, 1.2 + D * 0.25, 0.32, -0.04, 3.05, 3.1));
+    out.push(k(0, 0.1, mid, 0.1, 0.02, full, 1.9), k(b.rewind!, 0.1, mid, 0.14, 0.02, full, 1.9), k(b.slow!, 0.05, 0.86, 0.8, -0.12, 2.15, 1.4), k(b.takeoff!, 0.08, mid - 0.2 - D * 0.25, 0.72, -0.16, full - D * 0.7, 1.5));
+    out.push(k(b.top! + 0.1, 0.35, mid, 0.46, -0.13, full, 2.2), k(b.number! + 1.05, 0.62, mid - 0.05, 0.32, -0.04, full - 0.08, 3.1));
     if (b.landing) out.push(k(b.landing, 0.6, 1.05, 0.34, 0.02, 2.75, 3.1));
-    if (b.close && v.fix) out.push(k(b.fix! + 0.1, v.fix.x + 0.62, 0.8, 0.26, 0.03, 1.85, 2.9), k(b.wide!, v.fix.x + 0.62, 0.8, 0.16, 0.03, 1.85, 2.9), k(b.done! + 0.1, 0.62, 0.98, 0.3, 0.04, 2.5, 3.3));
+    if (b.close && v.fix) out.push(near(b.fix! + 0.1, 0.26), near(b.wide!, 0.16), k(b.done! + 0.1, 0.62, 0.98, 0.3, 0.04, 2.5, 3.3));
     return out;
   }
   // With the number he stands at its right and has room in front of him. At the end he is at its left.
   const poster = (s: number, x: number) => k(s, D * 0.5 + x, 0.86, 0.26, 0.05, 2.5, D + 1.95);
-  out.push(k(0, D * 0.5, 1.12, 0, 0.02, 2.8, D + 1.9), k(b.rewind!, D * 0.5, 1.1, 0.05, 0.02, 2.75, D + 1.8));
-  out.push(k(b.slow!, 0.02, 0.72, 0.98, -0.12, 1.9, 1.5), k(b.takeoff!, 0.32, 0.98, 0.9, -0.17, 2.3, 1.6));
-  out.push(k(b.top!, D * 0.5 + 0.05, 1.12, 0.74, -0.15, 2.5, 1.8), k(b.landing!, D - 0.22, 0.74, 0.62, -0.08, 2.0, 1.6), poster(b.number! + 1.1, 0.42));
-  if (b.close && v.fix) {
-    // Close on the limb, with the number still whole in the picture.
-    const x = v.fix.x + (v.fix.x > D / 2 ? -0.32 : 0.32), near = (s: number, yaw: number) => k(s, x, 0.72, yaw, 0.03, 1.72, 2.75);
-    out.push(near(b.fix! + 0.1, 0.24), near(b.wide!, 0.14), poster(b.done! + 0.1, -0.08));
-  }
+  out.push(k(0, D * 0.5, mid, 0, 0.02, full, D + 1.9), k(b.rewind!, D * 0.5, mid, 0.05, 0.02, full, D + 1.8));
+  out.push(k(b.slow!, 0.02, 0.72, 0.98, -0.12, 1.9, 1.5), k(b.takeoff!, 0.32, mid - 0.1, 0.9, -0.17, full - 0.2, 1.6));
+  out.push(k(b.top!, D * 0.5 + 0.05, mid, 0.74, -0.15, full - 0.05, 1.8), k(b.landing!, D - 0.22, 0.74, 0.62, -0.08, 2.0, 1.6), poster(b.number! + 1.1, 0.42));
+  if (b.close && v.fix) out.push(near(b.fix! + 0.1, 0.24), near(b.wide!, 0.14), poster(b.done! + 0.1, -0.08));
   return out;
 }

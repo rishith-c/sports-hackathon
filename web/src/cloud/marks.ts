@@ -107,6 +107,8 @@ export class Marks implements View {
   private far: number | null;
   private frames: PoseFrame[];
   private span: number;
+  /** The highest his hands get. */
+  private reach: number;
   private plan!: Score;
   private planned: Fix | undefined | null = null;
   private fixAt = 0;
@@ -117,7 +119,7 @@ export class Marks implements View {
   private twin: Twin | null = null;
   private built: { dispose(): void }[] = [];
   private ribbon!: { show(u: number): void; mesh: THREE.Mesh; from: number; to: number };
-  private line!: THREE.Mesh;
+  private line: THREE.Mesh | null = null;
   private ticks: { m: THREE.InstancedMesh; x: number[]; tall: number }[] = [];
   private ends: THREE.Mesh[] = [];
   private mast: THREE.Mesh | null = null;
@@ -126,7 +128,7 @@ export class Marks implements View {
   private small: ReturnType<typeof numeral> | null = null;
   private bestMark: THREE.Mesh | null = null;
   private arc: { mesh: THREE.Mesh; fan: THREE.Mesh; was: THREE.Mesh; now: THREE.Mesh; all: THREE.Mesh[]; key: string } | null = null;
-  private spots: Partial<Record<WordName, { at: THREE.Vector3; on: number; value?: number; left?: boolean }>> = {};
+  private spots: Partial<Record<WordName, { at: THREE.Vector3; on: number; value?: number }>> = {};
 
   constructor(private clip: JumpClip, private on: { moment?(name: Moment): void } = {}) {
     this.high = clip.exercise === 'highjump';
@@ -135,6 +137,7 @@ export class Marks implements View {
     this.error = (this.high ? clip.heightError : clip.distanceErrorCm) ?? null;
     const s = steady(clip, this.far);
     this.frames = s.frames; this.span = this.far ?? s.seen;
+    this.reach = Math.max(1.8, ...s.frames.filter((f) => f.t > clip.takeoff - 200 && f.t < clip.land + 100).map((f) => Math.max(joint(f, J.leftIndex)[1], joint(f, J.rightIndex)[1], joint(f, J.nose)[1] + 0.15)));
     this.replan();
     void glassAthlete().then((t) => { this.twin = t; if (this.c) this.root.add(t.group); });
   }
@@ -171,14 +174,14 @@ export class Marks implements View {
     const metal = this.keep(machined()), light = this.keep(lit(WARM, 2.1)), faint = this.keep(lit(WARM, 0.75)), { takeoff, land, top } = this.clip, D = this.span;
     // The path of the body's centre: a light inside a clear body, wider where he was faster.
     const from = takeoff, to = this.high ? top : land, way = flight(this.frames, takeoff, land), part = (to - from) / (land - takeoff), line = Array.from({ length: 161 }, (_, i) => new V(...way((i / 160) * part)));
-    const pace = line.map((p, i) => p.distanceTo(line[Math.max(0, i - 1)])), most = Math.max(...pace), wide = (u: number) => (0.35 + 0.65 * (pace[Math.max(1, Math.round(u * 160))] / most) ** 2) * (0.25 + 0.75 * smooth(u / 0.1));
+    const pace = line.map((p, i) => p.distanceTo(line[Math.max(0, i - 1)])), most = Math.max(...pace), wide = (u: number) => (0.35 + 0.65 * (pace[Math.max(1, Math.round(u * 160))] / most) ** 2) * (0.2 + 0.8 * smooth(u / 0.1) * smooth((1 - u) / 0.07));
     const core = band(line, (u) => 0.0075 * wide(u), 0.005), skin = band(line, (u) => 0.05 * wide(u), 0.018), whole = { value: 1 };
     this.keep(core.g); this.keep(skin.g);
     const clear = this.add(new THREE.Mesh(skin.g, this.keep(glass(whole, false, 0.34)))); clear.renderOrder = 1;
     this.ribbon = { show: (u) => { core.show(u); skin.show(u); }, mesh: this.add(new THREE.Mesh(core.g, this.keep(lit(WARM, 2.6)))), from, to };
 
     const box = (x: number, y: number, z: number, r: number, m: THREE.Material) => { const o = new THREE.Mesh(this.keep(solid(new RoundedBoxGeometry(x, y, z, 2, r))), m); return this.add(o); };
-    this.mast = this.bar = this.bestMark = null; this.number = this.small = null; this.arc = null;
+    this.mast = this.bar = this.bestMark = this.line = null; this.number = this.small = null; this.arc = null;
     if (this.high) this.buildUp(box, metal, light, faint); else this.buildAlong(box, metal, light, faint);
     if (this.far !== null) {
       const text = String(Math.round(this.far * 100)), tall = this.high ? 0.5 : Math.min(0.6, D * 0.29);
@@ -193,9 +196,10 @@ export class Marks implements View {
 
   private buildAlong(box: (x: number, y: number, z: number, r: number, m: THREE.Material) => THREE.Mesh, metal: THREE.Material, light: THREE.Material, faint: THREE.Material) {
     const D = this.span;
+    // No measured distance, no line either: its length would be a guess.
+    if (this.far === null) return;
     this.line = box(1, 0.006, 0.011, 0.0028, light); this.line.geometry.translate(0.5, 0, 0); this.line.position.y = 0.0105;
     this.ends = [0, D].map((x) => { const o = box(0.011, 0.006, 0.6, 0.0028, light); o.position.set(x, 0.0105, 0); return o; });
-    if (this.far === null) return;
     // Machined marks: small at every 10 cm, taller at the half metre, tallest at the metre.
     const all = Array.from({ length: Math.floor(D * 10 - 0.05) }, (_, i) => i + 1);
     for (const [tall, deep, pick] of [[0.04, 0.09, (i: number) => i % 5 !== 0], [0.065, 0.13, (i: number) => i % 5 === 0 && i % 10 !== 0], [0.105, 0.19, (i: number) => i % 10 === 0]] as const) {
@@ -234,7 +238,7 @@ export class Marks implements View {
       this.said.add(m); if (m !== 'number' || this.far !== null) this.on.moment?.(m);
     }
     const limb = this.fix && this.pivot(sample(this.frames, this.fixAt));
-    const e = glide(eyes(beat, { high: this.high, far: this.span, fix: limb ? { x: limb.x, y: limb.y } : null }), s);
+    const e = glide(eyes(beat, { high: this.high, far: this.span, reach: this.reach, fix: limb ? this.framed(limb) : null }), s);
     return { at: new V(e.x, e.y, e.z), yaw: e.yaw, rise: e.rise, tall: e.tall, wide: e.wide };
   }
 
@@ -244,6 +248,14 @@ export class Marks implements View {
     if (on <= 0) return f;
     const h = joint(f, J.leftHip), c = joint(f, J.leftShoulder), up = (c[1] - h[1]) / Math.hypot(c[0] - h[0], c[1] - h[1], c[2] - h[2]), k = on * smooth((up - 0.8) / 0.15);
     return k > 0 ? look(f, 26 * k, 62 * k, 16 * k) : f;
+  }
+
+  /** What the close picture must hold: the limb, its angle and the number. */
+  private framed(p: THREE.Vector3) {
+    const arm = this.fix!.metric === 'armSwing', from = p.x - (arm ? 1.05 : 0.9), to = p.x + 0.75, n = this.number;
+    if (!n) return { y: p.y, from: from - 0.3, to: to + 0.3 };
+    const a = n.group.position.x, b = a + n.wide + (this.small ? this.small.wide + 0.07 : 0) + 0.3;
+    return { y: p.y, from: Math.min(from, a - 0.1), to: Math.max(to, b) };
   }
 
   /** The joint the better version turns about, on the side nearer to the camera. */
@@ -259,7 +271,7 @@ export class Marks implements View {
     const r = this.ribbon, u = (reach - r.from) / (r.to - r.from), x = centre(f)[0], m = new THREE.Matrix4();
     // The end stays just inside him while he flies, and comes out behind him when he has landed.
     r.show(cold ? 1 : u - 0.06 * (1 - (over || reach === Infinity || this.high ? 1 : 0))); ((r.mesh.material as THREE.ShaderMaterial).uniforms.tip.value as number) = u < 1 ? Math.max(0, u) : 1 + ramp(s, (over ? beat.landing! : beat.top!), 1.2) * 0.6;
-    if (!this.high) {
+    if (this.line) {
       const flown = reach === Infinity ? D : reach < takeoff ? 0 : Math.min(D, Math.max(0.001, D * Math.min(1, (reach - takeoff) / (land - takeoff))));
       this.line.scale.x = Math.max(0.001, flown); this.line.visible = cold || flown > 0.001;
       this.ends[0].visible = cold || (again && reach > takeoff - 60); this.ends[1].visible = cold || (again && reach >= land - 5);
@@ -281,7 +293,7 @@ export class Marks implements View {
       this.number.digits.forEach(stand); this.small?.digits.forEach((d, i) => stand(d, i + this.number!.digits.length));
       const p = this.number.group.position; this.spots.unit = { at: new V(p.x + this.number.wide + 0.045 + (this.small ? this.small.wide + 0.07 : 0), 0, p.z + 0.06), on: ramp(s, n0 + 0.55, 0.4) };
     }
-    if (this.bestMark && this.best) this.spots.best = { at: this.high ? new V(-0.72, this.best / 100, -0.36) : new V(this.best / 100, 0.01, 0.37), on: ramp(s, beat.real! + 0.1, 0.5) * (this.high ? 1 - ramp(s, beat.close ?? Infinity, 0.4) : 1) };
+    if (this.bestMark && this.best) this.spots.best = { at: this.high ? new V(-0.72, this.best / 100, -0.36) : new V(this.best / 100, 0.01, 0.37), on: this.high ? Math.max(ramp(s, 0.1, 0.5) - ramp(s, beat.rewind!, 0.3), ramp(s, n0 + 0.3, 0.4) - ramp(s, beat.close ?? Infinity, 0.4)) : ramp(s, 0.1, 0.5) };
     this.drawFix(s, cold);
   }
 
@@ -312,8 +324,12 @@ export class Marks implements View {
     a.mesh.geometry.setDrawRange(0, cold ? Infinity : n * 72); a.fan.geometry.setDrawRange(0, cold ? Infinity : n * 3);
     for (const o of a.all) o.visible = cold || n > 0;
     a.was.rotation.z = from; a.now.rotation.z = from + turn * go; a.was.scale.x = a.now.scale.x = Math.max(0.01, out);
-    this.spots.angle = { at: on(R + 0.07, go / 2), left: Math.cos(from + turn / 2) < 0, on: Math.min(1, go * 2), value: Math.round(Math.abs(this.fix.want - this.fix.is) * go) };
-    const head = joint(better(f, this.fix, go), J.nose); this.spots.example = { at: new V(head[0] + 0.08, head[1] + 0.03, head[2]), on: ramp(s, b.fix ?? Infinity, 0.6) };
+    // The angle is written at the end of a line that is clear of the body: over the legs, and under the arms.
+    const now = from + turn * go, top = Math.sin(from) > Math.sin(now) ? from : now, low = top === from ? now : from, end = arm ? low : top;
+    this.spots.angle = { at: new V(p.x + Math.cos(end) * (R + 0.05), p.y + Math.sin(end) * (R + 0.05) + (arm ? -0.09 : 0.075), z), on: Math.min(1, go * 2), value: Math.round(Math.abs(this.fix.want - this.fix.is) * go) };
+    // "Example" stands by the part that is glass only: the head when the whole body moves, the hand when the arms do.
+    const done = better(f, this.fix, go), at = joint(done, arm ? (left ? J.leftIndex : J.rightIndex) : J.nose);
+    this.spots.example = { at: arm ? new V(at[0], at[1] + 0.13, at[2]) : new V(at[0] + 0.08, at[1] + 0.03, at[2]), on: ramp(s, b.fix ?? Infinity, 0.6) };
   }
 
   /** Where the labels go in the picture on screen now, in pixels of the stage. */
@@ -322,9 +338,9 @@ export class Marks implements View {
     if (!c) return out;
     c.camera.updateMatrixWorld();
     const w = c.host.clientWidth, h = c.host.clientHeight;
-    for (const [name, p] of Object.entries(this.spots) as [WordName, { at: THREE.Vector3; on: number; value?: number; left?: boolean }][]) {
+    for (const [name, p] of Object.entries(this.spots) as [WordName, { at: THREE.Vector3; on: number; value?: number }][]) {
       const v = p.at.clone().applyMatrix4(c.camera.matrixWorldInverse), far = -v.z, q = v.applyMatrix4(c.camera.projectionMatrix);
-      out[name] = { x: ((q.x + 1) / 2) * w, y: ((1 - q.y) / 2) * h, s: h / 2 / Math.tan((c.camera.fov * Math.PI) / 360) / far, align: name === 'best' ? (this.high ? 'end' : 'middle') : p.left ? 'end' : 'start', on: far > 0 ? p.on : 0, value: p.value, text: name === 'angle' && this.fix ? `${p.value}° ${SENSE[this.fix.metric]}` : undefined };
+      out[name] = { x: ((q.x + 1) / 2) * w, y: ((1 - q.y) / 2) * h, s: h / 2 / Math.tan((c.camera.fov * Math.PI) / 360) / far, align: name === 'best' ? (this.high ? 'end' : 'middle') : name === 'angle' || (name === 'example' && this.fix?.metric === 'armSwing') ? 'middle' : 'start', on: far > 0 ? p.on : 0, value: p.value, text: name === 'angle' && this.fix ? `${p.value}° ${SENSE[this.fix.metric]}` : undefined };
     }
     return out;
   }

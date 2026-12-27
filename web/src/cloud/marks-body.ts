@@ -27,11 +27,15 @@ export function steady(clip: JumpClip, measured: number | null): Steady {
   });
   const near = (t: number) => frames.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
   const off = near(clip.takeoff - 120), down = near(clip.land + 60), x = (f: PoseFrame, i: number) => f.joints[i * 3];
-  const faces = x(off, J.leftFoot) + x(off, J.rightFoot) - x(off, J.leftHeel) - x(off, J.rightHeel);
-  const back = high ? faces < 0 : x(down, J.leftAnkle) + x(down, J.rightAnkle) < x(off, J.leftAnkle) + x(off, J.rightAnkle);
-  const s = back ? -1 : 1, toe = Math.max(s * x(off, J.leftFoot), s * x(off, J.rightFoot)), z = (off.joints[J.leftAnkle * 3 + 2] + off.joints[J.rightAnkle * 3 + 2]) / 2;
-  // Half a turn, not a mirror: left stays left.
-  for (const f of frames) for (let i = 0; i < f.joints.length; i += 3) { f.joints[i] = f.joints[i] * s - toe; f.joints[i + 2] = (f.joints[i + 2] - z) * s; }
+  // A broad jump is turned the way it went. A jump straight up may be filmed from any side, so there he is turned the way his feet point.
+  const feet = (f: PoseFrame, c: number) => f.joints[J.leftFoot * 3 + c] + f.joints[J.rightFoot * 3 + c] - f.joints[J.leftHeel * 3 + c] - f.joints[J.rightHeel * 3 + c];
+  const stood = frames.filter((f) => f.t < clip.takeoff - 60), ahead = (c: number) => stood.reduce((s, f) => s + feet(f, c), 0) || feet(off, c);
+  const back = !high && x(down, J.leftAnkle) + x(down, J.rightAnkle) < x(off, J.leftAnkle) + x(off, J.rightAnkle);
+  const way = high ? Math.atan2(ahead(2), ahead(0)) : back ? Math.PI : 0, c = Math.cos(way), s = Math.sin(way);
+  // A turn about the upright, never a mirror: left stays left.
+  for (const f of frames) for (let i = 0; i < f.joints.length; i += 3) { const a = f.joints[i], b = f.joints[i + 2]; f.joints[i] = a * c + b * s; f.joints[i + 2] = b * c - a * s; }
+  const toe = Math.max(x(off, J.leftFoot), x(off, J.rightFoot)), z = (off.joints[J.leftAnkle * 3 + 2] + off.joints[J.rightAnkle * 3 + 2]) / 2;
+  for (const f of frames) for (let i = 0; i < f.joints.length; i += 3) { f.joints[i] -= toe; f.joints[i + 2] -= z; }
   const T = clip.land - clip.takeoff, part = (t: number) => Math.min(1, Math.max(0, (t - clip.takeoff) / T));
   let seen: number;
   if (high) {

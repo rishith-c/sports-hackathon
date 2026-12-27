@@ -45,7 +45,7 @@ describe('the clock of the analysis', () => {
 
 it('the camera stays in the gym and above the floor', () => {
   for (const [name, t] of CASES) for (const far of t.high ? [0.12, 0.44, 0.8] : [0.6, 1.4, 2.1, 3.1]) {
-    const p = score(t), keys = eyes(p.beat, { high: t.high, far, fix: t.fix === null ? null : { x: 0.1, y: 0.5 } });
+    const p = score(t), keys = eyes(p.beat, { high: t.high, far, reach: 2.4, fix: t.fix === null ? null : { y: 0.5, from: -0.8, to: far + 0.3 } });
     for (let i = 1; i < keys.length; i++) expect(keys[i].s, name).toBeGreaterThan(keys[i - 1].s);
     for (let s = 0; s <= p.long; s += 0.05) {
       const e = glide(keys, s), full = Math.max(e.tall, e.wide / 1.6) / 2 / Math.tan(Math.PI / 12), d = Math.min(full, (7.8 - e.x) / Math.max(0.01, Math.sin(e.yaw)), 7 / Math.max(0.01, Math.cos(e.yaw))), flat = Math.cos(e.rise) * d;
@@ -62,6 +62,14 @@ describe('the body', () => {
       const { frames } = steady(c, 2.0), off = sample(frames, c.takeoff - 120), down = sample(frames, c.land + 60);
       expect(Math.max(joint(off, J.leftFoot)[0], joint(off, J.rightFoot)[0])).toBeCloseTo(0, 2);
       expect(Math.min(joint(down, J.leftHeel)[0], joint(down, J.rightHeel)[0])).toBeCloseTo(2.0, 1);
+    }
+  });
+
+  it('a high jump filmed from any side faces the same way, and left stays left', () => {
+    for (const a of [0, 1, Math.PI / 2, 2.5, Math.PI, -1.8]) {
+      const c = Math.cos(a), s = Math.sin(a), frames = steady({ ...high, frames: high.frames.map((f) => { const j = [...f.joints]; for (let i = 0; i < 99; i += 3) { j[i] = f.joints[i] * c - f.joints[i + 2] * s; j[i + 2] = f.joints[i] * s + f.joints[i + 2] * c; } return { ...f, joints: j }; }) }, null).frames, straight = steady(high, null).frames;
+      const f = sample(frames, high.takeoff), g = sample(straight, high.takeoff);
+      for (const i of [J.leftFoot, J.rightWrist, J.nose]) joint(f, i).forEach((v, k) => expect(v).toBeCloseTo(joint(g, i)[k], 3));
     }
   });
 
