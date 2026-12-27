@@ -53,8 +53,8 @@ export async function roomOf(anisotropy: number) {
 }
 
 /** What the athlete's metal mirrors: a cube of six sides, with softer copies for rougher metal, ready for three. */
-export async function shine() {
-  const b = await picture(mirrorUrl), c = new OffscreenCanvas(b.width, b.height).getContext('2d', { willReadFrequently: true })!; c.drawImage(b, 0, 0); b.close();
+export async function shine(url = mirrorUrl) {
+  const b = await picture(url), c = new OffscreenCanvas(b.width, b.height).getContext('2d', { willReadFrequently: true })!; c.drawImage(b, 0, 0); b.close();
   const from = c.getImageData(0, 0, c.canvas.width, c.canvas.height).data, wide = c.canvas.width, half = Uint16Array.from({ length: 256 }, (_, i) => THREE.DataUtils.toHalfFloat((i / 255) ** 3 * GLOW)), one = THREE.DataUtils.toHalfFloat(1);
   const sides = Array.from({ length: 6 }, (_, side) => {
     const mipmaps: { data: Uint16Array; width: number; height: number }[] = [];

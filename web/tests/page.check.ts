@@ -18,10 +18,12 @@ async function start(page: Page) {
   if (await page.locator('#screens .sp-answer').count()) { await page.keyboard.press('1'); await page.click('#screens .sm-primary'); }
 }
 
-async function open(query: string) {
+async function open(query: string, first = false) {
   const page = await chrome.newPage({ viewport: { width: 1440, height: 900 } }), errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  // Somebody who has been here before, or the page asks its first questions.
+  if (!first) await page.addInitScript(() => localStorage.setItem('somatic.height', '178'));
   await page.goto(`${PAGE}/${query}`);
   return { page, errors, shot: (name: string) => (SHOTS ? page.screenshot({ path: `${SHOTS}/${name}.png` }) : null) };
 }
@@ -87,7 +89,7 @@ it.runIf(process.env.CAMERA)('plays with a filmed person as the camera, and film
     const page = await real.newPage({ viewport: { width: 1440, height: 900 } }), errors: string[] = [], sent: { job: any; film: Buffer }[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route('**/api/note', async (r) => {
-      sent.push({ job: JSON.parse(r.request().headers()['x-jump']), film: r.request().postDataBuffer()! });
+      sent.push({ job: JSON.parse(r.request().headers()['x-try']), film: r.request().postDataBuffer()! });
       await r.fulfill({ json: { note: { good: 'TEST good', fix: 'TEST fix', why: 'TEST why', cue: 'TEST cue', moments: [], clear: true } } });
     });
     await page.goto(PAGE);
@@ -207,6 +209,30 @@ it('brings back the own path and the jumps after a reload, and goes to the coach
   await page.waitForSelector('#screens form');
   expect(await path()).toEqual(ids);
   console.log('path', ids.length, errors);
+}, 90_000);
+
+it('asks a new player five questions, shows the path and opens its first lesson', async () => {
+  const { page, errors, shot } = await open('', true);
+  await page.route('**/api/**', (r) => r.fulfill({ status: 404, body: '' }));
+  await page.waitForSelector('#screens .st');
+  await page.waitForTimeout(2500);
+  await shot('start');
+  expect(await page.evaluate(() => (window as any).somatic.camera.state.phase)).not.toBe('live');
+  await page.keyboard.type('jump 2 m far');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(500);
+  await page.click('#screens .st-unit:has-text("cm")');
+  await page.fill('#screens .st-body input[type=text]:visible', '181');
+  for (let i = 0; i < 4; i++) { await page.waitForTimeout(500); if (i) await page.keyboard.press('1'); await page.keyboard.press('Enter'); }
+  await page.waitForTimeout(3000);
+  await shot('start-path');
+  await page.click('#screens .st-go');
+  await page.waitForSelector('#screens .sp-lesson, #screens .sp-side');
+  await shot('start-lesson');
+  expect(await page.evaluate(() => [localStorage.getItem('somatic.height'), !!JSON.parse(localStorage.getItem('somatic.course')!).path])).toEqual(['181', true]);
+  await page.reload();
+  await page.waitForSelector('#screens .home-goal');
+  console.log('first visit', errors);
 }, 90_000);
 
 it('opens the locker and the talk from the home page, and plays what the coach offers', async () => {

@@ -11,12 +11,15 @@ const asked = new Map<number, (made: Made | null) => void>();
 const kept = new Map<string, Promise<Made | null>>();
 
 /**
- * Loads it, in a worker. Call it when a conversation may come. Without the files, or when it fails, the Mac's own voice speaks.
- * It runs on the processor. On the graphics chip it is quicker alone, but beside the 3D gym it took 48 s to load and the gym fell
- * to 7 pictures a second.
+ * Loads it, in a worker, on the graphics chip. Call it on the first screen, not in a game: it takes about 8 s. Without the files,
+ * without a graphics chip, or when it fails, the Mac's own voice speaks.
+ *
+ * Measured in Chrome beside the 3D gym, on a busy Mac: a new sentence starts after 0.5 to 1.2 s. On the processor ('wasm') the
+ * same sentences took 8 to 33 s, so that is only here to measure it.
  */
-export function warm(device: Start['device'] = 'wasm') {
+export function warm(device: Start['device'] = 'webgpu') {
   if (state !== 'off') return;
+  if (device === 'webgpu' && !('gpu' in navigator)) return void (state = 'failed');
   state = 'loading';
   worker = new Worker(new URL('./kokoro.ts', import.meta.url), { type: 'module' });
   worker.onerror = fail;
