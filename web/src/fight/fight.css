@@ -17,7 +17,9 @@
 
 /* In the fight */
 .fight[data-at=fight] .fi-foot { width: min(560px, 36vw); bottom: 34px; }
-.fight[data-at=fight] .fi-says { font-size: 18px; color: var(--soft); }
+/* These words lie on the edge of the platform, which is orange and grey: only black can be read there. */
+.fight[data-at=fight] .fi-says { font-size: 18px; font-weight: 550; color: var(--text); }
+.fight[data-at=fight] .fi-back { color: var(--text); }
 .fi-hud { position: absolute; inset: auto 0 28px; display: flex; justify-content: space-between; padding: 0 max(var(--edge), calc(50vw - 640px)); }
 .fi-side { min-width: 230px; }
 .fi-bot { text-align: right; }
