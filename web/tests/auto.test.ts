@@ -430,7 +430,7 @@ it('does not take a yes for jumps as a yes for every try, also not one that was 
   const later = make().auto;
   later.sets = true;
   expect(later.state).toMatchObject({ on: true, asked: true });
-  expect([...store]).toEqual([['somatic.astra', 'yes'], ['somatic.astra.tries', 'yes']]);
+  expect([...store]).toEqual([['somatic.astra', 'yes'], ['somatic.astra.every', 'yes']]);
 });
 
 it('stops asking when the player leaves the result before the answer is here', async () => {

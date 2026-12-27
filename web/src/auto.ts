@@ -31,7 +31,7 @@ type Look = Omit<AutoState, 'on' | 'asked'>;
 interface Ask { cut: Promise<CutSheets | null>; one: Try; clip: JumpClip | null }
 
 /** Where the answer is kept: to the question about jumps, and to the one about every try. A yes to the first is none to the second. */
-const JUMPS = 'somatic.astra', TRIES = 'somatic.astra.tries';
+const JUMPS = 'somatic.astra', TRIES = 'somatic.astra.every';
 /** Astra looks at pictures up to 0.6 s after the landing. */
 const BEFORE = 400, AFTER = 640;
 /** A jump that nobody counted, from the dip to standing again, and how much of the picture has to change on average for it. */
