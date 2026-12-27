@@ -155,10 +155,11 @@ export class CourtStage {
   /** Hands the athlete and the camera to a view, or takes them back with null. Call it after load(). */
   show(v: View | null) {
     if (v === this.view) return;
-    // From page to page the camera glides, in step with the words. Into and out of a replay it cuts, like a film.
-    const old = this.view, cut = !old || !v || old.mood === 'replay' || v.mood === 'replay';
+    // The athlete stands somewhere else on the next page, so the camera cuts, and the last picture melts into the new one.
+    const old = this.view;
+    if (old && v && old.mood !== 'replay' && v.mood !== 'replay') this.melt();
     old?.leave?.(this.cast(0));
-    this.clear(); this.view = v; this.cut = cut; this.strip.group.visible = !v;
+    this.clear(); this.view = v; this.cut = true; this.strip.group.visible = !v;
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity(); this.hero.group.visible = true;
     mood(v ? v.mood ?? 'home' : LIGHT[this.name]);
     v?.enter?.(this.cast(0));
@@ -169,6 +170,19 @@ export class CourtStage {
       if (v?.mood !== 'locker' && this.worn) for (const still of this.stills) still.wear(this.worn);
     }
   }
+
+  /** Keeps what is on the screen for a moment and fades it out over the next picture. */
+  private melt() {
+    const from = this.renderer.domElement, to = this.melted ??= Object.assign(document.createElement('canvas'), { ariaHidden: 'true' });
+    if (from.width < 2 || from.height < 2 || this.renderer.getContext().isContextLost() || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const copy = to.getContext('2d'); if (!copy) return;
+    this.composer.render(); // The browser throws a finished picture away, so it is drawn once more to be copied.
+    to.width = from.width >> 1; to.height = from.height >> 1; copy.drawImage(from, 0, 0, to.width, to.height);
+    to.style.cssText = 'position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;';
+    from.after(to); to.getAnimations().forEach((a) => a.cancel());
+    to.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 380, easing: 'cubic-bezier(.3, 0, .3, 1)', fill: 'forwards' }).finished.then(() => to.remove(), () => {});
+  }
+  private melted: HTMLCanvasElement | null = null;
 
   /** Redress the invisible replay copies just once when the editor closes. */
   wear(a: Avatar) {

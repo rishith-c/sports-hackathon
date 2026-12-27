@@ -30,7 +30,7 @@ import { loadProgress, saveProgress } from './learn/storage';
 import { step } from './levels';
 import { type Exercise, type GameSpec, isJump, isHit, type JumpClip, type Rule } from './contract';
 import { MadeUp } from './madeup';
-import { armsOf, Hitter } from './madeup-hits';
+import { Hitter } from './madeup-hits';
 import { findMove, MOVES } from './moves';
 import { isActive, Play } from './play';
 import { createPoseReader } from './pose';
@@ -120,7 +120,7 @@ const athlete = (tall: number): View => ({
 /** The movement of a sport that hits with the hand, as an example. */
 function swing(kind: HitKind): View {
   const arm = new Hitter(kind), { frame } = athlete(2.5), body = { t: 0, joints: standing(), footHeight: 0 };
-  return { frame(dt, c) { body.t += dt * 1000; if (body.t > arm.end) arm.hit(body.t); return frame(dt, { ...c, live: armsOf(body, arm.pose(body.t)) }); } };
+  return { frame(dt, c) { body.t += dt * 1000; if (body.t > arm.end) arm.hit(body.t); return frame(dt, { ...c, live: arm.on(body) }); } };
 }
 const company = athlete(2.5), player = athlete(2.45), swings = { dink: swing('dink'), punch: swing('punch') };
 const trail = new Trail({ pick: (id) => choose(id) });
@@ -200,7 +200,6 @@ async function onGoal(goal: string) {
   // A path is written for the four movements the game teaches. The session handles every other goal itself.
   const taught = !found || found.as === 'jump' || (found.as === 'move' && (found.id === 'pushup' || found.id === 'squat'));
   if (!taught) return play.session.goal(goal);
-  if (practice) return usePath(savedPath(goal));
   planning?.abort();
   const mine = (planning = new AbortController());
   draw();
