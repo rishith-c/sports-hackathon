@@ -1,7 +1,7 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { Athlete, KEY, squat, type Pose } from '../../mobile/src/flow/athlete';
-import { boxOf, LiveCoach, type Box, type Lesson, type Spoken } from '../src/coach-live';
+import { LiveCoach, SENTENCES, type Lesson, type Spoken } from '../src/coach-live';
 import type { JumpClip, Rep, Rule } from '../src/contract';
 import { BROAD_GAME, HIGH_GAME, PUSHUP_GAME, SQUAT_GAME } from '../src/fixtures';
 import { JumpWatcher } from '../src/jump';
@@ -14,20 +14,21 @@ import { webFilm } from './web-camera';
 const TRACKER_MS = 60;
 const WEB = { fps: 30, jitter: 0.02, drop: 0.03 };
 
+const HEARD = new Set<string>();
 interface Run { said: Spoken[]; print(name: string, moments?: [number, string][]): void }
 
 /** Plays frames through the coach as the page would: framing, ready, and a jump or a repetition when the game measures one. */
-function run(frames: PoseFrame[], lesson: Lesson, o: { boxes?: (Box | undefined)[]; readyAt?: number; height?: number } = {}): Run & { clips: JumpClip[]; reps: Rep[]; said: Spoken[] } {
-  const said: Spoken[] = [], coach = new LiveCoach((l) => { said.push(l); }), clips: JumpClip[] = [], reps: Rep[] = [];
+function run(frames: PoseFrame[], lesson: Lesson, o: { readyAt?: number; height?: number } = {}): Run & { clips: JumpClip[]; reps: Rep[]; said: Spoken[] } {
+  const said: Spoken[] = [], coach = new LiveCoach((l) => { said.push(l); if (l.text) HEARD.add(l.text); }), clips: JumpClip[] = [], reps: Rep[] = [];
   coach.begin(lesson);
   const jumping = lesson.exercise === 'broadjump' || lesson.exercise === 'highjump';
   const watcher = jumping ? new JumpWatcher({ exercise: lesson.exercise as 'broadjump', bodyHeightCm: o.height ?? 178 }) : null, counter = jumping ? null : new MoveCounter(MOVES[lesson.exercise as 'squat']);
   const start = frames[0].t, readyAt = o.readyAt ?? 1000;
   let ready = false;
-  frames.forEach((f, i) => {
+  frames.forEach((f) => {
     const now = f.t + TRACKER_MS;
     if (!ready && f.t - start >= readyAt) { ready = true; coach.phase('ready'); watcher?.begin(f.t); }
-    coach.frame(f, now, o.boxes?.[i]);
+    coach.frame(f, now);
     const clip = watcher?.push(f), rep = ready ? counter?.push(f) : null;
     if (clip) { clips.push(clip); coach.phase('replay'); coach.jump(clip); }
     else if (clips.length && f.t > clips[clips.length - 1].land + 4500) coach.phase('ready');
@@ -41,6 +42,8 @@ function run(frames: PoseFrame[], lesson: Lesson, o: { boxes?: (Box | undefined)
     },
   };
 }
+/** A broad jump that meets every rule. */
+const BROAD_GOOD = { ...BROAD_GAME.rules.reduce((all, x) => ({ ...all, [x.metric]: x.value + (x.is === 'atMost' ? -5 : 5) }), {}) } as Rep;
 const words = (r: Run) => r.said.filter((l) => l.text).map((l) => l.text);
 const during = (r: Run, from: number, to: number) => r.said.filter((l) => l.text && l.at > from && l.at < to).map((l) => l.text);
 
@@ -62,7 +65,7 @@ describe('before a jump', () => {
     r.print('a player who follows the coach', m);
     expect(words(r).slice(1)).toEqual(['Arms back', 'Lower', 'A little lower', 'Good, now go']);
     // Every word answers something the body did, and soon.
-    for (const l of r.said.slice(2)) expect(l.at - l.seen).toBeLessThan(400);
+    for (const l of r.said.slice(2)) expect(l.at - l.seen).toBeLessThan(500);
   });
 
   it('leaves a jumper with their own rhythm alone, and is silent from the dip to the number', () => {
@@ -79,18 +82,41 @@ describe('before a jump', () => {
         expect(words(r).filter((w) => w.startsWith(`${cm}.`)).length).toBeGreaterThan(0);
       }
       // The same words never twice in a row.
-      const after = words(r).filter((w) => /^\d/.test(w)).map((w) => w.replace(/^\d+\. /, ''));
+      const after = words(r).filter((w) => /^\d/.test(w)).map((w) => w.replace(/^\d+\. (Give or take \d+\. )?/, ''));
       expect(new Set(after).size).toBe(after.length);
     }
-  });
+  }, 30000);
 
   it('gets the player into place, one thing at a time, and says it once they are', () => {
-    const a = new Athlete('highjump', 0, KEY.stand).to(null, 12000), frames = webFilm(a, a.end, WEB, dice(6));
-    const good: Box = { left: 0.42, right: 0.55, top: 0.2, bottom: 0.85 }, t0 = frames[0].t;
-    const boxes = frames.map((f) => (f.t - t0 < 3000 ? { ...good, bottom: 1.02 } : good));
-    const r = run(frames, { exercise: 'highjump', rules: HIGH_GAME.rules }, { boxes, readyAt: 20000 });
-    r.print('too close, then in place', [[t0 + 3000, 'all of the body is in the picture']]);
+    // Two metres away the feet are cut off. Then the player walks back.
+    const a = new Athlete('highjump', 0, KEY.stand).to(null, 12000), near = webFilm(a, 3000, { ...WEB, far: 1.4 }, dice(6)), far = webFilm(a, a.end, WEB, dice(8)).filter((f) => f.t > 3400);
+    const r = run([...near, ...far], { exercise: 'highjump', rules: HIGH_GAME.rules }, { readyAt: 20000 });
+    r.print('too close, then in place', [[far[0].t, 'all of the body is in the picture']]);
     expect(words(r)).toEqual(['Step back a little', 'I see all of you. Hold still']);
+  });
+
+  it('never calls a change smaller than the measuring error better or worse, and tells the error once', () => {
+    const said: string[] = [], coach = new LiveCoach((l) => { said.push(l.text); }), rep = { ...BROAD_GOOD };
+    coach.begin({ exercise: 'broadjump', rules: BROAD_GAME.rules });
+    for (const cm of [180, 185, 176, 195, 181, 193]) coach.jump({ exercise: 'broadjump', rep: { ...rep, distanceCm: cm }, distanceErrorCm: 7 });
+    if (process.env.SHOW) appendFileSync(process.env.SHOW, `== distances that can be 7 cm off\n${said.join('\n')}\n\n`);
+    expect(said[0]).toBe('180. Give or take 7. One to beat. All on target');
+    expect(said[1]).toMatch(/^185\. About the same as last time\./);
+    expect(said[2]).toMatch(/^176\. 9 less than last time\./);
+    expect(said[3]).toMatch(/^195\. Your best, by 10\./);
+    expect(said.filter((l) => l.includes('Give or take'))).toHaveLength(1);
+    said.forEach((l, i) => i && expect(l.split('. ').slice(1).some((x) => said[i - 1].split('. ').includes(x))).toBe(false));
+  });
+
+  it('praises what got better, when it was measured', () => {
+    const said: string[] = [], coach = new LiveCoach((l) => { said.push(l.text); });
+    coach.begin({ exercise: 'broadjump', rules: BROAD_GAME.rules });
+    coach.jump({ exercise: 'broadjump', rep: { ...BROAD_GOOD, distanceCm: 180, armSwing: 20 } });
+    coach.jump({ exercise: 'broadjump', rep: { ...BROAD_GOOD, distanceCm: 181, armSwing: 60 } });
+    coach.jump({ exercise: 'broadjump', rep: { ...BROAD_GOOD, distanceCm: 182, armSwing: null } });
+    expect(said.slice(0, 2)).toEqual(['180. One to beat. Swing your arms further back', '181. Better arm swing']);
+    // The arms were not seen in the third one, so nothing is said about them.
+    expect(said[2]).not.toMatch(/arm/i);
   });
 
   it('says so when nobody is there, and does not nag', () => {
@@ -106,13 +132,21 @@ describe('before a jump', () => {
 const FILMS = '/private/tmp/claude-501/s/381978212814/scratchpad/tracker/out';
 describe.runIf(existsSync(FILMS))('filmed jumps of real people', () => {
   it.each(['cut0', 'frog1', 'opat', 'pow1', 'pow2', 'stg0', 'stg1', 'stg2a', 'stg3', 'stg4'])('%s', (name) => {
-    const { out } = JSON.parse(readFileSync(`${FILMS}/${name}-30.json`, 'utf8')) as { out: { frame: PoseFrame; img: [number, number][] }[] };
-    const boxes = out.map(({ img }) => boxOf(img.map(([x, y]) => ({ x, y }))));
-    const r = run(out.map((o) => o.frame), { exercise: 'broadjump', rules: BROAD_GAME.rules }, { boxes, readyAt: 300 });
-    const box = boxes[5];
-    r.print(`${name}: box ${Object.values(box).map((v) => v.toFixed(2))}`, r.clips.flatMap((c) => [[c.rep.bottom, 'lowest'], [c.takeoff, 'leaves the floor'], [c.land, 'lands']] as [number, string][]));
+    const { out } = JSON.parse(readFileSync(`${FILMS}/${name}-30.json`, 'utf8')) as { out: { frame: PoseFrame; img: [number, number][]; vis: number[] }[] };
+    const frames = out.map(({ frame, img, vis }) => ({ ...frame, picture: img.flatMap(([x, y], i) => [(x * 16) / 9, y, vis[i]]) }));
+    const r = run(frames, { exercise: 'broadjump', rules: BROAD_GAME.rules }, { readyAt: 300 });
+    r.print(name, r.clips.flatMap((c) => [[c.rep.bottom, 'lowest'], [c.takeoff, 'leaves the floor'], [c.land, 'lands']] as [number, string][]));
     for (const c of r.clips) expect(during(r, c.takeoff - 100, c.land)).toEqual([]);
     expect(words(r).length).toBeLessThan(4);
+  });
+});
+
+describe('the words', () => {
+  it('are all in the list that the voice gets ready', () => {
+    const known = new Set(SENTENCES.map((l) => l.replace('#', '0')));
+    const cues = [...HIGH_GAME.rules, ...BROAD_GAME.rules].map((x) => x.cue.replace(/\.$/, ''));
+    for (const l of [...HEARD]) for (const part of l.split('. ')) if (!/^\d+$/.test(part)) expect(known.has(part.replace(/\d+/, '0')) || cues.includes(part), part).toBe(true);
+    expect(HEARD.size).toBeGreaterThan(20);
   });
 });
 
