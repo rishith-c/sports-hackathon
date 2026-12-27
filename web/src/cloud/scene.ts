@@ -15,6 +15,7 @@ import { ready } from './gym-ready';
 import { gym, mood, type Mood, Strip } from './gym';
 import { madeUpJump, move } from './moves';
 import { LiveBody } from '../live';
+import { alive, drift } from './world-now';
 import { covered } from '../pace';
 import { Pace } from './pace';
 
@@ -138,7 +139,7 @@ export class CourtStage {
   }
 
   async load() {
-    [this.hero] = await Promise.all([Figure.load(), WHITE ? import('./studio').then((m) => m.studio(this.renderer, this.scene)) : gym(this.renderer, this.scene)]);
+    [this.hero] = await Promise.all([Figure.load(), WHITE ? import('./hall').then((m) => m.hall(this.renderer, this.scene)) : gym(this.renderer, this.scene)]);
     this.dress();
     this.feet.set(this.hero, new Ground(this.hero));
     this.strip = new Strip(this.renderer.capabilities.getMaxAnisotropy());
@@ -163,7 +164,7 @@ export class CourtStage {
 
   private cast(): Cast {
     const live = this.real();
-    return { scene: this.scene, camera: this.camera, hero: this.hero, host: this.host, live, pose: (f) => this.pose(this.hero, f, COLD), renderer: this.renderer, composer: this.composer, lamp: this.lamp };
+    return { scene: this.scene, camera: this.camera, hero: this.hero, host: this.host, live, pose: (f) => this.pose(this.hero, this.view?.mood ? f : alive(f), COLD), renderer: this.renderer, composer: this.composer, lamp: this.lamp };
   }
 
   /** Hands the athlete and the camera to a view, or takes them back with null. Call it after load(). */
@@ -372,6 +373,7 @@ export class CourtStage {
     const s = this.shot, k = this.cut || this.frozen !== null ? 1 : 1 - Math.exp(-dt * 7);
     s.at.lerp(want.at, k);
     for (const key of ['yaw', 'rise', 'tall', 'wide'] as const) s[key] += (want[key] - s[key]) * k;
+    const g = drift(dt, this.cut, !WHITE || this.frozen !== null || this.view?.mood === 'replay' || this.view?.mood === 'locker'), was = { ...s }; s.yaw += g.yaw; s.rise += g.rise; s.tall *= g.tall;
     const w = this.host.clientWidth, h = this.host.clientHeight, i = this.free;
     for (const e of ['top', 'bottom', 'left', 'right'] as const) i[e] += (this.inset[e] - i[e]) * k;
     const freeH = Math.max(0.25, (h - i.top - i.bottom) / h), freeW = Math.max(0.25, (w - i.left - i.right) / w), tan = Math.tan((FOV * Math.PI) / 360);
@@ -386,6 +388,7 @@ export class CourtStage {
     this.fill.position.copy(this.camera.position).add(new THREE.Vector3(0, 0.4, 0)); this.fill.target.position.copy(s.at);
     this.sun.target.position.set(s.at.x, 0.8, 0);
     this.edge.target.position.set(s.at.x, 0.9, 0);
+    s.yaw = was.yaw; s.rise = was.rise; s.tall = was.tall;
   }
 
   private pose(a: Figure, f: PoseFrame, heat: Heat) {

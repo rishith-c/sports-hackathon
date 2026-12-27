@@ -17,6 +17,7 @@ import { withTeacher } from './cloud/teacher';
 import { sweepFirst } from './cloud/sweep-first';
 import { Trail } from './cloud/trail';
 import { standing } from './cloud/trail-body';
+import { world as behind } from './cloud/world-now';
 import { astraReady } from './coach';
 import { LiveCoach } from './coach-live';
 import { controls } from './controls';
@@ -673,6 +674,7 @@ addEventListener('popstate', () => { if (deep) { deep = false; if (at !== 'home'
 function draw() {
   if (still) return;
   const s = play.session.state;
+  behind(at === 'sports' ? (looks === 'pound' || looks === 'shot' || looks === 'throw' ? null : looks) : 'lesson' in s && s.lesson ? s.lesson.spec.exercise : path?.exercise, at);
   safe('Astra', () => { auto.phase(s, madeUp()); advise(); });
   if (!practice) safe('Save readings', () => readings.observe(s, auto.state, madeUp()));
   camera.hold = isActive(s) && at !== 'framing';
