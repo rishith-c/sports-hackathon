@@ -14,6 +14,7 @@ import { Figure } from './figure';
 import { reflections } from './finish';
 import { gym, Strip } from './gym';
 import { madeUpJump, move } from './moves';
+import { LiveBody } from '../live';
 
 /** How far the camera can go in Mario's gym, in metres. His walls are at about 8.5 and 7.5. */
 const WALL = { x: 7.8, z: 7 };
@@ -77,9 +78,8 @@ export class CourtStage {
   private standing: [PoseFrame, Figure][] = [];
   private name: SceneName = 'home';
   private sample: Exercise | null = null;
-  private live: { f: PoseFrame; at: number } | null = null;
-  /** The live body, eased between camera frames. */
-  private eased: number[] | null = null;
+  private live = new LiveBody();
+  private seenAt = -Infinity;
   private play: { r: Ready; t: number; said: Set<Moment>; done: number; shown: number } | null = null;
   private inset = { top: 0, bottom: 0, left: 0, right: 0 };
   private shot: Shot = { at: new THREE.Vector3(0.2, 0.9, 0), yaw: 0.5, rise: 0.14, tall: 2.5, wide: 1.5 };
@@ -127,19 +127,18 @@ export class CourtStage {
     this.renderer.setAnimationLoop((t) => this.frame(t));
   }
 
-  private cast(dt: number): Cast {
-    const live = this.live && performance.now() - this.live.at < 700 ? this.ease(this.live.f, dt) : null;
-    if (!live) this.eased = null;
+  private cast(): Cast {
+    const live = this.real();
     return { scene: this.scene, camera: this.camera, hero: this.hero, host: this.host, live, pose: (f) => this.pose(this.hero, f, COLD) };
   }
 
   /** Hands the athlete and the camera to a view, or takes them back with null. Call it after load(). */
   show(v: View | null) {
     if (v === this.view) return;
-    this.view?.leave?.(this.cast(0));
+    this.view?.leave?.(this.cast());
     this.clear(); this.view = v; this.strip.group.visible = !v;
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity(); this.hero.group.visible = true;
-    v?.enter?.(this.cast(0));
+    v?.enter?.(this.cast());
   }
 
   /** The look the player chose, on the athlete and on the still copies. */
@@ -147,7 +146,7 @@ export class CourtStage {
 
   take(m: ToStage) {
     if (m.k === 'scene') { if (m.name !== this.name) { this.name = m.name; if (m.name === 'plan' || m.name === 'ready') this.clear(); } }
-    else if (m.k === 'pose') this.live = { f: m.f, at: performance.now() };
+    else if (m.k === 'pose') { this.seenAt = performance.now(); this.live.see(m.f, this.seenAt); }
     else if (m.k === 'move') { this.sample = m.name; this.clock = 0; this.clear(); }
     else if (m.k === 'replay') { this.clear(); this.name = 'replay'; this.play = { r: prepare(m.jump), t: m.jump.frames[0].t, said: new Set(), done: 0, shown: 0 }; this.cut = true; }
     else if (m.k === 'form') { const h = (1 - m.v) * 0.9; this.heat = { knee: h, hip: h, elbow: 0, hand: 0 }; }
@@ -182,7 +181,7 @@ export class CourtStage {
   private frame(now: number) {
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now; this.clock += dt * 1000;
-    const want = this.view ? this.view.frame(dt, this.cast(dt)) : this.play ? this.replay(dt) : this.loop(dt);
+    const want = this.view ? this.view.frame(dt, this.cast()) : this.play ? this.replay(dt) : this.loop();
     this.aim({ ...want, ...this.fixed }, dt);
     this.contact.clear();
     for (const [f, a] of [...this.standing].reverse()) if (a.group.visible) this.contact.add(f, a.group);
@@ -205,10 +204,9 @@ export class CourtStage {
   }
 
   /** The made-up movement, or the player as they are tracked. */
-  private loop(dt: number): Shot {
-    const real = this.live && performance.now() - this.live.at < 700 ? this.live.f : null;
-    const name = this.sample, f = real ? this.ease(real, dt) : name && move(name, this.frozen !== null ? this.frozen * 1000 : this.clock);
-    if (!real) this.eased = null;
+  private loop(): Shot {
+    const real = this.real();
+    const name = this.sample, f = real ?? (name && move(name, this.frozen !== null ? this.frozen * 1000 : this.clock));
     this.hero.group.visible = !!f;
     this.strip.group.visible = name !== 'squat' && name !== 'pushup';
     if (!f) return { at: new THREE.Vector3(1.1, 0.7, 0), yaw: 0.5, rise: 0.2, tall: 2.6, wide: 1.8 };
@@ -288,10 +286,11 @@ export class CourtStage {
   }
   private hips(f: PoseFrame) { return this.at(f, J.leftHip, J.rightHip); }
 
-  private ease(f: PoseFrame, dt: number): PoseFrame {
-    const k = 1 - Math.exp(-dt * 32);
-    this.eased = this.eased ? this.eased.map((v, i) => v + (f.joints[i] - v) * k) : [...f.joints];
-    return { ...f, joints: this.eased };
+  /** The player as they are tracked, at this very moment. null when nobody is in the picture. */
+  private real(): PoseFrame | null {
+    if (performance.now() - this.seenAt < 700) return this.live.at(performance.now());
+    this.live.forget();
+    return null;
   }
 }
 

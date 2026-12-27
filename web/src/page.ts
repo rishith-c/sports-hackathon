@@ -7,17 +7,16 @@ import { ask, astraReady, type AskState } from './coach';
 import { controls } from './controls';
 import { feel } from './feel';
 import { FilmKeeper, type JumpFilm } from './film';
-import { plan, savedPath, type GoalPath } from './goal';
+import { plan, savedPath, unitsOf, type GoalPath } from './goal';
 import { HeadReader, listenToBridge } from './head';
 import { newProgress, UNITS } from './learn';
 import { loadProgress, saveProgress } from './learn/storage';
 import type { JumpClip } from './contract';
 import { MadeUp } from './madeup';
-import { findMove } from './moves';
 import { isActive, Play } from './play';
-import { createPoseReader } from './pose';
 import { gameScreen, lessonScreen, pathScreen, resultScreen } from './screens';
 import { assess } from './screens/stats';
+import { openTracker, type Tracker } from './tracker';
 import type { PoseFrame } from './types';
 
 /** The Somatic page: ?practice runs it with a made-up player and no camera, ?camera shows only the camera and the 3D body. */
@@ -65,16 +64,10 @@ const play: Play = new Play({
 let path: GoalPath | null = null, planning: AbortController | null = null;
 function usePath(p: GoalPath | null) { path = p; play.open(play.session.state.progress, p?.lessons); }
 
-/** Goals about a whole sport, where one word also names a move: "dunk a basketball" is about jumping, not shooting. */
-const SPORT = /\b(dunk|punch|box(er|ing)?\b)/i;
-
+/** Every goal becomes a whole path. One that names a movement, such as planks, starts and ends with it. Without the AI it is a saved path. */
 async function onGoal(goal: string) {
-  const found = findMove(goal);
-  // A path is written for the four movements the game teaches, and for goals no camera can measure, such as a marathon: then it trains
-  // the legs or arms for it. The session handles every other move itself.
-  const taught = !found || SPORT.test(goal) || found.as === 'jump' || found.as === 'no' || (found.as === 'move' && (found.id === 'pushup' || found.id === 'squat'));
-  if (!taught) return play.session.goal(goal);
-  if (practice) return usePath(savedPath(goal));
+  // The made-up player only knows the four movements with their own lessons.
+  if (practice) return usePath(savedPath(goal, undefined, undefined, false));
   planning?.abort();
   const mine = (planning = new AbortController());
   draw();
@@ -104,7 +97,7 @@ function draw() {
   if (!only) {
     // The lesson and the result are built once, or their buttons would be replaced under the player's hand.
     if (s.phase === 'home') pathScreen(host, {
-      units: path ? [path] : UNITS, progress: s.progress, now: new Date(), busy: !!planning || s.busy, error: s.message,
+      units: path ? unitsOf(path) : UNITS, progress: s.progress, now: new Date(), busy: !!planning || s.busy, error: s.message,
       onGoal: (g) => void onGoal(g), onLesson: (id) => session.choose(id),
     });
     else if (s.phase === 'lesson') { if (drawn !== s.lesson) lessonScreen(host, s.lesson, { onStart() { forget(); session.start(); }, onBack: () => session.back() }); }
@@ -124,7 +117,7 @@ function draw() {
   const covered = !only && 'game' in s, inset = covered ? 1 : 0;
   if (inset !== framed) { framed = inset; show({ k: 'inset', top: covered ? innerHeight * 0.15 : 0, bottom: covered ? innerHeight * 0.23 : 0 }); }
   panel.update({
-    camera: camera.state, fps, sound: feel.on, active: isActive(s), tracking: !!read,
+    camera: camera.state, fps, sound: feel.on, active: isActive(s), tracking: !!tracker,
     away: isActive(s) && performance.now() - seenAt > 1000,
     path: s.phase === 'home' || s.phase === 'lesson' ? path : null,
     lines: [
@@ -138,7 +131,7 @@ function draw() {
 }
 
 // The camera, and the body in it.
-let read: Awaited<ReturnType<typeof createPoseReader>> | null = null, seenAt = 0, bodies = 0;
+let tracker: Tracker | null = null, seenAt = 0, bodies = 0;
 function body(f: PoseFrame) {
   seenAt = performance.now();
   bodies++;
@@ -146,8 +139,7 @@ function body(f: PoseFrame) {
 }
 const camera = new Camera(video, (t) => {
   film.saw(t);
-  const f = read?.(video, t);
-  if (f) body(f);
+  tracker?.look(video, t);
 }, (c) => {
   if (c.phase !== 'live') { if (c.phase !== 'starting') play.session.cameraLost(); film.stop(); filmed = null; }
   else if (camera.stream && camera.stream !== filmed && film.start(camera.stream)) filmed = camera.stream;
@@ -164,7 +156,7 @@ if (practice) {
   const player = new MadeUp(body);
   setInterval(() => player.step(performance.now(), play.session.state, !!play.replay), 33);
 } else {
-  void createPoseReader(params.get('model') === 'lite' ? 'lite' : 'full').then((r) => { read = r; }, (e) => { $('prompt').textContent = `Body tracking did not load: ${e}`; });
+  void openTracker(params.get('model') === 'lite' ? 'lite' : 'full', (f) => { if (f) body(f); }).then((r) => { tracker = r; }, (e) => { $('prompt').textContent = `Body tracking did not load: ${e}`; });
   const from = params.get('video');
   void (from ? camera.film(from) : camera.start());
   const look = () => void astraReady().then((a) => { astra = a; });

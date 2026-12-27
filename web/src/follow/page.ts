@@ -4,7 +4,10 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { poseAt } from '../analysis';
-import { trackCamera } from '../app/track';
+import { MIN_CONFIDENCE } from '../app/sensors';
+import { followVideo } from '../app/track';
+import { LiveBody } from '../live';
+import { openTracker } from '../tracker';
 import { gym } from '../arena/gym';
 import { HandReader } from '../hand';
 import { Moves, Person, PEOPLE, type PersonId } from '../person';
@@ -93,6 +96,7 @@ let coach: Actor, you: Actor, shadow: Actor;
 let music: Music | null = null, zero = 0, tally = new Tally(1), judged = 0, frames: PoseFrame[] = [], live: PoseFrame | null = null, seenAt = -Infinity, problem: string | null = null;
 let stopCamera: (() => void) | null = null, jump: { cm: number; error: number } | null = null, replay: PoseFrame[] = [], verdictAt = -Infinity, cast = 0;
 const cards: { el: HTMLElement; at: number; beats: number }[] = [], pictures = new Map<string, string>(), leads = new Map<StepId, PoseFrame[]>();
+const smooth = new LiveBody(); // The player between two pictures of the camera. Only for showing, never for scoring.
 const kept: PoseFrame[] = []; // Only for our own tests: the whole round, in memory.
 const hand = new HandReader(ask.get('airpod') ?? 'ws://127.0.0.1:8765');
 
@@ -164,7 +168,7 @@ function practiceFrame(now: number): PoseFrame {
 }
 
 async function begin(practice: boolean) {
-  state.practice = practice; problem = null; frames = []; live = null; jump = null; replay = []; judged = 0; seenAt = -Infinity;
+  state.practice = practice; problem = null; frames = []; live = null; smooth.forget(); jump = null; replay = []; judged = 0; seenAt = -Infinity;
   tally = new Tally(state.routine.turns.length);
   const video = $('eye').querySelector('video')!;
   video.hidden = practice;
@@ -181,13 +185,16 @@ async function begin(practice: boolean) {
     }
     let first: () => void = () => {};
     const ready = new Promise<void>((done) => { first = done; });
-    stopCamera = trackCamera(video, (f, framing) => {
+    const broken = () => { problem = 'Body tracking stopped. Reload the page.'; first(); };
+    const tracker = await openTracker('full', (f, framing) => {
       first();
-      if (!f) { problem = framing.tooClose ? 'Step back, all of you must be in the picture' : 'I cannot see your whole body'; return; }
-      problem = null; live = f; seenAt = performance.now(); frames.push(f);
+      if (!f || framing.tooClose || (framing.confidence ?? 1) < MIN_CONFIDENCE) { problem = framing.tooClose ? 'Step back, all of you must be in the picture' : 'I cannot see your whole body'; return; }
+      problem = null; live = f; seenAt = performance.now(); smooth.see(f, seenAt); frames.push(f);
       while (frames[0].t < f.t - 9000) frames.shift();
       if (import.meta.env.DEV) kept.push(f);
-    }, () => { problem = 'Body tracking stopped. Reload the page.'; first(); });
+    }).catch(() => { broken(); return null; });
+    const stop = tracker && followVideo(video, (t) => tracker.look(video, t), broken);
+    stopCamera = () => { stop?.(); tracker?.close(); };
     go.textContent = 'Getting ready';
     await ready;
     go.disabled = false; go.textContent = 'Play with the camera';
@@ -299,7 +306,8 @@ function draw(now: number) {
     ease(dt);
     if (state.practice) { live = practiceFrame(now); frames.push(live); while (frames[0].t < now - 9000) frames.shift(); }
     act(coach, state.routine, beat);
-    if (live) you.body.pose(mirror(live), COLD); else act(you, state.routine, 0);
+    const shown = state.practice ? live : smooth.at(performance.now());
+    if (shown) you.body.pose(mirror(shown), COLD); else act(you, state.routine, 0);
     // Whoever walks around in the picture stays on their own side of the court.
     const m = you.body.middle();
     you.body.group.position.set(PLACE.you - THREE.MathUtils.clamp(m.x, -9, 9) + THREE.MathUtils.clamp(m.x, -0.25, 0.25), 0, -m.z);
