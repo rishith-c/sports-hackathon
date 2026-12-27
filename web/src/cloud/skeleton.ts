@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { J, type PoseFrame } from '../types';
 
-/** What the model file says about itself. Written by the bake script, see docs in README. */
+/** What the model file says about itself. Written by web/scripts/athlete.py. */
 export interface Model {
   vertices: number; triangles: number; box: number; mats: string[]; seg: string[];
-  at: { pos: number; nor: number; uv: number; idx: number; wgt: number; tri: number };
+  at: { pos: number; nor: number; idx: number; wgt: number; tri: number };
   rest: Record<string, [number, number, number]>;
 }
 
@@ -13,9 +13,16 @@ export const SEG = {
   left: { clav: 5, arm: 6, fore: 7, hand: 8, thigh: 9, shin: 10, foot: 11 },
   right: { clav: 13, arm: 14, fore: 15, hand: 16, thigh: 17, shin: 18, foot: 19 },
 } as const;
-export const SEGMENTS = 21;
+/** Half-way parts at the hips, knees, shoulders and elbows. They turn half as far, which keeps a bent joint round. */
+const HALF: [part: number, from: number, to: number][] = [[21, 0, 9], [25, 0, 17], [22, 9, 10], [26, 17, 18], [23, 5, 6], [27, 13, 14], [24, 6, 7], [28, 14, 15]];
+/** The loose ends of the headband. */
+export const TAIL = 12;
+export const SEGMENTS = 29;
 
 const V = THREE.Vector3, UP = new V(0, 1, 0);
+const HEAD_MIDDLE = new V(0, 1.662, 0.012), HEAD_ROOM = 0.2;
+/** Which way the headband ends point in the model's rest position. */
+const LOOSE = new V(0, -0.72, -0.69).normalize();
 const v = () => new V();
 
 /** Lying flat is 1, standing or crouching is 0. */
@@ -42,6 +49,8 @@ export class Skeleton {
   private rest: Rest[] = [];
   private parent: number[] = [];
   private started = false;
+  private last = { t: 0, at: new V() };
+  private wind = new V();
   /** Points under the shoes and palms that may touch the floor, in rest position. */
   private soles: [number, THREE.Vector3][] = [];
   private palms: [number, THREE.Vector3][] = [];
@@ -73,7 +82,9 @@ export class Skeleton {
       this.palms.push([g.hand, new V(z * 0.78, 1.374, 0.01)], [g.hand, new V(z * 0.88, 1.38, 0.02)]);
       this.ankles.push([g.foot, q('foot')]);
     }
-    for (const i of [12, 20]) { this.rest[i] = { at: v(), inv: new THREE.Matrix4() }; this.parent[i] = i === 12 ? 11 : 19; }
+    this.rest[TAIL] = { at: new V(0, 1.742, -0.18), inv: new THREE.Matrix4() };
+    this.rest[20] = { at: v(), inv: new THREE.Matrix4() };
+    for (const [i, , to] of HALF) this.rest[i] = { at: this.rest[to].at, inv: new THREE.Matrix4() };
   }
 
   /** Where a point of the model in its rest position is now. */
@@ -151,7 +162,7 @@ export class Skeleton {
 
     const k = this.started ? follow : 1;
     this.started = true;
-    for (let i = 0; i < SEGMENTS; i++) if (k >= 1) this.turn[i].copy(this.aim[i]); else this.turn[i].slerp(this.aim[i], k);
+    for (let i = 0; i < 21; i++) if (k >= 1) this.turn[i].copy(this.aim[i]); else this.turn[i].slerp(this.aim[i], k);
     this.chain();
 
     // In a push-up both the hands and the feet are on the floor, whatever the arm lengths say.
@@ -161,7 +172,7 @@ export class Skeleton {
       if (reach > 0.4) {
         const tilt = Math.atan2(palm.y - toe.y, reach) * flat;
         const q = new THREE.Quaternion().setFromAxisAngle(new V(-dz / reach, 0, dx / reach), -tilt);
-        for (let i = 0; i < SEGMENTS; i++) { this.turn[i].premultiply(q); this.at[i].applyQuaternion(q); }
+        for (let i = 0; i < 21; i++) { this.turn[i].premultiply(q); this.at[i].applyQuaternion(q); }
       }
     }
     // Stand the model where the player's ankles are, with its lowest sole at the height that was measured.
@@ -171,13 +182,31 @@ export class Skeleton {
     const floor = this.lowest(this.soles).y;
     const move = new V(a.x - b.x, f.footHeight - floor, a.z - b.z);
     for (const p of this.at) p.add(move);
+    for (const [i, from, to] of HALF) { this.turn[i].copy(this.turn[from]).slerp(this.turn[to], 0.5); this.at[i].copy(this.at[to]); }
+    // The model's head is bigger than a person's. It never goes through the floor.
+    const sunk = HEAD_ROOM - this.where(SEG.head, HEAD_MIDDLE).y;
+    if (sunk > 0) this.at[SEG.head].y += sunk;
+    this.hang(f.t);
+  }
+
+  /** The loose ends hang down from the knot, trail behind a moving head, and never go through it. */
+  private hang(t: number) {
+    const q = this.turn[SEG.head], knot = this.where(SEG.head, this.rest[TAIL].at), dt = t - this.last.t;
+    if (dt > 0 && dt < 120) this.wind.lerp(knot.clone().sub(this.last.at).multiplyScalar(1000 / dt), 1 - Math.exp(-dt / 70));
+    else if (dt !== 0) this.wind.set(0, 0, 0);
+    this.last.t = t; this.last.at.copy(knot);
+    const back = new V(0, 0, -1).applyQuaternion(q), want = new V(0, -1, 0).addScaledVector(this.wind, -0.45);
+    want.addScaledVector(back, Math.max(0, 0.45 - want.dot(back))).addScaledVector(new V(0, -1, 0).applyQuaternion(q), 0.45).normalize();
+    const now = LOOSE.clone().applyQuaternion(q);
+    this.turn[TAIL].setFromUnitVectors(now, want).multiply(q);
+    this.at[TAIL].copy(knot);
   }
 
   private chain() {
     this.at[0].set(0, 0, 0);
-    for (let i = 1; i < SEGMENTS; i++) {
+    for (let i = 1; i < 20; i++) {
+      if (i === TAIL) continue;
       const up = this.parent[i];
-      if (i === 12 || i === 20) { this.at[i].copy(this.at[up]); this.turn[i].copy(this.turn[up]); continue; }
       this.at[i].copy(this.rest[i].at).sub(this.rest[up].at).applyQuaternion(this.turn[up]).add(this.at[up]);
     }
   }

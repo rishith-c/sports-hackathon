@@ -1,0 +1,171 @@
+import { isJump, type Exercise, type GameSpec, type GameState, type Rep } from '../contract';
+import { assess, bestJump, feedback, jumpCm, progress } from '../screens/stats';
+import './tokens.css';
+import './play.css';
+
+/** Small helpers the lesson and the result use too. */
+export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', ...inside: (string | Node)[]) {
+  const node = document.createElement(tag);
+  node.className = cls;
+  node.append(...inside);
+  return node;
+}
+export function button(text: string, cls: string, click: () => void) {
+  const b = el('button', cls, text);
+  b.type = 'button';
+  b.onclick = click;
+  return b;
+}
+/** Only fixed drawings go in here, never text from a player or an AI. */
+export function drawing(box: string, inside: string, cls = '') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', box);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', cls);
+  svg.innerHTML = inside;
+  return svg;
+}
+export function mount(host: HTMLElement, view: HTMLElement) {
+  // The first screens put their own look on the host, and put it back when they return.
+  host.classList.remove('somatic-screens');
+  host.replaceChildren(view);
+  host.hidden = false;
+}
+export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** A number that drops, hits its line and settles. */
+export const drop = (node: Element, delay = 0) => still() ? null : node.animate([
+  { transform: 'translateY(-34%) scale(1.75)', opacity: 0, easing: 'cubic-bezier(.6, 0, .9, .5)' },
+  { transform: 'none', opacity: 1, offset: 0.3, easing: 'ease-out' },
+  { transform: 'translateY(3%) scale(1.06, .9)', offset: 0.42, easing: 'ease-in-out' },
+  { transform: 'translateY(-2%) scale(.985, 1.03)', offset: 0.66, easing: 'ease-in-out' },
+  { transform: 'none' },
+], { duration: 620, delay, fill: 'backwards' });
+
+/**
+ * How long the 3D court needs to show a jump again, in real milliseconds: from 300 before the dip, the flight at a quarter
+ * of its speed (cloud/scene.ts). The number lands at `end`. The page can also say so itself, with numberLands().
+ */
+export function replayTimes(exercise: Exercise, rep: Rep) {
+  const takeoff = rep.bottom + (rep.upMs ?? 250), land = takeoff + (rep.flightMs ?? 450);
+  const stop = exercise === 'broadjump' ? Math.min(rep.end, land + 190) : rep.end;
+  const smooth = (u: number) => { const x = Math.min(1, Math.max(0, u)); return x * x * x * (x * (x * 6 - 15) + 10); };
+  const at = { takeoff: 0, land: 0, end: 0 };
+  let ms = 0;
+  for (let t = rep.start - 300; t < stop && ms < 9000; ms += 10) {
+    t += 10 * (1 - 0.76 * smooth((t - takeoff + 160) / 160) * (1 - smooth((t - land + 30) / 160)));
+    if (t < takeoff) at.takeoff = ms;
+    if (t < land) at.land = ms;
+  }
+  return { ...at, end: ms };
+}
+
+export type Slot = { is: 'good' | 'retry' | 'unseen' | 'done' | 'now' | 'next'; cm: string };
+
+/** Everything the game screen says, with no page around it. `reps` are the ones this screen saw, `landed` is false until the replay is over. */
+export function gameView(spec: GameSpec, state: GameState, reps: Rep[], landed: boolean, showing: boolean) {
+  const { set, rep, fraction } = progress(spec, state), jump = isJump(spec.exercise), { last } = state;
+  // A jump that was just made keeps the words, also when it was the last one of its set.
+  const about = last && rep > 0 && (showing || state.phase === 'done');
+  const words = feedback(spec, about ? { ...state, phase: 'playing' } : state);
+  const cm = jumpCm(spec.exercise, last), best = bestJump(spec.exercise, reps);
+  const shown = !landed ? rep - 1 : rep, set1 = reps.slice(-rep || reps.length);
+  const slots = Array.from({ length: spec.repsPerSet }, (_, i): Slot => {
+    if (i >= shown) return { is: i === shown && state.phase !== 'rest' && state.phase !== 'done' ? 'now' : 'next', cm: '' };
+    const r = set1[i - (rep - set1.length)], far = r ? jumpCm(spec.exercise, r) : null;
+    return { is: r ? assess(spec.rules, r).outcome : 'done', cm: far === null ? '' : String(Math.round(far)) };
+  });
+  // From four metres the player needs the instruction big, not "Get ready". The page sends it as `why`.
+  const wait = !about && (state.phase === 'ready' || state.phase === 'rest'), told = state.phase === 'ready' && !!words.detail && words.detail.length <= 60;
+  const shut = wait || (jump && (!rep || !landed));
+  return {
+    ...words, slots, fraction, set: spec.sets > 1 ? `Set ${set} of ${spec.sets}` : '',
+    text: wait && told ? words.detail : words.text,
+    detail: wait && told ? words.text : words.tone === 'unseen' ? 'Stand side on, with your whole body in view.'
+      : about && landed && reps.length > 1 && cm !== null && cm === best ? 'Your best jump so far' : words.detail,
+    number: shut ? '' : !jump ? String(rep) : cm === null ? 'Not seen' : String(Math.round(cm)),
+    unit: shut ? '' : !jump ? `of ${spec.repsPerSet}` : cm === null ? '' : 'cm',
+    missing: !shut && jump && cm === null,
+  };
+}
+
+const MARKS = {
+  good: '<circle cx="32" cy="32" r="30" fill="var(--titanium)"/><path d="m18 33 10 10 19-21" stroke="#141210" stroke-width="7"/>',
+  retry: '<path d="M52 22A23 23 0 1 0 55 34" stroke="var(--orange)" stroke-width="8"/><path d="M56 6v18H38" stroke="var(--orange)" stroke-width="8"/>',
+  unseen: '<circle cx="32" cy="32" r="28" stroke="var(--soft)" stroke-width="5" stroke-dasharray="9.6 8"/><path d="m22 22 20 20m0-20L22 42" stroke="var(--soft)" stroke-width="6"/>',
+  rest: '<path d="M22 14v36m20-36v36" stroke="var(--titanium)" stroke-width="11"/>',
+  ready: '',
+};
+
+function createGame() {
+  const title = el('h1'), set = el('span'), saved = el('span', '', 'Saved game'), slots = el('div', 'sp-slots');
+  slots.setAttribute('role', 'progressbar');
+  slots.setAttribute('aria-label', 'Game progress');
+  const number = el('strong'), unit = el('span'), value = el('div', '', number, unit), line = el('i'), count = el('div', 'sp-number', value, line);
+  const mark = el('div', 'sp-mark'), text = el('strong'), detail = el('p'), cue = el('div', 'sp-cue', mark, el('div', '', text, detail));
+  cue.setAttribute('role', 'status');
+  cue.setAttribute('aria-atomic', 'true');
+  const view = el('section', 'so sp-game', el('header', 'so-glass', el('div', '', title, el('p', '', set, saved)), slots), el('div', 'sp-dock', count, cue));
+
+  let spec: GameSpec, state: GameState, reps: Rep[] = [], key: string | null = null, slotKey = '', tone = '';
+  let first = true, landed = true, showing = false, timer: ReturnType<typeof setTimeout>;
+  const write = (node: HTMLElement, value: string) => { if (node.textContent !== value) node.textContent = value; };
+
+  function draw() {
+    const v = gameView(spec, state, reps, landed, showing);
+    write(title, spec.title); write(set, v.set);
+    write(number, v.number); write(unit, v.unit); write(text, v.text); write(detail, v.detail);
+    view.dataset.tone = v.tone;
+    view.toggleAttribute('data-number', !!v.number || !landed);
+    view.toggleAttribute('data-missing', v.missing);
+    if (tone !== v.tone) { tone = v.tone; mark.replaceChildren(...(MARKS[v.tone] ? [drawing('0 0 64 64', MARKS[v.tone])] : [])); }
+    const now = JSON.stringify(v.slots);
+    if (now === slotKey) return;
+    slotKey = now;
+    slots.replaceChildren(...v.slots.map((s) => { const n = el('i', '', s.cm); n.dataset.is = s.is; return n; }));
+    slots.setAttribute('aria-valuenow', String(Math.round(v.fraction * 100)));
+  }
+  function land() {
+    if (landed) return;
+    clearTimeout(timer);
+    landed = true;
+    draw();
+    drop(value);
+    if (!still()) line.animate([{ transform: 'scaleY(1)' }, { transform: 'scaleY(1)', offset: 0.28 }, { transform: 'scaleY(3.2)', offset: 0.36 }, { transform: 'none' }], 620);
+    timer = setTimeout(() => { showing = false; draw(); }, 2500);
+  }
+  function update(s: GameSpec, g: GameState, isSaved: boolean) {
+    spec = s; state = g; saved.hidden = !isSaved;
+    // The state object can be used again by the engine, so a new rep is known by its times.
+    const now = g.last && g.rep ? `${g.set}-${g.rep}-${g.last.end}` : null;
+    if (!now && g.set === 1) reps = [];
+    if (now && now !== key) {
+      reps = [...reps, g.last!];
+      if (!first) {
+        clearTimeout(timer);
+        landed = false; showing = true;
+        const at = isJump(s.exercise) ? replayTimes(s.exercise, g.last!) : null;
+        // The line under the number grows while the athlete is in the air.
+        if (at && !still()) line.animate([{ transform: 'scaleX(0)' }, { transform: 'none' }], { duration: at.land - at.takeoff, delay: at.takeoff, fill: 'backwards' });
+        if (at) timer = setTimeout(land, at.end); else land();
+      }
+    }
+    key = now; first = false;
+    draw();
+  }
+  return { view, update, land };
+}
+
+const games = new WeakMap<HTMLElement, ReturnType<typeof createGame>>();
+
+/** The replay on the 3D court is over (its moment `end`). Without this call the screen goes by its own clock. */
+export const numberLands = (host: HTMLElement) => games.get(host)?.land();
+
+export function gameScreen(host: HTMLElement, spec: GameSpec, state: GameState, opts?: { saved?: boolean }): void {
+  let game = games.get(host);
+  if (!game || game.view.parentNode !== host) {
+    games.set(host, game = createGame());
+    mount(host, game.view);
+  }
+  game.update(spec, state, !!opts?.saved);
+  if (host.hidden) host.hidden = false;
+}

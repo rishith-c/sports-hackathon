@@ -4,6 +4,8 @@ import { J, type PoseFrame } from '../types';
 /** Made-up movements, to show what a lesson asks for. Nobody did them, and nothing is measured from them. */
 
 type P = [number, number];
+/** Little fingers, in the same list of 33 joints. */
+const LEFT_PINKY = 17, RIGHT_PINKY = 18;
 const G = 9.81, RAD = Math.PI / 180;
 // The model's own lengths, so its feet land exactly where these say.
 const THIGH = 0.3968, SHIN = 0.4308, TRUNK = 0.508, UPPER = 0.2506, FORE = 0.2515, HEEL = 0.0771, TOE = 0.186;
@@ -60,12 +62,14 @@ function toFrame(t: number, k: Omit<Key, 't'>): PoseFrame {
   const reach = Math.hypot(ankle[0] - k.hip[0], ankle[1] - k.hip[1]), most = (THIGH + SHIN) * 0.998;
   const hip: P = reach > most ? [ankle[0] + ((k.hip[0] - ankle[0]) * most) / reach, ankle[1] + ((k.hip[1] - ankle[1]) * most) / reach] : k.hip;
   const kn = knee(hip, ankle), shoulder = polar(hip, 90 - k.lean, TRUNK);
-  const el = polar(shoulder, k.arm, UPPER), wr = polar(el, k.arm + k.elbow, FORE), ix = polar(wr, k.arm + k.elbow * 1.05, 0.1);
+  const el = polar(shoulder, k.arm, UPPER), wr = polar(el, k.arm + k.elbow, FORE), reachTo = k.arm + k.elbow * 1.05;
+  // Palms face each other: the index finger leads and the little finger follows.
+  const ix = polar(polar(wr, reachTo, 0.1), reachTo + 90, 0.03), little = polar(polar(wr, reachTo, 0.088), reachTo - 90, 0.036);
   const neck = polar(shoulder, 90 - k.lean * 0.7, 0.2), nose = polar(neck, -k.look, 0.1);
   for (const [n, z] of [['left', -1], ['right', 1]] as const) {
     const l = n === 'left';
     put(l ? J.leftShoulder : J.rightShoulder, shoulder, z * 0.2);
-    put(l ? J.leftElbow : J.rightElbow, el, z * 0.25); put(l ? J.leftWrist : J.rightWrist, wr, z * 0.24); put(l ? J.leftIndex : J.rightIndex, ix, z * 0.23);
+    put(l ? J.leftElbow : J.rightElbow, el, z * 0.25); put(l ? J.leftWrist : J.rightWrist, wr, z * 0.24); put(l ? J.leftIndex : J.rightIndex, ix, z * 0.235); put(l ? LEFT_PINKY : RIGHT_PINKY, little, z * 0.235);
     put(l ? J.leftHip : J.rightHip, hip, z * 0.095); put(l ? J.leftKnee : J.rightKnee, kn, z * 0.115); put(l ? J.leftAnkle : J.rightAnkle, ankle, z * 0.105);
     put(l ? J.leftHeel : J.rightHeel, polar(k.toe, 180 + pitch, 0.25), z * 0.1); put(l ? J.leftFoot : J.rightFoot, k.toe, z * 0.125);
     put(l ? J.leftEar : J.rightEar, neck, z * 0.075);
@@ -143,11 +147,11 @@ function pushup(down: number, t: number): PoseFrame {
   const dx = wrist[0] - shoulder[0], dy = wrist[1] - shoulder[1], half = Math.hypot(dx, dy) / 2, out = Math.sqrt(Math.max(0.0004, 0.251 ** 2 - half ** 2));
   const back = out * 0.8, wide = out * 0.6;
   put(J.leftShoulder, J.rightShoulder, shoulder, 0.2); put(J.leftElbow, J.rightElbow, [(shoulder[0] + wrist[0]) / 2 - back, (shoulder[1] + wrist[1]) / 2], 0.24 + wide);
-  put(J.leftWrist, J.rightWrist, wrist, 0.25); put(J.leftIndex, J.rightIndex, [wrist[0] + 0.1, 0.04], 0.24);
+  put(J.leftWrist, J.rightWrist, wrist, 0.25); put(J.leftIndex, J.rightIndex, [wrist[0] + 0.1, 0.045], 0.225); put(LEFT_PINKY, RIGHT_PINKY, [wrist[0] + 0.08, 0.045], 0.295);
   put(J.leftHip, J.rightHip, line(SHIN + THIGH), 0.095); put(J.leftKnee, J.rightKnee, line(SHIN), 0.1); put(J.leftAnkle, J.rightAnkle, ankle, 0.1);
   put(J.leftHeel, J.rightHeel, [toe[0] - 0.09, 0.25], 0.1); put(J.leftFoot, J.rightFoot, toe, 0.1);
   put(J.leftEar, J.rightEar, [shoulder[0] + 0.2, shoulder[1] + 0.05], 0.075);
-  j[J.nose * 3] = shoulder[0] + 0.24; j[J.nose * 3 + 1] = shoulder[1] - 0.045; j[J.nose * 3 + 2] = 0;
+  j[J.nose * 3] = shoulder[0] + 0.27; j[J.nose * 3 + 1] = shoulder[1] + 0.005; j[J.nose * 3 + 2] = 0;
   f.footHeight = 0;
   return f;
 }

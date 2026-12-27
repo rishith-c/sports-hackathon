@@ -1,0 +1,7 @@
+{
+  "name": "body-pose",
+  "version": "1.0.0",
+  "description": "Camera, body tracking and jump films for Somatic",
+  "main": "index.ts",
+  "private": true
+}

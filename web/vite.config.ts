@@ -1,4 +1,6 @@
 import { defineConfig } from 'vite';
+import { somatic } from './server/api';
 
 // Relative base so the built folder runs from any static server on the demo Mac.
-export default defineConfig({ base: './', build: { chunkSizeWarningLimit: 1500 } });
+// The made-up player lives in mobile/, one folder up.
+export default defineConfig({ base: './', plugins: [somatic()], server: { fs: { allow: ['..'] } }, build: { chunkSizeWarningLimit: 1500 } });

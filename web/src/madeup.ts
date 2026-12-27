@@ -1,0 +1,46 @@
+import { Athlete, KEY, shift } from '../../mobile/src/flow/athlete';
+import { jumpFor, mistakeAt, repFor } from '../../mobile/src/flow/practice';
+import type { SessionState } from './app';
+import { isJump } from './contract';
+import type { PoseFrame } from './types';
+
+const STEP_MS = 1000 / 30, SLOW_MS = 2500;
+
+/**
+ * A made-up player for ?practice, with no camera: does what the game asks, first with one mistake of each kind.
+ * Everything it does goes through the same measuring as a real person. The page must say that it is made up.
+ */
+export class MadeUp {
+  private a: Athlete | null = null;
+  private sent = 0;
+  private asked = -1;
+
+  constructor(private readonly body: (f: PoseFrame) => void) {}
+
+  step(now: number, s: SessionState, replaying: boolean) {
+    if (s.phase !== 'getReady' && s.phase !== 'playing' && s.phase !== 'rest') { this.a = null; return; }
+    const { spec } = s.lesson, done = s.reps.length;
+    if (!this.a) {
+      this.a = new Athlete(spec.exercise, now, shift(KEY.stand, -0.9)).walk(0.9, 1300);
+      if (!isJump(spec.exercise)) this.a.intoPosition();
+      this.sent = now;
+      this.asked = -1;
+    }
+    const a = this.a;
+    // The next one, once the last one has been measured. Again when it was not.
+    if (s.phase === 'playing' && !replaying && now > a.end + (this.asked === done ? SLOW_MS : 0)) {
+      const wrong = mistakeAt(spec, done, spec.sets * spec.repsPerSet);
+      a.until(now).to(null, 600);
+      if (isJump(spec.exercise)) {
+        const from = a.pose(a.end).ankle[0];
+        a.jump(jumpFor(spec, wrong));
+        const far = a.pose(a.end).ankle[0] - from;
+        if (far > 0.3) a.to(null, 1500).walk(-far);
+      } else a.rep(repFor(spec, wrong));
+      this.asked = done;
+    }
+    if (now - this.sent > 1500) this.sent = now;
+    for (; this.sent <= now; this.sent += STEP_MS) this.body(a.body(this.sent).frame);
+    a.forget(now - 2000);
+  }
+}
