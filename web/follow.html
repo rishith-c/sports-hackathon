@@ -59,7 +59,7 @@
 <body>
 <div id="view"></div>
 <main id="start">
-  <p><a href="./" style="color: var(--soft)">Back to Somatic</a></p>
+  <p><a href="./" onclick="if (document.referrer.startsWith(location.origin)) { history.back(); return false; }" style="color: var(--soft)">Back to Somatic</a></p>
   <h1>Follow the coach</h1>
   <p id="intro">Copy each move on the beat, like looking into a mirror. The last one is your highest jump, and it gets measured.</p>
   <section><h2>Your coach</h2><div class="faces" id="coach"></div></section>

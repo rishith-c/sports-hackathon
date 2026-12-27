@@ -12,7 +12,7 @@ import { FACTS } from '../server/goal/questions';
 import { NOTES, SAVED, savedKey, savedPath } from '../server/goal/saved';
 import { SKILLS, TAUGHT } from '../server/goal/skills';
 import { Game, Session } from '../src/app';
-import { type Exercise, isJump, type Rep, type Rule } from '../src/contract';
+import { isHit, type Exercise, isJump, type Rep, type Rule } from '../src/contract';
 import { plan } from '../src/goal';
 import { finishLesson, newProgress, statusOf } from '../src/learn';
 
@@ -115,7 +115,9 @@ describe('what the AI chose', () => {
     const swift = readFileSync(new URL('../server/goal/PathPlanner.swift', import.meta.url), 'utf8');
     const names = (type: string) => new RegExp(`enum ${type}: String \\{ case ([^}]+) \\}`).exec(swift)![1]!.split(',').map((x) => x.trim()).sort();
     for (const [type, e] of [['HighSkill', 'highjump'], ['FarSkill', 'broadjump'], ['SquatSkill', 'squat'], ['PushupSkill', 'pushup']] as [string, Exercise][]) expect(names(type)).toEqual([...TAUGHT[e]].sort());
-    expect(LOCAL).toEqual(TAUGHT);
+    // Hits are ready-made units: no planner writes them, so it is not told about them.
+    expect(LOCAL).toEqual(Object.fromEntries(Object.entries(TAUGHT).filter(([e]) => !isHit(e as Exercise))));
+    expect([TAUGHT.dink, TAUGHT.punch]).toEqual([[], []]);
     for (const s of Object.values(TAUGHT).flat()) expect(SKILLS).toHaveProperty(s);
   });
   it('keeps lessons as they were while the path grows', () => {

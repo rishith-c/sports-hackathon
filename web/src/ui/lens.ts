@@ -245,10 +245,18 @@ export class Lens {
     // A camera gives about 30 pictures a second, so more would only take time from the 3D. While the view itself moves or grows, every one counts.
     const loop = (now: number) => {
       requestAnimationFrame(loop);
-      const { box } = this, moves = !this.placed || Math.abs(box.x.v) + Math.abs(box.y.v) + Math.abs(box.w.v) + Math.abs(box.h.v) > 4 || Math.abs(this.alpha.v) > 0.05;
-      if ((this.s !== 'off' || this.alpha.x > 0.01) && (moves || now - this.before > 25)) this.paint(now);
+      if (this.s === 'off' && this.alpha.x <= 0.01) return;
+      const { box, crop } = this, wait = now - this.before, moves = !this.placed || Math.abs(box.x.v) + Math.abs(box.y.v) + Math.abs(box.w.v) + Math.abs(box.h.v) > 4 || Math.abs(this.alpha.v) > 0.05 || Math.abs(crop.zoom.v) > 0.03 || this.lively(now);
+      // Else it draws when there is a new picture to show, and never waits long for one.
+      if (moves || (wait > 25 && (wait > 45 || this.pick() !== this.shown))) this.paint(now);
     };
     requestAnimationFrame(loop);
+  }
+
+  /** The moments that run by the clock and not by the pictures: the lines, the light of the lock, and a new measured jump. */
+  private lively(now: number) {
+    const j = this.jumpDone;
+    return !this.calm.matches && now - Math.max(this.foundAt, this.lockedAt, this.goneAt, j ? j.gone || j.at : 0) < 1100;
   }
 
   get state() { return this.s; }
@@ -389,6 +397,8 @@ export class Lens {
     this.caption();
   }
   private pt = 0;
+  /** Where the middle of the hips was in the last pictures. */
+  private hips: { t: number; x: number; y: number }[] = [];
   private map: (x: number, y: number) => V = () => [0, 0];
   private unit = 1;
   /** The small view has room for fewer and thinner things. */
@@ -400,8 +410,12 @@ export class Lens {
     const has = this.s === 'found' || this.s === 'locked', p = has || now - this.goneAt < LET_GO_MS ? this.track.at(t) : null;
     // No points for this picture: the lines leave it at once, long before the lens gives the player up.
     this.fresh.to = p ? 1 : 0;
+    const { hips } = this, end = hips[hips.length - 1];
+    if (!p || (end && (t <= end.t || t - end.t > 200))) hips.length = 0;
     if (!p) return;
     this.p = p;
+    hips.push({ t, x: (p[L.hip * 3] + p[L.hip * 3 + 3]) / 2, y: (p[L.hip * 3 + 1] + p[L.hip * 3 + 4]) / 2 });
+    while (t - hips[0].t > 900) hips.shift();
     const X = (i: number) => p[i * 3], Y = (i: number) => p[i * 3 + 1], sure = (i: number) => p[i * 3 + 2];
     for (let i = 0; i < 33; i++) this.seen[i] = sure(i) > (this.seen[i] ? 0.45 : 0.62);
     const torso = Math.hypot((X(11) + X(12) - X(23) - X(24)) / 2, (Y(11) + Y(12) - Y(23) - Y(24)) / 2), tall = torso * 3.4;
@@ -607,11 +621,7 @@ export class Lens {
   /** The path of the hips over the last moments. */
   private trail(now: number) {
     if (this.s !== 'locked' || !this.p || now - this.lockedAt < 200) return;
-    const { g, map } = this, N = 28, path: V[] = [];
-    for (let n = N; n >= 0; n--) {
-      const v = this.track.at(this.pt - n * 32);
-      if (v) path.push(map((v[69] + v[72]) / 2, (v[70] + v[73]) / 2)); else path.length = 0;
-    }
+    const { g, map } = this, path = this.hips.map(({ x, y }) => map(x, y));
     const long = path.reduce((l, q, i) => (i ? l + Math.hypot(q[0] - path[i - 1][0], q[1] - path[i - 1][1]) : 0), 0);
     if (long < 12) return;
     // It gets thinner in time, not in steps: one dark edge below, then the light line on top.

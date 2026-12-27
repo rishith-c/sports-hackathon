@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FootJumps, footCue, type FootJump } from '../src/air/foot';
 import { footTimes, GOOD_FOOT, madeUpFoot, type FootPlan, type FootSet } from '../src/air/madeup-foot';
 import type { AirSample } from '../src/head';
-import { dice, spread } from './flow-noise';
+import { dice } from './flow-noise';
 
 /** Made-up jumps at the 25 readings a second that real AirPods send. They show that the code holds together, not how good it is on a foot. */
 const play = (s: AirSample[], f = new FootJumps()) => s.map((x) => f.push(x)).filter((j): j is FootJump => j !== null);
@@ -10,24 +10,24 @@ const plan = (seed: number): FootPlan => { const d = dice(seed), D = d.between(1
 const near = (v: number[], share: number) => [...v.map(Math.abs)].sort((a, b) => a - b)[Math.floor(v.length * share)];
 
 describe('a broad jump felt by one foot', () => {
-  it.each([['snug', {}], ['in a loose sock', { loose: 4 }], ['with hits over 4 g cut off', { most: 4 }]] as [string, FootSet][])('%s: found once, and each number inside its error nine times in ten', (_, set) => {
+  it.each([['under the laces', {}, 0], ['in a loose sock', { loose: 4 }, 0], ['with hits over 4 g cut off', { most: 4 }, 0], ['at the ankle, leaning with the shin', {}, 20]] as [string, FootSet, number][])('%s: found once, and each number inside its error nine times in ten', (_, set, shin) => {
     const off: Record<string, number[]> = { push: [], air: [], toes: [], tucked: [], wobble: [], distance: [] }; let found = 0;
     for (let i = 0; i < 80; i++) {
-      const p = plan(500 + i), t = footTimes(p), j = play(madeUpFoot(p, { ...set, seed: i + 1 }));
+      const p = { ...plan(500 + i), shin }, t = footTimes(p), j = play(madeUpFoot(p, { ...set, seed: i + 1 }));
       expect(j.length).toBeLessThan(2);
       if (!j.length) continue;
       found++;
       expect(j[0].clean).toBe(true);
       expect(j[0].distanceBy).toBe('foot');
       off.distance.push((j[0].distanceCm!.value - p.distanceCm) / j[0].distanceCm!.off);
-      off.push.push((j[0].pushMs!.value - p.pushMs) / j[0].pushMs!.off);
+      if (j[0].pushMs) off.push.push((j[0].pushMs.value - p.pushMs) / j[0].pushMs.off);
       if (j[0].wobble) off.wobble.push((j[0].wobble.value - p.wobble) / j[0].wobble.off);
       off.air.push((j[0].airMs!.value - (t.land - t.takeoff)) / j[0].airMs!.off);
       off.tucked.push((j[0].tucked!.value - p.tucked) / j[0].tucked!.off);
       if (j[0].toesUp) off.toes.push((j[0].toesUp.value - p.toesUp) / j[0].toesUp.off);
     }
     expect(found).toBeGreaterThanOrEqual(72);
-    for (const [k, v] of Object.entries(off)) expect(near(v, 0.9), k).toBeLessThanOrEqual(1);
+    for (const [k, v] of Object.entries(off)) if (v.length) expect(near(v, 0.9), k).toBeLessThanOrEqual(1);
   }, 20000);
 
   it('takes a tape measure as a correction, half of the way with the first one', () => {

@@ -5,6 +5,11 @@ export type { Card, GoalPath, PathLesson } from '../server/goal/path';
 /** A path with no AI, at once. For practice, and for a page without the dev server. */
 export { savedPath };
 
+/** The page on the web, not the one on the player's own laptop. There a goal passes through our computer on its way. */
+export const AWAY = typeof location !== 'undefined' && !/^(localhost|127\.0\.0\.1|\[::1\]|.*\.local)$/.test(location.hostname);
+/** Shown wherever a goal is typed. */
+export const GOES = `Your goal goes to Astra at OpenAI, which writes the path.${AWAY ? ' On the way it passes through our own computer.' : ''}`;
+
 /** A little longer than the server gives itself. */
 const LIMIT_MS = 15_000;
 
@@ -13,6 +18,7 @@ const LIMIT_MS = 15_000;
  * the whole path, and at the end with what comes back. Never rejects. Without the AI it is a saved path, and `note` says so.
  */
 export async function plan(goal: string, onPart?: (soFar: GoalPath) => void, signal?: AbortSignal): Promise<GoalPath> {
+  let note: string = NOTES.missing;
   try {
     const limit = AbortSignal.timeout(LIMIT_MS);
     const answer = await fetch('/api/path', {
@@ -32,6 +38,7 @@ export async function plan(goal: string, onPart?: (soFar: GoalPath) => void, sig
         }
       }
     }
+    if (!answer.ok && ((await answer.json().catch(() => null)) as { why?: string } | null)?.why === 'busy') note = 'Many people are asking Astra right now, so this is a saved path.';
   } catch { /* No server, too slow, or not a path. */ }
-  return savedPath(goal, NOTES.missing);
+  return savedPath(goal, note);
 }

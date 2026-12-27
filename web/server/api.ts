@@ -14,6 +14,7 @@ import { readMoments, twin, warmBody } from './body';
 import { cutFilm } from './cut';
 import { listenOn } from './ears';
 import { astraOnSheets, MAX_LOOK, readSheets, type SheetIn } from './look';
+import { astraOnStudy, MAX_STUDY, readStudy } from './study';
 import { warmPath, writePath } from './path';
 import { StoppedError, stopAll } from './run';
 import { warmTalk, writeTalk } from './talk';
@@ -70,6 +71,7 @@ export function readJob(header: unknown): Job {
     exercise, kind: KINDS.find((k) => k === j.kind), goal: plain(j.goal) || 'get better at this', teaches: plain(j.teaches),
     times: pick(j.times, ['start', 'bottom', 'takeoff', 'top', 'land', 'end'] as const),
     numbers: pick(j.numbers, MEASURED),
+    before: (Array.isArray(j.before) ? j.before : []).slice(-2).flatMap((b: { fix?: unknown; cue?: unknown } | null) => (b?.fix ? [{ fix: plain(b.fix), cue: plain(b.cue).slice(0, 60) }] : [])),
   };
 }
 
@@ -128,6 +130,8 @@ export interface Parts {
   work?: (film: Buffer, job: Job, signal: AbortSignal, onFix: (fix: string) => void) => Promise<AstraNote>;
   /** The same for a try that the page has cut into sheets itself. */
   look?: (job: Job, sheets: SheetIn[], onFix: (fix: string) => void, signal: AbortSignal) => Promise<AstraNote>;
+  /** All jumps of one film, compared. */
+  study?: typeof astraOnStudy;
   state?: () => Promise<AstraState>;
   path?: typeof writePath;
   log?: (text: string) => void;
@@ -137,7 +141,7 @@ export interface Parts {
 }
 
 /** Answers /api/ and leaves everything else to Vite. */
-export function api({ work = coach, look = astraOnSheets, state = astraState, path: write = writePath, talk = writeTalk, bridge = openBridge, log = console.log }: Parts = {}) {
+export function api({ work = coach, look = astraOnSheets, study = astraOnStudy, state = astraState, path: write = writePath, talk = writeTalk, bridge = openBridge, log = console.log }: Parts = {}) {
   const notes = line(WAITING, NOTE_MS), paths = line(WAITING, PATH_MS), talks = line(WAITING, TALK_MS), bodies = line(0, BODY_MS);
   let known: { at: number; is: Promise<AstraState> } | null = null;
   const astra = () => { if (!known || Date.now() - known.at > 15_000) known = { at: Date.now(), is: state() }; return known.is; };
@@ -185,6 +189,14 @@ export function api({ work = coach, look = astraOnSheets, state = astraState, pa
           say({ note });
           res.end();
           return log(`Astra: ${job.exercise}, ${took()}${note.clear ? '' : ', pictures not clear enough'}`);
+        }
+        case 'POST /api/study': {
+          let ask: unknown;
+          try { ask = JSON.parse(String(await readBody(req, MAX_STUDY))); } catch (e) { throw e instanceof SyntaxError ? new No('bad-request') : e; }
+          const jumps = readStudy(ask);
+          if (!['ready', 'no-ffmpeg'].includes(await astra())) throw new No('astra-off');
+          send(200, { study: await notes.take(gone.signal, (signal) => study(jumps, signal)) });
+          return log(`Astra: ${jumps.length} jumps compared, ${took()}`);
         }
         case 'POST /api/path': {
           let ask: unknown;

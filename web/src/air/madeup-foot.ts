@@ -17,8 +17,10 @@ export interface FootPlan {
   wobble: number;
   /** Heel to toe, in centimetres. */
   shoeCm: number;
+  /** Degrees the AirPod tips forward in the crouch, while the heel is still down. 0 under the laces; at the ankle it leans with the shin. */
+  shin: number;
 }
-export const GOOD_FOOT: FootPlan = { distanceCm: 180, airMs: 440, pushMs: 200, tucked: 85, toesUp: 20, step: false, wobble: 12, shoeCm: 28 };
+export const GOOD_FOOT: FootPlan = { distanceCm: 180, airMs: 440, pushMs: 200, tucked: 85, toesUp: 20, step: false, wobble: 12, shoeCm: 28, shin: 0 };
 export interface FootSet { rate?: number; seed?: number; /** Page clock of the first reading. */ from?: number; /** Most the sensor can feel along one axis, in g. Apple does not say. */ most?: number; /** Degrees the AirPod rocks in a loose sock. */ loose?: number; lost?: number }
 
 type V = [number, number, number];
@@ -54,7 +56,10 @@ export function madeUpFoot(plan: Partial<FootPlan> = {}, set: FootSet = {}): Air
   const toTuck = curve(T * 0.45, [tipOff, rateOff, 0], [p.tucked, 0, 0]), toLand = curve(T * 0.55, [p.tucked, 0, 0], [-p.toesUp, 0, 0]);
   const settleX = curve(stop, [travel - (hitX * stop) / 2, hitX, 0], [travel, 0, 0]), settleZ = curve(flat - land, [high, hitZ, 0], [0.08, 0, 0]), roll = curve(flat - land, [-p.toesUp, 0, 0], [0, 0, 0]);
   const shake = next() * 6, heading = next() * 360, sway = p.wobble / 0.64 / (2 * Math.PI * 3);
-  const foot = (t: number): { x: number; z: number; tip: number } => {
+  /** The crouch takes half a second, and the shin comes back until the take-off. */
+  const crouch = (t: number) => { const u = Math.max(0, t < up ? (t - up + 0.5) / 0.5 : 1 - (t - up) / (off - up)); return p.shin * u * u * (3 - 2 * u); };
+  const foot = (t: number) => { const f = path(t); return { ...f, tip: f.tip + crouch(t) }; };
+  const path = (t: number): { x: number; z: number; tip: number } => {
     if (t < up) return { x: 0, z: 0.08, tip: 0 };
     if (t < off) { const tip = tipUp(t), [x, z] = arm(tip); return { x, z, tip }; }
     // Knees that come up lift the foot higher in the middle of the flight.

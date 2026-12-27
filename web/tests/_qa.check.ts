@@ -135,10 +135,10 @@ const walks: Record<string, Walk> = {
     await t.until('the path is written', () => !(document.querySelector('.st-go') as HTMLButtonElement)?.disabled, 25000); await p.waitForTimeout(500); await p.locator('.st-go').click(); await p.waitForTimeout(6000); t.ok('Start the first lesson opens the first lesson', (await phase(p)) === 'lesson', `${await phase(p)} at ${p.url()}`); await t.see('after Start the first lesson', true);
   } },
   away: { async run(t) {
-    const { p } = t; for (const i of [5, 6]) {
-      await p.locator('.bar-sports').click({ timeout: 15000 }); await p.waitForTimeout(700); await p.locator('.sports-row').nth(i).click(); await p.waitForTimeout(3000); const from = p.url();
+    const { p } = t; for (const i of ['coach', 'form', 'throw']) {
+      await p.locator('.bar-sports').click({ timeout: 15000 }); await p.waitForTimeout(700); await p.locator(`.sports-${i}`).click(); await p.waitForTimeout(3000); const from = p.url();
       const link = p.getByRole('link', { name: /somatic/i }).or(p.getByRole('button', { name: /somatic|back/i })).first(); if (await link.count()) { await link.click({ timeout: 6000 }).catch((e) => t.note(String(e).slice(0, 120))); await p.waitForTimeout(4000); t.ok(`the way back from ${from} keeps practice`, /practice/.test(p.url()), p.url()); await t.see(`back from ${i}`, true); } else t.ok(`${from} has a way back`, false);
-      await p.goto(t.url); await p.waitForTimeout(3500); await p.locator('.bar-sports').click({ timeout: 15000 }); await p.waitForTimeout(500); await p.locator('.sports-row').nth(i).click(); await p.waitForTimeout(2500); await p.goBack(); await p.waitForTimeout(3500); t.ok('browser Back returns to practice', /practice/.test(p.url()), `${p.url()} ${(await said(p, 80))}`);
+      await p.goto(t.url); await p.waitForTimeout(3500); await p.locator('.bar-sports').click({ timeout: 15000 }); await p.waitForTimeout(500); await p.locator(`.sports-${i}`).click(); await p.waitForTimeout(2500); await p.goBack(); await p.waitForTimeout(3500); t.ok('browser Back returns to practice', /practice/.test(p.url()), `${p.url()} ${(await said(p, 80))}`);
     }
   } },
   two: { async run(t) {

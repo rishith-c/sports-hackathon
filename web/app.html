@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-look="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,11 +12,14 @@
   #gym, #gym canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   #app { position: fixed; inset: 0; pointer-events: none; }
   #app > * { pointer-events: auto; }
+  #home { position: fixed; z-index: 9; left: 50%; top: 14px; transform: translateX(-50%); padding: 9px 18px; border-radius: 20px; background: #1b1d21e0; color: #d5d0c7; font-size: 15px; text-decoration: none; }
+  #home:hover { color: #fff; }
 </style>
 </head>
 <body>
 <div id="gym"></div>
 <main id="app"></main>
+<a id="home" href="./" onclick="if (document.referrer.startsWith(location.origin)) { history.back(); return false; }">Back to Somatic</a>
 <script type="module" src="/src/form/app.ts"></script>
 </body>
 </html>

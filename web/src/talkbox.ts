@@ -1,4 +1,5 @@
 import './ui/tokens.css';
+import { AWAY } from './goal';
 import { type Message, type Now, talk, type TalkAnswer } from './talk';
 import { button, el, mount } from './ui/game';
 
@@ -79,7 +80,7 @@ export function talkScreen(host: HTMLElement, opts: TalkOptions): void {
 
   mount(host, el('section', 'so sp-side sp-talk', el('div', 'so-glass sp-panel',
     button('Back', 'so-quiet sp-back', () => leave(opts.onBack)), el('h1', '', 'Your coach'), list, form,
-    el('p', 'talk-note', 'What you write, and the numbers of your last game, go to Astra at OpenAI. Without it, this Mac answers.'))));
+    el('p', 'talk-note', `What you write, and the numbers of your last game, go to Astra at OpenAI. ${AWAY ? 'On the way they pass through our own computer.' : 'Without it, this Mac answers.'}`))));
   draw();
   input.focus();
 }

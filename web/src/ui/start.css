@@ -11,6 +11,7 @@
 @keyframes st-in { from { opacity: 0; transform: translateX(var(--side, 22px)); } }
 .st h1 { font-size: clamp(38px, 7vh, 62px); font-weight: 580; line-height: 1.03; letter-spacing: -.025em; text-wrap: balance; }
 .st h1:focus-visible { outline: none; }
+.st-goes { margin-top: 18px; color: var(--soft); font-size: 15px; }
 .st-lead { margin-top: 14px; color: var(--strong); font-size: clamp(18px, 2.4vh, 21px); line-height: 1.38; text-wrap: pretty; }
 .st-panel footer { flex: none; }
 .st-said { min-height: 1.4em; margin-bottom: 12px; color: var(--titanium); }

@@ -30,8 +30,9 @@
 .home-foot::before { content: ''; position: absolute; z-index: -1; inset: -46px -150px -60px; background: radial-gradient(closest-side, rgb(var(--ground) / .97) 52%, rgb(var(--ground) / .8) 70%, transparent); }
 
 /* The ideas take the place of the caption while a goal is being typed. */
-.home-ideas { position: absolute; inset: auto 0 calc(100% + 14px); display: flex; justify-content: center; gap: 26px; opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .2s, transform .35s var(--out), visibility 0s .2s; }
+.home-ideas { position: absolute; inset: auto 0 calc(100% + 14px); display: flex; flex-wrap: wrap; justify-content: center; gap: 0 26px; opacity: 0; visibility: hidden; transform: translateY(8px); transition: opacity .2s, transform .35s var(--out), visibility 0s .2s; }
 .so .home-ideas button { height: 40px; color: var(--soft); font-size: 17px; white-space: nowrap; transition: color .15s; } .so .home-ideas button:hover { color: var(--text); }
+.home-ideas small { width: 100%; order: -1; text-align: center; font-size: 15px; color: var(--soft); }
 .home-foot:has(.home-goal input:focus) .home-ideas { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
 .home-caption, .home-row { transition: opacity .2s; }
 .home-foot:has(.home-goal input:focus) :is(.home-caption, .home-row), .busy :is(.home-caption, .home-row) { opacity: 0; pointer-events: none; }
