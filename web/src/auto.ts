@@ -36,6 +36,7 @@ const SPAN = 2400, MOVED = 0.012;
 const CALMER = 0.8;
 /** A jump is counted at the latest this long after the landing. */
 const COUNTED_MS = 1200;
+const MAX_GUESSES = 8;
 const NOTHING: Look = { k: 'idle', fix: null, note: null, text: null, clip: null, uncounted: false };
 
 /** The moments of a jump that was counted, on the page clock. */
@@ -66,7 +67,10 @@ export class Auto {
   /** Another page needs the pictures too. */
   want = false;
   private running: Ask | null = null;
-  private next: Ask | null = null;
+  /** One jump that counted, or up to two that only may have been jumps. */
+  private next: Ask[] = [];
+  /** How many of those went to Astra in this set. Walking around must not ask all the time. */
+  private guesses = 0;
   private cancel: (() => void) | null = null;
   /** A jump game of a real player is on. */
   private active = false;
@@ -129,6 +133,7 @@ export class Auto {
       this.from = now;
       this.counted = 0;
       this.held = null;
+      this.guesses = 0;
       this.stop();
       this.become(NOTHING);
     }
@@ -156,12 +161,12 @@ export class Auto {
     const one = this.blind(seen);
     // A jump that counted is what the player wants to hear about, when he asks.
     if (!this.held?.clip) this.held = one;
-    if (one && this.state.on) this.ask(one);
+    if (one && this.state.on && this.guesses < MAX_GUESSES) this.ask(one);
   }
 
   /** The set is over, and Astra has said nothing yet. */
   private last(now: number) {
-    if (this.running || this.next) return this.become({ ...NOTHING, k: 'looking', uncounted: true });
+    if (this.running) return this.become({ ...NOTHING, k: 'looking', uncounted: true });
     const seen = busiest(this.keeper.moved, now - 7000, now);
     this.held ??= seen && this.blind(seen);
     if (!this.held || !this.state.on) return;
@@ -173,18 +178,19 @@ export class Auto {
     return this.job && { cut: this.keeper.cut(seen.from, seen.to), one: { ...this.job, times: {}, numbers: {} }, clip: null };
   }
 
-  /** One at a time, and the newest waits. One that counted is worth more than one that only may have been a jump. */
+  /** One at a time. Of the jumps that counted the newest waits, and one of them is worth more than any that may have been a jump. */
   private ask(one: Ask) {
+    if (!one.clip) this.guesses++;
+    if (one.clip && this.running && !this.running.clip) this.stop();
     if (!this.running) return void this.run(one);
-    if (!one.clip && this.next?.clip) return;
-    // Nobody waits for a movement that was not counted when a real jump is here.
-    if (one.clip && !this.running.clip) { this.stop(); return void this.run(one); }
-    this.next = one;
+    if (one.clip) this.next = [one];
+    // Whoever has jumped walks to the laptop next, so the newest movement is not always the jump.
+    else if (!this.running.clip) this.next = [...this.next, one].slice(-2);
   }
 
   private async run(ask: Ask) {
     this.running = ask;
-    if (ask.clip || !this.active) this.become({ ...NOTHING, k: 'looking', clip: ask.clip, uncounted: !ask.clip });
+    if (ask.clip || (!this.active && this.state.k !== 'note')) this.become({ ...NOTHING, k: 'looking', clip: ask.clip, uncounted: !ask.clip });
     const cut = await ask.cut.catch(() => null);
     if (this.running !== ask) return;
     if (!cut) return this.over(ask, { k: 'no', why: 'no-film', text: 'There are no pictures of this one.', again: false });
@@ -198,19 +204,20 @@ export class Auto {
   private over(ask: Ask, s: Extract<AskState, { k: 'answered' | 'no' }>) {
     this.running = null;
     this.cancel = null;
-    if (s.k === 'answered' && s.note.clear && this.state.on) this.before = [...this.before, { fix: s.note.fix, cue: s.note.cue }].slice(-2);
-    const about = { clip: ask.clip, uncounted: !ask.clip };
-    // In the middle of a set, "that was no jump" only means that the player walked around.
-    if (s.k === 'answered' && (ask.clip || s.note.clear || !this.active)) this.become({ ...NOTHING, ...about, k: 'note', fix: s.note.clear ? s.note.fix : null, note: s.note });
-    else if (s.k === 'no' && (ask.clip || !this.active)) this.become({ ...NOTHING, ...about, k: 'no', text: s.text });
-    const { next } = this;
-    this.next = null;
-    if (next) void this.run(next);
+    const note = s.k === 'answered' ? s.note : null, about = { ...NOTHING, clip: ask.clip, uncounted: !ask.clip };
+    if (note?.clear && this.state.on) this.before = [...this.before, { fix: note.fix, cue: note.cue }].slice(-2);
+    // After the set the first one that Astra could judge is the answer, and the movements around it do not matter.
+    const next = !ask.clip && note?.clear && !this.active ? [] : this.next;
+    // In the middle of a set "that was no jump" only means that the player walked around, and it never takes the place of a real note.
+    if (ask.clip || note?.clear || (!this.active && !next.length && this.state.k !== 'note')) this.become(note ? { ...about, k: 'note', fix: note.clear ? note.fix : null, note } : { ...about, k: 'no', text: s.k === 'no' ? s.text : null });
+    this.next = next.slice(1);
+    if (next[0]) void this.run(next[0]);
   }
 
   private stop() {
     const { cancel } = this;
-    this.running = this.next = this.cancel = null;
+    this.running = this.cancel = null;
+    this.next = [];
     cancel?.();
   }
 

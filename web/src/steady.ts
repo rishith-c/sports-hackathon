@@ -13,6 +13,8 @@ const GAP_MS = 200;
 const AWAY_MS = 700, BEHIND_MS = 1500;
 /** When the tracker names left and right the other way round for longer than this, it knows better. */
 const SWAP_MS = 400;
+/** Nobody changes sides without turning round, so while the toes point the same way the first naming counts for much longer. */
+const SAME_WAY_MS = 3000;
 /** How long the bones are measured before they keep their length. */
 const LEARN_MS = 700, LEARN = 15;
 
@@ -39,11 +41,24 @@ const DEPTH_GIVES = 1.5;
 /** A joint that jumps is left out for this long at most. A real move that sudden shows one picture late. */
 const DOUBT_MS = 40;
 
+/** Slower than this, in m/s, is the tracker shaking and not the player moving: along the picture, and in depth. */
+const SHAKES = 0.2, SHAKES_DEEP = 0.6, BEHIND = 0.025;
+/** An arm and a leg: the joint it hangs from, the two that say whether the camera sees it, and all that move with it. */
+const LIMBS = [
+  { from: J.leftHip, judge: [J.leftKnee, J.leftAnkle], all: LEGS },
+  { from: J.leftShoulder, judge: [J.leftElbow, J.leftWrist], all: ARMS },
+];
+
 const middle = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
+const ramp = (x: number, none: number, full: number) => Math.max(0, Math.min(1, (x - none) / (full - none)));
 const share = (dt: number, hz: number) => 1 - Math.exp(-2 * Math.PI * hz * dt);
 
 /** What is known after the last measured frame. Joints are kept from the middle of the hips. */
-interface Known { t: number; root: number[]; rootV: number[]; at: number[]; v: number[]; pic: number[]; picV: number[]; foot: number }
+interface Known {
+  t: number; root: number[]; rootV: number[]; at: number[]; v: number[];
+  /** As the tracker said it, and how fast that goes. Shaking to and fro cancels out in it, moving does not. */
+  said: number[]; saidV: number[]; rootSaid: number[]; pic: number[]; picV: number[]; foot: number;
+}
 interface Pin { since: number; x: number[]; z: number[]; held: boolean; off: number[] }
 
 /**
@@ -57,6 +72,8 @@ export class Steady {
   private awaySince = 0;
   /** How long the tracker takes for a picture. */
   private late = 0;
+  /** How far a hidden limb follows the one the camera sees, 0 to 1: left and right leg, left and right arm. */
+  private follows = [0, 0, 0, 0];
   private swapped = { all: 0, legs: 0, arms: 0 };
   /** Since when a joint is not believed. */
   private doubt: number[] = new Array(33).fill(0);
@@ -72,6 +89,7 @@ export class Steady {
     this.size = this.awaySince = this.learnFrom = this.whole = 0;
     this.swapped = { all: 0, legs: 0, arms: 0 };
     this.doubt.fill(0);
+    this.follows.fill(0);
     this.learned = [];
     this.pins = [null, null];
   }
@@ -105,36 +123,40 @@ export class Steady {
 
   private follow(f: PoseFrame): SteadyFrame {
     const joints = f.joints, picture = [...f.picture!], k = this.known, t = f.t, dt = k ? Math.max(0.004, (t - k.t) / 1000) : 0;
-    const guessed: number[] = [], s = sizeOf(f);
+    const guessed: number[] = [], s = sizeOf(f), saidV = new Array<number>(99).fill(0);
     if (s) this.size = this.size ? this.size + (s - this.size) * share(dt || 0.03, 3) : s;
 
     const rootOf = () => [0, 1, 2].map((c) => (joints[J.leftHip * 3 + c] + joints[J.rightHip * 3 + c]) / 2);
-    let root = rootOf(); const at = joints.map((v, i) => v - root[i % 3]), v = new Array<number>(99).fill(0), rootV = [0, 0, 0], picV = new Array<number>(99).fill(0);
+    let root = rootOf(); const at = joints.map((v, i) => v - root[i % 3]), v = new Array<number>(99).fill(0), said = [...at], rootSaid = root, rootV = [0, 0, 0], picV = new Array<number>(99).fill(0);
     // After a long gap nothing from before says where a joint should be.
     if (k && dt < 0.35) {
       const next = k.at.map((p, i) => p + k.v[i] * dt);
       this.unswap(at, picture, next, t);
-      root = root.map((m, c) => { const p = k.root[c], e = (m - p) / dt; rootV[c] = k.rootV[c] + (e - k.rootV[c]) * share(dt, 8); return p + (m - p) * share(dt, 3 + 12 * Math.abs(rootV[c])); });
+      root = root.map((m, c) => { const p = k.root[c], e = (m - k.rootSaid[c]) / dt; rootV[c] = k.rootV[c] + (e - k.rootV[c]) * share(dt, 5); return p + (m - p) * share(dt, 1 + 14 * Math.max(0, Math.abs(rootV[c]) - (c === 2 ? SHAKES_DEEP : SHAKES / 2), c === 2 ? 0 : (Math.abs(m - p) - BEHIND / 2) * 8)); });
       const flat = 0.22 + 200 * dt * dt, deep = 0.18 + 130 * dt * dt, off = (a: number[], b: number[]) => Math.hypot((a[0] - b[0]) / flat, (a[1] - b[1]) / flat, (a[2] - b[2]) / deep);
       for (let i = 0; i < 33; i++) {
         const o = i * 3, m = at.slice(o, o + 3), p = next.slice(o, o + 3);
         // No body part speeds up this fast.
-        if (off(m, p) > 1 && (!this.doubt[i] || t - this.doubt[i] < DOUBT_MS - 8)) {
+        if (off(m, p) > 1 && !this.hidden(i) && (!this.doubt[i] || t - this.doubt[i] < DOUBT_MS - 8)) {
           this.doubt[i] ||= t;
           guessed.push(i);
           for (let c = 0; c < 3; c++) { at[o + c] = k.at[o + c] + k.v[o + c] * dt * 0.6; v[o + c] = k.v[o + c] * 0.6; }
           for (let c = 0; c < 2; c++) picture[o + c] = k.pic[o + c] + k.picV[o + c] * dt * 0.6;
           picture[o + 2] = 0;
+          for (let c = 0; c < 3; c++) { said[o + c] = k.said[o + c]; saidV[o + c] = k.saidV[o + c] * 0.6; }
           continue;
         }
         this.doubt[i] = 0;
-        const speed = [0, 1, 2].map((c) => (m[c] - k.at[o + c]) / dt), mean = speed.map((e, c) => (e + k.v[o + c]) / 2), fast = Math.hypot(mean[0], mean[1]);
-        for (let c = 0; c < 3; c++) at[o + c] = k.at[o + c] + (m[c] - k.at[o + c]) * share(dt, c === 2 ? 1 + 2 * Math.abs(mean[2]) : 2.5 + 14 * fast);
+        for (let c = 0; c < 3; c++) { said[o + c] = m[c]; saidV[o + c] = k.saidV[o + c] + ((m[c] - k.said[o + c]) / dt - k.saidV[o + c]) * share(dt, 5); }
+        // After a sudden stop the speed is gone but some of the way is left: further behind than the tracker shakes, it catches up.
+        const fast = Math.max(Math.hypot(saidV[o], saidV[o + 1]) - SHAKES, (Math.hypot(m[0] - k.at[o], m[1] - k.at[o + 1]) - BEHIND) * 8);
+        for (let c = 0; c < 3; c++) at[o + c] = k.at[o + c] + (m[c] - k.at[o + c]) * share(dt, c === 2 ? 0.6 + 2 * Math.max(0, Math.abs(saidV[o + 2]) - SHAKES_DEEP) : 0.8 + 14 * Math.max(0, fast));
       }
+      this.mirror(at, f.picture!, dt, guessed);
       for (let i = 0; i < 33; i++) for (let c = 0; c < 2; c++) {
         const o = i * 3 + c, e = (picture[o] - k.pic[o]) / dt;
-        picV[o] = k.picV[o] + (e - k.picV[o]) * share(dt, 8);
-        picture[o] = k.pic[o] + (picture[o] - k.pic[o]) * share(dt, 2.5 + (14 * Math.abs(picV[o])) / (this.size || 1));
+        picV[o] = k.picV[o] + (e - k.picV[o]) * share(dt, 5);
+        picture[o] = k.pic[o] + (picture[o] - k.pic[o]) * share(dt, 1.2 + 14 * Math.max(0, Math.abs(picV[o]) / (this.size || 1) - SHAKES));
       }
     }
 
@@ -147,8 +169,31 @@ export class Steady {
     if (this.bones) stretch(whole, this.bones, still);
     whole.forEach((p, i) => (whole[i] = free[i] + (p - free[i]) * this.whole));
     if (k && dt < 0.35) for (let i = 0; i < 99; i++) { const e = (at[i] - k.at[i]) / dt; v[i] = guessed.includes((i / 3) | 0) ? v[i] : k.v[i] + (e - k.v[i]) * share(dt, 10); }
-    this.known = { t, root, rootV, at, v, pic: picture, picV, foot: f.footHeight };
+    this.known = { t, root, rootV, at, v, said, saidV, rootSaid, pic: picture, picV, foot: f.footHeight };
     return { t, joints: whole, footHeight: f.footHeight, picture, guessed };
+  }
+
+  private hidden(i: number) { return LIMBS.some((l, n) => l.all.some((pair) => pair.some((j, side) => j === i && this.follows[n * 2 + side] > 0.5))); }
+
+  /**
+   * Seen from the side one arm and one leg hide behind the others, and the tracker makes up where they are, new in every picture.
+   * They do what the ones in view do, on their own side of the body. A limb the tracker sees somewhere else, as in a step, keeps its place.
+   */
+  private mirror(at: number[], seen: number[], dt: number, guessed: number[]) {
+    LIMBS.forEach(({ from, judge, all }, n) => {
+      const a = from * 3, b = a + 3, w = Math.hypot(at[b] - at[a], at[b + 2] - at[a + 2]) || 1, u = [(at[b] - at[a]) / w, (at[b + 2] - at[a + 2]) / w];
+      const see = [0, 1].map((side) => (seen[(judge[0] + side) * 3 + 2] + seen[(judge[1] + side) * 3 + 2]) / 2);
+      for (const side of [0, 1]) {
+        const own = a + side * 3, other = a + (1 - side) * 3;
+        const like = (i: number) => { const o = (all[i][1 - side]) * 3, d = [0, 1, 2].map((c) => at[o + c] - at[other + c]), out = 2 * (d[0] * u[0] + d[2] * u[1]); return [at[own] + d[0] - out * u[0], at[own + 1] + d[1], at[own + 2] + d[2] - out * u[1]]; };
+        const far = Math.max(...[0, 1].map((i) => { const p = like(i), o = all[i][side] * 3; return Math.hypot(p[0] - at[o], p[1] - at[o + 1]); }));
+        const id = n * 2 + side, want = ramp(see[side], 0.65, 0.5) * ramp(see[1 - side], 0.6, 0.8) * ramp(Math.abs(u[0]), 0.8, 0.6) * ramp(far, 0.5, 0.3);
+        this.follows[id] += (want - this.follows[id]) * share(dt, 0.8);
+        const go = this.follows[id];
+        if (go < 0.01) continue;
+        all.forEach((pair, i) => { const p = like(i), o = pair[side] * 3; for (let c = 0; c < 3; c++) at[o + c] += (p[c] - at[o + c]) * go; if (go > 0.5 && !guessed.includes(pair[side])) guessed.push(pair[side]); });
+      }
+    });
   }
 
   /** Puts left and right back when they changed places between two pictures: the whole body, only the legs or only the arms. */
@@ -159,7 +204,7 @@ export class Steady {
       for (const [l, r] of judge) { as += far(l, l) + far(r, r); other += far(l, r) + far(r, l); }
       if (!(other < as * 0.5 && as - other > 0.08 * judge.length)) { this.swapped[what] = 0; return; }
       this.swapped[what] ||= t;
-      if (t - this.swapped[what] > SWAP_MS) return;
+      if (t - this.swapped[what] > (toes(at) * toes(next) > 0.01 ? SAME_WAY_MS : SWAP_MS)) return;
       for (const [l, r] of pairs) for (const list of [at, picture]) for (let c = 0; c < 3; c++) [list[l * 3 + c], list[r * 3 + c]] = [list[r * 3 + c], list[l * 3 + c]];
     };
     turn('all', [...TRUNK, ...LEGS.slice(0, 2)], [...TRUNK, ...LEGS, ...ARMS, ...FACE]);
@@ -211,6 +256,9 @@ export class Steady {
     return { t, joints: k.at.map((p, i) => p + k.v[i] * go + k.root[i % 3] + k.rootV[i % 3] * go), footHeight: k.foot, picture, guessed: Array.from({ length: 33 }, (_, i) => i) };
   }
 }
+
+/** Which way the toes point along the picture, in metres. */
+const toes = (at: number[]) => FEET.reduce((a, [heel, toe]) => a + (at[toe * 3] - at[heel * 3]) / 2, 0);
 
 /** The length of every kind of bone in one frame, left and right together. */
 function measured({ joints: j }: PoseFrame): number[] {
