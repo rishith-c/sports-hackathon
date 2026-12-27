@@ -7,11 +7,13 @@ import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
+import type { AstraNote } from '../src/coach';
 import { readJob } from './api';
 import { warmAstra } from './astra';
 import { GoalPath } from './goal/path';
 import { astraOnSheets, MAX_LOOK, readSheets } from './look';
 import { warmPath, writePath } from './path';
+import { BETTER } from './say';
 import { readAsk, TalkAnswer } from './talk/coach';
 import type { Codex } from './talk/codex';
 import { warmTalk, writeTalk } from './talk';
@@ -69,7 +71,11 @@ export function gate(now = Date.now, hour = HOUR, minute = MINUTE) {
 }
 
 /** What may go out about a try. check() has read every word of it already. */
-const words = z.string().max(200), Note = z.object({ good: words, fix: words, why: words, drill: words, cue: words, moments: z.array(z.object({ t: z.number(), text: z.string().max(100) })).max(2), clear: z.boolean() });
+const words = z.string().max(200), Note = z.object({
+  // `say` is up to 340 letters, or `why` and `fix` together when the pictures are not clear.
+  good: words, fix: words, why: words, drill: words, cue: words, say: z.string().max(401), better: z.enum(BETTER),
+  moments: z.array(z.object({ t: z.number(), text: z.string().max(100) })).max(2), clear: z.boolean(),
+}) satisfies z.ZodType<AstraNote>;
 
 /** One question at a time. */
 function line(waiting = WAITING) {

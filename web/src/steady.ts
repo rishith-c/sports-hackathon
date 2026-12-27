@@ -5,7 +5,11 @@ import { J, type PoseFrame } from './types';
 export interface SteadyFrame extends PoseFrame {
   /** Joints nobody measured in this frame. They are carried on from the frames before, and their visibility is 0. */
   guessed: number[];
+  /** What the camera sees of the player. Without the legs in view, the legs in this frame are made up: calm, never the tracker's guess. */
+  stance: Stance;
 }
+/** The whole body, or only the upper part of somebody who stands or sits. */
+export type Stance = 'whole' | 'upper' | 'sitting';
 
 /** Without a body for longer than this, nobody is there. */
 const GAP_MS = 200;
@@ -17,6 +21,9 @@ const SWAP_MS = 400;
 const SAME_WAY_MS = 3000;
 /** How long the bones are measured before they keep their length. */
 const LEARN_MS = 700, LEARN = 15;
+
+/** Another stance has to be there this long before it counts, and this long the figure takes to get into it. */
+const STANCE_MS = 500, INTO_MS = 400;
 
 const LEGS = [[J.leftKnee, J.rightKnee], [J.leftAnkle, J.rightAnkle], [J.leftHeel, J.rightHeel], [J.leftFoot, J.rightFoot]];
 const ARMS = [[J.leftElbow, J.rightElbow], [J.leftWrist, J.rightWrist], [17, 18], [19, 20], [21, 22]];
@@ -84,8 +91,18 @@ export class Steady {
   private learnFrom = 0;
   private pins: (Pin | null)[] = [null, null];
 
+  /** The guard of a boxer instead of a calm stand while only the upper body is in view. */
+  boxing = false;
+  private stance: Stance | null = null;
+  private other: { is: Stance; since: number } | null = null;
+  /** How far the made-up legs are in use, and how far they sit, 0 to 1. Where they stand, and which way they face, as the direction from the right hip to the left. */
+  private made = 0;
+  private seat = 0;
+  private spot: { x: number; z: number; turn: number; t: number } | null = null;
+
   reset() {
-    this.known = this.bones = null;
+    this.known = this.bones = this.stance = this.other = this.spot = null;
+    this.made = this.seat = 0;
     this.size = this.awaySince = this.learnFrom = this.whole = 0;
     this.swapped = { all: 0, legs: 0, arms: 0 };
     this.doubt.fill(0);
@@ -96,12 +113,17 @@ export class Steady {
 
   /** One call per picture, also when the tracker saw nobody. `now` is the time of the call: a picture that shows nobody brings no time of its own. */
   push(f: PoseFrame | null, now: number): SteadyFrame | null {
+    const g = this.next(f, now);
+    return g && this.dress(g);
+  }
+
+  private next(f: PoseFrame | null, now: number): SteadyFrame | null {
     if (!f) return this.bridge(now - this.late);
     this.late = now - f.t;
     if (this.known && f.t < this.known.t - 1000) this.reset();
     const k = this.known;
     if (k && f.t <= k.t) return null;
-    if (!f.picture) return { ...f, guessed: [] };
+    if (!f.picture) return { ...f, guessed: [], stance: 'whole' };
     if (k && !this.same(f, k)) {
       this.awaySince ||= f.t;
       const wait = (sizeOf(f) ?? this.size) < this.size * 0.75 ? BEHIND_MS : AWAY_MS;
@@ -109,7 +131,33 @@ export class Steady {
       this.reset();
     }
     this.awaySince = 0;
-    return this.follow(f);
+    const g = this.follow(f), is = stance(f, this.size);
+    if (is === this.stance) this.other = null;
+    else if (this.other?.is !== is) this.other = { is, since: f.t };
+    if (!this.stance || (this.other && f.t - this.other.since >= STANCE_MS)) { if (!this.stance) { this.made = is === 'whole' ? 0 : 1; this.seat = is === 'sitting' ? 1 : 0; } this.stance = is; this.other = null; }
+    return { ...g, stance: this.stance };
+  }
+
+  /** With only the upper body in view: hips level and still, both feet on the floor, and everything above goes on as the player moves. */
+  private dress(g: SteadyFrame): SteadyFrame {
+    const j = g.joints, dt = this.spot ? Math.max(0, (g.t - this.spot.t) / 1000) : 0, to = (now: number, end: number) => now + Math.max(-1, Math.min(1, (end - now) / Math.max(1e-6, (dt * 1000) / INTO_MS))) * ((dt * 1000) / INTO_MS);
+    this.made = to(this.made, g.stance === 'whole' ? 0 : 1);
+    if (g.stance !== 'whole') this.seat = to(this.seat, g.stance === 'sitting' ? 1 : 0);
+    const mid = (a: number, c: number) => (j[a * 3 + c] + j[(a + 1) * 3 + c]) / 2, turn = Math.atan2(j[J.leftShoulder * 3 + 2] - j[J.rightShoulder * 3 + 2], j[J.leftShoulder * 3] - j[J.rightShoulder * 3]);
+    // In the made-up stance the place and the direction hardly follow: a punch turns the shoulders, not the chair.
+    if (!this.spot || this.made === 0) this.spot = { x: mid(J.leftHip, 0), z: mid(J.leftHip, 2), turn, t: g.t };
+    else { const p = this.spot, go = share(dt, 0.15); p.x += (mid(J.leftHip, 0) - p.x) * go; p.z += (mid(J.leftHip, 2) - p.z) * go; p.turn += Math.atan2(Math.sin(turn - p.turn), Math.cos(turn - p.turn)) * go; p.t = g.t; }
+    if (this.made === 0) return g;
+    const soft = (x: number) => x * x * (3 - 2 * x), made = soft(this.made), seat = soft(this.seat), stand = this.boxing ? GUARD : CALM, { x, z, turn: a } = this.spot;
+    const thigh = this.bones?.[0] ?? 0.42, shin = this.bones?.[1] ?? 0.41, size = (thigh + shin) / 0.83;
+    /** From steps to the left and forward of the hips to the room. The tracker leans everybody towards the camera, and upright.ts takes that out again. */
+    const place = ([left, up, ahead]: number[]) => [x + left * Math.cos(a) - ahead * Math.sin(a), up, z + left * Math.sin(a) + ahead * Math.cos(a) + up * LEAN];
+    const spots = SIT.map((q, n) => q.map((v, c) => (v + (stand[n][c] - v) * (1 - seat)) * size)), hips = place([0, spots[0][1], 0]);
+    const old = [0, 1, 2].map((c) => mid(J.leftHip, c)), out = j.map((v, i) => v - old[i % 3] + hips[i % 3]);
+    spots.forEach((q, n) => { const p = place(q); for (let c = 0; c < 3; c++) out[MADE[n] * 3 + c] = p[c]; });
+    const picture = g.picture && [...g.picture];
+    if (picture) for (const i of MADE.slice(2)) picture[i * 3 + 2] = 0;
+    return { ...g, joints: out.map((v, i) => j[i] + (v - j[i]) * made), footHeight: g.footHeight * (1 - made), picture, guessed: [...new Set([...g.guessed, ...MADE])] };
   }
 
   /** The same place and the same distance as a moment ago, as far as a body can move in that time. */
@@ -170,7 +218,7 @@ export class Steady {
     whole.forEach((p, i) => (whole[i] = free[i] + (p - free[i]) * this.whole));
     if (k && dt < 0.35) for (let i = 0; i < 99; i++) { const e = (at[i] - k.at[i]) / dt; v[i] = guessed.includes((i / 3) | 0) ? v[i] : k.v[i] + (e - k.v[i]) * share(dt, 10); }
     this.known = { t, root, rootV, at, v, said, saidV, rootSaid, pic: picture, picV, foot: f.footHeight };
-    return { t, joints: whole, footHeight: f.footHeight, picture, guessed };
+    return { t, joints: whole, footHeight: f.footHeight, picture, guessed, stance: 'whole' };
   }
 
   private hidden(i: number) { return LIMBS.some((l, n) => l.all.some((pair) => pair.some((j, side) => j === i && this.follows[n * 2 + side] > 0.5))); }
@@ -253,7 +301,7 @@ export class Steady {
     const k = this.known;
     if (!k || t - k.t > GAP_MS || t <= k.t) return null;
     const go = 0.12 * (1 - Math.exp(-(t - k.t) / 120)), picture = k.pic.map((p, i) => (i % 3 === 2 ? 0 : p + k.picV[i] * go));
-    return { t, joints: k.at.map((p, i) => p + k.v[i] * go + k.root[i % 3] + k.rootV[i % 3] * go), footHeight: k.foot, picture, guessed: Array.from({ length: 33 }, (_, i) => i) };
+    return { t, joints: k.at.map((p, i) => p + k.v[i] * go + k.root[i % 3] + k.rootV[i % 3] * go), footHeight: k.foot, picture, guessed: Array.from({ length: 33 }, (_, i) => i), stance: this.stance ?? 'whole' };
   }
 }
 
@@ -278,6 +326,30 @@ function stretch(p: number[], bones: number[], held: Set<number>) {
     const m = Math.max(-0.5, Math.min(0.5, (l2 - L * L) / (2 * w)));
     for (let c = 0; c < 3; c++) { p[a * 3 + c] += m * give(a, c) * d[c]; p[b * 3 + c] -= m * give(b, c) * d[c]; }
   }
+}
+
+/** Hips, knees, ankles, heels and toes, left then right, and where they are in the made-up stances: metres to the left, up, and ahead. */
+const MADE = [J.leftHip, J.rightHip, ...LEGS.flat()];
+const both = (left: number[][]) => left.flatMap(([l, u, a]) => [[l, u, a], [-l, u, a]]);
+const SIT = both([[0.1, 0.49, 0], [0.13, 0.49, 0.42], [0.13, 0.08, 0.42], [0.13, 0.03, 0.37], [0.16, 0.02, 0.57]]);
+const CALM = both([[0.1, 0.9, 0], [0.12, 0.49, 0.05], [0.12, 0.08, 0], [0.12, 0.03, -0.05], [0.15, 0.02, 0.15]]);
+/** The left foot in front, the right one behind and turned out, knees soft. */
+const GUARD = [[0.1, 0.84, 0], [-0.1, 0.84, 0], [0.13, 0.48, 0.21], [-0.18, 0.45, -0.02], [0.12, 0.08, 0.2], [-0.2, 0.09, -0.24], [0.11, 0.03, 0.15], [-0.18, 0.06, -0.28], [0.14, 0.02, 0.35], [-0.27, 0.02, -0.11]];
+/** The start value of upright.ts. */
+const LEAN = 0.3;
+
+/**
+ * What one picture shows of the player. `size` is picture heights for one metre. At a desk the tracker gives legs too, under the
+ * picture or folded into it, so legs only count when the hips are in view, and when they would not fit, only when they are seen well.
+ */
+export function stance(f: PoseFrame, size = sizeOf(f) ?? 0.5): Stance {
+  const p = f.picture!, y = (i: number) => p[i * 3 + 1], see = (i: number) => p[i * 3 + 2], hip = (y(J.leftHip) + y(J.rightHip)) / 2;
+  const legs = Math.max(...[0, 1].map((s) => (y(J.leftAnkle + s) < 1 && y(J.leftKnee + s) < 1 ? Math.min(see(J.leftKnee + s), see(J.leftAnkle + s)) : 0)));
+  if (hip < 1 && legSeen(f) && (hip + 0.8 * size < 1.05 || legs > 0.7)) return 'whole';
+  const knee = Math.max(...[0, 1].map((s) => (see(J.leftKnee + s) >= 0.6 && y(J.leftKnee + s) < 1 ? y(J.leftKnee + s) : 0)));
+  if (hip < 1 && knee) return knee < hip + 0.2 * size ? 'sitting' : 'upper';
+  // Taking a laptop on a table, so near that hips and legs are cut off: the head of somebody who stands is at the top of the picture or out of it.
+  return y(J.nose) + 0.42 * size > 0.75 && hip > 0.85 ? 'sitting' : 'upper';
 }
 
 const HIPS_SHOULDERS = [J.leftShoulder, J.rightShoulder, J.leftHip, J.rightHip];

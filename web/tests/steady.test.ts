@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { squatFrame } from '../src/practice';
-import { settle, Steady } from '../src/steady';
+import { settle, stance, Steady } from '../src/steady';
 import { J, type PoseFrame } from '../src/types';
 
 /** Picture heights for one metre, and where the player stands in the picture. */
@@ -122,5 +122,43 @@ describe('steady', () => {
   it('leaves a hidden leg where it is when it took a step', () => {
     const out = run(90, (i) => crouch(i, 0.01, 0.7)) as PoseFrame[];
     for (let i = 40; i < 90; i++) expect(Math.abs(point(out[i], J.leftAnkle + far)[0] - point(squat(deep), J.leftAnkle + far)[0] - 0.7)).toBeLessThan(0.1);
+  });
+
+  /** At a desk, 1.4 picture heights for a metre: the hips are under the picture, and the tracker folds a knee up to the chest. `head` is where the nose is. */
+  const desk = (i: number, head: number, size = 1.4): PoseFrame => {
+    const f = { ...squat(1000), t: 1000 + i * STEP }, nose = point(f, J.nose)[1], picture = [...f.picture!];
+    for (let c = 0; c < 3; c++) f.joints[J.leftKnee * 3 + c] = point(f, J.leftShoulder)[c] + [0, -0.15, 0.2][c] + noise() * 0.06;
+    f.joints[J.leftWrist * 3 + 1] += 0.3 * Math.sin(i / 5);
+    for (let j = 0; j < 33; j++) { picture[j * 3] = 0.9 + point(f, j)[0] * size; picture[j * 3 + 1] = head + (nose - point(f, j)[1]) * size; if (j > 24) picture[j * 3 + 2] = 0.3; }
+    return { ...f, picture };
+  };
+
+  it('knows a player at a desk, one who stands near, and a whole body', () => {
+    expect(stance(desk(0, 0.45))).toBe('sitting');
+    expect(stance(desk(0, 0.05))).toBe('upper');
+    expect(stance(squat(1000))).toBe('whole');
+    expect(stance(squat(deep))).toBe('whole');
+  });
+
+  it('sits still on both feet at a desk, while the hands go on as they move', () => {
+    const raw = Array.from({ length: 90 }, (_, i) => desk(i, 0.45)), out = run(90, (i) => raw[i]) as PoseFrame[];
+    for (let i = 1; i < 90; i++) {
+      for (const j of [23, 24, 25, 26, 27, 28, 31, 32]) expect(apart(out[i], j, j, out[i - 1])).toBeLessThan(0.01);
+      expect(point(out[i], J.leftKnee)[1]).toBeCloseTo(point(out[i], J.leftHip)[1], 1);
+      expect(point(out[i], J.leftFoot)[1]).toBeLessThan(0.05);
+      expect(out[i].picture![J.leftKnee * 3 + 2]).toBe(0);
+    }
+    const hand = out.slice(30).map((f) => point(f, J.leftWrist)[1] - point(f, J.leftShoulder)[1]);
+    expect(Math.max(...hand) - Math.min(...hand)).toBeGreaterThan(0.45);
+  });
+
+  it('takes half a second to believe that the legs are gone or back, and goes there softly', () => {
+    const s = new Steady(), out = Array.from({ length: 180 }, (_, i) => s.push(i % 40 === 20 || (i > 60 && i < 120) ? { ...desk(i, 0.05, SIZE * 1.1) , picture: desk(i, 0.05, SIZE * 1.1).picture!.map((v, n) => (n > 74 && n % 3 === 2 ? 0.1 : v)) } : squat(1000 + i * STEP), 1000 + i * STEP)!);
+    expect(out.slice(0, 74).every((f) => f.stance === 'whole')).toBe(true);
+    expect(out[80].stance).toBe('upper');
+    expect(out[118].stance).toBe('upper');
+    expect(out[140].stance).toBe('whole');
+    for (let i = 1; i < 180; i++) expect(apart(out[i], J.rightAnkle, J.rightAnkle, out[i - 1])).toBeLessThan(0.12);
+    expect(apart(out[170], J.leftKnee, J.leftKnee, squat(1000 + 170 * STEP))).toBeLessThan(0.05);
   });
 });

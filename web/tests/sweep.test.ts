@@ -5,6 +5,7 @@ import { madeUpJump } from '../src/cloud/moves';
 import type { Cast, View } from '../src/cloud/scene';
 import { clock, LONG, looks, SHORT, Sweep, words } from '../src/cloud/sweep';
 import { sweepFirst } from '../src/cloud/sweep-first';
+import { LOOKS } from '../src/cloud/sweep-looks';
 import { fitEye, moment, onto, project, type Eye } from '../src/cloud/sweep-camera';
 import type { PoseFrame } from '../src/types';
 
@@ -53,7 +54,7 @@ it('runs one line at a time, from left to right, with a clean picture between tw
   }
 });
 
-it('shows only a distance that was measured', () => { expect(words('mark', null)).toBe('Your jump'); expect(words('mark', 211.6)).toBe('212 cm'); });
+it('leaves the number to the page, and a made-up jump says so in every look', () => { expect(words('mark')).toBeNull(); expect(words('film')).toBe('Your film'); for (const l of LOOKS) expect(words(l, true)).toBe('A made-up jump'); });
 
 it('can be made from a jump in either direction', () => {
   const frames = filmed(eye), o = { exercise: 'broadjump' as const, takeoff: jump.takeoff, top: jump.top, land: jump.land, aspect: ASPECT, cm: 200, pictures: [] };
@@ -79,38 +80,42 @@ function court() {
 const measured = { ...jump, rep: { ...jump.rep, distanceCm: 203 } }, normal: View = { frame: () => ({ at: new THREE.Vector3(), yaw: 0, rise: 0, tall: 2, wide: 1 }) };
 
 describe('before the normal replay', () => {
-  const made: { textContent: string }[] = [];
-  beforeEach(() => { vi.useFakeTimers(); vi.spyOn(console, 'error').mockImplementation(() => {}); made.length = 0; vi.stubGlobal('document', { createElement: () => { const e = { style: {}, textContent: '', append() {}, remove() {} }; made.push(e); return e; } }); });
+  beforeEach(() => { vi.useFakeTimers(); vi.spyOn(console, 'error').mockImplementation(() => {}); });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
   /** Runs the made-up jump until this second of the sweep. */
   async function run(to: number) {
-    const s = court(), next = vi.fn(() => s.show(normal)), heard: string[] = [], lead = sweepFirst(s, measured, null, next, { madeUp: true, moment: (m) => heard.push(m) });
+    const s = court(), next = vi.fn(() => s.show(normal)), heard: string[] = [], said: (string | null)[] = [], lead = sweepFirst(s, measured, null, next, { madeUp: true, moment: (m) => heard.push(m), onWords: (t) => said.push(t) });
     await vi.waitFor(() => expect(s.view).toBeInstanceOf(Sweep));
     for (let i = 0; i < 900 && s.view instanceof Sweep && s.view.time < to; i++) { s.frame(); await vi.advanceTimersByTimeAsync(1); }
-    return { s, next, heard, lead };
+    return { s, next, heard, said, lead };
   }
 
   it('plays to the end, tells its moments once, and the replay follows', async () => {
-    const { s, next, heard } = await run(99);
+    const { s, next, heard, said } = await run(99);
     expect(next).toHaveBeenCalledTimes(1); expect(s.view).toBe(normal);
     expect(heard).toEqual(['line', 'takeoff', 'top', 'line', 'land']); s.same();
-    expect(made.map((e) => e.textContent)).toEqual(expect.arrayContaining(['A made-up jump', '203 cm', 'made up'])); // the number says it too
+    expect(said).toEqual(['A made-up jump', null]);
   });
 
   it('can be skipped in every look, and the stage is as it was', async () => {
-    for (const at of [0, 0.4, 1.2, 2.2, 3.2, 4.4]) {
-      const { s, next, lead } = await run(at);
-      lead.stop(); s.show(normal); await vi.advanceTimersByTimeAsync(20_000);
-      expect(next).not.toHaveBeenCalled(); s.same();
+    for (const at of [0, 0.3, 0.7, 1.5, 2.3, 3.2]) {
+      const { s, next, said, lead } = await run(at);
+      lead.stop(); const told = said.length; s.show(normal); await vi.advanceTimersByTimeAsync(20_000);
+      expect(next).not.toHaveBeenCalled(); expect(said.length).toBe(told); s.same();
     }
   });
 
   it('goes on to the replay when drawing fails in the middle', async () => {
-    for (const at of [0, 0.4, 1.2, 3.2]) {
+    for (const at of [0, 0.3, 0.8, 2.3]) {
       const { s, next } = await run(at);
       s.break(); s.frame(); await vi.advanceTimersByTimeAsync(20);
       expect(next).toHaveBeenCalledTimes(1); expect(s.view).toBe(normal); s.same();
     }
+  });
+
+  it('leaves the sweep out for a player who wants less motion', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true })); const s = court(), next = vi.fn(); sweepFirst(s, measured, null, next, { madeUp: true });
+    expect(next).toHaveBeenCalledTimes(1); expect(s.view).toBeNull();
   });
 
   it('goes on when there is no film, when it comes too late, and when no picture is drawn any more', async () => {
