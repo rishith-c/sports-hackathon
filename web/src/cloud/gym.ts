@@ -21,7 +21,7 @@ export const MOODS: Record<Mood, Light> = {
   bare: { key: 0, rim: 0, lamp: 0, air: 0.02, top: 0, haze: 0, beam: 0, sun: 3, edge: 3, fill: 0.15, mirror: 0.6 },
 };
 /** The colours of the lights: a soft white key, a cool grey light from behind, warm tubes. */
-const TINT = { key: '#ffe9d3', rim: '#c3d6e6', lamp: '#ffb877', air: '#aab0b8', top: '#fff0dd', fill: '#d5dbe2' };
+const TINT = { key: '#fff0e2', rim: '#c3d6e6', lamp: '#ffb877', air: '#aab0b8', top: '#fff0dd', fill: '#d5dbe2' };
 
 export const blend = (a: Light, b: Light, u: number): Light => { const k = Math.min(1, Math.max(0, u)), s = k * k * (3 - 2 * k), out = { ...a }; for (const n of Object.keys(a) as (keyof Light)[]) out[n] = a[n] + (b[n] - a[n]) * s; return out; };
 
@@ -78,7 +78,7 @@ export async function gym(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   mirror.rotation.x = -Math.PI / 2; mirror.position.set(1.4, 0.006, 0);
   scene.add(all); put(MOODS.home);
   const shown = mirrorOf(renderer, all);
-  scene.add(mirror);
+  scene.add(mirror); scene.environment = shown; // here already, or the athlete's shaders are built without it
 
   // Before each picture: the light of this moment, for the room and for the athlete. Only numbers change, so nothing is built again.
   const key = world(KEY), back = world(BACK);

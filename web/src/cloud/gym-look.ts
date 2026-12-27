@@ -76,7 +76,7 @@ export function roomMaterial(light: THREE.Texture, dirt: THREE.Texture) {
           vec3 f0 = mix(vec3(.04), base, metal), r = reflect(-v, n); float edge = pow(1. - max(0., dot(n, v)), 5.), open1 = clamp(l.a * .9, 0., 1.);
           vec3 tube = vec3(clamp(floor((at.x + 7.2) / 3.6) * 3.6 - 5.4, -5.4, 5.4), clamp(at.y, .6, 4.4), ${f(TUBES.z)}) - at;
           c += f0 * (key * gShine(n, ${v3(KEY.clone().negate())}, v, rough) + rim * gShine(n, ${v3(BACK.clone().negate())}, v, rough) + lamp * gShine(n, normalize(tube), v, rough));
-          c += (f0 + (max(vec3(1. - rough), f0) - f0) * edge) * gRoom(at, r, rough) * open1 * mix(.7, 1.6, metal);
+          c += (f0 + (max(vec3(1. - rough), f0) - f0) * edge) * gRoom(at, r, rough) * open1 * (kind == 0. ? .7 : 2.2);
         }
         gl_FragColor = vec4(gDither(inAir(c, world)), 1.);
       }`,

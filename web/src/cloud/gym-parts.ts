@@ -47,9 +47,16 @@ export function sortParts(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const boxes = new Map<number, THREE.Box3>(), v = new THREE.Vector3();
   for (let i = 0; i < n; i++) { const t = top(i); let b = boxes.get(t); if (!b) boxes.set(t, b = new THREE.Box3()); b.expandByPoint(v.fromBufferAttribute(p, i)); }
   const looks = new Map([...boxes].map(([k, b]) => [k, lookOf(b.getCenter(new THREE.Vector3()), b.getSize(new THREE.Vector3()))]));
-  // Some walls of the big box look outward. The light needs them to look into the room.
-  const out = g.getAttribute('normal'), mid = new THREE.Vector3(0, 2.7, 1.5);
-  if (out) for (let i = 0; i < n; i++) if (boxes.get(top(i))!.getSize(v).x > 14 && out.getX(i) * (mid.x - p.getX(i)) + out.getY(i) * (mid.y - p.getY(i)) + out.getZ(i) * (mid.z - p.getZ(i)) < 0) out.setXYZ(i, -out.getX(i), -out.getY(i), -out.getZ(i));
+  // Some walls of the big box face outward, so from inside one looked through them. Turn those round.
+  const out = g.getAttribute('normal'), mid = new THREE.Vector3(0, 2.7, 1.5), at = [0, 1, 2].map(() => new THREE.Vector3());
+  const shell = (i: number) => boxes.get(top(i))!.getSize(v).x > 14;
+  if (out) for (let i = 0; i < n; i++) if (shell(i) && at[0].fromBufferAttribute(out, i).dot(at[1].fromBufferAttribute(p, i).sub(mid)) > 0) out.setXYZ(i, -out.getX(i), -out.getY(i), -out.getZ(i));
+  for (let i = 0; i < index.count; i += 3) if (shell(index.getX(i))) {
+    const [a, b, c] = at.map((q, k) => q.fromBufferAttribute(p, index.getX(i + k))), way = v.subVectors(mid, a);
+    if (b.sub(a).cross(c.sub(a)).dot(way) < 0) { const k = index.getX(i + 1); index.setX(i + 1, index.getX(i + 2)); index.setX(i + 2, k); }
+  }
+  // The slabs of the side walls: up to the windows, and a 6 mm joint in place of 2 cm, through which one saw black.
+  for (let i = 0; i < n; i++) { const b = boxes.get(top(i))!; b.getSize(v); if (v.y > 3 && v.x < 0.3 && v.z > 1.8 && b.max.y < 3.3) p.setXYZ(i, p.getX(i), p.getY(i) > 3 ? 3.34 : p.getY(i), p.getZ(i) + 0.007 * Math.sign(p.getZ(i) - (b.min.z + b.max.z) / 2)); }
   const paint = new Float32Array(n * 3), feel = new Float32Array(n * 3), c = new THREE.Color();
   for (let i = 0; i < n; i++) { const [kind, color, rough, metal] = looks.get(top(i))!; c.set(color).toArray(paint, i * 3); feel.set([kind, rough, metal], i * 3); }
   g.setAttribute('paint', new THREE.BufferAttribute(paint, 3)); g.setAttribute('feel', new THREE.BufferAttribute(feel, 3));
