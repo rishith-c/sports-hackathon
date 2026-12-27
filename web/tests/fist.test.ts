@@ -36,7 +36,8 @@ for (const [n, lesson] of SPORTS.find((u) => u.id === 'boxing')!.lessons.entries
     if (s.phase === 'playing' && !lesson.spec.calls && now > h.end) h.hit(now, { speed: slow ? 360 : 800, beat: slow ? 1300 : 700 });
     if ((now - begun) % 40 === 0) { queue.push({ due: now + 60 + r.next() * 50, text: message(sensor, Math.max(0, h.air(now, 'left').speed + r.normal() * 6)) }); sensor += 0.04; }
     while (queue.length && queue[0].due <= now) { const x = reader.read(queue.shift()!.text, now); if (x) play.air(x); }
-    if ((now - begun) % 100 === 0) play.tick(now);
+    // The page does both ten times a second while there is no camera.
+    if ((now - begun) % 100 === 0) { play.session.cameraLost(); play.tick(now); }
     const next = play.session.state;
     if ('reps' in next && next.reps.length > reps) { reps = next.reps.length; late.count.push(near(now)); }
     if (next.phase === 'getReady' || next.phase === 'playing') expect(play.stuck).toBeNull();

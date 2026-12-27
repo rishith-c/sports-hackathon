@@ -193,7 +193,8 @@ export class Session {
 
   cameraLost() {
     const s = this.current;
-    if (active(s) && !s.paused && !(s.phase === 'playing' && this.heard(s, this.lastAir))) this.interrupt(s, 'Camera disconnected. Reconnect to continue.');
+    // The page says this over and over while there is no camera. A game on the AirPod in the hand must still get to begin.
+    if (active(s) && !s.paused && !this.heard(s, this.lastAir)) this.interrupt(s, 'Camera disconnected. Reconnect to continue.');
   }
 
   pause() {
