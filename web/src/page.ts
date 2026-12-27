@@ -1,12 +1,13 @@
 import '@fontsource-variable/saira/wdth.css';
 import './style.css';
+import { Vector3 } from 'three';
 import type { FromStage, ToStage } from '../../mobile/src/link';
 import { Camera } from './camera';
 import { loadAvatar, saveAvatar } from './cloud/avatar';
-import type { View } from './cloud/scene';
 import { Locker } from './cloud/locker';
-import { CourtStage } from './cloud/scene';
+import { CourtStage, type View } from './cloud/scene';
 import { Trail } from './cloud/trail';
+import { standing } from './cloud/trail-body';
 import { ask, astraReady, type AskState } from './coach';
 import { controls } from './controls';
 import { feel } from './feel';
@@ -17,7 +18,7 @@ import { newProgress, UNITS, type Unit } from './learn';
 import { loadProgress, saveProgress } from './learn/storage';
 import { type GameSpec, isJump, type JumpClip, type RepMetrics } from './contract';
 import { MadeUp } from './madeup';
-import { findMove } from './moves';
+import { findMove, MOVES } from './moves';
 import { isActive, Play } from './play';
 import { createPoseReader } from './pose';
 import { talkScreen } from './talkbox';
@@ -53,6 +54,13 @@ const stage = new CourtStage($('stage'), (m: FromStage) => {
 });
 $('stage').querySelector('canvas')!.style.cssText += 'width:100%;height:100%';
 const show = (m: ToStage) => { if (court) stage.take(m); else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
+/** The athlete stands there, or moves with the player. For a place with no movement to show. */
+const company: View = {
+  frame(_dt, c) {
+    c.pose(c.live ?? { t: 0, joints: standing(), footHeight: 0 });
+    return { at: new Vector3(0, 0.95, 0), yaw: 0.85, rise: 0.08, tall: 2.5, wide: 1.5 };
+  },
+};
 const trail = new Trail({ pick: (id) => choose(id) });
 let locker = new Locker();
 void stage.load().then(() => { court = true; stage.wear(loadAvatar()); waiting.forEach((m) => stage.take(m)); if (at) stage.show(places[at].view?.() ?? null); draw(); });
@@ -159,7 +167,7 @@ const places: Record<Place, Shown> = {
     },
   },
   talk: {
-    once: () => true, inset: besideWords,
+    once: () => true, view: () => company, inset: besideWords,
     draw: () => talkScreen(host, {
       now: () => (last && !practice ? { lesson: last.title, move: last.move ?? last.spec.exercise, rules: last.spec.rules, last: last.rep } : {}),
       offer: (a) => a.kind === 'path' ? 'Build this path' : a.kind === 'jump' ? 'Jump now' : a.kind === 'move' ? `Start ${a.move.name}` : last && isJump(last.spec.exercise) ? 'Play it' : null,
@@ -175,6 +183,8 @@ const places: Record<Place, Shown> = {
   },
   lesson: {
     once: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson; }, inset: besideWords,
+    // The court can show jumps, squats and push-ups.
+    view: () => { const s = play.session.state; return s.phase === 'lesson' && s.move && s.move !== MOVES.squat && s.move !== MOVES.pushup ? company : null; },
     draw() { const s = play.session.state; if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back() }); },
   },
   framing: game, play: game, replay: game,

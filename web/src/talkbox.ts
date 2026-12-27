@@ -13,10 +13,10 @@ interface TalkOptions {
 }
 
 const CSS = `
-.talk-list { flex: 1; min-height: 0; width: 100%; overflow: auto; display: flex; flex-direction: column; gap: 14px; margin: 24px 0; list-style: none; }
+.talk-list { flex: 1; min-height: 0; width: 100%; overflow: auto; display: flex; flex-direction: column; gap: 14px; margin: 24px 0; }
 .talk-list > :first-child { margin-top: auto; }
-.talk-list li { max-width: 88%; font-size: 21px; line-height: 1.35; overflow-wrap: anywhere; }
-.talk-list li[data-who=player] { align-self: end; padding: 12px 18px; border-radius: 20px; background: var(--lift-more); }
+.talk-list > div { max-width: 88%; font-size: 21px; line-height: 1.35; overflow-wrap: anywhere; }
+.talk-list > [data-who=player] { align-self: end; padding: 12px 18px; border-radius: 20px; background: var(--lift-more); }
 .talk-list small { display: block; margin-top: 4px; color: var(--soft); font-size: 15px; }
 .talk-list .so-go { height: 52px; margin-top: 12px; font-size: 18px; }
 .talk-form { display: flex; gap: 10px; width: 100%; }
@@ -35,7 +35,7 @@ export function talkScreen(host: HTMLElement, opts: TalkOptions): void {
   let asking: AbortController | null = null;
   const leave = (then: () => void) => { asking?.abort(); then(); };
 
-  const list = el('ol', 'talk-list'), input = el('input'), send = button('Send', 'so-go', () => {});
+  const list = el('div', 'talk-list'), input = el('input'), send = button('Send', 'so-go', () => {});
   list.setAttribute('aria-live', 'polite');
   Object.assign(input, { type: 'text', required: true, autocomplete: 'off', maxLength: 400, placeholder: 'What do you want to do?' });
   input.setAttribute('aria-label', 'Your message');
@@ -44,14 +44,14 @@ export function talkScreen(host: HTMLElement, opts: TalkOptions): void {
   const form = el('form', 'talk-form', input, send);
 
   const line = (m: (typeof said)[number]) => {
-    const li = el('li', '', m.text), act = m.answer?.act, offer = act && opts.offer(act);
-    li.dataset.who = m.who;
-    if (m.answer) li.append(el('small', '', FROM[m.answer.source]));
-    if (act && offer && m === said.at(-1)) li.append(button(offer, 'so-go', () => leave(() => opts.onAct(act))));
-    return li;
+    const row = el('div', '', m.text), act = m.answer?.act, offer = act && opts.offer(act);
+    row.dataset.who = m.who;
+    if (m.answer) row.append(el('small', '', FROM[m.answer.source]));
+    if (act && offer && m === said.at(-1)) row.append(button(offer, 'so-go', () => leave(() => opts.onAct(act))));
+    return row;
   };
   const draw = () => {
-    list.replaceChildren(...(said.length ? said.map(line) : [el('li', '', 'Tell me what you want to get better at, or name any exercise.')]));
+    list.replaceChildren(...(said.length ? said.map(line) : [el('div', '', 'Tell me what you want to get better at, or name any exercise.')]));
     list.scrollTop = list.scrollHeight;
   };
   form.onsubmit = async (e) => {
@@ -63,7 +63,7 @@ export function talkScreen(host: HTMLElement, opts: TalkOptions): void {
     send.disabled = true;
     said.push({ who: 'player', text });
     draw();
-    const thinking = el('li', '', 'Thinking');
+    const thinking = el('div', '', 'Thinking');
     list.append(thinking);
     list.scrollTop = list.scrollHeight;
     const answer = await talk(said.map(({ who, text: t }) => ({ who, text: t })), opts.now(), (words) => { thinking.textContent = words; }, mine.signal);

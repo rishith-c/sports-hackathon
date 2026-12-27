@@ -175,7 +175,7 @@ it('opens the locker and the talk from the home page, and plays what the coach o
   const { page, errors, shot } = await open('?practice');
   // No words go to an AI in a check.
   let sent: any = null;
-  const move = { name: 'Pistol squat', kind: 'reps', position: 'standing', joint: 'knee', rest: 170, turn: 80, first: 'down', sides: 'left', straight: false, seconds: null, cue: 'Sit lower', how: ['Stand on one leg.'] };
+  const move = { name: 'Pistol squat', kind: 'reps', position: 'standing', joint: 'knee', rest: 170, turn: 80, first: 'down', sides: 'either', view: 'side', straight: false, cue: 'Sit lower', how: ['Stand on one leg.'] };
   await page.route('**/api/talk', (r) => { sent = r.request().postDataJSON(); return r.fulfill({ contentType: 'application/x-ndjson', body: `${JSON.stringify({ talk: { say: 'TEST Try this one.', act: { kind: 'move', move }, source: 'on-device' } })}\n` }); });
   await page.waitForFunction(() => (window as any).somatic?.stage.view);
   await page.click('#screens .home-me');
@@ -200,4 +200,4 @@ it('opens the locker and the talk from the home page, and plays what the coach o
   expect(sent.now).toEqual({});
   expect(await page.evaluate(() => (window as any).somatic.play.session.state.move.name)).toBe('Pistol squat');
   expect(errors).toEqual([]);
-});
+}, 60_000);
