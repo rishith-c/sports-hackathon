@@ -19,5 +19,6 @@ describe('the way from the home page to the form coach', () => {
     expect(formDoor('shoot like Steph Curry')).toBe('app.html?skill=shot&player=steph'); expect(formDoor('Kyrie Irving')).toBe('app.html?skill=crossover&player=kyrie');
     expect(formDoor('show me the players')).toBe('app.html?players'); expect(formDoor('check my form')).toBe('app.html?check');
   });
-  it.each(['Dunk a basketball', 'Improve my vertical jump for basketball', 'I play basketball and want to broad jump farther', 'Jump further', 'Add 10 cm to my broad jump', 'Jump higher', 'Push-ups', 'Boxing', 'Squats', 'higher vertical', 'get stronger legs', 'planks'])('leaves %s to the home page', (goal) => { expect(formDoor(goal)).toBeNull(); });
+  it.each(['Dunk a basketball', 'Improve my vertical jump for basketball', 'I play basketball and want to broad jump farther', 'Jump further', 'Add 10 cm to my broad jump', 'Jump higher', 'Push-ups', 'Boxing', 'Squats', 'higher vertical', 'get stronger legs', 'planks',
+    'dunk a basketball', 'jump higher for basketball', 'jump like a pro', 'throw a punch', 'box jumps'])('leaves %s to the home page', (goal) => { expect(formDoor(goal)).toBeNull(); });
 });

@@ -8,7 +8,7 @@ import { findMove } from '../moves';
  * push-ups, squats and boxing stay with the home page.
  */
 const DOORS: [words: RegExp, ask: string][] = [
-  [/\bplayers?\b|\bpros?\b|\blearn from\b|\bcopy (a|the)\b/i, '?players'],
+  [/\bplayers\b|\blearn from\b|\bcopy (a|the)\b/i, '?players'],
   [/cross ?-?over/i, '?skill=crossover'], [/between (the |my )?legs/i, '?skill=betweenlegs'], [/behind (the |my )?back/i, '?skill=behindback'], [/in ?-?(and|&|n) ?-?out/i, '?skill=inandout'],
   [/dribbl|handles?\b|ball ?-?handling|\bpound\b/i, '?skill=pound'],
   [/\bthrow|\bpitch(ing|es)?\b|quarterback|baseball/i, '?skill=throw'],
@@ -32,13 +32,15 @@ const NAMES: [RegExp, string][] = [
 /** Where this goal is taught, or null when the home page teaches it itself. */
 export function formDoor(goal: string): string | null {
   // A sport is context. Explicit movement words take priority over “basketball”.
-  const jumpGoal = /\bdunk(?:s|ed|ing)?\b|\bvertical\b|\b(?:broad|high|long)\s*-?\s*jump|\bjump (?:farther|further|higher)/i.test(goal);
+  const jumpGoal = /\bdunk(?:s|ed|ing)?\b|\bvertical\b|\bleap|\b(?:broad|high|long)\s*-?\s*jump|\bjump(?:s|ing)?\b(?! ?-?(?:shot|rop))/i.test(goal);
   if (jumpGoal && !/\bjump[ -]?shot\b/i.test(goal)) {
     if (/\b(check|grade|rate|film|analy[sz]e)\b|\bmy form\b/i.test(goal)) {
       return 'app.html?skill=' + (/broad|long|farther|further/i.test(goal) ? 'broadjump' : 'highjump') + '&check';
     }
     return null;
   }
+  // "Throw a punch" is boxing, whatever else it names.
+  if (/\b(?:punch|jab|box(?:ing|er)?\b)/i.test(goal) && !/\bkick|\bbox out\b/i.test(goal)) return null;
   // Pain, an injury or an older player: home has the careful path for that.
   if (careFor(goal).hurts) return null;
   const free = goal.replace(/free ?-?throw/gi, 'free shot'), named = NAMES.some(([words]) => words.test(goal));
