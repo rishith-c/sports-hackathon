@@ -3,7 +3,7 @@ import { Session, type SessionState } from './app';
 import { isJump, type JumpClip } from './contract';
 import type { Feel } from './feel';
 import type { AirSample } from './head';
-import { JumpWatcher } from './jump';
+import { JumpWatcher, SIDE_ON } from './jump';
 import type { Lesson, Progress } from './learn';
 import { MOVES } from './moves';
 import { assess, bestJump, jumpCm } from './screens/stats';
@@ -69,6 +69,12 @@ export class Play {
     if (this.lastClip() !== before || this.session.state.phase === 'rest') return;
     this.missed = this.session.state.phase === 'getReady' ? 'That jump did not count: the camera lost you. Jump again.' : 'That jump did not count: it was not seen from start to landing.';
     this.o.draw();
+  }
+
+  /** Seen from the front there are no knees or arms to measure, and no distance. Better said before the jump. */
+  get facing(): boolean {
+    const { phase } = this.session.state;
+    return (phase === 'getReady' || phase === 'playing') && !this.replay && (this.watcher?.turned ?? 0) > SIDE_ON;
   }
 
   air(s: AirSample) {

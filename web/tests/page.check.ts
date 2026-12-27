@@ -49,6 +49,28 @@ it.runIf(process.env.FILM)('tracks a person in a film and shows them in 3D', asy
   expect(errors).toEqual([]);
 }, 60000);
 
+it('keeps its camera when a game starts at once, and looks for the best size only one time', async () => {
+  const { page, errors } = await open('');
+  const opened = () => page.evaluate(() => (window as any).opened as number);
+  const count = () => { const m = navigator.mediaDevices, get = m.getUserMedia.bind(m); (window as any).opened = 0; m.getUserMedia = (c) => { (window as any).opened++; return get(c); }; };
+  await page.addInitScript(count);
+  await page.reload();
+  await page.click('#screens .sm-step[aria-current]');
+  await page.click('#screens .sm-primary');
+  await page.waitForTimeout(9000);
+  const inGame = await opened();
+  await page.reload();
+  await page.waitForTimeout(9000);
+  const looked = await opened();
+  await page.reload();
+  await page.waitForTimeout(5000);
+  console.log('cameras opened: in a game', inGame, 'looking', looked, 'known', await opened());
+  expect(looked).toBeGreaterThan(await opened());
+  expect(await opened()).toBeLessThanOrEqual(2);
+  expect(inGame).toBeLessThanOrEqual(2);
+  expect(errors).toEqual([]);
+}, 60_000);
+
 /**
  * CAMERA=<an .mjpeg of a person doing one standing jump, looped> and GOAL='jump higher' or 'jump further': the film becomes Chrome's camera, so everything runs as with a real one: camera,
  * tracking, recorder, jumps and the Astra button. Astra's answer is made up here: no picture leaves this Mac.
@@ -63,11 +85,13 @@ it.runIf(process.env.CAMERA)('plays with a filmed person as the camera, and film
       await r.fulfill({ json: { note: { good: 'TEST good', fix: 'TEST fix', why: 'TEST why', cue: 'TEST cue', moments: [], clear: true } } });
     });
     await page.goto(PAGE);
+    await page.click('#controls [aria-expanded]');
     await page.fill('#controls input', '178');
+    await page.click('#controls [aria-expanded]');
     await page.fill('#screens input', process.env.GOAL ?? 'jump further');
     const asked = Date.now();
     await page.click('#screens form button[type=submit]');
-    await page.waitForFunction((kind) => { const { play } = (window as any).somatic; return play.session.lessons?.[0]?.spec.exercise === kind; }, process.env.GOAL === 'jump higher' ? 'highjump' : 'broadjump', { timeout: 20_000 });
+    await page.waitForFunction((kind) => { const { play } = (window as any).somatic; const first = play.session.lessons?.[0]; return first?.spec.exercise === kind && !first.id.startsWith('start-'); }, process.env.GOAL === 'jump higher' ? 'highjump' : 'broadjump', { timeout: 20_000 });
     console.log('goal answered in', Date.now() - asked, 'ms:', await page.textContent('#controls'));
     await page.click('#screens .sm-step[aria-current]');
     await page.click('#screens .sm-primary');
@@ -125,7 +149,7 @@ it('plays a whole jump game with the made-up player, from the goal to the stars'
   for (const stop = Date.now() + 150_000; Date.now() < stop;) {
     darkest = Math.min(darkest, await light(page));
     const now = await phase();
-    if (now !== seen.at(-1)) { seen.push(now); times.push(await page.evaluate(() => Math.round(performance.now()))); if (now.includes('true') && pictures < 2) { await page.waitForTimeout(2200); await shot(`play-replay-${pictures++}`); } }
+    if (now !== seen.at(-1)) { seen.push(now); if (now.includes('true') && pictures < 2) { await page.waitForTimeout(2200); await shot(`play-replay-${pictures++}`); } }
     if (now.startsWith('result false')) break;
     await page.waitForTimeout(150);
   }

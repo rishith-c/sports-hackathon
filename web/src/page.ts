@@ -9,7 +9,7 @@ import { feel } from './feel';
 import { FilmKeeper, type JumpFilm } from './film';
 import { plan, savedPath, type GoalPath } from './goal';
 import { HeadReader, listenToBridge } from './head';
-import { newProgress, UNITS } from './learn';
+import { newProgress, UNITS, type Unit } from './learn';
 import { loadProgress, saveProgress } from './learn/storage';
 import type { JumpClip } from './contract';
 import { MadeUp } from './madeup';
@@ -17,7 +17,6 @@ import { findMove } from './moves';
 import { isActive, Play } from './play';
 import { createPoseReader } from './pose';
 import { gameScreen, lessonScreen, pathScreen, resultScreen } from './screens';
-import { assess } from './screens/stats';
 import type { PoseFrame } from './types';
 
 /** The Somatic page: ?practice runs it with a made-up player and no camera, ?camera shows only the camera and the 3D body. */
@@ -26,6 +25,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const HEIGHT = 'somatic.height', MADE_UP_HEIGHT = 178;
 /** Astra looks at pictures up to 0.6 s after the landing, and a recording loses its last moments. */
 const FILM_BEFORE = 500, FILM_AFTER = 900;
+const TURN = 'Turn side on to the camera.';
 
 document.title = 'Somatic';
 $('sheet').remove();
@@ -62,8 +62,11 @@ const play: Play = new Play({
   },
 });
 
+/** The jumps come first, and take turns, so that the high jump opens after one game. The ids stay the same: stars are saved under them. */
+const [far, high] = [savedPath('jump further', '', 'start-far'), savedPath('jump higher', '', 'start-high')].map((p) => [p.lessons[0], p.lessons.at(-1)!]);
+const HOME: Unit[] = [{ id: 'start-jumps', title: 'Jump further and higher', lessons: far.flatMap((l, i) => [l, high[i]]) }, ...UNITS], ALL = HOME.flatMap((u) => u.lessons);
 let path: GoalPath | null = null, planning: AbortController | null = null;
-function usePath(p: GoalPath | null) { path = p; play.open(play.session.state.progress, p?.lessons); }
+function usePath(p: GoalPath | null) { path = p; play.open(play.session.state.progress, p?.lessons ?? ALL); }
 
 async function onGoal(goal: string) {
   const found = findMove(goal);
@@ -97,14 +100,15 @@ const panel = controls({
 let drawn: unknown = null, framed = 0;
 function draw() {
   const s = play.session.state, { session } = play;
+  camera.hold = isActive(s);
   if (!only) {
     // The lesson and the result are built once, or their buttons would be replaced under the player's hand.
     if (s.phase === 'home') pathScreen(host, {
-      units: path ? [path] : UNITS, progress: s.progress, now: new Date(), busy: !!planning || s.busy, error: s.message,
-      onGoal: (g) => void onGoal(g), onLesson: (id) => session.choose(id),
+      units: path ? [path] : HOME, progress: s.progress, now: new Date(), busy: !!planning || s.busy, error: s.message,
+      onGoal: (g) => void onGoal(g), onLesson(id) { planning?.abort(); planning = null; session.choose(id); },
     });
     else if (s.phase === 'lesson') { if (drawn !== s.lesson) lessonScreen(host, s.lesson, { onStart() { forget(); session.start(); }, onBack: () => session.back() }); }
-    else if (s.phase !== 'result' || play.replay) gameScreen(host, s.message && s.phase === 'getReady' ? { ...s.lesson.spec, why: s.message } : s.lesson.spec, s.game, { saved: s.saved });
+    else if (s.phase !== 'result' || play.replay) gameScreen(host, s.phase === 'getReady' && (s.message || play.facing) ? { ...s.lesson.spec, why: play.facing ? TURN : s.message! } : s.lesson.spec, s.game, { saved: s.saved });
     else if (drawn !== s) {
       const next = s.source === 'lesson' ? session.currentLesson : null;
       resultScreen(host, s.lesson.spec, s.game, s.reps, {
@@ -125,8 +129,9 @@ function draw() {
     path: s.phase === 'home' || s.phase === 'lesson' ? path : null,
     lines: [
       play.missed, 'saveError' in s ? s.saveError : null,
-      !practice && spec?.exercise === 'broadjump' && !localStorage.getItem(HEIGHT) ? 'No distance without your height. Type it here before you start.' : null,
-      clip && spec && assess(spec.rules, clip.rep).outcome === 'unseen' ? 'Turn side on to the camera, so your knees and arms can be measured.' : null,
+      !practice && spec?.exercise === 'broadjump' && !localStorage.getItem(HEIGHT) ? 'No distance without your height. Open Camera and type it before you start.' : null,
+      play.facing ? TURN : null,
+      clip?.exercise === 'broadjump' && localStorage.getItem(HEIGHT) && clip.rep.distanceCm === null && !play.facing ? 'No distance for that jump. Stand still side on for two seconds, then jump.' : null,
       clip?.exercise === 'highjump' && clip.heightError ? `The height can be ${Math.ceil(clip.heightError)} cm off, because of the camera's frame rate.` : null,
     ],
     astra: shot && !practice ? { ...astra, asked } : null,
@@ -151,7 +156,7 @@ const camera = new Camera(video, (t) => {
   draw();
 });
 
-play.open(practice ? newProgress() : loadProgress());
+play.open(practice ? newProgress() : loadProgress(), ALL);
 feel.prepare();
 host.addEventListener('click', (e) => { if ((e.target as Element).closest('button')) feel.tap(); });
 

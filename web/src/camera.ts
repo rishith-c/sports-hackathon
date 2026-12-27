@@ -21,7 +21,7 @@ export interface CameraState {
   text: string;
 }
 
-const SAVED = 'somatic.camera';
+const SAVED = 'somatic.camera', BEST = 'somatic.camera.size';
 const SIZES = [{ width: 1920, height: 1080 }, { width: 1280, height: 720 }];
 /** Slower than this and the smaller picture gets a try. */
 const FAST = 50;
@@ -84,11 +84,18 @@ function saved(): CameraInfo | null {
   try { return JSON.parse(localStorage.getItem(SAVED) ?? 'null'); } catch { return null; }
 }
 
+/** The size that was fastest for this camera last time, so it is only looked for once. */
+function bestSize(c: CameraInfo): number | null {
+  try { const b = JSON.parse(localStorage.getItem(BEST) ?? 'null'); return b?.id === c.id && SIZES[b.size] ? b.size : null; } catch { return null; }
+}
+
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export class Camera {
   state: CameraState = { phase: 'off', cameras: [], current: null, width: 0, height: 0, arriving: null, read: null, delay: null, text: 'Camera off' };
   stream: MediaStream | null = null;
+  /** A game is running: do not try another size now, because the picture is gone while the camera opens again. */
+  hold = false;
   /** Goes up with every new start, so an old one that finishes late does nothing. */
   private run = 0;
   private lastFrame = 0;
@@ -126,7 +133,7 @@ export class Camera {
   async choose(id: string) {
     const c = this.state.cameras.find((x) => x.id === id);
     if (!c) return;
-    try { localStorage.setItem(SAVED, JSON.stringify(c)); } catch { /* Then it is only for now. */ }
+    try { localStorage.setItem(SAVED, JSON.stringify(c)); localStorage.removeItem(BEST); } catch { /* Then it is only for now. */ }
     await this.start();
   }
 
@@ -149,12 +156,16 @@ export class Camera {
       const current = pickCamera(cameras, saved());
       this.set({ cameras, current });
       if (!current) { this.set({ phase: 'none' }); return; }
-      let best = { size: 0, fps: await this.open(run, current, 0) };
-      if (run === this.run && best.fps < FAST) {
-        const fps = await this.open(run, current, 1);
-        if (fps > best.fps + 4) best = { size: 1, fps };
-        else if (run === this.run) await this.open(run, current, 0, false);
+      const known = bestSize(current);
+      if (known !== null) { await this.open(run, current, known, false); return; }
+      const first = await this.open(run, current, 0);
+      let size = 0;
+      if (first < FAST) {
+        if (run !== this.run || this.hold) return;
+        if (await this.open(run, current, 1) > first + 4) size = 1;
+        else if (run === this.run && !this.hold) await this.open(run, current, 0, false);
       }
+      if (run === this.run) try { localStorage.setItem(BEST, JSON.stringify({ id: current.id, size })); } catch { /* Then it looks again next time. */ }
     } catch (e) { if (run === this.run) this.failed(e); }
   }
 
