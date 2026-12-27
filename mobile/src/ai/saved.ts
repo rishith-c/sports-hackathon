@@ -14,16 +14,26 @@ export const SAVED = {
 
 const WORDS: [RegExp, keyof typeof SAVED][] = [
   [/\bland/i, 'landing'],
-  [/broad|long jump|triple jump|further|farther|distance|sprint|blocks/i, 'broad'],
+  [/broad|long jump|triple jump|(jump|leap|\bhop).*(further|farther|distance|\bfar\b)|sprint|blocks/i, 'broad'],
   [/jump|dunk|vertical|leap|\bhop|basketball|volleyball|header|explosive/i, 'high'],
   [/push.?up|press.?up|chest|\bpecs?\b|\barms?\b|triceps|shoulder|\bcore\b|\babs\b|swim|box|punch|throw|climb|bench|upper body/i, 'pushup'],
   [/squat|\blegs?\b|thigh|quads|glute|butt|\bbum\b|\brun|marathon|\bski|cycl|bike|hik|walk|stairs/i, 'squat'],
 ];
 
+const inWords = (goal: string) => WORDS.find(([re]) => re.test(goal))?.[1];
+
 export function savedKey(goal: string): keyof typeof SAVED {
   const care = careFor(goal);
   if (care.exercise) return care.exercise === 'squat' ? 'gentleSquat' : 'gentlePushup';
-  return WORDS.find(([re]) => re.test(goal))?.[1] ?? 'high';
+  return inWords(goal) ?? 'high';
+}
+
+/** Tells the AI which movement the goal's words point to. On its own it turned "dunk by summer" into squats. */
+export function movementHint(goal: string): string {
+  const key = inWords(goal);
+  if (!key) return '';
+  const e = SAVED[key].exercise;
+  return `This goal needs ${e === 'highjump' ? 'jumpHigh' : e === 'broadjump' ? 'jumpFar' : e}.${key === 'landing' ? ' Start with landing.' : ''}`;
 }
 
 /** A path with no AI, at once. */

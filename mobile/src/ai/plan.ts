@@ -1,7 +1,7 @@
 import type { CoachNote, GameSpec, Rep } from '../../../web/src/contract';
 import type { GoalPath } from '../flow/types';
 import { adviceIn, buildPath, careFor, gameFor, hintFor, skillInWords, type RawPath } from './path';
-import { newId, savedPath, tidyGoal } from './saved';
+import { movementHint, newId, savedPath, tidyGoal } from './saved';
 import { SKILLS, type SkillId } from './skills';
 
 /** What modules/goal-ai offers. Passed in, so check/path.test.ts can run the same code with the Mac's model. */
@@ -68,7 +68,7 @@ export function createPlanner(native: NativePlanner | null, limitMs = 12_000) {
         }
       });
       const late = new Promise<{ json?: string; error?: string }>((done) => { timer = setTimeout(() => done({ error: 'slow' }), limitMs); });
-      const answer = await Promise.race([native.write(id, words, hintFor(careFor(words))), late]);
+      const answer = await Promise.race([native.write(id, words, hintFor(careFor(words)) || movementHint(words)), late]);
       over = true;
       if (!answer.json) native.stop(id);
       // Too late, but the skills were already chosen: finish the path the player has been watching.

@@ -5,7 +5,7 @@ import { Mascot } from './art';
 import { Button, Card, MadeUp } from './kit';
 import { Icon, Pop, T } from './parts';
 import type { GoalPath } from './props';
-import { color, hue, size, space } from './theme';
+import { color, hue, picture, size, space } from './theme';
 
 export interface BuildingProps { goal: string; path: GoalPath | null; building: boolean; practice: boolean; onShow(): void }
 
@@ -17,7 +17,7 @@ export function BuildingScreen({ goal, path, building, practice, onShow }: Build
   return (
     <View style={[styles.page, { paddingTop: safe.top + space.x16, paddingBottom: Math.max(safe.bottom, space.x16) + space.x4 }]}>
       <View style={styles.head}>
-        <Mascot pose={building ? 'think' : 'cheer'} size={132} />
+        <Mascot pose={building ? 'think' : 'cheer'} size={picture.building} />
         <View style={styles.grow}>
           <T kind="heading" accessibilityRole="header" accessibilityLiveRegion="polite">{building ? 'Building your path' : 'Your path is ready'}</T>
           <T tone="soft" numberOfLines={3}>{goal}</T>

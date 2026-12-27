@@ -3,16 +3,16 @@ import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 're
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path as Line } from 'react-native-svg';
-import { currentLesson, starsFor, statusOf, streakOn, todayOn } from '../../../web/src/learn';
 import { useReduceMotion } from './access';
 import { Mascot, pictureOf, SkillIcon } from './art';
 import { AnswerCard, Button, Card, Chunk, MadeUp, ProgressBar, Sheet } from './kit';
 import { Bolt, Finish, Flame, Star } from './marks';
 import { Icon, Still, Swap, T } from './parts';
+import { doneIn, pathView } from './logic';
 import { smooth } from './paths';
-import type { GoalPath, PathLesson, Progress } from './props';
-import { color, hue, motion, size, space } from './theme';
-import { placeWords, plural } from './words';
+import type { GoalPath, LessonStatus, PathLesson, Progress } from './props';
+import { color, hue, motion, picture, size, space } from './theme';
+import { countWords, placeWords, plural } from './words';
 
 export interface PathProps {
   path: GoalPath;
@@ -35,14 +35,9 @@ export function PathScreen({ path, paths, progress, now, practice, onStart, onOp
   const safe = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { lessons } = path;
-  const nextId = currentLesson(progress, lessons)?.id;
-  const next = lessons.find((l) => l.id === nextId) ?? null;
   const [picked, setPicked] = useState<string | null>(null);
   const [goals, setGoals] = useState(false);
-  const shown = lessons.find((l) => l.id === picked) ?? next ?? lessons[lessons.length - 1]!;
-  const streak = streakOn(progress, now);
-  const today = todayOn(progress, now);
-  const done = lessons.filter((l) => statusOf(progress, l.id, lessons) === 'done').length;
+  const { steps, next, shown, done, streak, today } = pathView(path, progress, now, picked);
   const wide = width - safe.left - safe.right;
 
   /** The plan in a few sentences stands above the first step, always. */
@@ -103,11 +98,7 @@ export function PathScreen({ path, paths, progress, now, practice, onStart, onOp
             <T kind="small" tone="soft">{path.source === 'saved' ? path.note ?? 'A ready-made path.' : 'Written for you by Apple’s AI, on this phone.'}</T>
           </Card>
         </View>
-        {lessons.map((l, i) => {
-          const status = statusOf(progress, l.id, lessons);
-          return <Step key={l.id} lesson={l} n={i + 1} {...points[i]!} width={wide} status={status} stars={starsFor(progress, l.id)}
-            now={l.id === next?.id} picked={l.id === shown.id} onPress={() => setPicked(l.id)} />;
-        })}
+        {steps.map((s, i) => <Step key={s.lesson.id} {...s} {...points[i]!} n={i + 1} width={wide} now={s.lesson === next} picked={s === shown} onPress={() => setPicked(s.lesson.id)} />)}
         <View style={[styles.finish, { top: last.y + size.pitch - space.x12 }]}>
           <Finish width={size.step} cell={space.x12} />
           <T kind="strong" tone="soft" style={styles.center}>{path.goal}</T>
@@ -115,13 +106,12 @@ export function PathScreen({ path, paths, progress, now, practice, onStart, onOp
       </ScrollView>
 
       <View style={[styles.foot, { paddingBottom: Math.max(safe.bottom, space.x16) + space.x4, paddingLeft: Math.max(safe.left, size.margin), paddingRight: Math.max(safe.right, size.margin) }]}>
-        <Swap id={shown.id}><About lesson={shown} status={statusOf(progress, shown.id, lessons)} best={starsFor(progress, shown.id)} first={next?.title ?? null} onStart={() => onStart(shown)} /></Swap>
+        <Swap id={shown.lesson.id}><About lesson={shown.lesson} status={shown.status} best={shown.stars} first={next?.title ?? null} onStart={() => onStart(shown.lesson)} /></Swap>
       </View>
 
       <Sheet open={goals} title="Your goals" onClose={() => setGoals(false)}>
         {paths.map((p) => {
-          const n = p.lessons.filter((l) => starsFor(progress, l.id) > 0).length;
-          return <AnswerCard key={p.id} title={p.title} detail={`${n} of ${plural(p.lessons.length, 'lesson')} done${p.source === 'saved' ? ', a ready-made path' : ''}`} picked={p.id === path.id} onPress={() => { setGoals(false); onOpen(p.id); }} />;
+          return <AnswerCard key={p.id} title={p.title} detail={`${doneIn(p, progress)} of ${plural(p.lessons.length, 'lesson')} done${p.source === 'saved' ? ', a ready-made path' : ''}`} picked={p.id === path.id} onPress={() => { setGoals(false); onOpen(p.id); }} />;
         })}
         <Button title="Add a goal" icon="plus" onPress={() => { setGoals(false); onNew(); }} />
       </Sheet>
@@ -130,9 +120,8 @@ export function PathScreen({ path, paths, progress, now, practice, onStart, onOp
 }
 
 /** What the picked step teaches, and the one button that starts it. */
-function About({ lesson, status, best, first, onStart }: { lesson: PathLesson; status: ReturnType<typeof statusOf>; best: number; first: string | null; onStart: () => void }) {
-  const jumps = lesson.spec.sets * lesson.spec.repsPerSet;
-  const facts = [plural(jumps, 'jump'), placeWords[lesson.place].short, status === 'done' ? `${plural(best, 'star')} so far` : `up to ${lesson.xp} XP`];
+function About({ lesson, status, best, first, onStart }: { lesson: PathLesson; status: LessonStatus; best: number; first: string | null; onStart: () => void }) {
+  const facts = [countWords(lesson.spec), placeWords[lesson.place].short, status === 'done' ? `${plural(best, 'star')} so far` : `up to ${lesson.xp} XP`];
   return (
     <View style={styles.about}>
       <View>
@@ -145,9 +134,9 @@ function About({ lesson, status, best, first, onStart }: { lesson: PathLesson; s
 }
 
 function Step({ lesson, n, x, y, width, status, stars, now, picked, onPress }: {
-  lesson: PathLesson; n: number; x: number; y: number; width: number; status: ReturnType<typeof statusOf>; stars: number; now: boolean; picked: boolean; onPress: () => void;
+  lesson: PathLesson; n: number; x: number; y: number; width: number; status: LessonStatus; stars: number; now: boolean; picked: boolean; onPress: () => void;
 }) {
-  const picture = pictureOf(lesson.skill);
+  const drawn = pictureOf(lesson.skill);
   const still = useContext(Still);
   const calm = useReduceMotion();
   const wide = now ? size.stepNow : size.step;
@@ -167,7 +156,7 @@ function Step({ lesson, n, x, y, width, status, stars, now, picked, onPress }: {
   return (
     <>
       <View pointerEvents="none" style={[styles.beside, { top: y - size.pitch / 2, height: size.pitch }, room, right && styles.toRight]}>
-        {now ? <Mascot pose="point" size={116} flip={!right} /> : <T kind="strong" tone={status === 'locked' ? 'soft' : 'ink'} style={right && styles.wordsRight} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{lesson.title}</T>}
+        {now ? <Mascot pose="point" size={picture.next} flip={!right} /> : <T kind="strong" tone={status === 'locked' ? 'soft' : 'ink'} style={right && styles.wordsRight} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{lesson.title}</T>}
       </View>
       <Animated.View style={[styles.step, { left: x - wide / 2, top: y - wide / 2, width: wide }, moved]}>
         {picked && <View pointerEvents="none" style={[styles.ring, { borderColor: status === 'locked' ? color.lockedEdge : now ? hue.red.line : hue.green.line }]} />}
@@ -175,7 +164,7 @@ function Step({ lesson, n, x, y, width, status, stars, now, picked, onPress }: {
           face={[styles.round, { width: wide, height: wide }]}>
           {status === 'locked' ? <Icon name="lock.fill" tint={color.lockedIcon} at={size.icon + space.x4} weight="heavy" />
             : now ? <Icon name="play.fill" tint={color.onCourt} at={size.icon + space.x12} weight="heavy" />
-              : picture ? <SkillIcon skill={picture} size={wide - space.x24} /> : <Icon name="checkmark" tint={color.onCourt} at={size.icon + space.x12} weight="heavy" />}
+              : drawn ? <SkillIcon skill={drawn} size={wide - space.x24} /> : <Icon name="checkmark" tint={color.onCourt} at={size.icon + space.x12} weight="heavy" />}
         </Chunk>
         {status === 'done' && (
           <View style={styles.stars} pointerEvents="none">

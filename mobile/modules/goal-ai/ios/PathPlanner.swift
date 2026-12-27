@@ -24,11 +24,11 @@ import FoundationModels
   static let exercises = ["jumpHigh": "highjump", "jumpFar": "broadjump", "squat": "squat", "pushup": "pushup"]
 }
 
-@Generable enum Player: String { case beginner, regular, athlete }
+@Generable enum Player: String { case beginner, regular }
 
 /// The model writes these in this order, so it settles who the path is for before it picks the skills.
 @Generable struct ModelPath {
-  @Guide(description: "beginner for first tries, athlete for competitions, otherwise regular") var player: Player
+  @Guide(description: "beginner only when the goal is a first try, otherwise regular") var player: Player
   var training: Training
   @Guide(description: "Reps in the last lesson, the real test of the goal", .range(2...12)) var testReps: Int
   @Guide(description: "A friendly name for this path, two to four words, about what the player will be able to do") var title: String
@@ -67,7 +67,7 @@ actor PathPlanner {
     strong legs: squatDeep, squatSlow, squatSmooth. running: squatSteady, squatFast, squatSlow. moving well: squatDeep, squatSteady, squatSmooth.
     first push-ups: pushLine, pushSlow, pushDeep. strength: pushDeep, pushSlow, pushSmooth. \
     better push-ups: pushLine, pushDeep, pushSlow, pushHead. speed or power: pushFast, pushDeep, pushLine.
-    Pain, illness or old age: beginner, and only squatHigh, squatSlow, squatSmooth or pushHigh, pushSlow, pushSmooth. No jumps.
+    Gentle path: only squatHigh, squatSlow, squatSmooth or pushHigh, pushSlow, pushSmooth. No jumps.
 
     dip: bend before the jump. legs: finish the push. angle: forward, not up. Deep: go lower. Slow: slow going down. \
     Smooth: slow coming up. Fast: explode up. Steady: no wobble. Line: straight body. Head: still head. High: only a small bend.

@@ -4,10 +4,13 @@ import { Mascot } from './art';
 import { Button, LessonBar, Page } from './kit';
 import { Numeral } from './Numeral';
 import { T } from './parts';
-import { color, hue, size, space } from './theme';
+import { color, hue, picture, size, space } from './theme';
 import { feetWords } from './words';
 
-const LOW = 110, HIGH = 220, FIRST = 170, TICK = 12;
+const LOW = 110, HIGH = 220;
+/** Where the ruler starts for someone new. Only a place to slide from: it is saved when they tap. */
+export const FIRST = 170;
+const TICK = size.tick;
 
 /** A ruler to slide. One tick is one centimetre. `value` is where it starts, and what VoiceOver reads. */
 export function HeightRuler({ value: start, now, onChange }: { value: number; now: number; onChange(cm: number): void }) {
@@ -43,8 +46,10 @@ export function HeightRuler({ value: start, now, onChange }: { value: number; no
   );
 }
 
+export interface HeightProps { /** Null when it was never asked. */ cm: number | null; onSet(cm: number): void; onClose(): void }
+
 /** Asked once, before the first jump: distances are measured against it. */
-export function HeightScreen({ cm, onSet, onClose }: { cm: number | null; onSet(cm: number): void; onClose(): void }) {
+export function HeightScreen({ cm, onSet, onClose }: HeightProps) {
   const first = useRef(cm ?? FIRST).current;
   const [now, setNow] = useState(first);
   return (
@@ -52,9 +57,9 @@ export function HeightScreen({ cm, onSet, onClose }: { cm: number | null; onSet(
       <View style={styles.all}>
         <T kind="title" accessibilityRole="header">How tall are you?</T>
         <T tone="soft">Your own height is the ruler. That is how the camera turns a film into centimetres.</T>
-        <View style={styles.center}><Mascot pose="idle" size={170} /></View>
+        <View style={styles.center}><Mascot pose="idle" size={picture.height} /></View>
         <View style={styles.center}>
-          <View style={styles.number}><Numeral value={now} unit="cm" spoken={`${now} centimetres`} steady /></View>
+          <Numeral value={now} unit="cm" spoken={`${now} centimetres`} steady />
           <T kind="lead" tone="soft">{feetWords(now)}</T>
         </View>
         <HeightRuler value={first} now={now} onChange={setNow} />
@@ -66,8 +71,7 @@ export function HeightScreen({ cm, onSet, onClose }: { cm: number | null; onSet(
 const styles = StyleSheet.create({
   all: { gap: space.x16 },
   center: { alignItems: 'center', gap: space.x8 },
-  number: { width: 290 },
-  ruler: { height: 84, marginHorizontal: -size.margin },
+  ruler: { height: size.ruler, marginHorizontal: -size.margin },
   tick: { width: TICK, alignItems: 'center' },
   mark: { width: size.trackLine, height: space.x16, borderRadius: size.round, backgroundColor: color.line },
   five: { height: space.x24 },

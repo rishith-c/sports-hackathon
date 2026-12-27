@@ -75,7 +75,30 @@ export const size = {
   avatar: 44,
   day: 36,
   column: 400,
+  /** The round the count stands in, and the height ruler with one tick a centimetre. */
+  count: 260,
+  ruler: 84,
+  tick: 12,
+  /** The drawings of jumps: how tall, how thick the line, and the dots on it. */
+  chart: 84,
+  chartLine: 5,
+  dot: 5,
+  dotBest: 8,
+  dotRing: 3,
+  hop: 4,
+  hopBest: 6,
+  hops: 72,
+  hopNames: 24,
 } as const;
+
+/** How big the mascot and the pictures of ../art are, by where they stand. */
+export const picture = {
+  goal: 200, goalTyping: 96, building: 132, how: 220, ask: 180, answer: 136, place: 260, height: 170, setup: 72,
+  coach: 180, rest: 190, complete: 190, next: 116, you: 116, trouble: 200, opening: 176, goalCard: 44,
+} as const;
+
+/** Parts of the screen, 0 to 1. */
+export const share = { sideways: 0.44, film: 0.34, sheet: 0.8 } as const;
 
 const heavy = 'SairaSemiCondensed-ExtraBold', bold = 'SairaSemiCondensed-Bold', medium = 'Saira-Medium', semi = 'Saira-SemiBold';
 
@@ -119,6 +142,9 @@ export const motion = {
   /** Between things that arrive together, in milliseconds. */
   stagger: 60,
   press: timing(110),
+  /** How much a touched word fades, and a touched icon shrinks. */
+  fade: 0.45,
+  shrink: 0.1,
   /** A chunky button goes down at once and comes back up with a little life. */
   down: timing(50),
   up: spring(260, 0.55),
@@ -132,6 +158,12 @@ export const motion = {
   land: { from: 1.5, drop: -44, spring: spring(420, 0.55) },
   /** Between one star and the next. */
   star: 260,
+  /** From the number landing to the answer sheet, so each is heard on its own. */
+  answer: 360,
+  /** From the number landing to the words under it. */
+  under: 400,
+  /** Lesson complete: the big sound first, then the stars; the new lesson opens after the streak. */
+  done: 800,
   /** XP counting up. */
   count: 800,
   /** The open step on the path, hopping on the spot. */

@@ -1,5 +1,5 @@
 import { isJump, type Exercise, type GameSpec, type JumpClip, type Place, type Rep, type RepMetrics, type Rule } from '../../../web/src/contract';
-import { dayOf, type Progress } from '../../../web/src/learn';
+import { dayOf, type Earned, type Progress } from '../../../web/src/learn';
 import type { DayBest, GoalPath, Verdict } from '../flow/types';
 
 /** Turns rules and measurements into plain words. No React here, so it can be tested alone. */
@@ -33,6 +33,9 @@ export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : '
 /** "Broad jump, 2 rounds of 3 jumps" */
 export const shapeWords = (s: Pick<GameSpec, 'exercise' | 'sets' | 'repsPerSet'>) =>
   `${exerciseName(s.exercise)}, ${s.sets === 1 ? '' : `${s.sets} rounds of `}${plural(s.repsPerSet, NAMES[s.exercise].one)}`;
+
+/** "6 jumps", "10 push-ups" */
+export const countWords = (s: Pick<GameSpec, 'exercise' | 'sets' | 'repsPerSet'>) => plural(s.sets * s.repsPerSet, NAMES[s.exercise].one);
 
 /** "Jump 2 of 6" */
 export function turnWords(spec: GameSpec, done: number): string {
@@ -169,6 +172,22 @@ export function changeFrom(jumps: JumpClip[], jump: JumpClip): string | null {
   const sure = Math.max(before.heightError ?? 0, jump.heightError ?? 0, 1);
   if (Math.abs(more) <= sure) return 'About the same as the last one';
   return `${Math.abs(more)} cm ${jump.exercise === 'broadjump' ? (more > 0 ? 'further' : 'shorter') : more > 0 ? 'higher' : 'lower'} than the last one`;
+}
+
+/** The best jump of a lesson against the best before it. The same rule for a new best as in flow. */
+export function againstBefore(jump: JumpClip, before: number | null): { isNew: boolean; words: string | null } {
+  const now = markOf(jump)?.value;
+  if (now === undefined || before === null) return { isNew: false, words: null };
+  const more = now - Math.round(before), far = jump.exercise === 'broadjump' ? 'further' : 'higher';
+  return more > 0 ? { isNew: true, words: `${more} cm ${far} than your best before` } : { isNew: false, words: `Your best is still ${Math.round(before)} cm` };
+}
+
+/** The headline of a finished lesson. It never blames the player. */
+export function completeWords(title: string, earned: Earned, opened: string | null): { said: string; more: string } {
+  if (!earned.finished) return { said: 'You stopped early', more: 'No stars this time. The lesson is still there when you are.' };
+  if (!earned.measured) return { said: 'Nothing was measured', more: 'The camera did not see enough to give stars. That is not on you.' };
+  if (!earned.stars) return { said: 'So close', more: 'One good jump more and the star is yours.' };
+  return { said: 'Lesson complete', more: opened ? `“${opened}” is open now.` : title };
 }
 
 /** Calendar days are plain text such as 2026-12-27, so no time zone can move them. */

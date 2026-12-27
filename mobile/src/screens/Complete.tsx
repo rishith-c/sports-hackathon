@@ -1,3 +1,4 @@
+import { useContext, useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { JumpClip } from '../../../web/src/contract';
 import type { Earned } from '../../../web/src/learn';
@@ -5,10 +6,10 @@ import { Mascot } from './art';
 import { Hops } from './Hops';
 import { Button, Card, Page, ProgressBar } from './kit';
 import { Bolt, Flame, Star } from './marks';
-import { Enter, Pop, T, useCount, useFeel } from './parts';
+import { Enter, Pop, Still, T, useCount, useFeel } from './parts';
 import type { Day } from './props';
-import { color, hue, motion, size, space } from './theme';
-import { markOf, weekOf } from './words';
+import { color, hue, motion, picture, size, space } from './theme';
+import { completeWords, markOf, weekOf } from './words';
 
 export interface CompleteProps {
   title: string;
@@ -19,6 +20,8 @@ export interface CompleteProps {
   jumps: JumpClip[];
   /** The best jump of this lesson, and how it compares with the best before it. */
   best: { jump: JumpClip; isNew: boolean; words: string | null } | null;
+  /** Push-ups and squats have no jump to show: how many met every rule. */
+  clean: { of: string; n: number } | null;
   /** The title of the lesson that just opened. */
   opened: string | null;
   practice: boolean;
@@ -27,16 +30,21 @@ export interface CompleteProps {
 }
 
 /** The end of a lesson: stars land, XP counts up, the streak grows, the next lesson opens. */
-export function CompleteScreen({ title, earned, today, days, jumps, best, opened, practice, onDone, onAgain }: CompleteProps) {
+export function CompleteScreen({ title, earned, today, days, jumps, best, clean, opened, practice, onDone, onAgain }: CompleteProps) {
   const passed = earned.finished && earned.stars > 0;
-  const stars = motion.stagger * 4;
+  const still = useContext(Still);
+  const stars = passed ? motion.done : motion.stagger * 4;
   const after = stars + motion.star * 3;
   const feel = useFeel();
   const xp = useCount(earned.xp, after, feel.xp);
-  const said = !earned.finished ? 'You stopped early' : !earned.measured ? 'Nothing was measured' : passed ? 'Lesson complete' : 'So close';
-  const more = !earned.finished ? 'No stars this time. The lesson is still there when you are.'
-    : !earned.measured ? 'The camera did not see enough to give stars. That is not on you.'
-      : passed ? (opened ? `“${opened}” is open now.` : title) : 'One good jump more and the star is yours.';
+  useEffect(() => {
+    if (!passed || still) return;
+    feel.lessonDone();
+    if (!opened) return;
+    const id = setTimeout(feel.unlock, after + motion.count + motion.done);
+    return () => clearTimeout(id);
+  }, []);
+  const { said, more } = completeWords(title, earned, opened);
   return (
     <Page practice={practice} lanes="top" bottom={
       <View style={styles.actions}>
@@ -55,7 +63,7 @@ export function CompleteScreen({ title, earned, today, days, jumps, best, opened
               ))}
             </View>
           )}
-          <Mascot pose={passed ? 'cheer' : earned.finished && earned.measured ? 'coach' : 'idle'} size={190} />
+          <Mascot pose={passed ? 'cheer' : earned.finished && earned.measured ? 'coach' : 'idle'} size={picture.complete} />
         </View>
         <View>
           <T kind="title" accessibilityRole="header" style={styles.center}>{said}</T>
@@ -84,6 +92,12 @@ export function CompleteScreen({ title, earned, today, days, jumps, best, opened
               </View>
               <Week days={days} />
             </Card>
+          </Enter>
+        )}
+
+        {clean && earned.measured && (
+          <Enter after={after + motion.stagger * 4}>
+            <Card><T kind="heading">{`${clean.n} of ${clean.of}`}</T><T kind="small" tone="soft">met every goal</T></Card>
           </Enter>
         )}
 

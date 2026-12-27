@@ -16,16 +16,15 @@ npm run setup:ios
 
 1. Plug the iPhone in, unlock it and tap Trust.
 2. On the iPhone, turn on Developer Mode in Settings, Privacy & Security.
-3. Open `ios/Somatic.xcodeproj` in Xcode. Under Signing & Capabilities, pick your Apple account's team. If Xcode says the bundle id is taken, change it in `app.json` and run `npm run setup:ios` again.
-4. For the demo, make a build that needs no Mac and no wifi:
+3. Build, install and open the app:
 
 ```
-npx expo run:ios --device --configuration Release
+npm run phone
 ```
 
-For daily work, leave out `--configuration Release` and add `--port 8090`. The phone then loads code from this Mac, so both must be on the same wifi.
+The finished app needs no Mac and no wifi. With more than one phone connected, add an id from `xcrun devicectl list devices`: `npm run phone -- <id>`.
 
-Making `ios/` again clears the team you picked, so pick it again in step 3.
+Signing is automatic for the team in `app.json` (`appleTeamId`). The phone must be in that team's development profile. If you use another team, change the id there and run `npm run setup:ios` again.
 
 ## Run in the simulator
 

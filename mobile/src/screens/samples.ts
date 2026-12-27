@@ -2,7 +2,7 @@ import type { JumpClip, Rep } from '../../../web/src/contract';
 import { BROAD_GAME, FAKE_JUMPS } from '../../../web/src/fixtures';
 import { DAILY_GOAL, dayOf, newProgress, type Earned, type Progress } from '../../../web/src/learn';
 import { J } from '../../../web/src/types';
-import type { FlowActions, FlowState, Verdict } from '../flow/types';
+import type { DayBest, FlowActions, FlowState, Verdict } from '../flow/types';
 import type { Day, GoalPath, PathLesson } from './props';
 
 /** Made-up props for every screen, for building and for pictures. Never shown to a player as something measured. */
@@ -92,3 +92,17 @@ export const coach = (over: Partial<FlowState['coach']>): Partial<FlowState> => 
 
 export const EARNED: Earned = { finished: true, measured: true, quality: 0.92, stars: 3, newBest: false, xp: 20, level: 3, leveledUp: false, streak: 5, streakGrew: true, dailyGoalReached: true, unlocked: 'b4' };
 export const TODAY = { xp: DAILY_GOAL, goal: DAILY_GOAL };
+
+const day = (back: number) => daysBack(back + 1, () => true)[0]!.day;
+export const DAYS = [0, 1, 2, 3, 4, 7, 8, 10, 12, 15, 16, 17, 21].map(day).reverse();
+export const HISTORY: DayBest[] = [
+  ...[[21, 183], [17, 186], [15, 192], [12, 190], [8, 199], [4, 203], [2, 207], [0, 212]].map(([b, cm]) => ({ day: day(b!), exercise: 'broadjump' as const, cm: cm!, offCm: null })),
+  ...[[16, 28], [10, 31], [3, 33]].map(([b, cm]) => ({ day: day(b!), exercise: 'highjump' as const, cm: cm!, offCm: 2 })),
+];
+/** The whole app on one step. */
+export const on = (step: FlowState['step'], over: Partial<FlowState> = {}): FlowState => ({ ...STATE, paths: [BROAD_PATH, HIGH_PATH], days: DAYS, history: HISTORY, step, ...over });
+export const NOTE = {
+  clear: true, good: 'Your arms swing far back and come through on time.', fix: 'Finish the push before you lift your knees.', why: 'Your feet leave the ground while your knees are still bent, so the last part of the push is lost.', cue: 'Push the floor away',
+  moments: [{ t: 620, text: 'Deepest point' }, { t: 900, text: 'Knees still bent' }, { t: 1380, text: 'Landing' }],
+};
+export const DARK = { ...NOTE, clear: false, good: '', cue: '', moments: [], fix: 'Turn on a light, or stand by a window.', why: 'The film was too dark to see your legs.' };

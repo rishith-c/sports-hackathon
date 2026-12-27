@@ -18,7 +18,7 @@ export function Hops({ jumps, best }: { jumps: JumpClip[]; best: number | null }
   // One scale for both directions on a broad jump, so nothing looks higher or longer than it was.
   const broad = jumps[0]!.exercise === 'broadjump';
   const sx = Math.max(0, width - gap * (all.length + 1)) / along;
-  const sy = broad ? Math.min(sx, 72 / high) : 72 / high;
+  const sy = broad ? Math.min(sx, size.hops / high) : size.hops / high;
   const tall = high * sy + space.x8;
   let x = gap;
   const drawn = all.map((h) => { const left = x; x += h.along * sx + gap; return { ...h, left }; });
@@ -33,8 +33,8 @@ export function Hops({ jumps, best }: { jumps: JumpClip[]; best: number | null }
               const at = h.points.map((p) => ({ x: h.left + p.x * sx, y: tall - Math.max(0, p.y) * sy }));
               const top = at.reduce((a, b) => (b.y < a.y ? b : a));
               return [
-                <Path key={`p${h.n}`} d={smooth(at)} stroke={on ? hue.gold.fill : hue.blue.fill} strokeWidth={on ? 6 : 4} strokeLinecap="round" fill="none" />,
-                <Circle key={`c${h.n}`} cx={top.x} cy={top.y} r={on ? 6 : 4} fill={on ? hue.gold.edge : hue.blue.edge} />,
+                <Path key={`p${h.n}`} d={smooth(at)} stroke={on ? hue.gold.fill : hue.blue.fill} strokeWidth={on ? size.hopBest : size.hop} strokeLinecap="round" fill="none" />,
+                <Circle key={`c${h.n}`} cx={top.x} cy={top.y} r={on ? size.hopBest : size.hop} fill={on ? hue.gold.edge : hue.blue.edge} />,
               ];
             })}
           </Svg>
@@ -48,6 +48,6 @@ export function Hops({ jumps, best }: { jumps: JumpClip[]; best: number | null }
 }
 
 const styles = StyleSheet.create({
-  names: { height: 24 },
+  names: { height: size.hopNames },
   name: { position: 'absolute', textAlign: 'center' },
 });

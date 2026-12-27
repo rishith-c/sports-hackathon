@@ -37,6 +37,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
+    "phone": "scripts/phone.sh",
     "setup:ios": "expo prebuild -p ios --clean --no-install && react-native spm add --yes",
     "postinstall": "patch-package",
     "typecheck": "tsc --noEmit"

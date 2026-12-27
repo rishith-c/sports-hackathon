@@ -6,7 +6,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useReduceMotion } from './access';
 import { Lanes } from './marks';
 import { Icon, Still, T, useFeel, type Symbol } from './parts';
-import { color, hue, motion, size, space, type Hue, type HueName } from './theme';
+import { color, hue, motion, share, size, space, type Hue, type HueName } from './theme';
 
 /**
  * A solid thing with a darker edge under it. Touching it pushes the face down onto that edge, at once, and letting go
@@ -161,12 +161,12 @@ export function Sheet({ open, title, onClose, children }: { open: boolean; title
     away.value = open ? (calm ? withTiming(0, motion.arrive) : withSpring(0, motion.sheet)) : withTiming(1, motion.sheetLeave, (done) => { if (done) scheduleOnRN(gone); });
   }, [open]);
   const veil = useAnimatedStyle(() => ({ opacity: 1 - away.value }));
-  const moved = useAnimatedStyle(() => (calm ? { opacity: 1 - away.value } : { transform: [{ translateY: away.value * height * 0.8 }] }));
+  const moved = useAnimatedStyle(() => (calm ? { opacity: 1 - away.value } : { transform: [{ translateY: away.value * height * share.sheet }] }));
   if (!shown) return null;
   return (
     <View style={[StyleSheet.absoluteFill, styles.over]} accessibilityViewIsModal onAccessibilityEscape={onClose}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: color.veil }, veil]}><Pressable accessibilityLabel="Close" accessibilityRole="button" style={styles.grow} onPress={onClose} /></Animated.View>
-      <Animated.View style={[styles.picker, { maxHeight: height * 0.8, paddingBottom: Math.max(safe.bottom, space.x16) }, moved]}>
+      <Animated.View style={[styles.picker, { maxHeight: height * share.sheet, paddingBottom: Math.max(safe.bottom, space.x16) }, moved]}>
         <View style={styles.pickerTop}><T kind="heading" accessibilityRole="header" style={styles.grow}>{title}</T><RoundIcon name="xmark" label="Close" onPress={onClose} /></View>
         <ScrollView alwaysBounceVertical={false} contentContainerStyle={styles.pickerList}>{children}</ScrollView>
         <View style={[styles.under, { backgroundColor: color.paper }]} />
@@ -199,7 +199,7 @@ export function LessonBar({ value, tone = 'green', on = 'paper', label, onClose,
 export function RoundIcon({ name, label, on = 'paper', onPress }: { name: Symbol; label: string; on?: 'paper' | 'court'; onPress: () => void }) {
   const feel = useFeel();
   const down = useSharedValue(0);
-  const moved = useAnimatedStyle(() => ({ transform: [{ scale: 1 - down.value * 0.1 }] }));
+  const moved = useAnimatedStyle(() => ({ transform: [{ scale: 1 - down.value * motion.shrink }] }));
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} hitSlop={space.x4} style={styles.round}
       onPressIn={() => { down.value = withTiming(1, motion.down); feel.tap(); }} onPressOut={() => { down.value = withSpring(0, motion.up); }}>

@@ -3,7 +3,7 @@ import { Keyboard, StyleSheet, TextInput, View } from 'react-native';
 import { Mascot, SkillPicture, type Skill } from './art';
 import { AnswerCard, Button, Page, RoundIcon } from './kit';
 import { Enter, T } from './parts';
-import { color, motion, size, space, type } from './theme';
+import { color, motion, picture, size, space, type } from './theme';
 
 export interface GoalProps {
   practice: boolean;
@@ -37,7 +37,7 @@ export function GoalScreen({ practice, onClose, onGoal, onWarm }: GoalProps) {
     <Page practice={practice} lanes="bottom" top={<View style={styles.top}>{onClose && <RoundIcon name="xmark" label="Back to your path" onPress={onClose} />}</View>}
       bottom={<Button title="Build my path" disabled={!goal} onPress={go} />}>
       <View style={styles.all}>
-        <View style={styles.center}><Mascot pose={typing ? 'think' : 'jump'} size={typing ? 96 : 200} /></View>
+        <View style={styles.center}><Mascot pose={typing ? 'think' : 'jump'} size={typing ? picture.goalTyping : picture.goal} /></View>
         <View>
           <T kind="title" accessibilityRole="header" style={styles.words}>What’s your goal?</T>
           <T tone="soft" style={styles.words}>{typing ? 'Rather say it? Tap the microphone on the keyboard.' : 'Say it your way. You get short lessons that build up to it.'}</T>
@@ -50,7 +50,7 @@ export function GoalScreen({ practice, onClose, onGoal, onWarm }: GoalProps) {
           <View style={styles.examples}>
             {EXAMPLES.map((e, i) => (
               <Enter key={e.goal} after={motion.stagger * i}>
-                <AnswerCard title={e.goal} picture={<SkillPicture skill={e.skill} size={size.touch} moving={false} />} picked={goal === e.goal} onPress={() => setText(e.goal)} />
+                <AnswerCard title={e.goal} picture={<SkillPicture skill={e.skill} size={picture.goalCard} moving={false} />} picked={goal === e.goal} onPress={() => setText(e.goal)} />
               </Enter>
             ))}
           </View>

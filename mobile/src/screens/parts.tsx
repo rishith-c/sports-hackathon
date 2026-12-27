@@ -30,7 +30,7 @@ export function Icon({ name, tint = color.ink, at = size.icon, weight = 'bold' }
 /** Three kinds of touch only: this quiet one for words and icons, the chunky button, and cards. */
 export function Press({ onPress, label, hint, style, children }: { onPress: () => void; label: string; hint?: string; style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const down = useSharedValue(0);
-  const moved = useAnimatedStyle(() => ({ opacity: 1 - down.value * 0.45 }));
+  const moved = useAnimatedStyle(() => ({ opacity: 1 - down.value * motion.fade }));
   const feel = useFeel();
   const to = (v: number) => { down.value = withTiming(v, motion.press); if (v) feel.tap(); };
   return (

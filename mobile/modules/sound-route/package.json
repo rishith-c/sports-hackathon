@@ -2,6 +2,6 @@
   "name": "sound-route",
   "version": "1.0.0",
   "description": "Where the sound goes, and Apple's button to change it, for Somatic",
-  "main": "index.tsx",
+  "main": "index.ts",
   "private": true
 }

@@ -28,19 +28,22 @@ const ROAD: Record<Player | 'gentle', [number, number]> = {
 const TEST: Record<Exercise, { title: string; teaches: string; how: string[]; fact: FactId; name: string }> = {
   broadjump: { title: 'Your longest jump', teaches: 'Everything so far, in one jump', how: ['Swing, push, land.', 'Give it all you have.'], fact: 'broad-heels', name: 'Jump further' },
   highjump: { title: 'Your highest jump', teaches: 'Everything so far, in one jump', how: ['Dip, push, reach.', 'Give it all you have.'], fact: 'flight-time', name: 'Jump higher' },
-  squat: { title: 'The full set', teaches: 'Everything so far, in one set', how: ['Same squat, every time.', 'Good ones count. Fast ones do not.'], fact: 'squat-muscles', name: 'Stronger legs' },
-  pushup: { title: 'The full set', teaches: 'Everything so far, in one set', how: ['Same push-up, every time.', 'Good ones count. Fast ones do not.'], fact: 'pushup-muscles', name: 'Better push-ups' },
+  squat: { title: 'The full set', teaches: 'Everything so far, in one set', how: ['Same squat, every time.', 'Every good one scores.'], fact: 'squat-muscles', name: 'Stronger legs' },
+  pushup: { title: 'The full set', teaches: 'Everything so far, in one set', how: ['Same push-up, every time.', 'Every good one scores.'], fact: 'pushup-muscles', name: 'Better push-ups' },
 };
 const GENTLE_TEST = { title: 'All of it, still easy', teaches: 'Everything so far, no rush', how: ['Small and slow.', 'If anything hurts, stop.'] };
 
 /** What the player said about their body. The AI is not trusted with this. */
-export interface Care { hurts: boolean; exercise: 'squat' | 'pushup' | null }
+export interface Care { /** Pain, illness or old age: small, slow and no jumps. */ hurts: boolean; exercise: 'squat' | 'pushup' | null }
 
 const HURTS = /\b(pains?|painful|hurts?|hurting|injur\w*|sore|ach(e|es|ing|y)|arthritis|surgery|sprain\w*|torn|tear|tendon\w*|tendin\w*|rehab\w*|physio\w*|herniat\w*|slipped dis[ck]|sciatica|fractur\w*|pregnan\w*|postpartum|heart (condition|disease|attack|problem)|dizzy|faint\w*|osteo\w*|recover\w* from|concussion)\b|\b(bad|weak|dodgy|stiff|broken|busted|messed up|trick) (knees?|back|hips?|ankles?|shoulders?|wrists?|elbows?|neck|leg|foot|feet|arm)\b|\b(knees?|back|hips?|ankles?|shoulders?|wrists?|elbows?|neck|foot|feet) (is|are) (bad|weak|stiff|broken|killing|messed)/i;
 const LEGS = /\b(knees?|ankles?|hips?|leg|legs|foot|feet|shins?|calf|calves|achilles|hamstrings?|quads?|toes?)\b/i;
 const ARMS = /\b(shoulders?|wrists?|elbows?|arms?|hands?|chest)\b/i;
 
+const OLDER = /\b(elderly|old age|frail)\b|\b(6[5-9]|[7-9]\d) ?(years? old|yo\b)|\b(i'?m|i am|age|aged) (6[5-9]|[7-9]\d)\b(?! ?(kg|kilos?|cm|lbs?|pounds?|%))/i;
+
 export function careFor(goal: string): Care {
+  if (OLDER.test(goal) && !HURTS.test(goal)) return { hurts: true, exercise: 'squat' };
   if (!HURTS.test(goal)) return { hurts: false, exercise: null };
   // Move the part that does not hurt. A landing goal still gets the bend of a landing, small and slow, without a jump.
   const legs = LEGS.test(goal) && !/\bland/i.test(goal);
@@ -49,11 +52,11 @@ export function careFor(goal: string): Care {
 
 /** A sentence for the AI, so it writes for this player from the start. */
 export const hintFor = (care: Care) =>
-  care.exercise ? `The player mentions pain or illness. Use ${care.exercise}, and only ${GENTLE[care.exercise]!.join(', ')}.` : '';
+  care.exercise ? `The player needs a gentle path. Use ${care.exercise}, and only ${GENTLE[care.exercise]!.join(', ')}.` : '';
 
 const MEASURED = /jump|leap|\bhop|dunk|vertical|\bland(ing|ings)?\b|bounc|squat|push.?ups?\b|press.?ups?\b|\blegs?\b|thigh|quads\b|glute|\bbum\b|\bbutt\b|chest|\bpecs?\b|\barms?\b|triceps/i;
 
-/** The goal's own words about the player count more than the AI's guess. */
+/** The goal's own words about the player count more than the AI's guess. The AI called nearly everyone an athlete. */
 export const playerIn = (goal: string): Player | null =>
   /\b(first|beginner|never|new to|start(ing)?|can'?t (even )?do)\b/i.test(goal) ? 'beginner' : /\b(athlete|pro|elite|varsity|advanced|compet\w+)\b/i.test(goal) ? 'athlete' : null;
 
@@ -86,7 +89,6 @@ function cardFor(id: FactId, n: number): QuizCard {
 }
 
 const isSkill = (id: string): id is SkillId => id in SKILLS;
-const isPlayer = (p: unknown): p is Player => p === 'beginner' || p === 'regular' || p === 'athlete';
 
 export interface Built { path: GoalPath; /** What had to be put right, for the test. */ fixes: string[] }
 
@@ -121,7 +123,7 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
     }
   }
 
-  const player: Player = playerIn(goal) ?? (isPlayer(raw.player) ? raw.player : 'regular');
+  const player: Player = playerIn(goal) ?? (raw.player === 'beginner' ? 'beginner' : 'regular');
   const [start, end] = ROAD[care.hurts ? 'gentle' : player];
   const jump = isJump(exercise);
   const lessons: PathLesson[] = [];
@@ -172,7 +174,7 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
     for (const l of lessons) Spec.parse(l.spec);
   }
 
-  const title = cleanTitle(raw.title, goal);
+  const title = cleanTitle(raw.title);
   if (whole && !title) fixes.push(`title "${raw.title ?? ''}"`);
   return {
     fixes,
@@ -185,9 +187,9 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
 }
 
 /** Sentence case, no promises about health, no longer than a heading. Null when it cannot be used. */
-export function cleanTitle(title: string | undefined, goal: string): string | null {
+export function cleanTitle(title: string | undefined): string | null {
   const t = (title ?? '').replace(/[^\p{L}\p{N}' -]/gu, '').replace(/\bpush ?ups?\b/gi, (m) => (/s$/i.test(m) ? 'push-ups' : 'push-up')).trim();
-  if (t.length < 3 || t.length > 30 || t.toLowerCase() === goal.trim().toLowerCase()) return null;
+  if (t.length < 3 || t.length > 32) return null;
   if (/safe|heal|injur|pain|protect|prevent|cure|therap|doctor/i.test(t) || /[a-z][A-Z]/.test(t)) return null;
   return t[0]!.toUpperCase() + t.slice(1).toLowerCase();
 }

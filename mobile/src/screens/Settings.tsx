@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { StyleSheet, Switch, TextInput, View } from 'react-native';
-import { HeightRuler } from './Height';
+import { FIRST, HeightRuler } from './Height';
 import { Button, Card, Page, RoundIcon } from './kit';
 import { Icon, T } from './parts';
 import type { Pairing } from './props';
@@ -17,7 +17,7 @@ export interface SettingsProps {
 }
 
 export function SettingsScreen({ heightCm, onHeight, practice, onPractice, sound, onSound, pairing, onPair, onUnpair, onClose }: SettingsProps) {
-  const [cm, setCm] = useState(heightCm ?? 170);
+  const [cm, setCm] = useState(heightCm ?? FIRST);
   const [address, setAddress] = useState('');
   const [code, setCode] = useState('');
   const changed = cm !== heightCm;
@@ -27,7 +27,7 @@ export function SettingsScreen({ heightCm, onHeight, practice, onPractice, sound
         <Card>
           <View style={styles.row}><T kind="lead" style={styles.grow}>Your height</T><T kind="lead">{`${cm} cm`}</T></View>
           <T kind="small" tone="soft">{`${feetWords(cm)}. Distances are measured against it.`}</T>
-          <HeightRuler value={heightCm ?? 170} now={cm} onChange={setCm} />
+          <HeightRuler value={heightCm ?? FIRST} now={cm} onChange={setCm} />
           {changed && <Button plain tone="court" title="Save height" onPress={() => onHeight(cm)} />}
         </Card>
 

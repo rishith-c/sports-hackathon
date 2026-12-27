@@ -5,7 +5,7 @@ import { Film } from './Film';
 import { Button, Card, Chunk, LessonBar, Page, ProgressBar } from './kit';
 import { Enter, Icon, Swap, T } from './parts';
 import type { FlowActions, FlowState } from './props';
-import { color, hue, motion, size, space } from './theme';
+import { color, hue, motion, picture, share, size, space } from './theme';
 import { turnWords } from './words';
 
 export interface CoachProps {
@@ -34,8 +34,8 @@ export function CoachScreen({ state, actions }: CoachProps) {
         }>
         <View style={styles.all}>
           {jump?.video
-            ? <View style={{ height: height * 0.34 }}><Film uri={jump.video} at={at} /></View>
-            : <View style={styles.center}><Mascot pose={wait ? 'watch' : note ? 'coach' : 'idle'} size={180} /></View>}
+            ? <View style={{ height: height * share.film }}><Film uri={jump.video} at={at} /></View>
+            : <View style={styles.center}><Mascot pose={wait ? 'watch' : note ? 'coach' : 'idle'} size={picture.coach} /></View>}
           {!!note?.clear && note.moments.length > 0 && jump?.video && (
             <View style={styles.moments}>
               {note.moments.slice(0, 3).map((m) => (

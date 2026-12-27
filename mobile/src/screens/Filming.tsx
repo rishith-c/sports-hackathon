@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { isJump } from '../../../web/src/contract';
 import { SetupPicture } from './art';
 import { Button, LessonBar, MadeUp } from './kit';
 import { Numeral } from './Numeral';
 import { Pop, Swap, T } from './parts';
 import type { FlowActions, FlowState, Slot } from './props';
-import { color, hue, motion, size, space } from './theme';
+import { color, hue, motion, picture, share, size, space } from './theme';
+import { filmingLine } from './logic';
 import { turnWords } from './words';
 
 export interface FilmingProps {
@@ -19,35 +19,13 @@ export interface FilmingProps {
   onInset?: (i: { top: number; bottom: number; left: number }) => void;
 }
 
-interface Line { id: string; far: string; near: string; ok?: boolean; number?: number }
-
-function lineOf({ step, lesson, game, cue, todo, hold, measuring, problem, paused, camera }: FilmingProps['state']): Line {
-  const jump = lesson ? isJump(lesson.spec.exercise) : true;
-  if (step === 'setup') {
-    if (camera !== 'on' && !todo) return { id: 'wait', far: 'One moment', near: 'The camera is starting.' };
-    switch (todo) {
-      case 'step-in': return { id: 'in', far: 'Step in', near: 'Stand side on, about three big steps from the phone.' };
-      case 'show-feet': return { id: 'feet', far: 'Show your feet', near: 'Your whole body has to be in the picture, floor included.' };
-      case 'stand-still': return { id: 'still', far: 'Stand still', near: 'Two seconds, then we go.' };
-      case 'get-into-position': return { id: 'position', far: 'Get ready', near: lesson?.spec.exercise === 'pushup' ? 'Arms straight, body in one line, side on.' : 'Stand tall, side on to the phone.' };
-      case null: return { id: 'hold', far: hold > 0 ? 'Hold it' : 'Looking good', near: 'Stay there and wait for “go”.', ok: true };
-    }
-  }
-  if (paused === 'lost') return { id: 'lost', far: 'Come back', near: 'You left the picture. It goes on as soon as you are back.' };
-  if (paused === 'away') return { id: 'away', far: 'Paused', near: 'Nothing is counted while you are away.' };
-  if (measuring) return { id: 'got', far: 'Got it!', near: 'Measuring your jump.', ok: true };
-  if (problem) return { id: 'again', far: 'Once more', near: problem };
-  if (jump) return { id: 'jump', far: 'Jump!', near: cue?.text ?? lesson?.teaches ?? '', ok: true };
-  return { id: 'reps', far: '', near: cue?.text ?? lesson?.teaches ?? '', number: game?.rep ?? 0 };
-}
-
 /** Getting into place, and then the jump itself. Big words for the player three metres away, small ones for whoever holds the phone. */
 export function FilmingScreen({ state, actions, camera, onInset }: FilmingProps) {
   const safe = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const wide = width > height;
   const { lesson, reps, count, hold, step } = state;
-  const line = lineOf(state);
+  const line = filmingLine(state);
   const [top, setTop] = useState(0);
   const [bottom, setBottom] = useState(0);
   useEffect(() => { onInset?.(wide ? { top: 0, bottom: 0, left: bottom } : { top, bottom, left: 0 }); }, [top, bottom, wide]);
@@ -73,7 +51,7 @@ export function FilmingScreen({ state, actions, camera, onInset }: FilmingProps)
 
       {!wide && <View onLayout={(e) => setTop(e.nativeEvent.layout.height)} style={[styles.top, edges, { paddingTop: safe.top + space.x8 }]}>{bar}</View>}
 
-      <View pointerEvents="none" style={[styles.middle, wide && { marginLeft: width * 0.44 }]}>
+      <View pointerEvents="none" style={[styles.middle, wide && { marginLeft: width * share.sideways }]}>
         {count !== null && (
           <Pop key={count} drop>
             <View style={styles.count}><Numeral at="far" value={count} spoken={String(count)} ink={color.onCourt} /></View>
@@ -82,7 +60,7 @@ export function FilmingScreen({ state, actions, camera, onInset }: FilmingProps)
       </View>
 
       <View onLayout={(e) => setBottom(wide ? e.nativeEvent.layout.width : e.nativeEvent.layout.height)}
-        style={[wide ? [styles.side, { width: width * 0.44, paddingTop: Math.max(safe.top, space.x16) }] : styles.bottom, edges, { paddingBottom: Math.max(safe.bottom, space.x16) + space.x4 }]}>
+        style={[wide ? [styles.side, { width: width * share.sideways, paddingTop: Math.max(safe.top, space.x16) }] : styles.bottom, edges, { paddingBottom: Math.max(safe.bottom, space.x16) + space.x4 }]}>
         <Animated.View style={[StyleSheet.absoluteFill, wide ? styles.sideShape : styles.bottomShape, { backgroundColor: hue.green.wash }, green]} />
         {wide && <View>{bar}</View>}
         <Swap id={line.id} style={wide && styles.grow}>
@@ -112,7 +90,7 @@ export function FilmingScreen({ state, actions, camera, onInset }: FilmingProps)
 }
 
 function Way({ kind, words }: { kind: 'lean' | 'friend'; words: string }) {
-  return <View style={styles.way}><SetupPicture kind={kind} size={72} /><T kind="smallStrong" style={styles.grow}>{words}</T></View>;
+  return <View style={styles.way}><SetupPicture kind={kind} size={picture.setup} /><T kind="smallStrong" style={styles.grow}>{words}</T></View>;
 }
 
 /** Fills over the two seconds of standing still. Follows the real value, so stepping away empties it. */
@@ -129,7 +107,7 @@ const styles = StyleSheet.create({
   camera: { backgroundColor: color.court },
   top: { backgroundColor: color.paper, paddingBottom: space.x12, gap: space.x8, borderBottomLeftRadius: space.x24, borderBottomRightRadius: space.x24 },
   middle: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  count: { width: 260, height: 260, borderRadius: size.round, backgroundColor: hue.red.fill, borderBottomWidth: space.x12, borderColor: hue.red.edge, alignItems: 'center', justifyContent: 'center' },
+  count: { width: size.count, height: size.count, borderRadius: size.round, backgroundColor: hue.red.fill, borderBottomWidth: space.x12, borderColor: hue.red.edge, alignItems: 'center', justifyContent: 'center' },
   bottom: { backgroundColor: color.paper, paddingTop: space.x16, gap: space.x16, borderTopLeftRadius: space.x24, borderTopRightRadius: space.x24 },
   bottomShape: { borderTopLeftRadius: space.x24, borderTopRightRadius: space.x24 },
   side: { position: 'absolute', left: 0, top: 0, bottom: 0, backgroundColor: color.paper, gap: space.x16, borderTopRightRadius: space.x24, borderBottomRightRadius: space.x24 },

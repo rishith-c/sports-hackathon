@@ -4,7 +4,7 @@ import { Mascot, pictureOf, SkillPicture } from './art';
 import { AnswerCard, Button, LessonBar, Page, ResultSheet } from './kit';
 import { Enter, Swap, T, useFeel } from './parts';
 import type { PathLesson } from './props';
-import { hue, motion, size, space } from './theme';
+import { hue, motion, picture, size, space } from './theme';
 
 export interface CardsProps {
   lesson: PathLesson; answered: number | null; practice: boolean;
@@ -24,7 +24,7 @@ export function CardsScreen({ lesson, answered, practice, onAnswer, onDone, onCl
     onAnswer(picked);
     if (picked === card.right) feel.right(); else feel.wrong();
   };
-  const picture = pictureOf(lesson.skill);
+  const shown = pictureOf(lesson.skill);
   return (
     <View style={styles.page}>
       <Page practice={practice} top={<LessonBar value={how ? 0.2 : 0.08} label="Lesson progress" onClose={onClose} />}
@@ -33,7 +33,7 @@ export function CardsScreen({ lesson, answered, practice, onAnswer, onDone, onCl
           {how || !card ? (
             <View style={styles.all}>
               <T kind="title" accessibilityRole="header">{lesson.title}</T>
-              <View style={styles.center}>{picture ? <SkillPicture skill={picture} size={220} moving /> : <Mascot pose="coach" size={220} />}</View>
+              <View style={styles.center}>{shown ? <SkillPicture skill={shown} size={picture.how} moving /> : <Mascot pose="coach" size={picture.how} />}</View>
               <View style={styles.steps}>
                 {lesson.how.map((line, i) => (
                   <Enter key={line} after={motion.stagger * (i + 2)} style={styles.step}>
@@ -46,13 +46,13 @@ export function CardsScreen({ lesson, answered, practice, onAnswer, onDone, onCl
           ) : (
             <View style={styles.all}>
               <T kind="title" accessibilityRole="header">{card.ask}</T>
-              {!pictures && <View style={styles.center}><Mascot pose={answered === null ? 'think' : right ? 'cheer' : 'coach'} size={180} /></View>}
+              {!pictures && <View style={styles.center}><Mascot pose={answered === null ? 'think' : right ? 'cheer' : 'coach'} size={picture.ask} /></View>}
               <View accessibilityRole="radiogroup" style={pictures ? styles.pair : styles.steps}>
                 {card.answers.map((a, i) => {
                   const p = pictureOf(a.skill);
                   const checked = answered === null ? undefined : i === card.right ? 'green' : i === answered ? 'red' : undefined;
                   return <AnswerCard key={a.text} title={a.text} tall={pictures} picked={picked === i} checked={checked} style={pictures && styles.grow}
-                    picture={pictures && p ? <SkillPicture skill={p} size={136} moving /> : undefined} onPress={() => { if (answered === null) setPicked(i); }} />;
+                    picture={pictures && p ? <SkillPicture skill={p} size={picture.answer} moving /> : undefined} onPress={() => { if (answered === null) setPicked(i); }} />;
                 })}
               </View>
             </View>

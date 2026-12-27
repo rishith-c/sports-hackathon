@@ -1,4 +1,5 @@
 import { type NativeModule, requireNativeView, requireOptionalNativeModule } from 'expo';
+import { createElement } from 'react';
 import type { ColorValue, ViewProps } from 'react-native';
 
 /** bluetooth: AirPods or another wireless speaker. phone: the phone's own speaker. other: a cable or AirPlay. */
@@ -26,4 +27,4 @@ export function onSoundRoute(changed: (to: Route) => void): () => void {
 const Native = native ? requireNativeView<ViewProps & { tint?: ColorValue }>('SoundRoute') : null;
 
 /** Apple's button that opens the list of places to play sound. Give it a size of at least 44 by 44. */
-export const OutputButton = (props: ViewProps & { tint?: ColorValue }) => (Native ? <Native {...props} /> : null);
+export const OutputButton = (props: ViewProps & { tint?: ColorValue }) => (Native ? createElement(Native, props) : null);

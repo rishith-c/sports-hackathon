@@ -68,7 +68,9 @@ final class LiveBody {
     var body: Body2D, t: Double, born: Double
     var filters = [OneEuro](repeating: OneEuro(), count: P.allCases.count)
     var lifter = Lifter(), watch = JumpWatch()
-    var length = 0.0, floor: Double?
+    /// The last three seconds: how long the body looked, and how low the lowest foot or hand was, in picture units.
+    var recent: [(t: Double, length: Double?, low: Double?)] = []
+    var length = 0.0
     var out = Tracked(), jumpedAt = -100.0
     init(_ b: Body2D, _ t: Double) { body = b; self.t = t; born = t }
   }
@@ -109,11 +111,15 @@ final class LiveBody {
   private func gap(_ b: Body2D, _ p: Person) -> Double { simd_distance(b.hip.p, p.body.hip.p) }
 
   private func follow(_ p: Person, _ raw: Body2D, _ t: Double, _ steady: Bool) -> JumpSpan? {
-    let dt = min(0.2, max(0.001, t - p.t))
     p.t = t
-    // How many metres one picture unit is. The longest recent body counts, since a turned body only looks shorter.
-    if let l = raw.length { p.length = p.length == 0 ? l : max(l > p.length ? p.length + (l - p.length) * min(1, dt * 6) : 0, p.length * (1 - 0.02 * dt)) }
-    guard p.length > 0 else { p.body = raw; return nil }
+    let supports = [(P.lAnkle, Share.ankleHeight), (.rAnkle, Share.ankleHeight), (.lWrist, Share.wristHeight), (.rWrist, Share.wristHeight)]
+    let unit = (raw.length ?? p.length) / Share.length
+    p.recent.append((t, raw.length, supports.filter { raw[$0.0].c >= seenAt }.map { raw[$0.0].p.y - $0.1 * unit }.min()))
+    p.recent.removeAll { $0.t < t - 3 }
+    // How many metres one picture unit is. A turned or bent body only looks shorter, so nearly the longest of the last seconds counts.
+    let lengths = p.recent.compactMap(\.length).sorted()
+    guard !lengths.isEmpty else { p.body = raw; return nil }
+    p.length = lengths[(lengths.count - 1) * 85 / 100]
     let scale = Share.length * height / p.length
 
     var b = raw
@@ -123,13 +129,9 @@ final class LiveBody {
     p.body = raw
     for i in P.allCases where raw[i].c <= 0.05 { p.body[i].p = b[i].p / scale }
 
-    // The floor sits under the lowest ankle or hand. It drops quickly and rises slowly, so a jump does not lift it.
-    let supports = [(P.lAnkle, Share.ankleHeight), (.rAnkle, Share.ankleHeight), (.lWrist, Share.wristHeight), (.rWrist, Share.wristHeight)]
-    if let low = supports.filter({ b[$0.0].c >= seenAt }).map({ b[$0.0].p.y - $0.1 * height }).min() {
-      let floor = p.floor ?? low
-      p.floor = floor + (low - floor) * min(1, dt * (low < floor ? 9 : 0.12))
-    }
-    let floor = p.floor ?? 0
+    // The floor sits under the lowest foot or hand of the last 1.2 seconds. No jump lasts that long, so a jump does not lift it.
+    let lows = p.recent.filter { $0.t > t - 1.2 }.compactMap(\.low).sorted()
+    let floor = lows.isEmpty ? 0 : lows[lows.count / 10] * scale
     for i in P.allCases { b[i].p.y -= floor }
 
     p.lifter.update(b, height: height)
@@ -139,6 +141,6 @@ final class LiveBody {
     guard steady, b.hip.c >= seenAt else { return nil }
     let ankles = [b[.lAnkle], b[.rAnkle]].filter { $0.c >= seenAt }.map(\.p.y)
     guard let low = ankles.min() else { return nil }
-    return p.watch.push(t: t, hip: b.hip.p.y, ankle: low - Share.ankleHeight * height + 0.0, height: height)
+    return p.watch.push(t: t, hip: b.hip.p.y, ankle: low - Share.ankleHeight * height, height: height)
   }
 }

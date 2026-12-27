@@ -8,6 +8,7 @@ import { color, hue, motion, numeral, space } from './theme';
 
 /**
  * A huge number, cut to the exact height of its digits, so it lines up with the words around it.
+ * It is as wide as its digits, so it can stand in the middle.
  * With `lands` it drops into place once. `best` is gold.
  */
 export function Numeral({ value, unit, spoken, at = 'near', ink = color.ink, lands = false, onLand, best = false, steady = false }: {
@@ -51,7 +52,7 @@ export function Numeral({ value, unit, spoken, at = 'near', ink = color.ink, lan
   const start = -(numeral.bearing[text[0]!] ?? 0) * px;
   return (
     <View accessible accessibilityRole="text" accessibilityLabel={spoken} style={{ height: numeral.cap * px }}>
-      <Animated.View style={[styles.row, { top: -(numeral.ascent - numeral.cap) * px, left: start }, moved]}>
+      <Animated.View style={[styles.row, { marginTop: -(numeral.ascent - numeral.cap) * px, marginLeft: start }, moved]}>
         <Text allowFontScaling={false} numberOfLines={1}
           style={[styles.digits, { fontSize: px, letterSpacing: numeral.tracking * px }, steady && styles.steady, { color: tint }]}>{text}</Text>
         {unit && <Text allowFontScaling={false} style={[styles.unit, { fontSize: numeral.unit * px, color: tint }]}>{unit}</Text>}
@@ -61,7 +62,7 @@ export function Numeral({ value, unit, spoken, at = 'near', ink = color.ink, lan
 }
 
 const styles = StyleSheet.create({
-  row: { position: 'absolute', flexDirection: 'row', alignItems: 'baseline', transformOrigin: 'left bottom' },
+  row: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'baseline', transformOrigin: 'left bottom' },
   digits: { fontFamily: numeral.family },
   steady: { fontVariant: ['tabular-nums'] },
   unit: { fontFamily: numeral.family, marginLeft: space.x4 },

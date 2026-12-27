@@ -5,7 +5,8 @@ import type { FlowActions, FlowState } from '../flow/types';
 import { Button, LessonBar, MadeUp, ResultSheet, RoundIcon, type SheetTone } from './kit';
 import { Numeral } from './Numeral';
 import { Icon, Pop, Swap, T } from './parts';
-import { color, hue, size, space } from './theme';
+import { color, hue, motion, size, space } from './theme';
+import { useReveal } from './logic';
 import { answerWords, changeFrom, findings, markOf, turnWords } from './words';
 
 export interface AnswerProps {
@@ -25,12 +26,8 @@ export function AnswerScreen({ state, actions, onInset }: AnswerProps) {
   const words = answerWords(verdict);
   const mark = jump ? markOf(jump) : null;
   const tone: SheetTone = words.tone;
-  // The number lands at the top of the jump, the answer comes once the feet are down.
-  const up = moment === 'top' || moment === 'land' || moment === 'end';
-  const down = moment === 'land' || moment === 'end';
-  const [shown, setShown] = useState(down);
-  useEffect(() => { if (down) setShown(true); }, [down]);
-  useEffect(() => { setShown(down); setAsked(false); }, [jump?.rep.n]);
+  const { landed, open } = useReveal(moment, jump?.rep.n, tone);
+  useEffect(() => setAsked(false), [jump?.rep.n]);
   if (!spec || !jump) return null;
 
   const total = spec.sets * spec.repsPerSet;
@@ -43,16 +40,16 @@ export function AnswerScreen({ state, actions, onInset }: AnswerProps) {
         <LessonBar on="court" value={state.reps.length / total} tone="gold" label={turnWords(spec, state.reps.length - 1)} onClose={actions.home}
           right={<RoundIcon on="court" name="arrow.counterclockwise" label="See this jump again" onPress={() => { actions.touched(); actions.replay(); }} />} />
         {state.practice && <MadeUp on="court" />}
-        {up && mark && (
+        {landed && mark && (
           <View style={styles.mark}>
             <Numeral key={jump.rep.n} value={mark.value} unit={mark.unit} spoken={mark.spoken} ink={color.onCourt} best={best} lands />
             <T kind="strong" tone="onCourtSoft">{mark.sure}</T>
-            {best ? <Pop after={400} style={styles.pill}><T kind="lead" style={styles.pillWords}>Your best ever</T></Pop> : change && <T kind="strong" tone="onCourt">{change}</T>}
+            {best ? <Pop after={motion.under} style={styles.pill}><T kind="lead" style={styles.pillWords}>Your best ever</T></Pop> : change && <T kind="strong" tone="onCourt">{change}</T>}
           </View>
         )}
       </View>
 
-      <ResultSheet open={shown || down} tone={tone} title={words.title} onHeight={onInset}
+      <ResultSheet open={open} tone={tone} title={words.title} onHeight={onInset}
         action={coach.state === 'ask' && asked ? 'Send to Astra' : next}
         onAction={() => (coach.state === 'ask' && asked ? actions.sendFilm() : actions.nextJump())}
         more={asked ? { title: 'Not now', onPress: () => setAsked(false) } : undefined}>

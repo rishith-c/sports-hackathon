@@ -3,7 +3,7 @@ import { PlacePicture } from './art';
 import { Button, Card, LessonBar, Page } from './kit';
 import { Icon, T } from './parts';
 import type { FlowState, PathLesson, Slot } from './props';
-import { color, hue, size, space } from './theme';
+import { color, hue, picture, size, space } from './theme';
 import { placeWords } from './words';
 
 export interface PlacingProps {
@@ -23,7 +23,7 @@ export function PlacingScreen({ lesson, airpods, trouble, practice, output, onDo
       bottom={<Button title={on ? 'They’re in' : must ? 'Try without them' : 'Go on without AirPods'} plain={!on} tone={on ? 'red' : 'court'} onPress={onDone} />}>
       <View style={styles.all}>
         <T kind="title" accessibilityRole="header">{words.title}</T>
-        <View style={styles.center}><PlacePicture place={lesson.place} size={260} /></View>
+        <View style={styles.center}><PlacePicture place={lesson.place} size={picture.place} /></View>
         <T>{lesson.placeWhy}</T>
         <Card tone={on ? 'green' : 'court'} face={styles.row}>
           {on ? <Icon name="checkmark.circle.fill" tint={hue.green.fill} at={size.badge} /> : trouble ? <Icon name="airpods" tint={color.soft} at={size.badge} /> : <ActivityIndicator color={color.soft} style={styles.wait} />}

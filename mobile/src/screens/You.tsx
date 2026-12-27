@@ -8,7 +8,7 @@ import { Bolt, Flame } from './marks';
 import { Icon, T } from './parts';
 import { smooth } from './paths';
 import type { DayBest, GoalPath, Progress } from './props';
-import { color, hue, size, space } from './theme';
+import { color, hue, picture, size, space } from './theme';
 import { badgesOf, monthOf, plural, shortDay } from './words';
 
 export interface YouProps {
@@ -32,7 +32,7 @@ export function YouScreen({ progress, paths, history, days, now, practice, onClo
     }>
       <View style={styles.all}>
         <Card tone="court" face={styles.me}>
-          <Mascot pose={streak.doneToday ? 'cheer' : streak.days ? 'idle' : 'sleep'} size={116} />
+          <Mascot pose={streak.doneToday ? 'cheer' : streak.days ? 'idle' : 'sleep'} size={picture.you} />
           <View style={[styles.grow, styles.level]}>
             <T kind="heading">{`Level ${level.level}`}</T>
             <ProgressBar value={level.into / level.needed} tone="gold" label={`${level.into} of ${level.needed} XP to level ${level.level + 1}`} />
@@ -83,7 +83,7 @@ function BestCard({ exercise, history }: { exercise: DayBest['exercise']; histor
   const last = history.slice(-10);
   const best = history.reduce((a, b) => (b.cm > a.cm ? b : a));
   const low = Math.min(...last.map((d) => d.cm)), high = Math.max(...last.map((d) => d.cm));
-  const tall = 84, pad = space.x12;
+  const tall = size.chart, pad = space.x12;
   const p = last.map((d, i) => ({ x: pad + ((width - pad * 2) * i) / Math.max(1, last.length - 1), y: tall - pad - ((tall - pad * 2) * (d.cm - low)) / Math.max(1, high - low), d }));
   return (
     <Card>
@@ -99,8 +99,8 @@ function BestCard({ exercise, history }: { exercise: DayBest['exercise']; histor
           {width > 0 && (
             <Svg width={width} height={tall}>
               <Line x1={0} x2={width} y1={tall - 1} y2={tall - 1} stroke={color.line} strokeWidth={size.line} />
-              <Path d={smooth(p)} stroke={hue.blue.fill} strokeWidth={5} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-              {p.map(({ x, y, d }) => <Circle key={d.day} cx={x} cy={y} r={d === best ? 8 : 5} fill={d === best ? hue.gold.fill : color.paper} stroke={d === best ? hue.gold.edge : hue.blue.edge} strokeWidth={3} />)}
+              <Path d={smooth(p)} stroke={hue.blue.fill} strokeWidth={size.chartLine} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+              {p.map(({ x, y, d }) => <Circle key={d.day} cx={x} cy={y} r={d === best ? size.dotBest : size.dot} fill={d === best ? hue.gold.fill : color.paper} stroke={d === best ? hue.gold.edge : hue.blue.edge} strokeWidth={size.dotRing} />)}
             </Svg>
           )}
           <View style={styles.row}><T kind="small" tone="soft" style={styles.grow}>{`${shortDay(last[0]!.day)}: ${Math.round(last[0]!.cm)} cm`}</T><T kind="small" tone="soft">{`${shortDay(last[last.length - 1]!.day)}: ${Math.round(last[last.length - 1]!.cm)} cm`}</T></View>

@@ -289,7 +289,8 @@ export class Flow {
     if (!run || !this.active) return;
     const s = run.head.read(json, t);
     this.set({ airpods: run.head.status(t) === 'streaming' ? 'on' : 'looking' });
-    if (s && this.state.step === 'jump') run.counter.pushHead(s);
+    // With one AirPod somewhere else nobody knows which one Apple reads, so shake and tilt only count with both in the ears.
+    if (s && this.state.step === 'jump' && run.lesson.place === 'ears') run.counter.pushHead(s);
   }
 
   private onBody(e: BodyEvent) {
