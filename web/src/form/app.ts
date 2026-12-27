@@ -7,7 +7,11 @@ import type { FormState } from './types';
 
 /** Joins the gym, the session and the screens. */
 const court = new Court(document.getElementById('gym')!), host = document.getElementById('app')!;
-const session = new FormSession({ progress: loadProgress(), save: saveProgress, tools: film, skill: new URLSearchParams(location.search).get('skill') ?? undefined });
+/** The player's height stays on this laptop, like the progress. */
+const HEIGHT = 'somatic.height';
+const kept = () => { try { return Number(localStorage.getItem(HEIGHT)) || null; } catch { return null; } };
+const keep = (cm: number | null) => { try { if (cm) localStorage.setItem(HEIGHT, String(cm)); else localStorage.removeItem(HEIGHT); } catch { /* Then it is only for now. */ } };
+const session = new FormSession({ progress: loadProgress(), save: saveProgress, tools: film, skill: new URLSearchParams(location.search).get('skill') ?? undefined, height: kept(), saveHeight: keep });
 session.onLive((f) => court.live(f));
 
 /** What the gym shows for a state. The result screen may change it when the player picks another attempt. */

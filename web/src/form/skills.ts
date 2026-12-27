@@ -4,30 +4,31 @@ import type { Skill, Stat, Tip } from './types';
 
 /**
  * Everything the app can record and grade, and what good form means for it.
+ * `pros` is what this same code measures on the two shots Mario rebuilt from film (web/src/game/SHOTS.md). A test keeps them equal.
  * Shot numbers follow a study of ten professional three-point shooters (PMC9590067: knee 112 ± 7, arm 57 ± 8 degrees above level),
  * made wider because this is for kids. All other limits are chosen by hand from common coaching advice.
  */
 const tip = (cue: string, title: string, ...how: string[]): Tip => ({ cue, title, how });
 
 const SHOT: Stat[] = [
-  { id: 'kneeBend', label: 'Knee bend', unit: '°', good: [90, 132], points: 15,
+  { id: 'kneeBend', label: 'Knee bend', unit: '°', good: [90, 132], points: 15, pros: { klay: 110, ray: 108 },
     high: tip('Bend your knees more', 'Load your legs', 'Bend your knees before the ball goes up.', 'Feel them like a spring.', 'Push the floor away as you shoot.'),
     low: tip('Do not sink so deep', 'A smaller dip', 'Bend only as much as a small jump needs.', 'Go straight up from there.') },
-  { id: 'setElbow', label: 'Elbow before the push', unit: '°', good: [60, 112], points: 20,
+  { id: 'setElbow', label: 'Elbow before the push', unit: '°', good: [60, 118], points: 20, pros: { klay: 90, ray: 110 },
     high: tip('Bend your elbow into an L', 'Make an L', 'Bring the ball up in front of your forehead.', 'Your arm looks like the letter L.', 'Keep your elbow under the ball.'),
     low: tip('Keep the ball in front of you', 'Ball in front', 'Hold the ball a little in front of your forehead.', 'Do not let it go behind your head.') },
-  { id: 'releaseElbow', label: 'Arm as you let go', unit: '°', good: [150, 180], points: 25,
+  { id: 'releaseElbow', label: 'Arm as you let go', unit: '°', good: [150, 180], points: 25, pros: { klay: 175, ray: 176 },
     low: tip('Straighten your arm all the way', 'Finish straight', 'Push up until your arm is straight.', 'Let the ball roll off your fingers.', 'Wave goodbye to the ball.') },
-  { id: 'armUp', label: 'Shooting up', unit: '°', good: [48, 80], points: 20,
+  { id: 'armUp', label: 'Shooting up', unit: '°', good: [48, 80], points: 20, pros: { klay: 60, ray: 62 },
     low: tip('Shoot up, not out', 'Over the wall', 'Aim above the rim, not at it.', 'Finish with your hand as high as you can.'),
     high: tip('Send it forward a little', 'Up and out', 'Reach towards the rim as you let go.') },
-  { id: 'follow', label: 'Hold the finish', unit: 's', good: [0.5, 9], points: 20,
+  { id: 'follow', label: 'Hold the finish', unit: 's', good: [0.5, 9], points: 20, pros: { klay: 1.3, ray: 1.28 },
     low: tip('Hold your finish', 'Freeze your hand', 'Leave your arm up until the ball lands.', 'Count one, two.') },
-  { id: 'release', label: 'Dip to release', unit: 's', good: [0.2, 1.1], points: 0,
+  { id: 'release', label: 'Dip to release', unit: 's', good: [0.2, 1.1], points: 0, pros: { klay: 0.36, ray: 0.49 },
     high: tip('One smooth move, no stop', 'No stop at the top', 'Legs and arms go up together.', 'Do not wait with the ball above your head.') },
-  { id: 'lean', label: 'Body lean', unit: '°', good: [0, 14], points: 0,
+  { id: 'lean', label: 'Body lean', unit: '°', good: [0, 14], points: 0, pros: { klay: 6, ray: 5 },
     high: tip('Stay tall when you let go', 'Stand tall', 'Keep your shoulders over your hips.', 'Land close to where you jumped.') },
-  { id: 'jump', label: 'Jump', unit: 'cm', good: [0, 120], points: 0 },
+  { id: 'jump', label: 'Jump', unit: 'cm', good: [0, 120], points: 0, pros: { klay: 34, ray: 42 } },
 ];
 
 const THROW: Stat[] = [
@@ -61,13 +62,14 @@ const jumpStats = (broad: boolean): Stat[] => [
 /** Good form for a movement from the library, from the same limits the counter was checked with. */
 function moveStats(m: Move): Stat[] {
   const steps = m.how.length > 1 ? m.how : [...m.how, m.cue];
-  const rules = rulesFor(m), all = rules.reduce((sum, r) => sum + r.points, 0);
-  return rules.map((r): Stat => {
+  const rules = rulesFor(m), all = rules.reduce((sum, r) => sum + r.points, 0) * (m.kind === 'hold' ? 5 / 3 : 1);
+  const held: Stat[] = m.kind === 'hold' ? [{ id: 'held', label: 'Time held', unit: 's', good: [15, 600], points: 40, low: tip('Hold it a little longer', 'A bit longer', 'Breathe out slowly.', 'Count the seconds out loud.', 'Stop when your body starts to sag.') }] : [];
+  return [...held, ...rules.map((r): Stat => {
     const points = Math.round((r.points / all) * 100), missed = r.is === 'atMost' ? 'high' : 'low';
     if (r.metric === 'downMs') return { id: 'tempo', label: m.first === 'up' ? 'Time on the way back' : 'Time on the way down', unit: 's', good: [r.value / 1000, 20], points, low: tip(r.cue, 'Slow is strong', 'Take a full second on the way down.', 'Do not drop.') };
     if (r.metric === 'lineOff') return { id: 'line', label: 'Body in one line', unit: '°', good: [0, r.value], points, high: tip(r.cue, 'Straight as a plank', 'Squeeze your stomach and legs.', 'Shoulders, hips and heels make one line.') };
     return { id: 'range', label: `${m.joint[0].toUpperCase()}${m.joint.slice(1)} ${m.kind === 'hold' ? 'in the hold' : 'at the far end'}`, unit: '°', good: r.is === 'atMost' ? [0, r.value] : [r.value, 180], points, [missed]: tip(r.cue, 'All the way', ...steps.slice(0, 3)) };
-  });
+  })];
 }
 
 const side = 'Stand side on, 3 to 4 metres from the camera, whole body in the picture.';
@@ -85,8 +87,8 @@ const strength = [...FIRST, ...rest].map((id): Skill => {
 export const SKILLS: Skill[] = [
   { id: 'shot', name: 'Jump shot', group: 'Shooting', noun: ['shot', 'shots'], setup: side, stats: SHOT, find: findShots },
   { id: 'throw', name: 'Throw', group: 'Throwing', noun: ['throw', 'throws'], setup: side, stats: THROW, find: findThrows },
-  { id: 'broadjump', name: 'Broad jump', group: 'Jumps', noun: ['jump', 'jumps'], setup: side, stats: jumpStats(true), find: (f) => findJumps(f, 'broadjump') },
-  { id: 'highjump', name: 'Vertical jump', group: 'Jumps', noun: ['jump', 'jumps'], setup: side, stats: jumpStats(false), find: (f) => findJumps(f, 'highjump') },
+  { id: 'broadjump', name: 'Broad jump', group: 'Jumps', noun: ['jump', 'jumps'], setup: side, stats: jumpStats(true), find: (f, more) => findJumps(f, 'broadjump', more) },
+  { id: 'highjump', name: 'Vertical jump', group: 'Jumps', noun: ['jump', 'jumps'], setup: side, stats: jumpStats(false), find: (f, more) => findJumps(f, 'highjump', more) },
   ...strength,
 ];
 export const skillOf = (id: string): Skill | null => SKILLS.find((s) => s.id === id) ?? null;

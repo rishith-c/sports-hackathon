@@ -1,0 +1,150 @@
+import type { FormActions, FormState } from '../form/types';
+import { button, el, icon } from './formUI';
+import { devices } from './devices';
+import { quantity, target, timeLabel } from './formStats';
+
+type Phase<P extends FormState['phase']> = Extract<FormState, {phase: P}>;
+
+export function back(name: string, a: FormActions) {
+  const link = button(name, () => a.back(), 'back', 'back');
+  link.title = 'Back to lesson path';
+  return link;
+}
+
+/** A fresh selection of the same clip must still fire change after a read error. */
+export function upload(a: FormActions) {
+  const box = el('div', 'upload');
+  const input = el('input');
+  input.type = 'file';
+  input.hidden = true;
+  input.accept = 'video/*,.mp4,.mov,.webm,.m4v';
+  input.onchange = () => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) a.clip(file);
+  };
+  box.append(input, button('Choose a video', () => input.click(), 'button', 'upload'));
+  return box;
+}
+
+function setup(text: string) {
+  const row = el('div', 'setup');
+  row.append(icon('camera'),el('p','',text));
+  return row;
+}
+
+export function lessonPanel(panel: HTMLElement, s: Phase<'lesson'>, a: FormActions) {
+  const { lesson, skill } = s;
+  const whole = lesson.id === skill.id + '-check';
+  const heading = el('div','heading');
+  const description = whole ? quantity(lesson.attempts, skill) + ' · ' + lesson.stats.length + (lesson.stats.length === 1 ? ' form check' : ' form checks')
+    : quantity(lesson.attempts,skill) + ' · Up to ' + lesson.xp + ' XP';
+  heading.append(el('span','kicker',description), el('h1','',lesson.title));
+  if (!whole) heading.append(el('p','cue', lesson.teaches));
+  panel.append(heading);
+  if (!whole) {
+    const steps = el('ol','how');
+    for (const line of lesson.how) steps.append(el('li','',line));
+    panel.append(steps);
+  }
+  const focus = el('div','focus');
+  const details = el('details','targets');
+  const lines = el('div','lines');
+  for (const stat of lesson.stats) {
+    const row = el('div','line');
+    row.append(el('span','',stat.label), el('strong','',target(stat)));
+    lines.append(row);
+  }
+  if (lesson.stats.length > 1) {
+    details.append(el('summary','','What we measure'),lines);
+    focus.append(details);
+  } else focus.append(lines);
+  panel.append(focus,setup(skill.setup));
+  const settings = devices(panel,a);
+  const buttons = el('div','actions');
+  buttons.append(button('Open camera', () => a.openCamera(),'primary','camera'),upload(a));
+  panel.append(buttons,el('p','privacy','Your video stays on this device.'));
+  return settings;
+}
+
+export function recordPanel(root: HTMLElement, panel: HTMLElement, s: Phase<'record'>, a: FormActions) {
+  const preview = el('div','camera');
+  const placeholder = el('div','placeholder');
+  const status = el('span','camera-status');
+  status.setAttribute('role','status');
+  const guide = el('p','guide');
+  const counter = el('strong','timer');
+  const bigCount = el('div','countdown');
+  bigCount.setAttribute('aria-live','assertive');
+  const total = el('span','muted');
+  root.append(bigCount);
+  const control = button('Record', () => a.record(),'primary','camera');
+  const stop = button('Stop and grade', () => a.stop(),'primary','stop');
+  const retry = button('Try camera again', () => a.openCamera(),'primary','retry');
+  const pick = upload(a);
+  const cancel = button('Cancel recording', () => a.again(),'button');
+  const controls = el('div','actions');
+  controls.append(control,stop,retry,pick,cancel);
+  const title = el('h1','capture-title');
+  placeholder.append(icon('camera'));
+  preview.append(placeholder,status,counter);
+  panel.append(title,preview,guide,total);
+  const settings = devices(panel,a);
+  panel.append(controls);
+  let video: HTMLVideoElement | null = null;
+
+  return (next: FormState) => {
+    if (next.phase !== 'record') return;
+    settings(next);
+    const { seconds, countdown, camera, inView, found } = next;
+    const recording = seconds !== null, counting = countdown !== null, started = recording || counting;
+    if (next.video !== video) {
+      video?.remove();
+      video = next.video;
+      if (video) {
+        video.muted = true;
+        video.playsInline = true;
+        video.setAttribute('aria-label','Live camera');
+        preview.prepend(video);
+      }
+    }
+    placeholder.hidden = !!video;
+    status.hidden = camera !== 'on';
+    status.textContent = inView ? 'In view' : 'Move into view';
+    status.classList.toggle('sf-visible',inView);
+    title.textContent = recording ? 'Recording' : camera === 'blocked' ? 'Camera unavailable' : camera === 'starting' ? 'Opening camera…' : 'Get ready';
+    counter.hidden = !recording;
+    counter.textContent = timeLabel(seconds ?? 0);
+    guide.textContent = camera === 'blocked' ? 'You can also use a video from this device.'
+      : next.hint || (!inView ? s.skill.setup : recording ? s.lesson.teaches : 'Record ' + quantity(s.lesson.attempts,s.skill) + ' with your whole body in view.');
+    total.hidden = !recording || found === 0;
+    total.textContent = quantity(found,s.skill) + ' found';
+    bigCount.hidden = !counting;
+    bigCount.textContent = counting ? String(countdown) : '';
+    control.hidden = camera === 'blocked' || started;
+    // A solo player has to start the countdown before stepping away from the laptop.
+    control.disabled = camera !== 'on' || started;
+    stop.hidden = !recording;
+    retry.hidden = camera !== 'blocked';
+    pick.hidden = started;
+    cancel.hidden = !started;
+  };
+}
+
+export function readingPanel(panel: HTMLElement, s: Phase<'reading'>, a: FormActions) {
+  const title = el('h1','', 'Reading your video');
+  const progress = el('progress','reading');
+  progress.max = 1;
+  progress.setAttribute('aria-label','Video analysis');
+  const value = el('strong');
+  const found = el('span','muted');
+  const label = el('div','line');
+  label.append(found,value);
+  panel.append(title,progress,label,button('Cancel',()=>a.again(),'button'));
+  return (next: FormState) => {
+    if (next.phase !== 'reading') return;
+    progress.value = Math.min(1,Math.max(0,next.done));
+    value.textContent = Math.round(progress.value * 100) + '%';
+    found.textContent = quantity(next.found,s.skill) + ' found';
+  };
+}
