@@ -40,6 +40,7 @@ import { nowOf } from './talk';
 import { SPORTS } from './sports';
 import { talkScreen } from './talkbox';
 import type { PoseFrame } from './types';
+import { Mirror } from './mirror';
 import { Upright } from './upright';
 import { type Page, topBar } from './ui/bar';
 import { cameraPick } from './ui/camera-pick';
@@ -92,7 +93,7 @@ if (!only) $('camera').style.opacity = '0'; // Not display: none, or the browser
 
 // The 3D court. Until its body has loaded, only the last scene and movement matter.
 let court = false, fps = 0;
-const moments: string[] = [], upright = new Upright();
+const moments: string[] = [], upright = new Upright(), mirror = new Mirror(standing);
 const waiting = new Map<string, ToStage>();
 const stage = new CourtStage($('stage'), (m: FromStage) => {
   if (m.k === 'fps') fps = m.v;
@@ -110,15 +111,29 @@ function replayOf(clip: JumpClip): Replay {
   });
 }
 function heard(m: Parameters<typeof play.moment>[0]) { moments.push(m); play.moment(m); if (m === 'number') numberLands(host); }
-const show = (m: ToStage) => { if (!madeUp()) m = m.k === 'pose' ? { ...m, f: upright.fix(m.f) } : m.k === 'replay' ? { ...m, jump: { ...m.jump, frames: m.jump.frames.map(upright.fix) } } : m; if (court) { if (m.k === 'replay') replay = replayOf(m.jump); else stage.take(m); } else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
+const show = (m: ToStage) => {
+  if (m.k === 'pose' && !madeUp()) {
+    const s = play.session.state, f = mirror.copy(m.f, performance.now(), at === 'play' && 'lesson' in s && s.lesson ? s.lesson.spec.exercise : null);
+    if (!f) return;
+    m = { ...m, f };
+  }
+  if (!madeUp()) m = m.k === 'pose' ? { ...m, f: upright.fix(m.f) } : m.k === 'replay' ? { ...m, jump: { ...m.jump, frames: m.jump.frames.map(upright.fix) } } : m; if (court) { if (m.k === 'replay') replay = replayOf(m.jump); else stage.take(m); } else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
 /** The athlete stands there, or moves with the player. For a place with no movement to show, and for a game, where he follows the jump. */
-const athlete = (tall: number): View => ({
-  frame(_dt, c) {
-    const f = c.live ?? { t: 0, joints: standing(), footHeight: 0 }, hip = (k: number) => (f.joints[69 + k] + f.joints[72 + k]) / 2;
-    c.pose(f);
-    return { at: new Vector3(hip(0), Math.max(0.95, hip(1) + 0.02), 0), yaw: 0.85, rise: 0.06, tall, wide: 1.5 };
-  },
-});
+const athlete = (tall: number): View => {
+  let copying = false, from: number[] | null = null, now: number[] | null = null, part = 1;
+  return {
+    frame(dt, c) {
+      let f = c.live ?? { t: 0, joints: standing(), footHeight: 0 };
+      // From the player's movement to standing by himself and back: a soft third of a second, never a jump.
+      if (!!c.live !== copying) { copying = !!c.live; from = now; part = 0; }
+      if (part < 1 && from) { part = Math.min(1, part + dt / 0.35); const k = part * part * (3 - 2 * part), old = from; f = { ...f, joints: f.joints.map((v, i) => old[i] + (v - old[i]) * k) }; }
+      now = f.joints;
+      const hip = (k: number) => (f.joints[69 + k] + f.joints[72 + k]) / 2;
+      c.pose(f);
+      return { at: new Vector3(hip(0), Math.max(0.95, hip(1) + 0.02), 0), yaw: 0.85, rise: 0.06, tall, wide: 1.5 };
+    },
+  };
+};
 /** Punches, as an example. The court knows the other movements itself. */
 function boxer(): View {
   const arm = new Hitter('punch'), { frame } = athlete(2.5), body = { t: 0, joints: standing(), footHeight: 0 };
