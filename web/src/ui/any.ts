@@ -69,7 +69,7 @@ const write = (e: Node, text: string) => { if (e.textContent !== text) e.textCon
 
 /** "Do anything": the athlete does what the player does. After each movement come its name, what was measured, and Astra's one thing to change. */
 export function anyScreen(host: HTMLElement, o: AnyOptions) {
-  const watch = new AnyWatcher(), upright = new Upright(), stop = new AbortController();
+  const watch = new AnyWatcher(), upright = new Upright();
   let now: AnyNow = { sees: false, height: null, astra: false }, done: Done[] = [], shown: Done | null = null, shownAt = -Infinity, early: string | null = null, state = '';
   let lastT = 0, lastAt = 0, gone = true;
 
@@ -88,21 +88,28 @@ export function anyScreen(host: HTMLElement, o: AnyOptions) {
   const goalOf = (d: Done) => `Get better at this movement: ${d.name.toLowerCase()}`;
 
   // Astra looks at one movement at a time. Of those that wait, only the newest is worth her time.
-  let busy = false, next: Done | null = null;
+  let busy = false, next: Done | null = null, stop = new AbortController();
   async function ask(d: Done) {
     if (!now.astra || !o.sheets) return;
     d.asking = true;
     if (busy) { if (next) next.asking = false; next = d; return; }
     busy = true;
-    const sheets = await o.sheets.cut(d.m.start, d.m.end).catch(() => null);
-    const words = sheets && !stop.signal.aborted ? await askName(d.m, sheets, (n) => { d.name = big(n); paint(); }, stop.signal) : null;
+    const { signal } = stop, sheets = await o.sheets.cut(d.m.start, d.m.end).catch(() => null);
+    const words = sheets && !signal.aborted ? await askName(d.m, sheets, (n) => { if (signal.aborted) return; d.name = big(n); paint(); }, signal) : null;
+    // Turned off, or left the page: what was on its way is not used.
+    if (signal.aborted) return;
     d.asking = false;
     if (words) { d.words = words; if (words.clear) d.name = big(words.name); }
     busy = false;
-    if (stop.signal.aborted) return;
     paint();
     const then = next; next = null;
     if (then) void ask(then);
+  }
+
+  /** The player said no to Astra after all. */
+  function hush() {
+    stop.abort(); stop = new AbortController(); busy = false; next = null;
+    for (const d of done) if (d.asking) { d.asking = false; d.name = nameOf(d.m.name, d.m.side, d.m); }
   }
 
   function take(m: AnyMove) {
@@ -179,7 +186,7 @@ export function anyScreen(host: HTMLElement, o: AnyOptions) {
       upright.see(f);
       heard(watch.push(f));
     },
-    draw(n: AnyNow) { now = n; if (!page.isConnected) host.replaceChildren(page); paint(); },
+    draw(n: AnyNow) { if (now.astra && !n.astra) hush(); now = n; if (!page.isConnected) host.replaceChildren(page); paint(); },
     leave() { stop.abort(); watch.reset(); removeEventListener('keydown', keys); },
   };
 }
