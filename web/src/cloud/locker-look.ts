@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import rest from '../game/assets/athlete.json';
+import { J, type PoseFrame } from '../types';
 import { HEADS, SHOES, VISORS, type Avatar } from './avatar';
 
 type Uniform = { value: unknown };
@@ -167,13 +169,16 @@ const LONG = 0.6;
 /** Goes a little too far and settles, like a muscle. */
 const settle = (u: number) => { const k = 1.4, x = u - 1; return 1 + (k + 1) * x * x * x + k * x * x; };
 export class Morph {
-  private parts: { g: THREE.BufferGeometry; from: Float32Array[]; to: Float32Array[]; build: string }[];
-  private t = LONG;
-  constructor(body: THREE.Object3D) {
-    const all = new Set(body.children.filter((o) => typeof o.userData.only === 'string').map((o) => (o as THREE.Mesh).geometry));
+  private parts: { g: THREE.BufferGeometry; from: Float32Array[]; to: Float32Array[]; build: string }[] = [];
+  private t = LONG; private own: THREE.Mesh[];
+  constructor(body: THREE.Object3D) { this.own = body.children.filter((o) => typeof o.userData.only === 'string') as THREE.Mesh[]; this.read(); }
+  private read() {
+    const all = new Set(this.own.map((o) => o.geometry)); this.t = LONG;
     this.parts = [...all].map((g) => { const now = of(g).map((a) => (a.array as Float32Array).slice()); return { g, from: now, to: now.map((a) => a.slice()), build: g.userData.build }; });
   }
   step(dt: number) {
+    // The body can get finer meshes while it is on show.
+    if (this.own.some((o) => !this.parts.some((p) => p.g === o.geometry))) this.read();
     if (this.parts.some((p) => p.g.userData.build !== p.build)) {
       const was = settle(this.t / LONG);
       for (const p of this.parts) of(p.g).forEach((a, k) => { const from = p.from[k], to = p.to[k], next = a.array; for (let i = 0; i < from.length; i++) { from[i] += (to[i] - from[i]) * was; to[i] = next[i]; } p.build = p.g.userData.build; });
@@ -186,3 +191,84 @@ export class Morph {
   stop() { if (this.t < LONG) this.step(LONG); }
 }
 const of = (g: THREE.BufferGeometry) => [g.getAttribute('position'), g.getAttribute('normal')] as THREE.BufferAttribute[];
+
+// ---- Touching the athlete: which part is under the pointer, and a light along its edge.
+
+/** What to light for a part of the machine: a mesh by its finish, and on which bones. Null is every bone. */
+const LIT: Partial<Record<keyof Avatar, [finish: string[], bones: string[] | null][]>> = {
+  shell: [[['shell'], null]], base: [[['joint', 'black'], null]], number: [[['shell'], ['spine']]], build: [[['shell'], ['upperArm', 'foreArm', 'thigh', 'shin']]], accent: [[['shell', 'joint', 'black'], ['hand']], [['accent', 'knit'], null]],
+};
+/** And of the human, by the names of his meshes. */
+const WORN: Partial<Record<keyof Avatar, string[]>> = { skin: ['skin'], hair: ['hair'], hairColor: ['hair'], jersey: ['jersey', 'shorts'], number: ['jersey'], accent: ['accent', 'lining'], base: ['upper', 'overlay', 'midsole', 'outsole'] };
+const BONES = rest.bones.map((b) => b.name.split('.')[0]);
+
+/** The edge of the chosen part glows. It draws the same meshes once more, and only while something is lit. */
+export class Edge {
+  readonly group = new THREE.Group();
+  private on = { power: { value: 0 }, color: { value: new THREE.Color('#fff') } };
+  private copies: { of: THREE.SkinnedMesh; mesh: THREE.SkinnedMesh; zone: Float32Array }[] = [];
+  private part: keyof Avatar | null = null; private to = 0;
+  constructor(private body: THREE.Object3D) { this.group.matrixAutoUpdate = false; this.group.visible = false; }
+  /** Lights a part, or with null lets the light go out. */
+  show(part: keyof Avatar | null, power = 1) { this.to = part ? power : 0; if (part) this.part = part; }
+  step(dt: number, color: THREE.Color, human: boolean, part: keyof Avatar | null = this.part) {
+    const p = this.on.power; p.value += (this.to - p.value) * (1 - Math.exp(-dt * (this.to > p.value ? 18 : 7)));
+    this.group.visible = p.value > 0.01 && !!part; if (!this.group.visible) return;
+    this.on.color.value.copy(color).lerp(WHITE, 0.35); this.body.updateMatrixWorld(); this.group.matrix.copy(this.body.matrixWorld); this.group.matrixWorldNeedsUpdate = true;
+    const kind = KIND.find((k) => k === part), light = (o: THREE.SkinnedMesh): string[] | null | false => {
+      if (human) return !!WORN[part!]?.includes(o.name) && null;
+      if (kind || part === 'light') return choiceOf(o) in KINDS[kind ?? 'visor'] && null;
+      const f = (o.material as THREE.Material).customProgramCacheKey().split(/[-+]/)[1]; for (const [is, bones] of LIT[part!] ?? []) if (is.includes(f) && !(part !== 'accent' && loose(o))) return bones;
+      return false;
+    };
+    let n = 0;
+    each(this.body, (x) => {
+      const o = x as THREE.SkinnedMesh; if (!o.isSkinnedMesh || !o.visible || !o.layers.mask || !o.parent!.visible) return;
+      const bones = light(o); if (bones === false) return;
+      const c = (this.copies[n++] ??= this.copy(o)); if (c.of !== o || c.mesh.geometry !== o.geometry) { c.of = o; c.mesh.geometry = o.geometry; c.mesh.skeleton = o.skeleton; }
+      c.zone.set(BONES.map((b) => (bones === null || bones.includes(b) ? 1 : 0))); (c.mesh.material as THREE.ShaderMaterial).uniforms.all.value = bones === null ? 1 : 0; c.mesh.visible = true;
+    });
+    for (let i = n; i < this.copies.length; i++) this.copies[i].mesh.visible = false;
+  }
+  private copy(of: THREE.SkinnedMesh) {
+    const zone = new Float32Array(BONES.length), mesh = new THREE.SkinnedMesh(of.geometry, new THREE.ShaderMaterial({
+      uniforms: { ...this.on, zone: { value: zone }, all: { value: 1 } }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -6,
+      vertexShader: `#include <common>\n#include <skinning_pars_vertex>\nuniform float zone[${BONES.length}], all; varying float vIn; varying vec3 vOut, vSee;
+        float zoneOf(float i) { return zone[int(min(i, ${BONES.length - 1}.))]; }
+        void main() {\n#include <beginnormal_vertex>\n#include <skinbase_vertex>\n#include <skinnormal_vertex>\n#include <defaultnormal_vertex>\n#include <begin_vertex>\n#include <skinning_vertex>\n#include <project_vertex>
+        vIn = max(all, dot(skinWeight, vec4(zoneOf(skinIndex.x), zoneOf(skinIndex.y), zoneOf(skinIndex.z), zoneOf(skinIndex.w)))); vOut = transformedNormal; vSee = -mvPosition.xyz; }`,
+      fragmentShader: 'uniform vec3 color; uniform float power; varying float vIn; varying vec3 vOut, vSee; void main() { float e = 1. - abs(dot(normalize(vOut), normalize(vSee))); gl_FragColor = vec4(color * power * smoothstep(.35, .65, vIn) * (.012 + .07 * e * e + 2.6 * pow(e, 4.5)), 1.); }',
+    }));
+    mesh.bindMode = THREE.DetachedBindMode; mesh.bind(of.skeleton, new THREE.Matrix4()); mesh.frustumCulled = false; mesh.renderOrder = 2; this.group.add(mesh);
+    return { of, mesh, zone };
+  }
+  dispose() { for (const { mesh } of this.copies) (mesh.material as THREE.Material).dispose(); }
+}
+const WHITE = new THREE.Color('#fff');
+
+const J2 = (a: number, b = a) => [a, b] as const;
+/** The body as a few thick lines: the joints at both ends, how thick, and what they stand for on the machine and on the human. */
+const LIMBS: [readonly [number, number], readonly [number, number], number, keyof Avatar, keyof Avatar][] = (['left', 'right'] as const).flatMap((s) => {
+  const j = (n: 'Shoulder' | 'Elbow' | 'Wrist' | 'Index' | 'Hip' | 'Knee' | 'Ankle' | 'Heel' | 'Foot') => J[`${s}${n}` as keyof typeof J];
+  return [[J2(j('Shoulder')), J2(j('Elbow')), 0.062, 'build', 'skin'], [J2(j('Elbow')), J2(j('Wrist')), 0.05, 'shell', 'skin'], [J2(j('Wrist')), J2(j('Index')), 0.055, 'accent', 'skin'], [J2(j('Elbow')), J2(j('Elbow')), 0.055, 'base', 'skin'],
+    [J2(j('Hip')), J2(j('Knee')), 0.09, 'shell', 'jersey'], [J2(j('Knee')), J2(j('Ankle')), 0.062, 'shell', 'skin'], [J2(j('Knee')), J2(j('Knee')), 0.068, 'base', 'skin'], [J2(j('Heel')), J2(j('Foot')), 0.065, 'shoes', 'base']] as (typeof LIMBS)[number][];
+});
+/** The part of the athlete a line of sight goes through, nearest first. `ray` is in the athlete's own space. */
+export function touched(ray: THREE.Ray, f: PoseFrame, human: boolean): keyof Avatar | null {
+  const at = ([a, b]: readonly [number, number]) => new THREE.Vector3(...([0, 1, 2].map((k) => (f.joints[a * 3 + k] + f.joints[b * 3 + k]) / 2) as [number, number, number]));
+  let best: keyof Avatar | null = null, near = Infinity; const on = new THREE.Vector3(), mid = new THREE.Vector3();
+  const hit = (a: THREE.Vector3, b: THREE.Vector3, r: number, part: (h: THREE.Vector3) => keyof Avatar) => {
+    const d = Math.sqrt(ray.distanceSqToSegment(a, b, on, mid)); if (d > r) return;
+    const t = on.distanceTo(ray.origin) - Math.sqrt(r * r - d * d); if (t < near) { near = t; best = part(on); }
+  };
+  for (const [a, b, r, machine, man] of LIMBS) hit(at(a), at(b), r, () => (human ? man : machine));
+  const hips = at([J.leftHip, J.rightHip]), chest = at([J.leftShoulder, J.rightShoulder]), ears = at([J.leftEar, J.rightEar]), belly = hips.clone().lerp(chest, 0.32);
+  hit(hips, chest.clone().lerp(belly, 0.15), 0.15, (h) => (h.y > belly.y ? 'number' : human ? 'jersey' : h.y > hips.y + 0.04 ? 'base' : 'shell'));
+  hit(ears.clone().setY(ears.y - 0.02), ears.clone().setY(ears.y + 0.045), 0.125, (h) => (h.y > ears.y + 0.085 ? (human ? 'hair' : 'head') : human ? 'skin' : 'visor'));
+  return best;
+}
+
+/** Tells the panel what was touched on the body, and the body what the pointer is over in the panel. */
+export const link = Object.assign(new EventTarget(), { /** True once the human is loaded and can be chosen. */ human: false });
+export const tell = (kind: 'touch' | 'over', part: keyof Avatar | null) => link.dispatchEvent(new CustomEvent(kind, { detail: part }));
+export const canBeHuman = (yes: boolean) => { if (link.human !== yes) { link.human = yes; link.dispatchEvent(new Event('human')); } };

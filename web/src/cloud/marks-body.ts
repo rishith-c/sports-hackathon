@@ -11,9 +11,21 @@ const between = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2
 
 export interface Steady { frames: PoseFrame[]; /** The jump in the frames, take-off toe to landing heel or the height of the feet, in metres. */ seen: number }
 
+/** Frames without the broken ones before the jump. No body moves its joints faster than this against its own hips, so there the tracker lost him. */
+function whole(all: PoseFrame[], takeoff: number): PoseFrame[] {
+  const parts = [J.leftShoulder, J.rightShoulder, J.leftElbow, J.rightElbow, J.leftKnee, J.rightKnee, J.leftAnkle, J.rightAnkle];
+  const from = (f: PoseFrame) => { const h = mid(joint(f, J.leftHip), joint(f, J.rightHip)); return parts.map((i) => joint(f, i).map((v, k) => v - h[k]) as Point); };
+  for (let i = all.length - 1; i > 0; i--) {
+    if (all[i].t > takeoff - 250) continue;
+    const a = from(all[i - 1]), b = from(all[i]), far = a.reduce((s, p, k) => s + between(p, b[k]), 0) / parts.length;
+    if (far / (all[i].t - all[i - 1].t) > 0.0045) return all.slice(i);
+  }
+  return all;
+}
+
 /** Turned so it runs toward +x with the take-off toe at 0, the tracker's trembling taken out, and as long as the measured number says. */
 export function steady(clip: JumpClip, measured: number | null): Steady {
-  const src = clip.frames, n = src.length, high = clip.exercise === 'highjump';
+  const src = whole(clip.frames, clip.takeoff), n = src.length, high = clip.exercise === 'highjump';
   const gap = (src[n - 1].t - src[0].t) / Math.max(1, n - 1), soft = Math.max(14, gap * 0.7);
   const frames = src.map((f, i) => {
     const sum = new Array<number>(f.joints.length).fill(0);
@@ -105,8 +117,10 @@ export function look(f: PoseFrame, chest: number, head: number, down: number): P
 }
 
 /** The measured angle that can be better. `is` is measured, `want` is what the lesson asks for, both in degrees. */
-/** What the change is called, after its degrees. */
-export const SENSE = { lowAngle: 'deeper', armSwing: 'further back', extendAngle: 'straighter', landAngle: 'deeper' } as const;
+/** What the change is called after its degrees, when the angle has to get smaller and when it has to grow. */
+const SENSE = { lowAngle: ['deeper', 'less deep'], landAngle: ['deeper', 'less deep'], armSwing: ['less far back', 'further back'], extendAngle: ['less straight', 'straighter'] } as const;
+/** The change in words, like 26° deeper. */
+export const says = ({ metric, is, want }: Fix, degrees: number) => `${degrees}° ${SENSE[metric][want > is ? 1 : 0]}`;
 export interface Fix { metric: 'lowAngle' | 'armSwing' | 'extendAngle' | 'landAngle'; is: number; want: number }
 
 /** Knee angle of one leg in degrees: 180 is straight. */

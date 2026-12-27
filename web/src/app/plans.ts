@@ -1,4 +1,4 @@
-import { GameSpec, isJump } from '../contract';
+import { GameSpec, isHit, isJump } from '../contract';
 import { BROAD_GAME, HIGH_GAME, PUSHUP_GAME } from '../fixtures';
 import { type Lesson, OWN_GOAL_XP } from '../learn';
 import { checkMove, type Move, MOVES, rulesFor } from '../moves';
@@ -7,13 +7,13 @@ export interface Plan {
   lesson: Lesson;
   source: 'lesson' | 'goal';
   saved: boolean;
-  /** Null for jumps, which arrive as complete clips. Use the move name for display. */
+  /** Null for jumps, which arrive as complete clips, and for hits, which hits.ts counts. Use the move name for display. */
   move: Move | null;
 }
 
 export function lessonPlan(lesson: Lesson, source: Plan['source'] = 'lesson', saved = false): Plan {
   const spec: GameSpec & { move?: Move } = lesson.spec;
-  const move = spec.move ?? (isJump(spec.exercise) ? null : spec.exercise === 'pushup' ? MOVES.pushup : MOVES.squat);
+  const move = spec.move ?? (isJump(spec.exercise) || isHit(spec.exercise) ? null : spec.exercise === 'pushup' ? MOVES.pushup : MOVES.squat);
   return { lesson, source, saved, move };
 }
 

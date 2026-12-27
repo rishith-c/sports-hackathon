@@ -23,8 +23,10 @@ export interface HeadSample {
 }
 
 /** Only movements the app can really measure. The AI must pick one of these. */
-export const EXERCISES = ['pushup', 'squat', 'broadjump', 'highjump'] as const;
+export const EXERCISES = ['pushup', 'squat', 'broadjump', 'highjump', 'dink', 'punch'] as const;
 export type Exercise = (typeof EXERCISES)[number];
+/** Hits of the hand: a soft pickleball shot and a boxing punch. One rep is one hit, counted by hits.ts. Their units are ready-made, in sports.ts: no planner writes them. */
+export const isHit = (e: Exercise): e is 'dink' | 'punch' => e === 'dink' || e === 'punch';
 /** Jumps come first in the demo. highjump is a standing jump straight up. For a jump, one rep is one jump. */
 export const isJump = (e: Exercise) => e === 'broadjump' || e === 'highjump';
 
@@ -63,9 +65,23 @@ export interface RepMetrics {
   landAngle?: number | null;
   /** AirPods. Hardest hit on landing, in g, at the place where the AirPod is worn. */
   impact?: number | null;
+
+  // Hits of the hand only. Never the speed of a ball: nothing here measures one.
+  /** Fastest turn of the forearm, in degrees a second. From the AirPod under a wristband, or from the tracked arm when seenBy is 'camera'. */
+  handSpeed?: number | null;
+  /** How far handSpeed is from the player's own usual one, in percent. Null for the first hit. */
+  speedOff?: number | null;
+  /** Time since the hit before, in milliseconds, and how far that is off the player's own beat, in percent. */
+  gapMs?: number | null;
+  beatOff?: number | null;
+  /** Camera. Elbow angle at the furthest reach. 180 is a straight arm. */
+  elbowAngle?: number | null;
+  /** Camera. From the furthest reach until the hand is back by the chin, in milliseconds. */
+  guardMs?: number | null;
 }
 export const METRICS = ['lowAngle', 'lineOff', 'downMs', 'upMs', 'shake', 'headTilt',
-  'heightCm', 'distanceCm', 'flightMs', 'extendAngle', 'armSwing', 'takeoffAngle', 'landAngle', 'impact'] as const satisfies readonly (keyof RepMetrics)[];
+  'heightCm', 'distanceCm', 'flightMs', 'extendAngle', 'armSwing', 'takeoffAngle', 'landAngle', 'impact',
+  'handSpeed', 'speedOff', 'gapMs', 'beatOff', 'elbowAngle', 'guardMs'] as const satisfies readonly (keyof RepMetrics)[];
 
 /** One finished repetition. Made by reps.ts. */
 export interface Rep extends RepMetrics {

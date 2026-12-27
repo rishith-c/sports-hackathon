@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FAKE_JUMPS } from '../src/fixtures';
 import type { JumpClip } from '../src/contract';
-import { better, centre, instant, joint, kneeAngle, sample, steady } from '../src/cloud/marks-body';
+import { better, centre, instant, joint, kneeAngle, sample, says, steady } from '../src/cloud/marks-body';
 import { eyes, glide, score, type Times } from '../src/cloud/marks-time';
 import { madeUpJump } from '../src/cloud/moves';
 import { J } from '../src/types';
@@ -68,6 +68,25 @@ describe('the body', () => {
       expect(Math.max(joint(off, J.leftFoot)[0], joint(off, J.rightFoot)[0])).toBeCloseTo(0, 2);
       expect(Math.min(joint(down, J.leftHeel)[0], joint(down, J.rightHeel)[0])).toBeCloseTo(2.0, 1);
     }
+  });
+
+  it('leaves out broken tracking before the jump, and keeps every frame of a good one', () => {
+    let seed = 7; const any = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (const c of [broad, high]) {
+      expect(steady(c, null).frames.length).toBe(c.frames.length);
+      // He lies on the floor and shakes until 550 ms before take-off, as in a real film of ours.
+      const bad: JumpClip = { ...c, frames: c.frames.map((f) => (f.t < c.takeoff - 550 ? { ...f, joints: f.joints.map((v, i) => (i % 3 === 1 ? 0.1 * v : v) + 0.3 * (any() - 0.5)) } : f)) };
+      const { frames } = steady(bad, null), dip = sample(frames, instant(bad, frames, 'lowAngle'));
+      expect(frames[0].t).toBeGreaterThan(c.takeoff - 600); expect(frames[0].t).toBeLessThan(c.takeoff - 240);
+      expect(joint(dip, J.nose)[1]).toBeGreaterThan(0.7);
+    }
+  });
+
+  it('the words say which way the angle has to go, as the glass body moves', () => {
+    const f = sample(steady(broad, 2.0).frames, instant(broad, steady(broad, 2.0).frames, 'lowAngle')), hips = (q: typeof f) => joint(q, J.leftHip)[1], down = { metric: 'lowAngle', is: 118, want: 92 } as const, up = { metric: 'lowAngle', is: 80, want: 95 } as const;
+    expect(says(down, 26)).toBe('26° deeper'); expect(hips(better(f, down, 1))).toBeLessThan(hips(f));
+    expect(says(up, 15)).toBe('15° less deep'); expect(hips(better(f, up, 1))).toBeGreaterThan(hips(f));
+    expect(says({ metric: 'armSwing', is: 31, want: 45 }, 14)).toBe('14° further back'); expect(says({ metric: 'extendAngle', is: 151, want: 160 }, 9)).toBe('9° straighter'); expect(says({ metric: 'landAngle', is: 128, want: 115 }, 13)).toBe('13° deeper');
   });
 
   it('a high jump filmed from any side faces the same way, and left stays left', () => {

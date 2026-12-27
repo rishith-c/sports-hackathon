@@ -49,7 +49,7 @@ const ROAD: Record<Player | 'gentle', [number, number]> = {
   gentle: [0, 0.1], beginner: [0, 0.3], regular: [0.15, 0.55], athlete: [0.35, 0.85],
 };
 
-const TEST: Record<Exercise, { title: string; teaches: string; how: string[]; fact: FactId; name: string }> = {
+const TEST: Record<string, { title: string; teaches: string; how: string[]; fact: FactId; name: string }> = {
   broadjump: { title: 'Your longest jump', teaches: 'Everything so far, in one jump', how: ['Swing, push, land.', 'Give it all you have.'], fact: 'broad-heels', name: 'Jump further' },
   highjump: { title: 'Your highest jump', teaches: 'Everything so far, in one jump', how: ['Dip, push, reach.', 'Give it all you have.'], fact: 'flight-time', name: 'Jump higher' },
   squat: { title: 'The full set', teaches: 'Everything so far, in one set', how: ['Same squat, every time.', 'Every good one scores.'], fact: 'squat-muscles', name: 'Stronger legs' },
@@ -131,7 +131,7 @@ export interface Built { path: GoalPath; /** What had to be put right, for the t
 export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean, source: GoalPath['source'] = 'on-device-ai', note?: string): Built | null {
   const fixes: string[] = [];
   const exercise = raw.exercise as Exercise;
-  if (!EXERCISES.includes(exercise)) return null;
+  if (!EXERCISES.includes(exercise) || !TAUGHT[exercise].length) return null;
   const care = careFor(goal);
   if (care.exercise && exercise !== care.exercise) return null;
 

@@ -1,5 +1,6 @@
-import { METRICS, type GameState, type HeadSample, type JumpClip, type Rep } from '../contract';
+import { isHit, METRICS, type GameState, type HeadSample, type JumpClip, type Rep } from '../contract';
 import { currentLesson, finishLesson, finishOwnGoal, LESSONS, newProgress, statusOf, type Progress } from '../learn';
+import { HitCounter } from '../hits';
 import { findMove, MoveCounter, type MoveId } from '../moves';
 import type { PoseFrame } from '../types';
 import { Game, type GameEngine } from './game';
@@ -25,7 +26,7 @@ export class Session {
   private selectedPath: LessonPath | null = null;
   private current: SessionState;
   private engine: GameEngine | null = null;
-  private counter: MoveCounter | null = null;
+  private counter: MoveCounter | HitCounter | null = null;
   private readings = new HeadReadings();
   private readySince: number | null = null;
   private lastFrame = -Infinity;
@@ -189,7 +190,8 @@ export class Session {
         return;
       }
       this.segmentStart = frame.t;
-      this.counter = s.move ? new MoveCounter(s.move) : null;
+      const { exercise } = s.lesson.spec;
+      this.counter = s.move ? new MoveCounter(s.move) : isHit(exercise) ? new HitCounter(exercise) : null;
       this.counter?.push(frame);
       const game = this.engine!.tick(frame.t);
       this.publish({ ...s, phase: 'playing', game: { ...game }, message: null });
@@ -206,7 +208,9 @@ export class Session {
   }
 
   head(sample: HeadSample) {
-    if (this.current.phase === 'playing' && this.counter && sample.t >= this.segmentStart) this.readings.push(sample);
+    if (this.current.phase !== 'playing' || !this.counter || sample.t < this.segmentStart) return;
+    if (this.counter instanceof HitCounter) this.counter.air(sample);
+    else this.readings.push(sample);
   }
 
   jump(clip: JumpClip) {
