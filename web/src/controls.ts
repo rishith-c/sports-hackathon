@@ -27,7 +27,7 @@ interface View {
 }
 
 const CSS = `
-#controls { position: fixed; z-index: 20; right: 20px; bottom: 20px; width: clamp(230px, 21vw, 300px); display: grid; gap: 10px; padding: 14px 16px; border-radius: 14px; background: rgb(13 14 16 / .88); color: #f4f1ec; font: 14px/1.4 -apple-system, "SF Pro Text", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#controls { position: fixed; z-index: 20; right: 20px; bottom: 20px; width: clamp(230px, 21vw, 300px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px 16px; border-radius: 14px; background: rgb(13 14 16 / .88); color: #f4f1ec; font: 14px/1.4 -apple-system, "SF Pro Text", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 #controls div { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
 #controls [hidden] { display: none; }
 #controls p { margin: 0; color: #cfcac2; white-space: pre-line; }
