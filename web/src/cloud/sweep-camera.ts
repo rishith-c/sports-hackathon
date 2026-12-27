@@ -1,3 +1,4 @@
+import { viewOf } from '../jump';
 import { J, type PoseFrame } from '../types';
 
 /**
@@ -114,4 +115,42 @@ export function moment(frames: PoseFrame[], t: number, sigma = 34): PoseFrame {
   const mix = (of: (f: PoseFrame) => number[]) => { const out = new Array<number>(of(frames[from]).length).fill(0); share.forEach((s, i) => { const v = of(frames[from + i]); for (let q = 0; q < out.length; q++) out[q] += s * v[q]; }); return out; };
   const whole = frames.slice(from, to).every((f) => f.picture);
   return { t: at, joints: mix((f) => f.joints), footHeight: Math.max(0, mix((f) => [f.footHeight])[0]), ...(whole ? { picture: mix((f) => f.picture!) } : {}) };
+}
+
+/** Trunk and legs, and the arms with the shoulder they hang on. */
+const FIRM = [J.leftShoulder, J.rightShoulder, J.leftHip, J.rightHip, J.leftKnee, J.rightKnee, J.leftAnkle, J.rightAnkle, J.leftHeel, J.rightHeel, J.leftFoot, J.rightFoot];
+/**
+ * One camera sees badly how far each leg is from it. Someone who jumps side on keeps left and right the same distance apart,
+ * so each joint of trunk and legs gets its middle distance over the whole jump, and a leg does not swing out when the
+ * tracker's depth jumps. Turned towards the camera, knees really come nearer, and the depth stays as it was.
+ */
+export function steady(frames: PoseFrame[]): PoseFrame[] {
+  if (frames.length < 5) return frames;
+  const { turned } = viewOf(frames), u = Math.min(1, Math.max(0, (45 - turned) / 20)), z = (f: PoseFrame, i: number) => f.joints[i * 3 + 2], hips = (f: PoseFrame) => (z(f, J.leftHip) + z(f, J.rightHip)) / 2;
+  if (!u) return frames;
+  const middle = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1], firm = new Map<number, number>(FIRM.map((i) => [i, middle(frames.map((f) => z(f, i) - hips(f)))]));
+  return frames.map((f) => {
+    const joints = [...f.joints], put = (i: number, v: number) => { joints[i * 3 + 2] += (v - joints[i * 3 + 2]) * u; };
+    for (const [i, v] of firm) put(i, hips(f) + v);
+    const l = firm.get(J.leftShoulder)! + hips(f) - z(f, J.leftShoulder), r = firm.get(J.rightShoulder)! + hips(f) - z(f, J.rightShoulder);
+    for (let i = 0; i < 23; i++) if (!firm.has(i)) put(i, z(f, i) + (i < 11 ? (l + r) / 2 : i % 2 ? l : r));
+    return { ...f, joints };
+  });
+}
+
+/** An arm behind the body is only guessed by the tracker, and for one picture the guess can be far off. Such a point goes between its neighbours. */
+export function calm(frames: PoseFrame[]): PoseFrame[] {
+  return frames.map((f, k) => {
+    const a = frames[k - 1], b = frames[k + 1];
+    if (!a?.picture || !b?.picture || !f.picture) return f;
+    const p = f.picture, joints = [...f.joints], picture = [...p], u = (f.t - a.t) / (b.t - a.t || 1);
+    for (let i = 0; i < 33; i++) {
+      if (p[i * 3 + 2] > 0.5) continue;
+      const x = a.picture[i * 3], y = a.picture[i * 3 + 1], dx = b.picture[i * 3] - x, dy = b.picture[i * 3 + 1] - y;
+      if (Math.hypot(p[i * 3] - x - dx * u, p[i * 3 + 1] - y - dy * u) < Math.max(0.04, 0.6 * Math.hypot(dx, dy))) continue;
+      picture[i * 3] = x + dx * u; picture[i * 3 + 1] = y + dy * u;
+      for (let c = 0; c < 3; c++) joints[i * 3 + c] = a.joints[i * 3 + c] * (1 - u) + b.joints[i * 3 + c] * u;
+    }
+    return { ...f, joints, picture };
+  });
 }

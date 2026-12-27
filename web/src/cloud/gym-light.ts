@@ -9,6 +9,8 @@ import * as THREE from 'three';
 export const HEIGHT = 0.03;
 /** The windows high in both side walls: seven panes with posts between them. */
 export const PANES = { wall: 7.3, low: 3.36 + HEIGHT, high: 5.04 + HEIGHT, first: -5.3, last: 8, every: 1.9, post: 0.16 };
+/** How open each pane is, along z: every light can shine through the key side, on the other side shutters cut the light into separate beams. */
+export const OPEN = { key: [1, 1, 1, 1, 1, 0.6, 0.3], back: [0.05, 1, 0.05, 1, 0.05, 1, 0.05] };
 export const TUBES = { x: [-5.4, -1.8, 1.8, 5.4], z: -5.09, low: 0.5 + HEIGHT, high: 4.5 + HEIGHT };
 /** Which way the light travels: the key comes in low from the side, the other one steep from behind the athlete. */
 export const KEY = new THREE.Vector3(0.83, -0.45, 0.36).normalize(), BACK = new THREE.Vector3(-0.67, -0.7, 0.25).normalize();
@@ -18,7 +20,7 @@ const golden = (i: number, n: number) => { const r = Math.sqrt((i + 0.5) / n), a
 
 const VERTEX = `varying vec3 at, out1; uniform float half1; attribute vec2 spot;
 void main() { at = position; out1 = normal; gl_Position = vec4((spot.x * .5 + half1) * 2. - 1., spot.y * 2. - 1., 0., 1.); }`;
-const FRAGMENT = `varying vec3 at, out1; uniform sampler2D depth; uniform mat4 seen; uniform vec3 from; uniform vec4 to; uniform float point, wall, power, spread;
+const FRAGMENT = `varying vec3 at, out1; uniform sampler2D depth; uniform mat4 seen; uniform vec3 from; uniform vec4 to; uniform float point, wall, power, spread, panes[7];
 void main() {
   vec3 n = normalize(out1), l = point > .5 ? from - at : -from; float d = length(l); l /= d;
   float e = max(0., dot(n, l)); vec3 p = at + n * .012 + l * .012;
@@ -27,6 +29,7 @@ void main() {
   if (point < .5 && abs(wall) > .5) { // through the windows
     float s = (p.x - wall) / from.x; vec3 q = p - from * s; float soft = .03 + spread * s;
     float z = abs(fract((q.z - (${PANES.first.toFixed(2)})) / ${PANES.every.toFixed(2)}) - .5) * ${PANES.every.toFixed(2)}, open = ${((PANES.every - PANES.post) / 2).toFixed(3)};
+     e *= panes[int(clamp(floor((q.z - (${PANES.first.toFixed(2)})) / ${PANES.every.toFixed(2)}), 0., 6.))];
     e *= smoothstep(-soft, soft, q.y - ${PANES.low.toFixed(3)}) * smoothstep(-soft, soft, ${PANES.high.toFixed(3)} - q.y) * smoothstep(-soft, soft, open - z) * step(${PANES.first.toFixed(2)}, q.z) * step(q.z, ${PANES.last.toFixed(2)}) * step(0., s);
   }
   vec4 c = seen * vec4(p, 1.); vec3 u = c.xyz / c.w * .5 + .5;
@@ -40,7 +43,7 @@ export function bake(renderer: THREE.WebGLRenderer, room: THREE.BufferGeometry, 
   let sum = make(), spare = make();
   const shadow = new THREE.WebGLRenderTarget(1536, 1536, { depthTexture: new THREE.DepthTexture(1536, 1536, THREE.FloatType) });
   shadow.depthTexture!.minFilter = shadow.depthTexture!.magFilter = THREE.NearestFilter;
-  const u = { depth: { value: shadow.depthTexture }, seen: { value: new THREE.Matrix4() }, from: { value: new THREE.Vector3() }, to: { value: new THREE.Vector4() }, point: { value: 0 }, wall: { value: 0 }, power: { value: 1 }, spread: { value: 0 } };
+  const u = { depth: { value: shadow.depthTexture }, seen: { value: new THREE.Matrix4() }, from: { value: new THREE.Vector3() }, to: { value: new THREE.Vector4() }, point: { value: 0 }, wall: { value: 0 }, power: { value: 1 }, spread: { value: 0 }, panes: { value: OPEN.key } };
   const lit = (g: THREE.BufferGeometry, half1: number) => {
     const o = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { ...u, half1: { value: half1 } }, vertexShader: VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide, depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }));
     o.frustumCulled = false; return o;
@@ -55,7 +58,7 @@ export function bake(renderer: THREE.WebGLRenderer, room: THREE.BufferGeometry, 
   const add = (cam: THREE.Camera, from: THREE.Vector3, to: [number, number, number, number], o: { point?: number; wall?: number; power: number; spread?: number }) => {
     cam.updateMatrixWorld();
     renderer.setRenderTarget(shadow); renderer.clear(); renderer.render(solid, cam);
-    u.seen.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); u.from.value.copy(from); u.to.value.set(...to); u.point.value = o.point ?? 0; u.wall.value = o.wall ?? 0; u.power.value = o.power; u.spread.value = o.spread ?? 0;
+    u.seen.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); u.from.value.copy(from); u.to.value.set(...to); u.point.value = o.point ?? 0; u.wall.value = o.wall ?? 0; u.panes.value = (o.wall ?? 0) > 0 ? OPEN.back : OPEN.key; u.power.value = o.power; u.spread.value = o.spread ?? 0;
     renderer.setRenderTarget(sum); renderer.render(paper, cam);
   };
   const beam = (way: THREE.Vector3, to: [number, number, number, number], wide: number, wall: number, n: number, power: number) => {
@@ -69,8 +72,8 @@ export function bake(renderer: THREE.WebGLRenderer, room: THREE.BufferGeometry, 
   beam(BACK, [0, 1, 0, 0], 0.1, PANES.wall, 40, 1);
   // The windows are also large soft lamps by themselves.
   for (const [wall, to] of [[-PANES.wall, [1, 0, 0, 0]], [PANES.wall, [0, 1, 0, 0]]] as [number, [number, number, number, number]][]) for (let i = 0; i < 21; i++) {
-    const from = new THREE.Vector3(wall * 0.985, PANES.low + 0.3 + ((i * 0.618) % 1) * 1.1, PANES.first + 0.95 + (i / 21) * 12.4); eye.position.copy(from); eye.up.set(0, 1, 0); eye.lookAt(0, 1.6, from.z);
-    add(eye, from, to, { point: 2, wall, power: 1.6 / 21 });
+    const from = new THREE.Vector3(wall * 0.985, PANES.low + 0.3 + ((i * 0.618) % 1) * 1.1, PANES.first + 0.95 + (i / 21) * 12.4), open = (wall > 0 ? OPEN.back : OPEN.key)[Math.min(6, Math.floor((from.z - PANES.first) / PANES.every))]; eye.position.copy(from); eye.up.set(0, 1, 0); eye.lookAt(0, 1.6, from.z);
+    add(eye, from, to, { point: 2, wall, power: (1.6 / 21) * open });
   }
   for (const x of TUBES.x) for (let i = 0; i < 9; i++) {
     const from = new THREE.Vector3(x, TUBES.low + ((i + 0.5) / 9) * (TUBES.high - TUBES.low), TUBES.z + 0.07); eye.position.copy(from); eye.lookAt(x, from.y, 4);
