@@ -1,6 +1,6 @@
 diff --git a/node_modules/react-native-gesture-handler/Package.swift b/node_modules/react-native-gesture-handler/Package.swift
 new file mode 100644
-index 0000000..0c379b2
+index 0000000..965984e
 --- /dev/null
 +++ b/node_modules/react-native-gesture-handler/Package.swift
 @@ -0,0 +1,98 @@
@@ -94,7 +94,7 @@ index 0000000..0c379b2
 +                "apple/RNRootViewGestureRecognizer.h",
 +                "apple/RNRootViewGestureRecognizer.m",
 +            ],
-+            publicHeadersPath: "apple",
++            publicHeadersPath: "spm-include",
 +            cSettings: [.headerSearchPath("apple/Handlers"), .headerSearchPath("apple"), .headerSearchPath("."), .unsafeFlags(["-include", "react-native-spm-prefix.h"])],
 +            cxxSettings: [.headerSearchPath("apple/Handlers"), .headerSearchPath("apple"), .headerSearchPath("."), .unsafeFlags(["-include", "react-native-spm-prefix.h"]), .define("DEBUG", .when(configuration: .debug)), .define("NDEBUG", .when(configuration: .release))],
 +            linkerSettings: [.linkedFramework("UIKit"), .linkedFramework("Foundation"), .linkedFramework("CoreGraphics")]
@@ -118,3 +118,10 @@ index 0000000..af5cea0
 +#import <UIKit/UIKit.h>
 +#endif
 +#endif
+diff --git a/node_modules/react-native-gesture-handler/spm-include/RNGestureHandlerPublic.h b/node_modules/react-native-gesture-handler/spm-include/RNGestureHandlerPublic.h
+new file mode 100644
+index 0000000..8fd582e
+--- /dev/null
++++ b/node_modules/react-native-gesture-handler/spm-include/RNGestureHandlerPublic.h
+@@ -0,0 +1 @@
++// Swift packages need a public header folder. Nothing outside this package uses its headers.

@@ -1,6 +1,6 @@
 diff --git a/node_modules/@react-native-async-storage/async-storage/Package.swift b/node_modules/@react-native-async-storage/async-storage/Package.swift
 new file mode 100644
-index 0000000..5504832
+index 0000000..734fd0c
 --- /dev/null
 +++ b/node_modules/@react-native-async-storage/async-storage/Package.swift
 @@ -0,0 +1,43 @@
@@ -39,7 +39,7 @@ index 0000000..5504832
 +                "ios/RNCAsyncStorage.mm",
 +                "ios/RNCAsyncStorageDelegate.h",
 +            ],
-+            publicHeadersPath: "ios",
++            publicHeadersPath: "spm-include",
 +            cSettings: [.headerSearchPath("ios"), .headerSearchPath("."), .unsafeFlags(["-include", "react-native-spm-prefix.h"])],
 +            cxxSettings: [.headerSearchPath("ios"), .headerSearchPath("."), .unsafeFlags(["-include", "react-native-spm-prefix.h"]), .define("DEBUG", .when(configuration: .debug)), .define("NDEBUG", .when(configuration: .release))],
 +            linkerSettings: [.linkedFramework("UIKit"), .linkedFramework("Foundation"), .linkedFramework("CoreGraphics")]
@@ -63,3 +63,10 @@ index 0000000..af5cea0
 +#import <UIKit/UIKit.h>
 +#endif
 +#endif
+diff --git a/node_modules/@react-native-async-storage/async-storage/spm-include/RNCAsyncStoragePublic.h b/node_modules/@react-native-async-storage/async-storage/spm-include/RNCAsyncStoragePublic.h
+new file mode 100644
+index 0000000..8fd582e
+--- /dev/null
++++ b/node_modules/@react-native-async-storage/async-storage/spm-include/RNCAsyncStoragePublic.h
+@@ -0,0 +1 @@
++// Swift packages need a public header folder. Nothing outside this package uses its headers.
