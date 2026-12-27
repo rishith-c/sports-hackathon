@@ -230,7 +230,8 @@ function createGame() {
     counted(gone ? ['', ''] : opts.drill && v.number ? drillWords(opts.drill) : [v.number, v.unit], !begun); told(opts.back ? [doNow({ why: 'feet' })] : gone ? ['Let’s go!'] : cueWords(v, opts.astra), !begun);
     begun = true;
     view.dataset.tone = v.tone;
-    view.toggleAttribute('data-film', !!opts.says);
+    // Only the film itself is dark. The room round the athlete is white.
+    view.toggleAttribute('data-film', /film|points/.test(opts.says ?? ''));
     view.toggleAttribute('data-missing', v.missing);
     // While the camera picture is big, the lens says what to do right under it, and this screen steps back.
     const lens = Number(document.querySelector<HTMLElement>('.lens')?.style.getPropertyValue('--big')) > 0.05;
