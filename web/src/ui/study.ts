@@ -85,7 +85,7 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
     const stream = o.stream();
     if (!stream) return start('The camera is not open. Choose a film.');
     stop(); const { signal } = work; jumps = []; study = null; landed = false; view.set([], loadAvatar()); go('record'); strip.replaceChildren(el('i'));
-    const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/mp4'].find((t) => MediaRecorder.isTypeSupported(t)), parts: Blob[] = [], mine = (tape = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 12e6 }));
+    const type = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01F', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)), parts: Blob[] = [], mine = (tape = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 12e6 }));
     const head = el('h1', '', 'Getting ready'), end = press('study-main', 'Stop', () => { end.disabled = true; setTimeout(() => { if (tape === mine) mine.stop(); }, 800); });
     end.disabled = true;
     put(head, el('p', 'study-say', 'Jump two to six times, always the same way across the picture. Stand still for a second after each landing.'), row(end));
@@ -100,8 +100,9 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
         if (!jumps.length) return start('No jump was found. Stand side on, with your whole body in the picture.');
         done(URL.createObjectURL(new Blob(parts, { type: mine.mimeType })));
       };
-      mine.onstart = () => { live.begin(); end.disabled = false; if (!jumps.length) head.textContent = 'Recording. Jump'; };
-      mine.start(500);
+      mine.onstart = () => { end.disabled = false; if (!jumps.length) head.textContent = 'Recording. Jump'; };
+      // The film begins here. The recorder's own start event can come more than half a second later.
+      live.begin(performance.now()); mine.start(500);
     } catch (e) { if (!signal.aborted) { console.warn('study:', e); start('The camera could not be recorded. Choose a film.'); } }
   }
   function found(j: Found, head: HTMLElement) { jumps.push(j); head.textContent = `${COUNT[jumps.length]} jump${jumps.length > 1 ? 's' : ''} found`; fall(j, jumps.length); StudyView.warm(jumps.length); }
