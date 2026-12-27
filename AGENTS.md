@@ -12,7 +12,7 @@ Read this whole file before you change anything. The app is called **Somatic** (
 - It needs the iPhone and the Mac on the **same Apple account**, close together, with Wi-Fi and Bluetooth on for both. Each of us can use our own phone with our own Mac.
 - Rishith's iPhone 17 already shows up as a camera on Rishith's Mac. **Not tested yet:** the picture in the page, and the real frame rate.
 - **Backup:** the laptop's own camera, from the same menu.
-- Put the phone sideways on a stand, 3 to 4 metres away, side on to the player, with the whole jump in view.
+- Put the phone sideways on a stand, 3 to 4 metres away, side on to the player, with the whole jump in view. The player must fill at least half of the picture's height: at a third the tracker sees nobody. Type the height first, and play one whole game before showing it.
 - Everything runs on the laptop: body tracking, measuring, the game, the 3D, the AirPods bridge, the goal AI (Apple's own model on the Mac) and Astra.
 - Film leaves the laptop only when the player asks Astra, and the screen says so.
 - The iPhone app in `mobile/` is built but parked. It could later film at a higher frame rate. Do not build on it now.
@@ -68,9 +68,17 @@ Tests go in `web/tests/<your file>.test.ts`.
 | `feel/` | Recorded sounds and short spoken cues, loud enough across a room |
 | `main.ts` | Joins all of it |
 
-## The look
+## The look (changed at 13:05, decided by Rishith)
 
-Mario's realistic version leads as soon as it is pushed. Until then nobody restyles anything. No sunsets, no particles, no small all-capitals labels, no emoji, no artwork or words from Duolingo.
+- **One dark gym, one athlete.** The live 3D gym fills the screen; the words float on it in dark glass. The old white pages with the green ball go away.
+- **The athlete is yours to design:** a sleek machine for everyone (titanium shells, black glass visor), or Mario's realistic human. Metal, colours, visor, headgear, shoes, build and number can be changed. Code: `web/src/cloud/figure.ts`, `avatar.ts`, `human.ts`.
+- **The path lies on the gym floor.** Your athlete stands on your lesson's plate and jumps to the next one.
+- **One style file:** `web/src/ui/tokens.css`. Use its variables. Text #f4f1ec and #a9a59d, titanium #cebfad for detail, one orange #ff7a1f for the thing to do now, the Mac's own font.
+- No violet, no neon, no small all-capitals labels, no emoji, no artwork or words from Duolingo.
+
+New screens are in `web/src/ui/` (Rishith's agents). `web/src/screens/{goal,path,lesson,game,result}.ts` are being replaced: do not restyle them. Suhas's form screens (`screens/form.ts`, `form/`, `app.html`) stay his and use the same style file. Mario's hall and player (`web/src/game/`, `arena.html`) stay his.
+
+**Being built now (Rishith's agents):** a camera view that locks on to your body, a line that sweeps your film into 3D, Apple's own body models, your real place in 3D (Apple's SHARP, a research model: demo only, never in a paid app), a live voice coach (Kokoro, open source), and talking to it from across the room.
 
 ## Sharing code
 
@@ -99,7 +107,7 @@ If something is late, cut in this order: spoken cues, squats and push-ups, the l
 Aadi keeps these in `docs/results.md`: the date, who did it, every attempt and the misses.
 
 - **Broad jump:** the app against the tape measure, at least 10 jumps.
-- **High jump:** the app's height comes from the time in the air. At 30 frames a second it can be about 4 cm off, at 60 about 2 cm. Show that error with the number.
+- **High jump:** the app's height comes from the time in the air. From tests with a made-up player: at 30 frames a second it can be 5 to 7 cm off, at 60 about 4 to 5 cm. Show that error with the number.
 - **Finding jumps:** how many real jumps it caught, missed or made up.
 
 ## Be honest
