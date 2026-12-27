@@ -1,0 +1,7 @@
+{
+  "name": "airpods-motion",
+  "version": "1.0.0",
+  "description": "AirPods motion for Somatic",
+  "main": "index.ts",
+  "private": true
+}

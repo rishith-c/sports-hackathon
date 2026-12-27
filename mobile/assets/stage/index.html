@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stage placeholder</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #F5F6F4; color: #14171C; font: 15px -apple-system; }
+  #log { position: fixed; left: 24px; right: 24px; top: 45%; white-space: pre-wrap; }
+</style>
+<div id="log"></div>
+<script>
+  // Stand-in for the real 3D page. It shows what works and every message it gets.
+  const lines = ['Stage placeholder'];
+  const log = (t) => { lines.push(t); if (lines.length > 16) lines.splice(6, 1); document.getElementById('log').textContent = lines.join('\n'); };
+  const send = (m) => window.ReactNativeWebView?.postMessage(JSON.stringify(m));
+  const poses = { n: 0 };
+  window.addEventListener('message', (e) => {
+    const m = JSON.parse(e.data);
+    if (m.k === 'pose') { if (++poses.n % 60 === 1) log('pose ' + poses.n + ', ' + m.f.joints.length + ' numbers'); return; }
+    log(JSON.stringify(m));
+  });
+  (async () => {
+    log(location.protocol + ' secure ' + isSecureContext + ', webgpu ' + !!navigator.gpu + ', webgl2 ' + !!document.createElement('canvas').getContext('webgl2'));
+    try {
+      const b = await (await fetch('placeholder.bin')).arrayBuffer();
+      log('fetch .bin: ' + b.byteLength + ' bytes');
+    } catch (err) { log('fetch .bin failed: ' + err); send({ k: 'error', text: 'fetch .bin: ' + err }); }
+    send({ k: 'ready' });
+  })();
+</script>
