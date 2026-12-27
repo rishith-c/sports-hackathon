@@ -1,7 +1,8 @@
 import { type Line, RANK } from './lane';
 import { cueKey, has, lane, player, quietly, SAVED, sound } from './out';
 import type { Player } from './player';
-import { hush, until } from './speak';
+import { hush, speak, until } from './speak';
+import { voice } from './studio';
 
 /**
  * What the player hears, from 3 to 4 metres away: recorded hits and a coach who says one short line at a time.
@@ -22,7 +23,9 @@ const hit = (name: Parameters<Player['hit']>[0], when?: number) => {
   if (sound.on) quietly(() => player.hit(name, when));
 };
 const say = (line: Line, when?: number) => {
-  if (!sound.on || sound.live || sound.listening || !has(line.clip)) return;
+  if (!sound.on || sound.live || sound.listening) return;
+  // VoiceStudio can say what nobody made ahead: a number, or a cue filed by its own sentence.
+  if (!has(line.clip)) return void (voice.studio && speak(line.clip.replace(/^n(?=\d+$)/, '')));
   const now = performance.now(), wait = Math.max(when === undefined ? 0 : when - now, until() - now);
   if (when === undefined && wait > line.patience) return;
   if (wait <= 0) return void quietly(() => lane.say(line));
@@ -105,7 +108,7 @@ export const feel = {
   /** The one thing to change. Gives false when that sentence was never recorded. */
   cue(text: string): boolean {
     const clip = cueKey(text);
-    if (!has(clip)) return false;
+    if (!has(clip) && !voice.studio) return false;
     say({ clip, rank: RANK.cue, patience: 2500 });
     return true;
   },
@@ -138,7 +141,7 @@ export const feel = {
   measured(cm: number, best = false, when?: number) {
     hit('number', when);
     const clip = `n${Math.round(cm)}`, praise = best ? moment('best') : undefined;
-    if (has(clip)) say(moment(clip, praise), when);
+    if (has(clip) || voice.studio) say(moment(clip, praise), when);
     else if (praise) say(praise, when);
   },
 
