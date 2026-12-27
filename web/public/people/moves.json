@@ -1,0 +1,255 @@
+{
+ "fps": 60,
+ "bones": [
+  "Hips",
+  "Spine",
+  "Spine1",
+  "Spine2",
+  "Neck",
+  "Head",
+  "LeftShoulder",
+  "LeftArm",
+  "LeftForeArm",
+  "LeftHand",
+  "LeftUpLeg",
+  "LeftLeg",
+  "LeftFoot",
+  "LeftToeBase",
+  "RightShoulder",
+  "RightArm",
+  "RightForeArm",
+  "RightHand",
+  "RightUpLeg",
+  "RightLeg",
+  "RightFoot",
+  "RightToeBase",
+  "LeftHandThumb1",
+  "RightHandThumb1"
+ ],
+ "moves": [
+  {
+   "id": "broadjump",
+   "name": "Broad jump",
+   "frames": 136,
+   "at": 0,
+   "cycle": false,
+   "source": "83_42"
+  },
+  {
+   "id": "highjump",
+   "name": "Jump straight up",
+   "frames": 142,
+   "at": 136,
+   "cycle": false,
+   "source": "02_04"
+  },
+  {
+   "id": "tuckjump",
+   "name": "Big jump",
+   "frames": 127,
+   "at": 278,
+   "cycle": false,
+   "source": "16_03"
+  },
+  {
+   "id": "squat",
+   "name": "Squat",
+   "frames": 358,
+   "at": 405,
+   "cycle": false,
+   "source": "13_29"
+  },
+  {
+   "id": "jacks",
+   "name": "Jumping jacks",
+   "frames": 226,
+   "at": 763,
+   "cycle": false,
+   "source": "14_06"
+  },
+  {
+   "id": "kneelift",
+   "name": "Knee lifts",
+   "frames": 391,
+   "at": 989,
+   "cycle": false,
+   "source": "13_29"
+  },
+  {
+   "id": "twist",
+   "name": "Twists",
+   "frames": 277,
+   "at": 1380,
+   "cycle": false,
+   "source": "13_29"
+  },
+  {
+   "id": "sidebend",
+   "name": "Side bends",
+   "frames": 433,
+   "at": 1657,
+   "cycle": false,
+   "source": "14_06"
+  },
+  {
+   "id": "walk",
+   "name": "Walk",
+   "frames": 66,
+   "at": 2090,
+   "cycle": true,
+   "source": "07_01"
+  },
+  {
+   "id": "run",
+   "name": "Run",
+   "frames": 45,
+   "at": 2156,
+   "cycle": true,
+   "source": "09_01"
+  },
+  {
+   "id": "freethrow",
+   "name": "Free throw",
+   "frames": 169,
+   "at": 2201,
+   "cycle": false,
+   "source": "124_04"
+  },
+  {
+   "id": "jumpshot",
+   "name": "Jump shot",
+   "frames": 145,
+   "at": 2370,
+   "cycle": false,
+   "source": "124_05"
+  },
+  {
+   "id": "layup",
+   "name": "Layup",
+   "frames": 181,
+   "at": 2515,
+   "cycle": false,
+   "source": "124_06"
+  },
+  {
+   "id": "dribble",
+   "name": "Dribble",
+   "frames": 331,
+   "at": 2696,
+   "cycle": false,
+   "source": "06_13"
+  },
+  {
+   "id": "kick",
+   "name": "Soccer kick",
+   "frames": 169,
+   "at": 3027,
+   "cycle": false,
+   "source": "10_01"
+  },
+  {
+   "id": "pitch",
+   "name": "Baseball pitch",
+   "frames": 217,
+   "at": 3196,
+   "cycle": false,
+   "source": "124_01"
+  },
+  {
+   "id": "bat",
+   "name": "Bat swing",
+   "frames": 181,
+   "at": 3413,
+   "cycle": false,
+   "source": "124_07"
+  },
+  {
+   "id": "golf",
+   "name": "Golf swing",
+   "frames": 181,
+   "at": 3594,
+   "cycle": false,
+   "source": "64_01"
+  },
+  {
+   "id": "throw",
+   "name": "Football throw",
+   "frames": 163,
+   "at": 3775,
+   "cycle": false,
+   "source": "33_01"
+  },
+  {
+   "id": "frisbee",
+   "name": "Frisbee throw",
+   "frames": 133,
+   "at": 3938,
+   "cycle": false,
+   "source": "79_92"
+  },
+  {
+   "id": "boxing",
+   "name": "Boxing",
+   "frames": 529,
+   "at": 4071,
+   "cycle": false,
+   "source": "13_17"
+  },
+  {
+   "id": "frontkick",
+   "name": "Front kicks",
+   "frames": 313,
+   "at": 4600,
+   "cycle": false,
+   "source": "135_04"
+  },
+  {
+   "id": "jumpkick",
+   "name": "Jump kick",
+   "frames": 151,
+   "at": 4913,
+   "cycle": false,
+   "source": "90_05"
+  },
+  {
+   "id": "spinkick",
+   "name": "Spin kick",
+   "frames": 163,
+   "at": 5064,
+   "cycle": false,
+   "source": "87_01"
+  },
+  {
+   "id": "cartwheel",
+   "name": "Cartwheel",
+   "frames": 169,
+   "at": 5227,
+   "cycle": false,
+   "source": "90_02"
+  },
+  {
+   "id": "backflip",
+   "name": "Backflip",
+   "frames": 81,
+   "at": 5396,
+   "cycle": false,
+   "source": "87_04"
+  },
+  {
+   "id": "handstand",
+   "name": "Handstand push-ups",
+   "frames": 223,
+   "at": 5477,
+   "cycle": false,
+   "source": "88_02"
+  },
+  {
+   "id": "breakdance",
+   "name": "Breakdance",
+   "frames": 355,
+   "at": 5700,
+   "cycle": false,
+   "source": "85_10"
+  }
+ ]
+}
