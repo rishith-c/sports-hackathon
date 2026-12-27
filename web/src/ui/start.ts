@@ -168,7 +168,7 @@ export function startScreen(host: HTMLElement, on: StartOn): { draw(s: StartStat
   const stand = (c: Answers['camera']) => {
     place.toggleAttribute('data-off', c === 'practice');
     write(where, c === 'practice' ? 'No camera is switched on. You see the whole game with made-up jumps and made-up numbers.'
-      : `Stand the ${c === 'mac' ? 'Mac' : 'phone'} side on to you, 3 to 4 metres away, with your whole body in the picture.`);
+      : `Stand the ${c === 'mac' ? 'Mac' : 'phone'} 3 to 4 metres to your side, with your whole body in the picture.`);
   };
   const levels = three('level', [['new', 'Just starting', 'I do little or no training'], ['regular', 'Regular', 'I train most weeks'], ['athlete', 'Athlete', 'I train hard, or compete']]);
   const times = three('minutes', [[5, '5 minutes', `About ${LESSONS[5]}`], [10, '10 minutes', `About ${LESSONS[10]}`], [15, '15 minutes', `About ${LESSONS[15]}`]]);
