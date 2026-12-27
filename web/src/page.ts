@@ -173,8 +173,10 @@ const loaded = stage.load().then(async () => {
 // The film of the last jump, for the long flight. It stays in this page.
 const film = new FilmKeeper();
 let filming: Promise<JumpFilm | null> | null = null, filmed: MediaStream | null = null;
-/** Astra looks at every jump by itself, once the player has said yes. Until then nothing leaves this Mac. */
+/** Astra looks at every jump and every set by itself, once the player has said yes. Until then nothing leaves this Mac. */
 const auto = new Auto(() => draw());
+// The question, the line and the off switch speak of every try, so she may look at whole sets too.
+auto.sets = true;
 /** The last jump, while its advice comes and after it. over: whose words the player got. */
 let advised: { clip: JumpClip; over: 'astra' | 'own' | null } | null = null, spokenOf: AutoState['note'] = null;
 /** Astra's words for this page: the short line in big, and all of it out loud. */
@@ -187,7 +189,8 @@ function advise() {
   coach.eyes = a.on === true && !madeUp();
   if (w && w.over !== 'astra' && mine && a.note?.clear) { w.over = 'astra'; tell(a.note); }
   else if (w?.over === null && 'lesson' in now && !advice(now.lesson.spec, w.clip, a, performance.now()).waits && !(mine && a.fix)) { w.over = 'own'; coach.own(); }
-  else if (a.uncounted && a.note?.clear && a.note !== spokenOf) tell(a.note);
+  // A set's answer takes some seconds, and by then the player may be on another page.
+  else if (playing() && (a.uncounted || a.note?.reps) && a.note?.clear && a.note !== spokenOf) tell(a.note);
 }
 /** The one line after a jump. */
 const astraNow = (spec: GameSpec) => { const clip = isJump(spec.exercise) && !madeUp() ? play.lastClip() : null; return clip && advice(spec, clip, words(), performance.now()); };
@@ -445,7 +448,7 @@ const game: Shown = {
     const { spec } = s.lesson, dark = !madeUp() && !play.handOnly && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && !play.handOnly && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
     // The help card says it all by itself.
     gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck && { ...play.stuck, trouble: camera.state.why }, onSample: () => play.sample(), onSkip: () => play.skip(),
-      astra: astraNow(spec), back: play.back, stepped: play.lastClip()?.stepped, says: over3d, jumping: ['push', 'air'].includes(coach['body']), drill: play.loop?.step === 'drill' ? play.loop.tries.at(-1) ?? null : null });
+      astra: astraNow(spec), back: play.back, stepped: play.lastClip()?.stepped, says: over3d, jumping: coach['body'] === 'push', drill: play.loop?.step === 'drill' ? play.loop.tries.at(-1) ?? null : null });
   },
 };
 /** The feet stand above the words of this page, however many they are. */
@@ -565,18 +568,21 @@ const places: Record<Place, Shown> = {
     // The court can show jumps, squats, push-ups and pickleball.
     view: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson.spec.exercise === 'punch' ? boxing : s.phase === 'lesson' && s.move && s.move !== MOVES.squat && s.move !== MOVES.pushup ? company : null; },
     draw() { const s = play.session.state; if (court && at === 'lesson') stage.show(places.lesson.view!()); if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back(), height: practice ? MADE_UP_HEIGHT : Number(tall()) || null, onHeight: setHeight, onQuestion: () => { if (court) stage.show(floor); },
-      astra: practice || !astra.ready ? null : { on: auto.state.on, set: (on) => auto.set(on) } }); },
+      astra: practice || !astra.ready || !auto.watches(s) ? null : { on: auto.state.on, set: (on) => auto.set(on) } }); },
   },
   framing: game, play: game, replay: { ...game, view: () => replay?.view ?? player, inset: () => ({ top: innerHeight * 0.12, bottom: innerHeight * 0.2 }) },
   result: {
-    once: () => play.loop?.step ?? play.session.state, inset: () => ({ left: innerWidth * 0.36, top: 92, bottom: overWords(230) }),
+    // Built again when Astra has judged a set: she may take out what was none.
+    once: () => play.loop?.step ?? (auto.verdicts.length ? auto.verdicts : play.session.state), inset: () => ({ left: innerWidth * 0.36, top: 92, bottom: overWords(230) }),
     draw() {
       const s = play.session.state, { session } = play;
       if (play.loop && (play.loop.step === 'weakest' || play.loop.step === 'result')) return loopScreen(host, play.loop, { onGo() { play.go(); follow(); }, onStop: () => session.back(), onNext: ahead });
       if (s.phase !== 'result') return;
       // On a plan the days say what comes next. After the last lesson of today that is home.
       const lesson = s.source === 'lesson', plan = lesson && !!days(), next = lesson ? session.currentLesson : null, up = plan ? upNext() : null;
-      resultScreen(host, s.lesson.spec, s.game, s.reps, {
+      const seen = auto.counted(s.reps, s.lesson.spec.exercise);
+      resultScreen(host, s.lesson.spec, s.game, seen.reps, {
+        out: seen.line, clean: (r) => auto.verdict(r.n)?.clean, calm: at === 'result',
         saved: s.saved, earned: s.earned, path: lesson && !plan ? { lessons: path?.lessons ?? ALL, progress: s.progress, id: s.lesson.id } : undefined, onAgain: begin, onNew: () => session.back(),
         nothing: s.nothing, madeUp: s.madeUp, astra: auto.state, next: up, onNext: plan && !up ? undefined : ahead,
         // Home, where the athlete jumps to the next plate.
@@ -667,7 +673,7 @@ function corner(s: typeof play.session.state) {
       clip?.exercise === 'broadjump' && cm && clip.rep.distanceCm === null && !play.facing ? 'No distance for that one. Stand sideways to the laptop, and I can measure it.' : null,
       clip?.exercise === 'highjump' && clip.heightError ? `The height can be ${Math.ceil(clip.heightError)} cm off, because of the camera's frame rate.` : null,
     ],
-    astra: !madeUp() && 'lesson' in s && s.lesson && isJump(s.lesson.spec.exercise) ? { ...astra, look: auto.state, can: auto.can, done: at === 'result' } : null,
+    astra: !madeUp() && auto.watches(s) ? { ...astra, look: auto.state, can: auto.can, done: at === 'result' } : null,
   });
 }
 
@@ -761,4 +767,4 @@ const visor = () => { signal.talk.value = level(); requestAnimationFrame(visor);
 visor();
 
 // For the checks in tests/page.check.ts.
-Object.assign(window, { somatic: { camera, stage, play, moments, said, get bodies() { return bodies; } } });
+Object.assign(window, { somatic: { camera, stage, play, auto, moments, said, get bodies() { return bodies; } } });

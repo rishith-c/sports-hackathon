@@ -31,7 +31,7 @@ interface View {
   /** A path takes the place of the lessons, and there is a way back. */
   path: boolean;
   lines: (string | null)[];
-  /** For jumps of a real player. `can`: there is a jump it may be asked about. `done`: the set is over. */
+  /** For the jumps and sets of a real player. `can`: there is one it may be asked about. `done`: the set is over. */
   /** Ask whether Astra may watch. */
   ask: boolean;
   /** Astra on a page without a jump of its own. */
@@ -149,7 +149,7 @@ export function controls(on: On) {
 
       const a = v.astra, l = v.look ?? a?.look, waits = !!a?.done && l?.k === 'idle';
       // The line that says pictures leave this Mac stands as long as they can.
-      write(watching, l?.on ? `Astra watches ${v.look ? 'you' : 'your jumps'}. ${PICTURES}` : null);
+      write(watching, l?.on ? `Astra watches ${v.look ? 'you' : 'your tries'}. ${PICTURES}` : null);
       watch.hidden = !l?.on;
       const place = v.active ? aside : notes;
       if (watch.parentElement !== place) place.append(watch);

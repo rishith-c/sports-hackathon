@@ -23,6 +23,12 @@ export type ResultOptions = {
   picture?: ArrayLike<number> | null;
   /** The player asked for a made-up jump. It wins nothing. */
   madeUp?: boolean;
+  /** Clean or not, as Astra saw it. Null or undefined where our own judgement stays. */
+  clean?(r: Rep): boolean | null | undefined;
+  /** What Astra took out of the count, in one line. */
+  out?: string | null;
+  /** The page is built again for her answer, so nothing lands a second time. */
+  calm?: boolean;
   onContinue?(): void;
   /** The next lesson of the plan and why it is the next one. Without it the path says which one comes. */
   next?: { lesson: Lesson; because: string } | null;
@@ -71,12 +77,12 @@ function onPath({ lessons, progress, id }: OnPath, stars: number) {
 const handOnly = (spec: GameSpec, reps: Rep[]) => isHit(spec.exercise) && reps.length > 0 && reps.every((r) => r.seenBy === 'airpods' && r.elbowAngle == null && r.handSpeed != null);
 
 /** The words of the result, with no page around them. */
-export function resultView(spec: GameSpec, state: GameState, reps: Rep[], earned?: Earned, path?: OnPath, foot?: Felt | null) {
+export function resultView(spec: GameSpec, state: GameState, reps: Rep[], earned?: Earned, path?: OnPath, foot?: Felt | null, judged?: ResultOptions['clean']) {
   const won = rewards(spec, reps, earned), jump = isJump(spec.exercise), best = bestJump(spec.exercise, reps);
   // Only the jumps that were measured can be compared.
   const { title } = spec, seen = reps.filter((r) => jumpCm(spec.exercise, r) !== null).length;
   // Every real repetition counts, and each is clean or not.
-  const [name, each] = counts(spec), hand = handOnly(spec, reps), clean = reps.filter((r) => assess(spec.rules, r).outcome === 'good').length;
+  const [name, each] = counts(spec), hand = handOnly(spec, reps), clean = reps.filter((r) => judged?.(r) ?? assess(spec.rules, r).outcome === 'good').length;
   // Only the AirPod on the foot was there: a distance with its error, and nothing about the form. So no form is praised.
   const felt = spec.exercise === 'broadjump' && reps.length > 0 && reps.every((r) => r.seenBy === 'airpods'), cue = felt && foot?.cue;
   // A game that only asks for a jump has no form to judge. What was measured still counts.
@@ -148,13 +154,20 @@ export function nextStep(title: string, v: Pick<ReturnType<typeof resultView>, '
 }
 
 /** What Astra says after it looked at the pictures: words only, nothing is measured. */
-export interface AstraSays { k: string; note?: { good: string; fix: string; why: string; drill: string; clear: boolean } | null; text?: string | null }
+export interface AstraSays { k: string; /** Null for a whole set, and for one that was not counted. */ clip?: unknown; uncounted?: boolean; /** The first line, before the rest is there. */ fix?: string | null; note?: { good: string; fix: string; why: string; drill: string; clear: boolean } | null; text?: string | null }
 
 /** The words when nothing was measured. Astra's take their place when they come. */
 export function astraWords(nothing: Why, jump: boolean, astra?: AstraSays | null): { title: string; lines: string[]; by: string } {
   const note = astra?.note;
   if (note) return { title: note.fix, lines: (note.clear ? [`${note.good} ${note.why}`.trim(), note.drill && `To practise: ${note.drill}`] : [note.why]).filter(Boolean), by: 'Astra said this from the pictures. Nothing was measured.' };
   return { title: `I could not see ${jump ? 'your jump' : 'you'}`, lines: [NOTHING[nothing]], by: astra?.k === 'looking' ? `Astra is looking at your ${jump ? 'jump' : 'try'}.` : astra?.text ?? '' };
+}
+/** The words beside the number, the first one in big. `own`: what we measured, `plain`: what is said when that was good. Nothing is called good while Astra still looks. */
+export function coachWords(own: { cue: string; seen: string } | null, plain: string, astra?: AstraSays | null): string[] {
+  const note = astra?.note, looks = astra?.k === 'looking' ? `Astra is looking at your ${astra.clip === null && !astra.uncounted ? 'set' : 'last jump'}.` : '';
+  if (note) return [note.fix, note.why];
+  if (astra?.k === 'fix' && astra.fix) return [astra.fix];
+  return [...(own ? [own.cue, own.seen] : plain && !looks ? [plain] : []), looks, (astra?.k === 'no' && astra.text) || ''].filter(Boolean);
 }
 const says = new WeakMap<HTMLElement, (astra?: AstraSays | null) => void>();
 /** Astra answers some seconds after the page came. Only the words change, the buttons stay. Call it as often as you like. */
@@ -193,7 +206,7 @@ function noScore(host: HTMLElement, exercise: Exercise, opts: Pick<ResultOptions
 /** The number stands in the world beside the jump. Under the athlete: one line of advice, and the way on. */
 export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState, reps: Rep[], opts: ResultOptions): void {
   if (opts.nothing || opts.madeUp) return noScore(host, spec.exercise, opts);
-  const v = resultView(spec, state, reps, opts.earned, opts.path, opts.foot), { fix } = v;
+  const v = resultView(spec, state, reps, opts.earned, opts.path, opts.foot, opts.clean), { fix } = v;
   const value = el('div', '', el('strong', '', v.big.value), el('small', '', v.big.unit));
   const won = Array.from({ length: v.stars }, () => star(true)), row = el('div', 'sp-stars', ...[0, 1, 2].map((i) => el('span', '', star(false), ...won.slice(i, i + 1))));
   row.setAttribute('role', 'img');
@@ -207,7 +220,7 @@ export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState
   const plain = v.hand ? 'With the camera I can see your arm too' : v.felt ? 'With the camera I can see your form too' : v.free ? '' : 'Nothing to fix this time';
   let was = '';
   const say = (astra?: AstraSays | null) => {
-    const note = astra?.note, words = note ? [note.fix, note.why] : fix ? [fix.cue, fix.seen] : v.measured && plain ? [plain, ''] : [], now = words.join('\n');
+    const words = [...coachWords(fix, v.measured ? plain : '', astra), ...(opts.out ? [opts.out] : [])], now = words.join('\n');
     if (now === was) return;
     coach.replaceChildren(...words.map((text, i) => el(i ? 'span' : 'strong', '', text)));
     if (was) arrive([coach]);
@@ -239,7 +252,7 @@ export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState
     const [, plus, n, unit] = /^(\+?)(\d+)(%?)$/.exec(b.textContent) ?? [];
     if (plus || unit) count(b, 0, Number(n), (k) => `${plus}${k}${unit}`);
   });
-  if (still()) return;
+  if (still() || opts.calm) return;
 
   // The best jump lands first, then each star drops into its seat with its own recorded hit.
   drop(value, 120);

@@ -1,4 +1,4 @@
-import { isJump, type GameSpec } from '../contract';
+import { type GameSpec } from '../contract';
 import { feel } from '../feel';
 import { type Card, type PathLesson, PICTURES } from '../goal';
 import type { Lesson } from '../learn';
@@ -100,9 +100,12 @@ export function amount(spec: Pick<GameSpec, 'sets' | 'repsPerSet' | 'exercise'>,
   return pass ? `${many}. To pass: ${ok ? `${ok} with ${how}` : pass[0].toLowerCase() + pass.slice(1)}.` : many;
 }
 
+/** The question stands on every lesson that Astra can look at until somebody says yes. "Not now" is for this one, and the next person at the laptop may want it. */
+export const asksAstra = (astra: { on: boolean | null } | null | undefined) => !!astra && astra.on !== true;
+
 /** Yes and no weigh the same. The lesson starts without an answer too. It stands apart, so the caption keeps its height. */
 function askAstra(set: (on: boolean) => void) {
-  const row = el('div', 'sp-let', el('p', '', `Let Astra watch your jumps? ${PICTURES}`));
+  const row = el('div', 'sp-let', el('p', '', `Let Astra watch your tries? ${PICTURES}`));
   // After a yes the page itself says that Astra watches, with a way to turn it off.
   const say = (on: boolean) => { set(on); row.parentElement?.querySelector<HTMLElement>('.sm-primary')?.focus(); row.remove(); };
   row.append(button('Yes', 'sp-plain', () => say(true)), button('Not now', 'sp-plain', () => say(false)));
@@ -124,5 +127,5 @@ export function lessonScreen(host: HTMLElement, lesson: Lesson, opts: LessonOpti
   // One line under Start. AirPods that only help are named when there is nothing to pass.
   const airpods = needs || (spec.airpods && !pass) ? `${pass ? '' : '.'} ${punch ? 'One AirPod in your punching hand' : `AirPods ${WORN[spec.airpods ?? 'ears']}`}${needs ? '. This lesson needs them' : punch ? ', if you have one' : ', if you have them'}` : '';
   caption.append(el('p', 'sp-note', amount(spec, pass) + airpods));
-  mount(host, el('section', 'so sp-page sp-lesson', button('Back', 'sp-corner sp-top sp-back', () => opts.onBack()), caption, ...(opts.astra?.on === null && isJump(spec.exercise) ? [askAstra((on) => opts.astra!.set(on))] : [])));
+  mount(host, el('section', 'so sp-page sp-lesson', button('Back', 'sp-corner sp-top sp-back', () => opts.onBack()), caption, ...(asksAstra(opts.astra) ? [askAstra((on) => opts.astra!.set(on))] : [])));
 }
