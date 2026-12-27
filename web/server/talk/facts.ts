@@ -17,7 +17,7 @@ export interface Now {
   rules?: Rule[];
   /** Set while the player trains jumps. */
   exercise?: 'broadjump' | 'highjump';
-  /** Every jump that counted in this game, in centimetres, oldest first. null when its size was not measured. */
+  /** Every jump that counted in this game, in centimetres, oldest first. null when its size was not measured. Without this nothing is said about a best. */
   jumps?: (number | null)[];
   /** How many centimetres the last height can be off. */
   error?: number;
@@ -134,7 +134,7 @@ export function fact(text: string, now: Now): Fact | null {
   if (left !== undefined && is(/\bhow many (more|left|to go|jumps? (left|to go))\b|\b(am i|are we) (done|finished)\b|\b(how many|any) .{0,12}\b(left|more)\b/)) return all(left > 0 ? `${left} more, and you are done.` : 'That was the last one. Nice work.');
   if (!jumping && !now.last) return null;
 
-  const how = is(MORE), cm = now.jumps?.at(-1) ?? null, sizes = (now.jumps ?? []).slice(0, -1).filter(real), before = sizes.at(-1), best = Math.max(...sizes, cm ?? -Infinity);
+  const how = is(MORE), own = jumping === 'broadjump' ? now.last?.distanceCm : now.last?.heightCm, cm = (now.jumps ? now.jumps.at(-1) : own) ?? null, sizes = (now.jumps ?? []).slice(0, -1).filter(real), before = sizes.at(-1), best = Math.max(...sizes, cm ?? -Infinity);
   const other = findMove(t), away = is(ELSEWHERE) || (other !== null && other.as !== 'jump' && !(other.as === 'move' && other.id === readyMove(now.move)));
   const size = is(/\bhow (high|hi|far|long|big|much)\b|\bwhat (did i (get|jump|do)|was (that|it|my (jump|height|distance|score)))\b|\b(my|the) (height|distance|score|number)\b|\binch(es)?\b|\bfeet\b|\bcentimet|\bmeasure\b/);
   const compare = is(/\b(better|higher|further|farther|longer|improv\w*|beat|same|worse) ?(than|that|this|it)?\b/) && is(/\b(was|is|did|am|than|that|this)\b/) && !is(/\b(how (do|can|could|should|to)|want|make|get)\b/);
@@ -148,6 +148,8 @@ export function fact(text: string, now: Now): Fact | null {
   const air = is(/\bairtime\b|\bin the air\b|\bflight\b/), limb = jumping && !away ? PARTS.find((p) => is(p.ask)) : undefined;
   if (!(size || compare || top || earlier || others || again || total || good || star || fix || counted || air || limb) || (away && !counted && !top && !air)) return null;
 
+  // Without the earlier jumps nobody knows which was the best.
+  if (jumping && !now.jumps && !now.missed && now.last && (top || earlier || total || (compare && !others))) return null;
   if (total) return all(`${now.jumps?.length ?? 0} so far${left ? `, and ${left} to go` : ''}.`);
   // A jump that did not count is the one they are asking about, and the numbers belong to the one before it.
   if (now.missed && !top && !earlier && !again && !others) return { say: tidy(now.missed, 120), done: !fix };
@@ -164,7 +166,7 @@ export function fact(text: string, now: Now): Fact | null {
     if (air && real(now.last.flightMs)) return all(`You were in the air for ${spoken('flightMs', now.last.flightMs)} seconds.`);
     if ((size || compare || top || others) && !(fix && !compare && !top) && !(how && !size && !top)) {
       if (cm === null && !(top && sizes.length)) return all(none);
-      if (others) return all(`I only compare you with you. ${cm === best ? `${Math.round(best)} centimetres is your best this game.` : `That was ${Math.round(cm!)} centimetres, and your best this game is ${Math.round(best)}.`}`);
+      if (others) return all(`I only compare you with you. ${!now.jumps ? `That was ${Math.round(cm!)} centimetres.` : cm === best ? `${Math.round(best)} centimetres is your best this game.` : `That was ${Math.round(cm!)} centimetres, and your best this game is ${Math.round(best)}.`}`);
       if (unit) return all(jumping === 'broadjump' ? `About ${many(Math.floor(inches / 12), 'foot').replace('foots', 'feet')} ${inches % 12}, or ${Math.round(cm!)} centimetres.` : `About ${inches} inches, or ${Math.round(cm!)} centimetres.`);
       if (top) return all(cm === best && sizes.length ? `That one is your best this game: ${Math.round(best)} centimetres.` : sizes.length ? `Your best this game is ${Math.round(best)} centimetres.${cm === null ? '' : ` That one was ${Math.round(cm)}.`}` : `That is your only one so far, so yes: ${Math.round(best)} centimetres.`);
       if (compare) {

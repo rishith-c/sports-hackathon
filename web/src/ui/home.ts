@@ -9,6 +9,7 @@ export interface PathView {
   set(steps: TrailStep[]): void;
   labels(): { id: string; x: number; y: number; size: number; front: boolean }[];
   free: { left: number; right: number; top: number; bottom: number };
+  hover(id: string | null): void;
 }
 export interface HomeOptions {
   units: Unit[]; progress: Progress; now: Date; busy: boolean; error?: string | null;
@@ -113,6 +114,7 @@ function build(host: HTMLElement, first: HomeOptions) {
       b.setAttribute('aria-label', [s.lesson.title, s.status, s.lesson.optional ? 'optional' : '', s.lesson.needs === 'airpods' ? 'needs AirPods' : '', s.stars ? `${s.stars} of 3 stars` : ''].filter(Boolean).join(', '));
       if (s.status === 'locked') b.prepend(icon('lock'));
       else if (s.stars) b.append(el('span', 'home-stars', ...[1, 2, 3].map((n) => { const i = icon('star'); if (n > s.stars) i.classList.add('off'); return i; })));
+      b.onpointerenter = b.onfocus = () => opts.trail?.hover(s.lesson.id); b.onpointerleave = b.onblur = () => opts.trail?.hover(null);
       const li = el('li', '', b); spots.set(s.lesson.id, li); return li;
     }));
     names.classList.toggle('flat', !o.trail);

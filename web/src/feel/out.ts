@@ -18,7 +18,30 @@ export const sound = {
   on: quietly(() => localStorage.getItem(SAVED)) !== 'off',
   /** The live coach does the talking: feel.* keeps its sounds and leaves the words to speak(). */
   live: false,
+  /** The player is talking. The coach listens, so nobody says a word. */
+  listening: false,
 };
+
+type Heard = (ms: number | null) => void;
+const listeners = new Set<Heard>();
+let sounding = false, ending: ReturnType<typeof setTimeout> | undefined;
+/** The voice starts, for this long, or null when nobody knows yet. Every spoken word goes through here, from feel.* too. */
+export function voiceOn(ms: number | null) {
+  clearTimeout(ending);
+  sounding = true;
+  if (ms !== null) ending = setTimeout(voiceOff, ms);
+  listeners.forEach((cb) => quietly(() => cb(ms)));
+}
+export function voiceOff() {
+  clearTimeout(ending);
+  if (!sounding) return;
+  sounding = false;
+  listeners.forEach((cb) => quietly(() => cb(0)));
+}
+export function onVoice(cb: Heard): () => void {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
+}
 
 /** Where each recorded line is: [start, length] in milliseconds. */
 export const placeOf = (clip: string) => WORDS[clip] ?? NUMBERS[clip];
@@ -33,6 +56,13 @@ export const lane = new Lane({
     return () => clearTimeout(t);
   },
   length: (clip) => placeOf(clip)[1],
-  play: (clip) => player.say(clip),
-  hush: () => player.hush(),
+  play(clip) {
+    if (sound.listening) return;
+    player.say(clip);
+    voiceOn(placeOf(clip)[1]);
+  },
+  hush() {
+    player.hush();
+    voiceOff();
+  },
 });

@@ -190,3 +190,34 @@ describe('feel', () => {
     expect(await go).toBe(true);
   });
 });
+
+describe('who else is talking', () => {
+  it('tells the ears when our voice starts, for how long, and when it is over, also for the recordings', async () => {
+    const feel = await load(), { onVoice } = await import('../src/feel/speak'), told: (number | null)[] = [];
+    onVoice((ms) => told.push(ms));
+    feel.lastOne();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(told).toEqual([length('last-one'), 0]);
+    feel.lastOne();
+    await vi.advanceTimersByTimeAsync(300);
+    feel.stop();
+    expect(told).toEqual([length('last-one'), 0, length('last-one'), 0]);
+  });
+
+  it('says nothing while the player talks, or when the live coach has the words', async () => {
+    const feel = await load(), { playerTalks } = await import('../src/feel/speak');
+    playerTalks(true);
+    feel.rep(3, true);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(what()).toEqual(['rep']);
+    playerTalks(false);
+    feel.setLive(true);
+    feel.rep(4, true);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(spoken()).toEqual([]);
+    feel.setLive(false);
+    feel.rep(5, true);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(spoken().map((x) => x.what)).toEqual(['"n5"']);
+  });
+});

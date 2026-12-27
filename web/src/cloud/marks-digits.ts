@@ -16,6 +16,15 @@ function stroke(line: P[]): THREE.Shape {
   });
   return flat([...side(1), ...side(-1).reverse()]);
 }
+/** The 2 in one piece: its slope runs into its foot with no seam. */
+function two(): THREE.Shape {
+  const line: P[] = [...arc(X, 1 - L - R, R, 172, -32), [L + 0.03, 0.09]], n = line.length, [a, b] = [line[n - 2], line[n - 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const arch = line.slice(0, n - 1).map((p, i): [P, P] => { const q = line[Math.max(0, i - 1)], r = line[i + 1], k = Math.hypot(r[0] - q[0], r[1] - q[1]), nx = -(r[1] - q[1]) / k * H, ny = (r[0] - q[0]) / k * H; return [[p[0] + nx, p[1] + ny], [p[0] - nx, p[1] - ny]]; });
+  // Where each side of the slope meets a level line.
+  const meet = (s: number, y: number): P => { const o: P = [a[0] - ((b[1] - a[1]) / l) * H * s, a[1] + ((b[0] - a[0]) / l) * H * s]; return [o[0] + ((b[0] - a[0]) * (y - o[1])) / (b[1] - a[1]), y]; };
+  const inner = meet(1, 0.155), outer = meet(-1, 0.13);
+  return flat([...arch.map((p) => p[0]), inner, [0.6, 0.155], [0.6, 0], [0, 0], [0, 0.13], ...(outer[0] > 0.01 ? [outer] : []), ...arch.map((p) => p[1]).reverse()]);
+}
 const flat = (p: P[]) => new THREE.Shape(p.map(([x, y]) => new THREE.Vector2(x, y)));
 const bar = (x0: number, y0: number, x1: number, y1: number) => flat([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
 /** A closed ring round two half circles, one over the other. */
@@ -33,7 +42,7 @@ const four = () => { const s = flat([[0.36, 1], [0.525, 1], [0.525, 0.365], [0.6
 const GLYPHS: Record<string, { wide: number; shapes: () => THREE.Shape[] }> = {
   0: { wide: M + H, shapes: () => [ring(L + R, 1 - L - R)] },
   1: { wide: 0.4, shapes: () => [flat([[0.235, 0], [0.4, 0], [0.4, 1], [0.255, 1], [0, 0.82], [0, 0.635], [0.235, 0.79]])] },
-  2: { wide: 0.6, shapes: () => [stroke([...arc(X, 1 - L - R, R, 172, -32), [L + 0.03, 0.09]]), bar(0, 0, 0.6, 0.155)] },
+  2: { wide: 0.6, shapes: () => [two()] },
   3: { wide: M + H, shapes: () => [stroke(arc(X, 1 - L - 0.205, 0.205, 158, -90)), stroke(arc(X, L + 0.222, 0.222, 90, -158)), bar(0.2, 0.44, X, 0.6)] },
   4: { wide: 0.63, shapes: () => [four()] },
   5: { wide: 0.6, shapes: () => [bar(0.045, 0.845, 0.57, 1), bar(0.045, 0.43, 0.205, 1), stroke(arc(X, L + 0.232, 0.225, 138, -158))] },
@@ -75,9 +84,9 @@ export function machined(): THREE.Material {
       .replace('#include <lights_physical_fragment>', `float flat1 = smoothstep(.9, .97, abs(vfOut.z)), side1 = 1. - smoothstep(.2, .5, abs(vfOut.z));
         float wave = vfAt.z * 260., clear = 1. - smoothstep(.35, 1.2, fwidth(wave));
         // A polished plate is never quite flat. That is what lets the room's light run across it.
-        vec3 bend = vec3((vfAt.x - .33) * .22, (vfAt.y - .42) * .62, 0.) * flat1 + vec3(0., 0., (mLine(wave) - .5) * .3 * clear) * side1;
+        vec3 bend = vec3((vfAt.x - .33) * .22, (vfAt.y - .02) * .4, 0.) * flat1 + vec3(0., 0., (mLine(wave) - .5) * .3 * clear) * side1;
         normal = normalize(normal + vfTurn * bend);
-        diffuseColor.rgb *= mix(mix(1.12, .82, flat1), .34, side1); roughnessFactor = mix(mix(.2, .17, flat1), .36, side1);
+        diffuseColor.rgb *= mix(mix(1.12, .82, flat1), .34, side1); roughnessFactor = mix(mix(.2, .24, flat1), .36, side1);
         #include <lights_physical_fragment>`);
   };
   m.customProgramCacheKey = () => 'marks-machined';

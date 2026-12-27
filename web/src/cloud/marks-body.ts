@@ -90,7 +90,19 @@ export function flight(frames: PoseFrame[], from: number, to: number): (u: numbe
   return (u) => [x(u), y(u), z(u)];
 }
 
+/** Turns the shoulders and then the head toward the camera, by degrees. For after the jump, when he looks at his number. */
+export function look(f: PoseFrame, chest: number, head: number, down: number): PoseFrame {
+  const j = [...f.joints], out = { ...f, joints: j };
+  const turn = (upTo: number, [ox, , oz]: Point, deg: number) => { const c = Math.cos(deg / DEG), s = Math.sin(deg / DEG); for (let i = 0; i <= upTo; i++) { const x = j[i * 3] - ox, z = j[i * 3 + 2] - oz; j[i * 3] = ox + x * c - z * s; j[i * 3 + 2] = oz + x * s + z * c; } };
+  turn(22, mid(joint(out, J.leftShoulder), joint(out, J.rightShoulder)), chest);
+  turn(10, mid(joint(out, J.leftEar), joint(out, J.rightEar)), head);
+  j[J.nose * 3 + 1] -= 0.1 * Math.sin(down / DEG);
+  return out;
+}
+
 /** The measured angle that can be better. `is` is measured, `want` is what the lesson asks for, both in degrees. */
+/** What the change is called, after its degrees. */
+export const SENSE = { lowAngle: 'deeper', armSwing: 'further back', extendAngle: 'straighter', landAngle: 'deeper' } as const;
 export interface Fix { metric: 'lowAngle' | 'armSwing' | 'extendAngle' | 'landAngle'; is: number; want: number }
 
 /** Knee angle of one leg in degrees: 180 is straight. */

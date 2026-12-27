@@ -11,6 +11,7 @@ import nearBin from './assets/figure.bin?url';
 import nearMap from './assets/figure.json';
 import { dress, finish, signal, type Part } from './finish';
 import { loadGear, type Gear } from './gear';
+import { Human } from './human';
 
 /** `only` names the choice a piece belongs to: a visor, or the body's own slim shoe. Empty is always there. */
 type Made = { look: Part; only: string; geometry: THREE.BufferGeometry }[];
@@ -86,6 +87,8 @@ function shape(parts: Made, build: Avatar['build']) {
 /** The Somatic athlete: metal shells over black joints, made by scripts/figure.py and moved by Mario's rig. */
 export class Figure implements BodyView {
   readonly group = new THREE.Group();
+  /** The realistic body, once the player has chosen it. It hides the machine and follows the same poses. */
+  readonly human: Human;
 
   /** `still` is undefined for the player, and 0 to 1 for the copies a replay leaves behind. */
   static async load(still?: number) {
@@ -96,6 +99,7 @@ export class Figure implements BodyView {
   }
 
   private constructor(private rig: Athlete, private parts: Made, private gear: Gear, private still?: number) {
+    this.human = new Human(this.group, still);
     const skeleton = (rig.group.children[0] as THREE.SkinnedMesh).skeleton;
     for (const { look, only, geometry } of parts) {
       const m = new THREE.SkinnedMesh(geometry, finish(look, still ?? 0));
@@ -108,14 +112,15 @@ export class Figure implements BodyView {
   }
 
   pose(f: PoseFrame, heat: Heat) {
-    this.rig.pose(f, heat);
+    this.rig.pose(f, heat); this.human.pose(f, heat);
     if (this.still === undefined) signal.wrong.value = Math.max(heat.knee, heat.hip, heat.elbow, heat.hand);
   }
   /** Puts on the look the player chose. */
   wear(a: Avatar) {
     dress(a); shape(this.parts, a.build); this.gear.wear(a);
     for (const m of this.group.children) if (m.userData.only) m.visible = m.userData.only === a.visor || m.userData.only === a.shoes;
+    this.human.wear(a);
   }
   setForm() {}
-  dispose() { this.rig.dispose(); for (const m of this.group.children) ((m as THREE.SkinnedMesh).material as THREE.Material).dispose(); }
+  dispose() { this.rig.dispose(); this.human.dispose(); for (const m of this.group.children) if (m instanceof THREE.SkinnedMesh) (m.material as THREE.Material).dispose(); }
 }
