@@ -33,6 +33,7 @@ const CSS = `
 #controls > * { pointer-events: auto; }
 #controls section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px 16px; width: 100%; border-radius: 18px; }
 #controls div { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; justify-content: end; }
+#controls > div { flex-wrap: nowrap; }
 #controls section div { justify-content: start; }
 #controls section button { justify-self: start; }
 #controls[hidden], #controls [hidden] { display: none; }
