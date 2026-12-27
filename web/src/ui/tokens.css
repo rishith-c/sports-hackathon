@@ -7,6 +7,7 @@
   --out: cubic-bezier(.2, .8, .2, 1);
   color: var(--text); font: 400 18px/1.4 -apple-system, "SF Pro Display", system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
 }
+body:has(.so) { background: #0d0e10; }
 .so *, .so *::before { box-sizing: border-box; margin: 0; padding: 0; }
 .so [hidden] { display: none !important; }
 .so button, .so input { font: inherit; color: inherit; background: none; border: 0; }
