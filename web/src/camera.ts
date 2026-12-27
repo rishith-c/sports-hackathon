@@ -504,9 +504,10 @@ async function hasPicture(stream: MediaStream, still: boolean): Promise<boolean>
   v.muted = v.playsInline = true;
   v.srcObject = stream;
   void v.play().catch(() => {});
-  let good = 0;
+  // Counted in looks too: on a very busy computer three seconds can pass without one.
+  let good = 0, looks = 0;
   try {
-    while (performance.now() < until) {
+    while (performance.now() < until || looks++ < 15) {
       if (v.readyState >= 2 && v.videoWidth) {
         const { black, same } = eye.look(v);
         if (!black && !same && ++good >= (still ? 1 : 2)) return true;

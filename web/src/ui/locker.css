@@ -94,12 +94,9 @@
 .locker-panel { container: locker / size; }
 @media (max-height: 800px) { .locker-panel { top: 16px; bottom: 16px; padding: 20px 26px 18px; } }
 @container locker (max-height: 745px) { .locker h1 { font-size: 32px; } .locker-tabs { margin-top: 14px; } .locker-pages { margin: 16px 0 14px; } .locker-list, .as-ball .locker-list, .as-cloth .locker-list { margin-top: 8px; }
-  .as-picture .locker-face, .as-picture canvas { height: 116px; } .as-picture canvas { width: 120px; margin-left: -60px; } .locker-plate { height: 84px; } .so .locker-plate input { font-size: 70px; }
-  .as-ball.of-shell { --n: 6; --d: 58px; } .of-skin { --n: 6; --d: 54px; } .as-cloth:not(.of-skin) { --d: 46px; } }
-@container locker (max-height: 680px) { .as-ball.of-shell, .as-ball.of-base, .as-ball.of-accent { --d: 52px; } .as-cloth:not(.of-skin) { --d: 38px; } .of-skin { --d: 50px; } .as-word .locker-face { height: 50px; line-height: 50px; } .locker-plate { height: 72px; } .so .locker-plate input { font-size: 60px; } }
+  .as-picture .locker-face, .as-picture canvas { height: 116px; } .as-picture canvas { width: 120px; margin-left: -60px; } .locker-plate { height: 84px; } .so .locker-plate input { font-size: 70px; } }
+@container locker (max-height: 680px) { .as-word .locker-face { height: 50px; line-height: 50px; } .locker-plate { height: 72px; } .so .locker-plate input { font-size: 60px; } }
 @container locker (max-height: 620px) { .as-picture .locker-face, .as-picture canvas { height: 92px; } .as-picture canvas { width: 95px; margin-left: -47.5px; } .as-light .locker-face { height: 50px; } .locker-plate { height: 60px; } .so .locker-plate input { font-size: 50px; } .so .locker-step { width: 56px; height: 56px; } .so .locker-foot .so-quiet, .so .locker-foot .so-go { height: 56px; } }
-/* A very low panel: the choices scroll instead of running over the buttons. */
-@container locker (max-height: 550px) { .locker-pages { overflow: hidden auto; margin-inline: -8px; padding-inline: 8px; scrollbar-width: thin; } .locker-page { height: auto; gap: 22px; padding-block: 6px; } }
 
 /* Ready: the panel leaves, and a small card with the picture and the way on comes in. */
 .locker-panel { transition: transform .45s var(--out), opacity .45s; } .locker.ready .locker-panel { transform: translateX(28px); opacity: 0; pointer-events: none; transition-duration: .2s; }
@@ -114,8 +111,10 @@
 .locker-words.no { animation: locker-no .4s; } @keyframes locker-no { 25% { transform: translateX(-7px); } 60% { transform: translateX(5px); } }
 
 /* Give the choices their own scroll area. The tabs and Done stay in reach. */
-.locker-pages { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; overscroll-behavior: contain; margin-inline: -10px; padding-inline: 10px; }
-.locker-page { height: auto; min-height: 100%; gap: 22px; padding-block: 8px; }
+.locker-pages { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; overscroll-behavior: contain; margin-inline: -10px; padding-inline: 10px;
+  /* The lower edge fades, so it shows when there is more below. */
+  mask-image: linear-gradient(#000 calc(100% - 26px), transparent); }
+.locker-page { height: auto; min-height: 100%; gap: 22px; padding-block: 8px 26px; }
 .locker-page[hidden] { display: none; }
 .locker-page .as-ball .locker-list, .locker-page .as-cloth .locker-list { grid-template-columns: repeat(5,minmax(0,1fr)); gap: 14px 3px; }
 .locker-page :is(.of-base,.of-skin,.of-hairColor) .locker-list { grid-template-columns: repeat(4,minmax(0,1fr)); }
@@ -138,12 +137,12 @@
 }
 .so .locker-outfit strong { font-size: 19px; font-weight: 580; letter-spacing: -.02em; }
 .so .locker-outfit:hover { background: var(--lift-more); }
-.so .locker-outfit[aria-pressed=true] { border-color: var(--orange); background: rgb(255 122 31 / .09); }
+.so .locker-outfit[aria-pressed=true] { border-color: var(--orange); background: rgb(var(--fore) / .1); }
 .locker-selected { margin-left: auto; color: var(--orange); font-size: 21px; opacity: 0; }
 .locker-outfit[aria-pressed=true] .locker-selected { opacity: 1; }
 .locker-palette { display: flex; align-items: center; }
 .locker-palette i {
-  display: block; width: 38px; height: 38px; border-radius: 50%; box-shadow: 0 0 0 2px #222;
+  display: block; width: 38px; height: 38px; border-radius: 50%; box-shadow: 0 0 0 2px var(--solid);
   background: radial-gradient(circle at 36% 20%,color-mix(in srgb,var(--c),white 23%),var(--c) 56%,color-mix(in srgb,var(--c),black 35%));
 }
 .locker-palette i + i { margin-left: -11px; }

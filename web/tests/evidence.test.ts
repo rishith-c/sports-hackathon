@@ -5,6 +5,7 @@ import { evidenceFor, evidenceIn, studyFor, studyOfFault } from '../server/know/
 import { buildPath, type RawPath } from '../server/goal/path';
 import { savedPath } from '../server/goal/saved';
 import { SKILLS } from '../server/goal/skills';
+import { BROAD_TARGETS, type BroadFact } from '../src/learn/broad-targets';
 import { question } from '../server/talk/coach';
 
 const words = (s: string) => s.split(/\s+/).length;
@@ -79,4 +80,12 @@ describe('studies in a path', () => {
     expect([path.evidence, path.lessons.some((l) => l.study), path.lessons[0]!.spec.repsPerSet, path.lessons[0]!.spec.restSeconds]).toEqual([undefined, false, 3, 60]);
   });
   it('gives a saved path its studies too', () => expect(savedPath('jump further').lessons.some((l) => l.study)).toBe(true));
+});
+
+describe('the broad jump table', () => {
+  it.each(Object.entries(BROAD_TARGETS) as [string, BroadFact][])('%s has a study for every number, or says that there is none', (_, f) => {
+    expect(f.note).not.toMatch(HEALTH);
+    if (f.study) { expect(evidenceOf(f.study).movement).toContain('broadjump'); expect(f.sure).toBe(evidenceOf(f.study).sure); }
+    else { expect([f.target, f.gainCm, f.sure]).toEqual([null, null, null]); expect(f.note).toMatch(/^No (study|best|target)/); }
+  });
 });

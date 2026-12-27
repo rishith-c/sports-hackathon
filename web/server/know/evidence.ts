@@ -215,6 +215,34 @@ export const EVIDENCE = {
     source: 'Self-Controlled Feedback and Behavioral Outcomes in Motor Skill Learning: A Meta-Analysis', year: 2025, link: 'https://www.mdpi.com/2076-328X/15/9/1291',
     skills: [], faults: [], about: 'feedback',
   },
+  'feet-forward': {
+    movement: ['broadjump'], say: 'Reach both feet out in front as you land.', drill: 'Jump at half power and put your feet down far in front of you.',
+    why: 'the longer jumps landed with the feet 12 cm further ahead',
+    who: '15 trained boys of about 15', effect: 'Holding weights they jumped 223 cm, without 206 cm. The feet landed 36 cm ahead of the body, not 24 cm. Nobody tested this as a cue', sure: 'weak',
+    source: 'Acute Effects of Handheld Loading on Standing Broad Jump in Youth Athletes', year: 2021, link: 'https://www.mdpi.com/1660-4601/18/9/5046',
+    skills: [], faults: [],
+  },
+  'number-every-jump': {
+    movement: JUMPS, say: 'Look at your number after every jump.', drill: 'Jump, look at the number, and try to beat it.',
+    why: 'a number after every jump gave the biggest gain',
+    who: '34 people, jumping down from a box and up again', effect: 'Jump height grew 14 % with the number after every jump, 10 % after half of them, 6 % with none', sure: 'some',
+    source: 'Jump performance and augmented feedback: immediate benefits and long-term training effects', year: 2014, link: 'https://doi.org/10.1016/j.humov.2014.04.007',
+    skills: [], faults: [], about: 'feedback',
+  },
+  'warm-up-first': {
+    movement: ['broadjump'], say: 'Do a few practice jumps before one counts.', drill: 'Do three easy jumps first, each a bit further.',
+    why: 'adults jumped 12 cm further on the second test',
+    who: '410 adults', effect: 'They jumped 12 cm further on the second test, only from getting used to it. Before a learning period a change under 29 cm can be chance', sure: 'some',
+    source: 'Criterion-related validity and reliability of the standing long jump test in adults: The Adult-Fit project', year: 2024, link: 'https://doi.org/10.1002/ejsc.12182',
+    skills: [], faults: [], about: 'practice',
+  },
+  'weeks-not-days': {
+    movement: ['broadjump'], say: 'Give it weeks, not days.', drill: 'Come back on two days every week.',
+    why: 'four sessions were too few to jump further',
+    who: '27 people', effect: 'After four sessions they took off faster but did not jump measurably further', sure: 'some',
+    source: 'The Effects of Differential Learning on the Standing Broad Jump', year: 2024, link: 'https://doi.org/10.1177/00315125231218465',
+    skills: [], faults: [], about: 'practice',
+  },
 } as const satisfies Record<string, Evidence>;
 
 export type EvidenceId = keyof typeof EVIDENCE;

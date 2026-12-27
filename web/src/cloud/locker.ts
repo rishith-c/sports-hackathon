@@ -258,7 +258,6 @@ export class Locker implements View {
   private dim: ReturnType<typeof shade> | null = null;
   /** 1 in a bright studio, 0 in the dark gym. */
   private paper = 0;
-  private lamp = new THREE.PointLight('#fff', 0, 1.6, 1.6);
   private off: (() => void)[] = [];
   private lines: Lines | null = null;
   /** The body on show, and the moment one body turns into the other: seconds since the line left the platform. */
@@ -353,7 +352,7 @@ export class Locker implements View {
   enter(c: Cast) {
     this.stand = platform(); this.contact = new Contact(); this.contact.mesh.position.set(SPOT.x, TALL + 0.0006, SPOT.z); this.contact.mesh.scale.set(0.115, 1, 0.184);
     this.stand.group.position.set(SPOT.x, 0, SPOT.z); this.dim = shade(); const wall = c.scene.background; this.paper = wall instanceof THREE.Color && wall.g > 0.4 ? 1 : 0;
-    c.scene.add(this.stand.group, this.contact.mesh, this.dim, this.lamp);
+    c.scene.add(this.stand.group, this.contact.mesh, this.dim);
     // The human can be chosen once he is loaded, and never before.
     const man = this.man = c.hero.human, loaded = () => { if (this.man === man) canBeHuman(man.touch.size > 0); };
     canBeHuman(man.touch.size > 0);
@@ -396,7 +395,7 @@ export class Locker implements View {
     this.left0 = performance.now(); this.cast = null; this.man = null; this.final = false; this.rise = null;
     for (const f of this.off.splice(0)) f();
     if (this.stand) { c.scene.remove(this.stand.group); this.stand.dispose(); } if (this.contact) { c.scene.remove(this.contact.mesh); this.contact.mesh.geometry.dispose(); (this.contact.mesh.material as THREE.Material).dispose(); }
-    if (this.dim) { c.scene.remove(this.dim, this.lamp); this.dim.geometry.dispose(); this.dim.material.dispose(); }
+    if (this.dim) { c.scene.remove(this.dim); c.lamp.intensity = 0; this.dim.geometry.dispose(); this.dim.material.dispose(); }
     if (this.turn !== null) c.hero.change(null); this.turn = null;
     this.morph?.stop(); if (this.avatar) this.pieces?.stop(this.avatar); this.pieces = this.morph = null;
     if (this.edge) { c.scene.remove(this.edge.group); this.edge.dispose(); } this.edge = null; this.point = this.over = this.asked = null;
@@ -449,8 +448,8 @@ export class Locker implements View {
     const runs = ring !== null ? [{ y: ring, u: this.turn! / TURN }] : this.rise !== null ? [{ y: TALL + 2.1 * step(this.rise, 0, 1), u: this.rise }] : this.lines!.lines;
     this.halos.forEach((h, i) => { const l = runs[i]; h.visible = !!l; if (!l) return; h.position.set(SPOT.x, l.y, SPOT.z); h.material.uniforms.color.value.copy(s.glow.color.value); h.material.uniforms.paper.value = this.paper; h.material.uniforms.power.value = Math.min(1, l.u * 9, (1 - l.u) * 7); });
     this.lit += ((runs.length ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 14)); this.dim!.material.uniforms.power.value = this.paper ? 0.07 + 0.3 * this.lit : 0.56; s.glow.power.value *= 1 - 0.55 * this.lit;
-    this.lamp.color.copy(s.glow.color.value); this.lamp.intensity = 0.22 * s.glow.power.value + 0.9 * this.lit;
-    this.lamp.position.set(SPOT.x + sx * 0.74, THREE.MathUtils.lerp(TALL + 0.1, runs[0]?.y ?? TALL + 0.1, this.lit), SPOT.z + cz * 0.74);
+    c.lamp.color.copy(s.glow.color.value); c.lamp.intensity = 0.22 * s.glow.power.value + 0.9 * this.lit;
+    c.lamp.position.set(SPOT.x + sx * 0.74, THREE.MathUtils.lerp(TALL + 0.1, runs[0]?.y ?? TALL + 0.1, this.lit), SPOT.z + cz * 0.74);
     return { at: new V(SPOT.x, cam.y.x, SPOT.z), yaw: cam.yaw.x, rise: cam.rise.x, tall: cam.tall.x, wide: cam.wide.x };
   }
 
