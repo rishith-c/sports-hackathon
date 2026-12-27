@@ -19,6 +19,7 @@ import { warmAstra } from './astra';
 import { GoalPath } from './goal/path';
 import { astraOnSheets, MAX_LOOK, readSheets } from './look';
 import { warmPath, writePath } from './path';
+import { astraOnSet, readReps, type SetJob } from './set';
 import { BETTER } from './say';
 import { readAsk, TalkAnswer } from './talk/coach';
 import type { Codex } from './talk/codex';
@@ -27,7 +28,7 @@ import { hasVoice, readLine, sayLine, stopVoice, warmVoice } from './voice';
 
 const PORT = Number(process.env.SOMATIC_RELAY_PORT) || 5199;
 /** A goal can bring the first jumps with it: numbers, and what Astra said about them. */
-const MAX_BODY: Record<string, number> = { path: 12 * 1024, talk: 4 * 1024, look: MAX_LOOK, say: 4 * 1024 }, MAX_GOAL = 200, MAX_LINE = 200;
+const MAX_BODY: Record<string, number> = { path: 12 * 1024, talk: 4 * 1024, look: MAX_LOOK, set: MAX_LOOK, say: 4 * 1024 }, MAX_GOAL = 200, MAX_LINE = 200;
 /** So many questions are answered at a time. Each has a conversation of its own in Codex. */
 const SIDE = 3;
 /** Questions waiting behind those that are being answered, both kinds in one line. */
@@ -91,6 +92,7 @@ const words = z.string().max(200), Note = z.object({
   // `say` is up to 340 letters, or `why` and `fix` together when the pictures are not clear.
   good: words, fix: words, why: words, drill: words, cue: words, say: z.string().max(401), better: z.enum(BETTER),
   moments: z.array(z.object({ t: z.number(), text: z.string().max(100) })).max(2), clear: z.boolean(),
+  reps: z.array(z.object({ n: z.number().int().positive().max(999), real: z.boolean().nullable(), clean: z.boolean().nullable(), reason: z.string().max(90) })).max(12).optional(),
 }) satisfies z.ZodType<AstraNote>;
 
 /** `side` questions at a time, and the others one after the other behind them. */
@@ -141,9 +143,9 @@ function speaker(make: (text: string, signal: AbortSignal) => Promise<Sound>, no
 }
 
 /** The parts that ask an AI or make the voice. Tests put stand-ins here. */
-export interface Parts { path?: typeof writePath; talk?: typeof writeTalk; look?: typeof astraOnSheets; voice?: { here: () => boolean; warm: () => unknown; say: typeof sayLine }; small?: typeof toAac; ready?: () => Promise<boolean>; log?: (text: string) => void; now?: () => number }
+export interface Parts { path?: typeof writePath; talk?: typeof writeTalk; look?: typeof astraOnSheets; set?: typeof astraOnSet; voice?: { here: () => boolean; warm: () => unknown; say: typeof sayLine }; small?: typeof toAac; ready?: () => Promise<boolean>; log?: (text: string) => void; now?: () => number }
 
-export function relay(secret: string, { path: write = writePath, talk = writeTalk, look = astraOnSheets, voice = { here: hasVoice, warm: warmVoice, say: sayLine }, small = toAac, ready = astraUp, log = print, now }: Parts = {}): Server {
+export function relay(secret: string, { path: write = writePath, talk = writeTalk, look = astraOnSheets, set = astraOnSet, voice = { here: hasVoice, warm: warmVoice, say: sayLine }, small = toAac, ready = astraUp, log = print, now }: Parts = {}): Server {
   if (secret.length < 32) throw new Error('The secret is missing or too short.');
   const questions = { work: line(WAITING, SIDE), allowed: gate(now) }, looks = { work: line(LOOKS_WAITING, SIDE), allowed: gate(now, LOOKS_HOUR, LOOKS_MINUTE) };
   const speak = speaker(async (text, signal) => small(await voice.say(text, signal)), now);
@@ -152,7 +154,7 @@ export function relay(secret: string, { path: write = writePath, talk = writeTal
   const answer = async (req: IncomingMessage, res: ServerResponse) => {
     // Before anything else is looked at, so without the secret nobody learns what is here or uses up a turn.
     const given = req.headers['x-somatic-relay'], what = `${req.method} ${req.url}`;
-    if (!same(typeof given === 'string' ? given : '', secret) || !['GET /health', 'GET /say', 'POST /path', 'POST /talk', 'POST /look', 'POST /say'].includes(what)) return void res.writeHead(404, { connection: 'close' }).end();
+    if (!same(typeof given === 'string' ? given : '', secret) || !['GET /health', 'GET /say', 'POST /path', 'POST /talk', 'POST /look', 'POST /set', 'POST /say'].includes(what)) return void res.writeHead(404, { connection: 'close' }).end();
 
     const head = (status: number, type = 'application/json') => { if (!res.headersSent) res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' }); };
     const say = (o: unknown) => { if (res.destroyed) return; head(200, 'application/x-ndjson'); res.write(`${JSON.stringify(o)}\n`); };
@@ -174,12 +176,17 @@ export function relay(secret: string, { path: write = writePath, talk = writeTal
     try {
       const visitor = req.headers['x-somatic-visitor'];
       if (typeof visitor !== 'string' || !/^[0-9a-f]{16,64}$/.test(visitor)) throw new No('bad-request');
-      const { work, allowed } = kind === 'look' ? looks : questions, text = await readBody(req, MAX_BODY[kind]);
+      const { work, allowed } = kind === 'look' || kind === 'set' ? looks : questions, text = await readBody(req, MAX_BODY[kind]);
       let ask: unknown;
       try {
         const body = JSON.parse(text);
         if (kind === 'talk') ask = readAsk(body);
         else if (kind === 'look') ask = { job: readJob(JSON.stringify(body.job)), sheets: readSheets(body.sheets) };
+        else if (kind === 'set') {
+          const job = readJob(JSON.stringify(body.job)), sheets = readSheets(body.sheets, true);
+          if (!['pushup', 'squat', 'punch'].includes(job.exercise)) throw new No('bad-request');
+          ask = { job: { ...job, reps: readReps(body.job.reps, sheets) }, sheets };
+        }
         else if (kind === 'say') ask = typeof body?.text === 'string' && body.text.length <= MAX_LINE && !/\p{Cc}/u.test(body.text) && readLine(body);
         else if (typeof body?.goal === 'string') ask = { goal: body.goal.slice(0, MAX_GOAL), saw: body.saw }; // writePath reads both as from a stranger.
       } catch (e) { if ((e as Error).message === 'too-big') throw new No('too-big'); }
@@ -196,6 +203,12 @@ export function relay(secret: string, { path: write = writePath, talk = writeTal
           const t = TalkAnswer.parse(await talk(ask, (words) => say({ say: String(words).slice(0, 400) }), signal));
           say({ talk: t });
           return t.source;
+        }
+        if (kind === 'set') {
+          const { job, sheets } = ask as { job: SetJob; sheets: ReturnType<typeof readSheets> };
+          const note = Note.parse(await set(job, sheets, (fix) => say({ fix: words.parse(fix) }), signal));
+          say({ note });
+          return note.clear ? 'astra' : 'not clear';
         }
         if (kind === 'look') {
           const { job, sheets } = ask as { job: ReturnType<typeof readJob>; sheets: ReturnType<typeof readSheets> }, note = Note.parse(await look(job, sheets, (fix) => say({ fix: words.parse(fix) }), signal));

@@ -107,7 +107,7 @@ const parse = (text: string): unknown => { try { return JSON.parse(text); } catc
 export const tryJob = (start: number, { exercise, kind, goal, teaches = '', times, numbers, before = [] }: Try) => ({
   exercise, kind: kind ?? undefined, goal: goal.slice(0, 200), teaches: teaches.slice(0, 200), before: before.slice(-2).map((b) => ({ fix: b.fix.slice(0, 200), cue: b.cue.slice(0, 60) })),
   times: Object.fromEntries(Object.entries(times).map(([k, t]) => [k, t - start])),
-  numbers: Object.fromEntries(METRICS.flatMap((k) => (typeof numbers[k] === 'number' ? [[k, numbers[k]]] : []))),
+  numbers: Object.fromEntries(METRICS.flatMap((k) => (Number.isFinite(numbers[k]) ? [[k, numbers[k]]] : []))),
 });
 /** The same as plain ASCII, because it travels as a header. */
 export function tryHeader(film: JumpFilm, one: Try): string {
@@ -130,7 +130,8 @@ export function askTry(film: JumpFilm | null, one: Try, on: (s: AskState) => voi
     on({ k: 'no', why, text: WHY[why][0], again: WHY[why][1] });
     return () => {};
   }
-  const cancel = post('/api/note', { 'content-type': 'video/mp4', 'x-try': tryHeader(film, one) }, film.blob, film.start, isJump(one.exercise), (s) => {
+  let cancel: (() => void) | null = null;
+  cancel = post('/api/note', { 'content-type': 'video/mp4', 'x-try': tryHeader(film, one) }, film.blob, film.start, isJump(one.exercise), (s) => {
     if (s.k !== 'sending' && s.k !== 'watching' && stop === cancel) stop = null;
     on(s);
   });
@@ -147,15 +148,45 @@ export const askSheets = (cut: CutSheets, one: Try, on: (s: AskState) => void): 
 
 /** One question to our server. `start` is the time of the first picture, on the page clock. */
 function post(to: string, headers: Record<string, string>, body: Blob | string, start: number, jump: boolean, on: (s: AskState) => void): () => void {
+  // A dropped connection or a cold relay can fail immediately. Try once more
+  // with the same pictures, never after a partial answer or a withdrawal.
+  let retry: ReturnType<typeof setTimeout> | undefined, cancel: (() => void) | null = null;
+  let finished = false, partial = false;
+  const begin = (again: boolean) => {
+    if (finished) return;
+    const receive = (s: AskState, transient = false) => {
+      if (finished) return;
+      if (s.k === 'watching' && s.fix) partial = true;
+      if (again && !partial && transient && s.k === 'no') {
+        retry = setTimeout(() => begin(false), 450);
+        return;
+      }
+      finished = s.k === 'answered' || s.k === 'cancelled' || s.k === 'no';
+      on(s);
+    };
+    try { cancel = attempt(to, headers, body, start, jump, receive); }
+    catch { receive({ k: 'no', why: 'no-server', text: WHY['no-server'][0], again: true }); }
+  };
+  begin(true);
+  return () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(retry);
+    cancel?.();
+    on({ k: 'cancelled' });
+  };
+}
+
+function attempt(to: string, headers: Record<string, string>, body: Blob | string, start: number, jump: boolean, on: (s: AskState, transient?: boolean) => void): () => void {
   let over = false;
   const req = new XMLHttpRequest();
-  const end = (s: AskState) => {
+  const end = (s: AskState, transient = false) => {
     if (over) return;
     over = true;
     req.abort();
-    on(s);
+    on(s, transient);
   };
-  const no = (why: NoWhy) => end({ k: 'no', why, text: WHY[why][0], again: WHY[why][1] });
+  const no = (why: NoWhy, transient = false) => end({ k: 'no', why, text: WHY[why][0], again: WHY[why][1] }, transient);
   const cancel = () => end({ k: 'cancelled' });
 
   // XMLHttpRequest and not fetch, because only this one says when the film has been sent.
@@ -165,7 +196,7 @@ function post(to: string, headers: Record<string, string>, body: Blob | string, 
   req.upload.onprogress = (e) => { if (!over && e.loaded < e.total) on({ k: 'sending', part: e.loaded / e.total }); };
   req.upload.onload = () => { if (!over) on({ k: 'watching' }); };
   req.ontimeout = () => no('too-slow');
-  req.onerror = () => no('no-server');
+  req.onerror = () => no('no-server', true);
   /** Whole lines only: the last one may still be on its way. */
   const lines = () => req.responseText.split('\n').slice(0, -1).map(parse);
   let fix: string | undefined;
@@ -174,14 +205,16 @@ function post(to: string, headers: Record<string, string>, body: Blob | string, 
     if (early && !over) on({ k: 'watching', fix: fix = early });
   };
   req.onload = () => {
-    const body = req.status === 200 ? lines().at(-1) : parse(req.responseText), answer = Answer.safeParse(body);
+    // A relay may omit the last newline. At load the final line is complete.
+    const body = parse(req.responseText.trim().split('\n').at(-1) ?? ''), answer = Answer.safeParse(body);
     if (req.status === 200 && answer.success) {
       const { note } = answer.data;
       return end({ k: 'answered', note: { ...note, moments: note.moments.map((m) => ({ ...m, t: m.t + start })) } });
     }
     const why = Refusal.safeParse(body).data?.why;
     if (why === 'bad-request') return end({ k: 'no', why: 'failed', text: `Astra could not read this film. Try the next ${jump ? 'jump' : 'one'}.`, again: false });
-    no(why && why in WHY ? (why as NoWhy) : why ? 'failed' : 'no-server');
+    const transient = [502, 503, 504].includes(req.status) && (!why || why === 'astra-off' || why === 'failed');
+    no(why && Object.hasOwn(WHY, why) ? (why as NoWhy) : why ? 'failed' : 'no-server', transient);
   };
   on({ k: 'sending', part: 0 });
   req.send(body);
@@ -198,8 +231,14 @@ const OFF: Record<string, string> = {
 const Health = z.union([z.object({ ready: z.boolean(), astra: z.string() }), z.object({ online: z.boolean() }).transform((h) => ({ ready: h.online, astra: '' }))]);
 /** If Astra can be asked now, and if not, why. Asks nothing of Astra. Never throws. */
 export async function astraReady(): Promise<{ ready: boolean; text: string | null }> {
-  try {
-    const health = Health.parse(await (await fetch('/api/health')).json());
-    return { ready: health.ready, text: health.ready ? null : OFF[health.astra] ?? WHY['astra-off'][0] };
-  } catch { return { ready: false, text: WHY['no-server'][0] }; }
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const response = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(6500) });
+      if (!response.ok && response.status >= 500) continue;
+      if (!response.ok) break;
+      const health = Health.parse(await response.json());
+      return { ready: health.ready, text: health.ready ? null : OFF[health.astra] ?? WHY['astra-off'][0] };
+    } catch { /* One fresh check when the first connection fails. */ }
+  }
+  return { ready: false, text: WHY['no-server'][0] };
 }

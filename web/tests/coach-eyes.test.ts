@@ -36,3 +36,14 @@ it('keeps a miss to himself that is smaller than the camera can be sure of', () 
   coach.jump(jump(180, 100)); coach.tick(20_000); coach.own();
   expect(said).toHaveLength(1);
 });
+
+it('keeps the measured correction when the relay fails during the spoken distance', () => {
+  const { said, coach } = coachOf(true);
+  coach.jump(jump(180, 125));
+  coach.own();
+  expect(said).toHaveLength(1);
+  coach.tick(1000);
+  coach.tick(1200);
+  expect(said).toHaveLength(2);
+  expect(said[1]).toMatch(/bend|lower|deep|sit|knee/i);
+});

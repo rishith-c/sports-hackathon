@@ -1,4 +1,4 @@
-import { type AskState, askSheets, type AstraNote, ofJump, type RepVerdict, type Try } from './coach';
+import { type AskState, askSheets, type AstraNote, ofJump, ofRep, type RepVerdict, type Try } from './coach';
 import type { SessionState } from './app';
 import { type Exercise, type GameSpec, isJump, type JumpClip, type Rep } from './contract';
 import { type Earned, judge, type Stars } from './learn';
@@ -14,6 +14,8 @@ import type { PoseFrame } from './types';
  * the pictures of the last try stay in this page, and go out only when the player asks for that one try. A made-up player is never sent.
  */
 export interface AutoState {
+  /** The quick first-rep review has no verdict on the whole set. */
+  readonly firstRepN?: number;
   /** null until the player has answered in this tab. Only true sends anything by itself. */
   readonly on: boolean | null;
   /** The player has answered, yes or no. */
@@ -29,7 +31,7 @@ export interface AutoState {
   readonly uncounted: boolean;
 }
 type Look = Omit<AutoState, 'on' | 'asked'>;
-interface Ask { cut: Promise<CutSheets | null>; one: Try; clip: JumpClip | null }
+interface Ask { cut: Promise<CutSheets | null>; one: Try; clip: JumpClip | null; firstRep?: boolean }
 
 /** Where the answer is kept: to the question about jumps, and to the one about every try. A yes to the first is none to the second. */
 const JUMPS = 'somatic.astra', TRIES = 'somatic.astra.every';
@@ -43,7 +45,7 @@ const MAX_GUESSES = 8, KEEP_MS = 8000;
 const NOTHING: Look = { k: 'idle', fix: null, note: null, text: null, clip: null, uncounted: false };
 
 /** Counted by us: a jump, or a whole set. Everything else only may have been one. */
-const real = (a: Ask) => !!a.clip || !!a.one.reps;
+const real = (a: Ask) => !!a.clip || !!a.one.reps || !!a.firstRep;
 /** Push-ups, squats and punches are judged as a set, two pictures of each one. The other movements that a goal can ask for are not. */
 function isSet({ lesson, move }: Pick<Extract<SessionState, { game: unknown }>, 'lesson' | 'move'>): boolean {
   const { exercise } = lesson.spec;
@@ -77,6 +79,9 @@ export function busiest(moved: readonly { t: number; v: number }[], from: number
 
 export class Auto {
   state: AutoState;
+  /** A quick look at the first push-up while the rest of the set is still in progress. */
+  firstRep = false;
+  private firstAnswer: Look | null = null;
   /** Another page needs the pictures too. */
   want = false;
   private all = false;
@@ -128,7 +133,7 @@ export class Auto {
   /** What the player answered. It can be changed at any time. Off drops what waits and stops what is on its way. */
   set(on: boolean) {
     try { sessionStorage.setItem(this.key, on ? 'yes' : 'no'); } catch { /* Then it is only for now. */ }
-    if (!on) { this.stop(); this.before = []; if (this.held) this.held = { ...this.held, one: { ...this.held.one, before: [] } }; }
+    if (!on) { this.stop(); this.firstAnswer = null; this.before = []; if (this.held) this.held = { ...this.held, one: { ...this.held.one, before: [] } }; }
     this.state = { ...(on ? this.state : NOTHING), on, asked: true };
     this.draw();
   }
@@ -197,6 +202,7 @@ export class Auto {
       this.held = null;
       this.guesses = 0;
       this.reps = [];
+      this.firstAnswer = null;
       this.had = 0;
       this.resting = false;
       this.judged = [];
@@ -229,7 +235,17 @@ export class Auto {
   /** Push-ups, squats and punches. Each one leaves two pictures when it counts, and at the end of the set Astra gets all of them. */
   private count(reps: readonly Rep[], over: boolean) {
     // One that only an AirPod felt has nothing to look at.
-    for (const r of reps.slice(this.had)) if (this.job && r.seenBy !== 'airpods') { this.reps.push(r); this.keeper.hold(r.n, ...twoOf(r, this.job.exercise)); }
+    for (const r of reps.slice(this.had)) if (this.job && r.seenBy !== 'airpods') {
+      this.reps.push(r);
+      this.keeper.hold(r.n, ...twoOf(r, this.job.exercise));
+      if (this.firstRep && this.state.on && this.playing && !over && r === reps[0] && this.job.exercise === 'pushup') {
+        // One sheet, anchored on the measured low point. Leave the two
+        // pictures for the end-of-set verdict in the keeper.
+        const from = r.start - 100, to = r.end + 100;
+        const shots = [from, r.start, (r.start + r.bottom) / 2, r.bottom, (r.bottom + r.end) / 2, r.end, to].map((t) => ({ t, what: '' }));
+        this.ask({ firstRep: true, clip: null, one: ofRep('pushup', r, this.job.goal, this.job.teaches), cut: this.keeper.cut(from, to, shots) });
+      }
+    }
     this.had = reps.length;
     const ended = over && !this.resting;
     this.resting = over;
@@ -272,7 +288,7 @@ export class Auto {
   /** One at a time. A jump that counted takes the place of an older one and of any that only may have been a jump. A set waits for the set before it, because each has its own verdicts. */
   private ask(one: Ask) {
     if (!real(one)) this.guesses++;
-    if (real(one) && this.running && !this.running.one.reps) this.stop();
+    if (real(one) && this.running && !this.running.one.reps && !this.running.firstRep) this.stop();
     if (!this.running) return void this.run(one);
     if (real(one)) this.next = [one];
     // Whoever has jumped walks to the laptop next, so the newest movement is not always the jump.
@@ -295,13 +311,15 @@ export class Auto {
   private over(ask: Ask, s: Extract<AskState, { k: 'answered' | 'no' }>) {
     this.running = null;
     this.cancel = null;
-    const note = s.k === 'answered' ? s.note : null, about = { ...NOTHING, clip: ask.clip, uncounted: !real(ask) };
+    const note = s.k === 'answered' ? s.note : null, about = { ...NOTHING, clip: ask.clip, uncounted: !real(ask), ...(ask.firstRep && { firstRepN: 1 }) };
     if (note?.reps) this.judged = [...this.judged, ...note.reps];
     if (note?.clear && this.state.on) this.before = [...this.before, { fix: note.fix, cue: note.cue }].slice(-2);
     // After the set the first one that Astra could judge is the answer, and the movements around it do not matter.
     const next = !real(ask) && note?.clear && !this.active ? [] : this.next;
     // In the middle of a set "that was no jump" only means that the player walked around, and it never takes the place of a real note.
-    if (real(ask) || note?.clear || (!this.active && !next.length && this.state.k !== 'note')) this.become(note ? { ...about, k: 'note', fix: note.clear ? note.fix : null, note } : { ...about, k: 'no', text: s.k === 'no' ? s.text : null });
+    if (ask.firstRep && note?.clear) this.firstAnswer = { ...about, k: 'note', fix: note.fix, note };
+    if (ask.one.reps && !note && this.firstAnswer && ask.one.reps[0]?.n === 1) this.become(this.firstAnswer);
+    else if (real(ask) || note?.clear || (!this.active && !next.length && this.state.k !== 'note')) this.become(note ? { ...about, k: 'note', fix: note.clear ? note.fix : null, note } : { ...about, k: 'no', text: s.k === 'no' ? s.text : null });
     else if (note) this.unsure = { ...about, k: 'note', note };
     this.next = next.slice(1);
     if (next[0]) void this.run(next[0]);

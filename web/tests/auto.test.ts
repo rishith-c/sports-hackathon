@@ -472,3 +472,70 @@ it('stops asking when the player leaves the result before the answer is here', a
   auto.phase(HOME, false);
   expect([sent[0].stopped, auto.state.k]).toEqual([true, 'idle']);
 });
+
+it('asks about the first measured push-up once and keeps that reply if the set fails', async () => {
+  const { auto, keeper } = make();
+  auto.sets = auto.firstRep = true;
+  auto.set(true);
+  auto.phase(pushups('playing', 0), false);
+  auto.phase(pushups('playing', 1), false);
+  auto.phase(pushups('playing', 2), false);
+  await wait();
+  expect(keeper.cut).toHaveBeenCalledTimes(1);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].one).toMatchObject({ exercise: 'pushup', numbers: rep(1), times: { bottom: 2700 } });
+  sent[0].on({ k: 'answered', note: NOTE });
+  auto.phase(pushups('result', 3), false);
+  await wait();
+  expect(sent[1].one.reps).toHaveLength(3);
+  sent[1].on({ k: 'no', why: 'no-server', text: 'Offline', again: true });
+  expect(auto.state).toMatchObject({ k: 'note', firstRepN: 1, note: NOTE });
+  expect(auto.verdicts).toEqual([]);
+});
+
+it('does not send a first push-up without consent or for practice', async () => {
+  for (const yes of [true, false]) {
+    const { auto, keeper } = make();
+    auto.sets = auto.firstRep = true;
+    auto.set(yes);
+    auto.phase(pushups('playing', 1), yes);
+    await wait();
+    expect(keeper.cut).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(0);
+  }
+});
+
+it('retries a cold relay once with the same jump measurements and respects a cancelled retry', async () => {
+  const { askSheets, ofJump } = await import('../src/coach');
+  const bodies: string[] = [], states: AskState[] = [];
+  vi.useFakeTimers();
+  vi.stubGlobal('XMLHttpRequest', class {
+    status = 503;
+    responseText = '{"why":"astra-off"}';
+    upload = {};
+    open() {}
+    abort() {}
+    setRequestHeader() {}
+    onload() {}
+    send(text: string) {
+      bodies.push(text);
+      if (bodies.length === 2) { this.status = 200; this.responseText = JSON.stringify({ note: NOTE }); }
+      this.onload();
+    }
+  });
+  try {
+    const jump = clip();
+    jump.rep.distanceCm = 189;
+    const start = () => askSheets({ start: 500, sheets: [] }, ofJump(jump, 'jump further'), (s) => states.push(s));
+    start();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]).toEqual(bodies[1]);
+    expect(JSON.parse(bodies[0]).job).toMatchObject({ numbers: { distanceCm: 189 }, times: { takeoff: 1300 } });
+    expect(states.at(-1)).toMatchObject({ k: 'answered', note: NOTE });
+    start()();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(bodies).toHaveLength(3);
+    expect(states.at(-1)).toEqual({ k: 'cancelled' });
+  } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+});

@@ -3,7 +3,7 @@
 import { createHmac } from 'node:crypto';
 
 /** What the page may send. The relay takes as much, but only 4 KB of a talk, so a long one is cut to fit. */
-const FROM_PAGE = { path: 12 * 1024, talk: 32 * 1024, look: 1.2 * 1024 * 1024, say: 4 * 1024 }, MAX_TALK = 4 * 1024, size = (s: string) => new TextEncoder().encode(s).length;
+const FROM_PAGE = { path: 12 * 1024, talk: 32 * 1024, look: 1.2 * 1024 * 1024, set: 1.2 * 1024 * 1024, say: 4 * 1024 }, MAX_TALK = 4 * 1024, size = (s: string) => new TextEncoder().encode(s).length;
 const WHY = {
   'not-ours': [403, 'Only the Somatic page can ask this.'], 'bad-request': [400, 'That could not be read.'], 'too-big': [413, 'That is too long.'],
   'astra-off': [503, 'Astra is not there right now.'],
@@ -57,11 +57,18 @@ export async function pass(req: Request, kind: keyof typeof FROM_PAGE): Promise<
   const from = req.headers.get('x-real-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0] ?? '';
   const visitor = createHmac('sha256', relay.secret).update(`visitor ${from.trim()}`).digest('hex').slice(0, 32);
   try {
-    const r = await fetch(`${relay.url}/${kind}`, {
+    const forward = (route: string) => fetch(`${relay.url}/${route}`, {
       // Whoever closes the page or talks over the coach ends the work on the Mac too. Vercel tells us only with "supportsCancellation" in vercel.json.
       method: 'POST', body, redirect: 'error', signal: AbortSignal.any([req.signal, AbortSignal.timeout(50_000)]),
       headers: { 'content-type': 'application/json', 'x-somatic-relay': relay.secret, 'x-somatic-visitor': visitor },
     });
+    let r = await forward(kind);
+    // A Mac still running the previous relay can review the same consented
+    // pictures as a sequence. Only /set can return per-repetition verdicts.
+    if (kind === 'set' && r.status === 404) {
+      await r.body?.cancel();
+      r = await forward('look');
+    }
     // The relay always answers in JSON, or with the sound of a sentence. Anything else is the tunnel talking about itself.
     const type = r.headers.get('content-type') ?? '';
     if (!(/^application\/(json|x-ndjson)/.test(type) || (kind === 'say' && /^audio\/(mp4|wav)$/.test(type)))) { await r.body?.cancel(); return no('astra-off'); }

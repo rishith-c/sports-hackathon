@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GET } from '../deploy/api/health';
+import { POST as reviewSet } from '../deploy/api/set';
 import { POST as look } from '../deploy/api/look';
 import { POST as path } from '../deploy/api/path';
 import { GET as hasVoice, POST as sentence } from '../deploy/api/say';
@@ -420,4 +421,36 @@ it('says plainly when the voice breaks or is not there, and tries again the next
   expect((await sentence(page('say', { text: 'Go.' }))).status).toBe(503);
   on(await listen(createServer((_, res) => { res.writeHead(200, { 'content-type': 'text/html' }).end('<h1>Tunnel</h1>'); })));
   expect((await sentence(page('say', { text: 'Go.' }))).status).toBe(503);
+});
+
+it('forwards a measured set through the public route and streams validated rep feedback', async () => {
+  const verdict = { n: 1, real: true, clean: false, reason: 'Slow down' };
+  const job = { ...JOB, exercise: 'pushup', reps: [{ n: 1, numbers: { downMs: 810 } }] };
+  const set = vi.fn(async (got, _sheets, fix) => {
+    expect(got.reps).toEqual(job.reps);
+    fix('Slow down');
+    return { ...NOTE, reps: [{ ...verdict, unexpected: 'remove' }] };
+  });
+  await start({ set });
+  on();
+  const body = { job, sheets: [sheet()] };
+  expect((await reviewSet(page('set', body, { origin: 'https://other.test' }))).status).toBe(403);
+  expect((await reviewSet(page('set', { job, sheets: [sheet(), sheet()] }))).status).toBe(400);
+  expect((await reviewSet(page('set', { ...body, job: { ...job, exercise: 'broadjump' } }))).status).toBe(400);
+  expect(await said(await reviewSet(page('set', body)))).toEqual([{ fix: 'Slow down' }, { note: { ...NOTE, reps: [verdict] } }]);
+  expect(set).toHaveBeenCalledTimes(1);
+});
+
+it('keeps an older relay useful without inventing set verdicts', async () => {
+  const routes: string[] = [];
+  base = await listen(createServer((req, res) => {
+    routes.push(req.url ?? '');
+    if (req.url !== '/look') return res.writeHead(404).end();
+    res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+    res.end(JSON.stringify({ note: NOTE }) + '\n');
+  }));
+  on();
+  const response = await reviewSet(page('set', { job: { ...JOB, reps: [{ n: 1, numbers: { downMs: 810 } }] }, sheets: [sheet()] }));
+  expect(routes).toEqual(['/set', '/look']);
+  expect(await said(response)).toEqual([{ note: NOTE }]);
 });

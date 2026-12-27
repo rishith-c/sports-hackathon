@@ -1,0 +1,19 @@
+dialog.reading-history {
+  margin: auto; width: min(650px, 94vw); max-height: 82vh; padding: 0 clamp(18px, 4vw, 32px) 28px;
+  color: var(--text); background: var(--solid); border: 1px solid var(--hair); border-radius: var(--r-l);
+  overflow: auto; overscroll-behavior: contain; pointer-events: auto; font-size: 16px; overflow-wrap: anywhere;
+}
+.reading-history::backdrop { background: rgb(var(--shade) / .38); }
+.reading-history header { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 20px 0 12px; background: var(--solid); }
+.reading-history h2 { font-size: 26px; font-weight: 580; letter-spacing: -.025em; }
+.reading-history p { color: var(--soft); margin-bottom: 12px; }
+.reading-history details { border-top: 1px solid var(--hair); padding-bottom: 4px; }
+.reading-history summary { padding: 14px 0; cursor: pointer; }
+.reading-history strong, .reading-history summary span { font-weight: 550; }
+.reading-history summary span { margin-left: 12px; }
+.reading-history time { float: right; color: var(--soft); }
+.reading-history dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; margin-bottom: 14px; }
+.reading-history dd { text-align: right; }
+.reading-history section { background: var(--lift); border-radius: var(--r-s); padding: 14px 18px; margin-bottom: 14px; }
+.reading-history section p { margin: 4px 0; color: var(--strong); }
+@media (max-width: 550px) { .reading-history time { float: none; display: block; } }

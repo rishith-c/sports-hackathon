@@ -1,5 +1,7 @@
-import { isHit, isJump, type Exercise, type GameSpec, type GameState, type Rep } from '../contract';
+import { isHit, isJump, type Exercise, type GameSpec, type GameState, type JumpClip, type Rep } from '../contract';
 import type { FootCue, FootJump, Reading } from '../air/foot';
+import { jumpFeedback } from '../app/jump-feedback';
+import './result-detail.css';
 import { feel } from '../feel';
 import { currentLesson, starsFor, type Earned, type Lesson, type Progress } from '../learn';
 import type { LoopState, Verdict } from '../loop';
@@ -16,6 +18,7 @@ export type ResultOptions = {
   /** For `nothing`: the words of Astra, which looked at the pictures. */
   astra?: AstraSays | null;
   saved?: boolean;
+  lastJump?: JumpClip | null;
   earned?: Earned;
   path?: OnPath;
   /** Nothing was seen in the whole game, and why. `picture` is the last PoseFrame.picture. */
@@ -61,6 +64,12 @@ export function oneFix(spec: GameSpec, reps: Rep[]) {
   const [cue, at] = most('cue') ?? most('next') ?? [];
   if (!cue || !at) return null;
   const { metric } = spec.rules.find((r) => r.cue === cue)!, last = at[at.length - 1], goal = measurements(spec, []).find((m) => m.metric === metric);
+  const threshold = spec.rules.find(r => r.metric === 'downMs' && r.cue === cue && r.is === 'atLeast');
+  if (metric === 'downMs' && threshold && !isJump(spec.exercise)) {
+    const target = formatMetric('downMs', threshold.value);
+    return { cue: threshold.value <= 1000 ? 'Count one full second as you lower.' : `Take ${target} to lower, then rise.`, metric,
+      seen: `On rep ${last + 1}, you lowered in ${formatMetric(metric, reps[last].downMs)}. Aim for at least ${target}.` };
+  }
   return { cue, metric, seen: goal ? `${counts(spec)[0]} ${(last + 1) * counts(spec)[1]}: ${goal.name.toLowerCase()} ${formatMetric(metric, reps[last][metric])}. Aim for ${goal.target}.` : '' };
 }
 
@@ -167,8 +176,43 @@ export function coachWords(own: { cue: string; seen: string } | null, plain: str
   const note = astra?.note, looks = astra?.k === 'looking' ? `Astra is looking at your ${astra.clip === null && !astra.uncounted ? 'set' : 'last jump'}.` : '';
   if (note) return [note.fix, note.why];
   if (astra?.k === 'fix' && astra.fix) return [astra.fix];
-  return [...(own ? [own.cue, own.seen] : plain && !looks ? [plain] : []), looks, (astra?.k === 'no' && astra.text) || ''].filter(Boolean);
+  return [...(own ? [own.cue, own.seen] : plain && !looks ? [plain] : []), looks, (!own && astra?.k === 'no' && astra.text) || ''].filter(Boolean);
 }
+// Only compare a rep with targets actually seen on that rep. Both ends of a range must pass.
+function strength(spec: GameSpec, reps: Rep[]) {
+  if (isJump(spec.exercise) || isHit(spec.exercise) || (spec as PathLesson['spec']).move) return '';
+  const names = { lowAngle: 'Depth', lineOff: 'Body alignment', downMs: 'Lowering pace' };
+  for (const metric of ['lowAngle', 'lineOff', 'downMs'] as const) {
+    const limits = spec.rules.filter(r => r.metric === metric);
+    if (!limits.length) continue;
+    const met = reps.filter(rep => {
+      const v = rep[metric];
+      return v != null && Number.isFinite(v) && limits.every(r => r.is === 'atLeast' ? v >= r.value : v <= r.value);
+    }).length;
+    if (met && met >= reps.length / 2) return `${names[metric]} met the target on ${met} of ${reps.length} ${reps.length === 1 ? 'rep' : 'reps'}.`;
+  }
+  return '';
+}
+
+/** The headline is the best. The coaching below it refers to the most recent counted jump. */
+export function resultAdvice(spec: GameSpec, reps: Rep[], fix: { cue: string; seen: string } | null, clip?: JumpClip | null) {
+  const last = reps.at(-1);
+  if (clip && !clip.madeUp && clip.exercise === spec.exercise && last && last.end === clip.rep.end && last.start === clip.rep.start && last.seenBy !== 'airpods') {
+    const f = jumpFeedback(clip, spec.rules);
+    return { cue: f.cue, seen: `Last jump · ${f.distance}. ${f.why}`, good: f.good && !f.why.includes(f.good.split(' met')[0]) ? f.good : '' };
+  }
+  const good = strength(spec, reps);
+  if (!fix && spec.exercise === 'pushup') {
+    const rep = reps.reduce((index, r, i) => r.flaw ? i : index, -1);
+    if (rep !== -1) {
+      const flaw = reps[rep].flaw!;
+      const cue = flaw.includes('arm did') ? 'Press evenly through both hands.' : flaw.includes('at the top') ? 'Finish with both arms straight.' : 'Lower your chest a little farther.';
+      return { cue, seen: `Rep ${rep + 1} · ${flaw}.`, good };
+    }
+  }
+  return fix ? { ...fix, good } : good ? { cue: 'Keep that rhythm.', seen: good, good: '' } : null;
+}
+
 const says = new WeakMap<HTMLElement, (astra?: AstraSays | null) => void>();
 /** Astra answers some seconds after the page came. Only the words change, the buttons stay. Call it as often as you like. */
 export const resultAstra = (host: HTMLElement, astra?: AstraSays | null) => says.get(host)?.(astra);
@@ -207,6 +251,7 @@ function noScore(host: HTMLElement, exercise: Exercise, opts: Pick<ResultOptions
 export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState, reps: Rep[], opts: ResultOptions): void {
   if (opts.nothing || opts.madeUp) return noScore(host, spec.exercise, opts);
   const v = resultView(spec, state, reps, opts.earned, opts.path, opts.foot, opts.clean), { fix } = v;
+  const advice = resultAdvice(spec, reps, fix, opts.lastJump);
   const value = el('div', '', el('strong', '', v.big.value), el('small', '', v.big.unit));
   const won = Array.from({ length: v.stars }, () => star(true)), row = el('div', 'sp-stars', ...[0, 1, 2].map((i) => el('span', '', star(false), ...won.slice(i, i + 1))));
   row.setAttribute('role', 'img');
@@ -215,14 +260,19 @@ export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState
   if (v.measured && !v.free) best.append(row);
 
   // What the coach says stands by the number. Astra's words take the place of ours when they come.
-  const coach = el('p', 'sp-coach');
+  const coach = el('p', 'sp-coach sp-detail');
   coach.setAttribute('role', 'status');
   const plain = v.hand ? 'With the camera I can see your arm too' : v.felt ? 'With the camera I can see your form too' : v.free ? '' : 'Nothing to fix this time';
   let was = '';
   const say = (astra?: AstraSays | null) => {
-    const words = [...coachWords(fix, v.measured ? plain : '', astra), ...(opts.out ? [opts.out] : [])], now = words.join('\n');
+    const local = astra?.k === 'no' && (v.measured || advice);
+    const words = coachWords(advice, v.measured ? plain : '', local ? null : astra);
+    if (advice?.good && !astra?.note && astra?.k !== 'fix') words.push(advice.good);
+    if (opts.out) words.push(opts.out);
+    if (local) words.push('Measured on this device');
+    const now = words.join('\n');
     if (now === was) return;
-    coach.replaceChildren(...words.map((text, i) => el(i ? 'span' : 'strong', '', text)));
+    coach.replaceChildren(...words.map((text, i) => el(i ? 'span' : 'strong', local && i === words.length - 1 ? 'sp-source' : '', text)));
     if (was) arrive([coach]);
     was = now;
   };

@@ -171,6 +171,7 @@ export class LiveCoach {
   eyes = false;
   /** Our own advice, kept in case Astra's does not come. */
   private kept: { text: string; focus: Rule | null; why: string } | null = null;
+  private pendingOwn = false;
 
   private lesson: Lesson = { exercise: 'highjump', rules: [] };
   /** Said at the end of a set or a lesson, once the coach has finished talking about the last try. */
@@ -240,6 +241,8 @@ export class LiveCoach {
 
   /** Call it when a lesson starts, before the first frame of it. */
   begin(lesson: Lesson) {
+    this.kept = null;
+    this.pendingOwn = false;
     this.lesson = lesson;
     this.move = isJump(lesson.exercise) ? null : lesson.move ?? MOVES[lesson.exercise as 'pushup' | 'squat'] ?? null;
     this.best = lesson.best ?? null;
@@ -277,6 +280,7 @@ export class LiveCoach {
 
   /** What was said about the last jump, by the coach or by Astra, matters more and comes first. */
   private close() {
+    if (this.pendingOwn && this.free) this.own();
     if (!this.closing || !this.free) return;
     if (this.now > this.closing.over || this.talk(this.closing.text, this.closing.why, this.now)) this.closing = null;
     else this.until = this.now + 1000;
@@ -317,6 +321,7 @@ export class LiveCoach {
 
   /** A measured jump: the number, how it compares, and at most one thing to change. */
   jump({ exercise, rep, heightError, distanceErrorCm, cut }: Pick<JumpClip, 'exercise' | 'rep'> & Partial<JumpClip>) {
+    this.pendingOwn = false;
     this.open = false;
     const cm = jumpCm(exercise, rep), error = exercise === 'highjump' ? heightError : distanceErrorCm, off = Math.max(SAME_CM[exercise], error ?? 0);
     const before = this.jumps[this.jumps.length - 1] ?? null, wasFocus = this.focus, sure = sureCue(this.lesson, { rep }), wrong = this.lesson.rules.find((r) => r.cue === sure) ?? null;
@@ -353,6 +358,10 @@ export class LiveCoach {
   /** Astra's advice did not come: our own, about the same jump. Nothing when the player is jumping again. */
   own() {
     const { kept } = this;
+    // A fast rejection can arrive while the distance is still being spoken.
+    // Save the measured cue for the next quiet moment, before the sign-off.
+    this.pendingOwn = !!kept?.text && !this.free;
+    if (this.pendingOwn) return;
     this.kept = null;
     if (!kept) return;
     this.focus = kept.focus;
