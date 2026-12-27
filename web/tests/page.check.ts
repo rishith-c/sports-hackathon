@@ -89,7 +89,7 @@ it.runIf(process.env.CAMERA)('plays with a filmed person as the camera, and film
     const page = await real.newPage({ viewport: { width: 1440, height: 900 } }), errors: string[] = [], sent: { job: any; film: Buffer }[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.route('**/api/note', async (r) => {
-      sent.push({ job: JSON.parse(r.request().headers()['x-jump']), film: r.request().postDataBuffer()! });
+      sent.push({ job: JSON.parse(r.request().headers()['x-try']), film: r.request().postDataBuffer()! });
       await r.fulfill({ json: { note: { good: 'TEST good', fix: 'TEST fix', why: 'TEST why', cue: 'TEST cue', moments: [], clear: true } } });
     });
     await page.goto(PAGE);

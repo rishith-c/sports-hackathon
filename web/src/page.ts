@@ -198,7 +198,6 @@ async function onGoal(goal: string) {
   // A path is written for the four movements the game teaches. The session handles every other goal itself.
   const taught = !found || found.as === 'jump' || (found.as === 'move' && (found.id === 'pushup' || found.id === 'squat'));
   if (!taught) return play.session.goal(goal);
-  if (practice) return usePath(savedPath(goal));
   planning?.abort();
   const mine = (planning = new AbortController());
   draw();

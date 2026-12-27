@@ -322,7 +322,9 @@ export class Locker implements View {
     const from = r.domElement, h = from.height, w = Math.round(h * 0.8), to = document.createElement('canvas'), g = to.getContext('2d')!, mid = (tip.set(SPOT.x, 1, SPOT.z).project(c.camera).x * 0.5 + 0.5) * from.width;
     to.width = w; to.height = h; g.drawImage(from, clamp(mid - w / 2, 0, from.width - w), 0, w, h, 0, 0, w, h);
     r.setPixelRatio(was); k.setPixelRatio(was); k.render();
-    g.fillStyle = '#f4f1ec'; g.font = `650 ${Math.round(h * 0.024)}px -apple-system, "SF Pro Display", sans-serif`; g.fillText('Somatic', w * 0.055, h * 0.955);
+    // Dark words on a bright floor, light words on a dark one.
+    const under = g.getImageData(Math.round(w * 0.05), Math.round(h * 0.93), Math.round(w * 0.12), Math.round(h * 0.03)).data; let sum = 0; for (let i = 0; i < under.length; i += 4) sum += under[i] + under[i + 1] + under[i + 2];
+    g.fillStyle = sum / (under.length / 4) / 3 > 128 ? '#17181a' : '#f4f1ec'; g.font = `650 ${Math.round(h * 0.024)}px -apple-system, "SF Pro Display", sans-serif`; g.fillText('Somatic', w * 0.055, h * 0.955);
     return new Promise((done) => to.toBlob(done, 'image/png'));
   }
 

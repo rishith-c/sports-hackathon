@@ -1,10 +1,10 @@
 /* One look for the whole app. White is the look: white glass in a bright studio, dark words, one orange for the thing to do now.
    ?dark shows the first look, dark glass in the gym. Colours are only written here: every screen uses these names. */
 html:root {
-  --fore: 23 24 26; --ground: 255 255 255; --ti: 126 108 86;
-  --text: #17181a; --soft: #5b5853; --strong: #37352f; --faint: #6f6b64; --titanium: #7d6b56; --on-titanium: #fff; --on-text: #fff;
-  --orange: #ff7a1f; --orange-ink: #b84a00; --on-orange: #1c0e04; --page: #f6f4f0; --solid: #fff; --shade: 70 56 40;
-  --glass: rgb(255 255 255 / .58); --glass-deep: rgb(255 255 255 / .82); --lift: rgb(23 24 26 / .06); --lift-more: rgb(23 24 26 / .11); --hair: rgb(23 24 26 / .12);
+  --fore: 23 24 26; --ground: 255 255 255; --ti: 107 90 70;
+  --text: #17181a; --soft: #4f4c47; --strong: #37352f; --faint: #5f5b54; --titanium: #6b5a46; --on-titanium: #fff; --on-text: #fff;
+  --orange: #ff7a1f; --orange-ink: #a03f00; --on-orange: #1c0e04; --page: #f6f4f0; --solid: #fff; --shade: 70 56 40;
+  --glass: rgb(255 255 255 / .68); --glass-deep: rgb(255 255 255 / .82); --lift: rgb(23 24 26 / .06); --lift-more: rgb(23 24 26 / .11); --hair: rgb(23 24 26 / .12);
   --blur: blur(30px) saturate(1.7) brightness(1.06);
   --edge-light: inset 0 1px 0 rgb(255 255 255 / .95), inset 0 0 0 1px rgb(255 255 255 / .6), 0 1px 2px rgb(var(--shade) / .06), 0 28px 70px -24px rgb(var(--shade) / .28);
 }

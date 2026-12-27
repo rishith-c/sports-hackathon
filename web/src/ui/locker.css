@@ -1,4 +1,5 @@
 .locker { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.locker-panel, .locker-card, .locker-words { background: var(--glass-deep); }
 .locker-panel { position: absolute; top: 28px; right: 28px; bottom: 28px; width: 500px; display: flex; flex-direction: column; padding: 28px 28px 26px; pointer-events: auto; }
 .locker-head { display: flex; align-items: center; justify-content: space-between; }
 .locker h1 { font-size: 40px; font-weight: 720; line-height: 1; letter-spacing: -.04em; }
@@ -36,7 +37,7 @@
 .as-ball.of-base { --n: 4; --d: 70px; } .as-ball.of-accent { --n: 5; --d: 64px; }
 .as-ball .locker-choice { display: grid; justify-items: center; }
 .as-ball .locker-face { width: max-content; text-align: center; }
-.as-ball canvas { display: block; width: var(--d, 74px); height: var(--d, 74px); margin: 0 auto; border-radius: 50%; background: radial-gradient(circle at 42% 26%, color-mix(in oklab, var(--c), #fff 24%), var(--c) 45%, color-mix(in oklab, var(--c), #000 55%)); outline: 2px solid transparent; outline-offset: 4px; transition: outline-color .2s, transform .35s var(--spring); }
+.as-ball canvas { display: block; width: var(--d, 74px); height: var(--d, 74px); margin: 0 auto; border-radius: 50%; box-shadow: 0 0 0 1px rgb(var(--fore) / .1); background: radial-gradient(circle at 42% 26%, color-mix(in oklab, var(--c), #fff 24%), var(--c) 45%, color-mix(in oklab, var(--c), #000 55%)); outline: 2px solid transparent; outline-offset: 4px; transition: outline-color .2s, transform .35s var(--spring); }
 .as-ball canvas.here { background: none; } .as-ball .locker-choice:hover canvas { transform: scale(1.05); }
 .as-ball .locker-choice:has(:checked) canvas { outline-color: var(--titanium); }
 .as-ball span span, .as-picture .locker-face span { color: var(--soft); font-size: 16px; font-weight: 560; transition: color .2s; }
@@ -45,7 +46,7 @@
 /* Skin, hair and cloth: the plain colour, softly lit. */
 .as-cloth .locker-list { display: grid; grid-template-columns: repeat(var(--n, 6), 1fr); gap: 12px 0; margin-top: 12px; }
 .as-cloth .locker-choice { display: grid; justify-items: center; } .as-cloth .locker-face { display: grid; justify-items: center; width: 100%; }
-.as-cloth .locker-face::before { content: ''; width: var(--d, 54px); height: var(--d, 54px); border-radius: 50%; background: radial-gradient(circle at 40% 24%, color-mix(in oklab, var(--c), #fff 20%), var(--c) 48%, color-mix(in oklab, var(--c), #000 42%)); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .07); outline: 2px solid transparent; outline-offset: 4px; transition: outline-color .2s, transform .35s var(--spring); }
+.as-cloth .locker-face::before { content: ''; width: var(--d, 54px); height: var(--d, 54px); border-radius: 50%; background: radial-gradient(circle at 40% 24%, color-mix(in oklab, var(--c), #fff 20%), var(--c) 48%, color-mix(in oklab, var(--c), #000 42%)); box-shadow: inset 0 0 0 1px rgb(var(--fore) / .14); outline: 2px solid transparent; outline-offset: 4px; transition: outline-color .2s, transform .35s var(--spring); }
 .as-cloth .locker-choice:hover .locker-face::before { transform: scale(1.05); } .as-cloth .locker-choice:has(:checked) .locker-face::before { outline-color: var(--titanium); }
 .as-cloth .locker-face span { margin-top: 8px; color: var(--soft); font-size: 16px; font-weight: 560; line-height: 1.2; transition: color .2s; }
 .of-skin { --n: 3; --d: 74px; }
@@ -62,12 +63,12 @@
 
 /* Pieces: a picture of the real thing. */
 .as-picture .locker-list { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; }
-.as-picture .locker-face { position: relative; height: 144px; border-radius: 20px; overflow: hidden; background: radial-gradient(ellipse 80% 70% at 50% 30%, rgb(244 241 236 / .13), rgb(244 241 236 / .035)); }
+.as-picture .locker-face { position: relative; height: 144px; border-radius: 20px; overflow: hidden; background: var(--lift); }
 .as-picture canvas { position: absolute; left: 50%; top: 0; height: 144px; width: 148px; margin-left: -74px; opacity: 0; transition: opacity .2s, transform .45s var(--out); -webkit-mask: linear-gradient(#000 66%, transparent 96%); mask: linear-gradient(#000 66%, transparent 96%); }
 .as-picture canvas.here { opacity: 1; } .as-picture .locker-choice:hover canvas { transform: scale(1.05); }
 .as-picture .locker-face span { position: absolute; z-index: 1; left: 0; right: 0; bottom: 9px; text-align: center; }
 /* A dark foot, so that the name reads on bright metal too. */
-.as-picture .locker-face::after { content: ''; position: absolute; inset: 50% 0 0; background: linear-gradient(transparent, rgb(14 15 17 / .92) 62%); }
+.as-picture .locker-face::after { content: ''; position: absolute; inset: 50% 0 0; background: linear-gradient(rgb(var(--ground) / 0), rgb(var(--ground) / .9) 62%); }
 .locker-choice:has(:checked) .locker-face span { color: var(--text); }
 .as-picture .locker-choice::after, .as-light .locker-choice::after { content: ''; position: absolute; inset: 0; border-radius: 20px; box-shadow: inset 0 0 0 2px var(--titanium); opacity: 0; transition: opacity .2s; pointer-events: none; }
 .as-picture .locker-choice:has(:focus-visible), .as-light .locker-choice:has(:focus-visible) { outline-offset: 2px; border-radius: 20px; }

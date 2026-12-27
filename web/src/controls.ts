@@ -127,11 +127,11 @@ export function controls(on: On) {
       askButton.hidden = !a?.ready || !(!s || (s.k === 'no' && s.again) || s.k === 'cancelled');
       write(astraText, !a ? null
         : !a.ready ? a.text
-        : !s || s.k === 'cancelled' ? 'Your film is still only on this Mac. If you ask Astra, 14 still pictures of this jump go to OpenAI.'
-        : s.k === 'sending' ? 'Sending 14 pictures of your jump to Astra'
-        : s.k === 'watching' ? 'Astra is looking at your jump. It takes about 10 seconds.'
+        : !s || s.k === 'cancelled' ? 'Your film is still only on this Mac. If you ask Astra, up to 36 small pictures of this jump go to OpenAI.'
+        : s.k === 'sending' ? 'Sending the pictures of your jump to Astra'
+        : s.k === 'watching' ? (s.fix ? `Next time: ${s.fix}` : 'Astra is looking at your jump. It takes about 10 seconds.')
         : s.k === 'no' ? s.text
-        : s.note.clear ? `Astra: ${s.note.good}\nNext time: ${s.note.fix}\n${s.note.why}` : `Astra could not judge this film. ${s.note.why}\n${s.note.fix}`);
+        : s.note.clear ? [`Astra: ${s.note.good}`, `Next time: ${s.note.fix}`, s.note.why, s.note.drill && `At home: ${s.note.drill}`].filter(Boolean).join('\n') : `Astra could not judge this film. ${s.note.why}\n${s.note.fix}`);
       notes.hidden = [...notes.children].every((e) => (e as HTMLElement).hidden);
     },
   };
