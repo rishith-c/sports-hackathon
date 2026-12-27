@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { buildPath, careFor, type GoalPath, hintFor, type RawPath } from './goal/path';
+import { buildPath, careFor, type GoalPath, hintFor, type RawPath, without } from './goal/path';
 import { movementHint, newId, NOTES, savedPath, tidyGoal, type Why } from './goal/saved';
 
 /**
@@ -88,7 +88,7 @@ export async function planPath(goal: string, onPart: (soFar: GoalPath) => void, 
           }
         } catch { end({ error: 'failed' }); }
       }).on('close', () => end({ error: 'failed' }));
-      c.stdin!.write(`${JSON.stringify({ goal: words, hint: hintFor(careFor(words)) || movementHint(words) })}\n`);
+      c.stdin!.write(`${JSON.stringify({ goal: words, hint: hintFor(careFor(words)) || movementHint(words), without: without(words) })}\n`);
     }).catch(() => end({ error: 'failed' }));
   });
   clearTimeout(timer);

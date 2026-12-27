@@ -67,7 +67,9 @@ function createGame() {
     write(streak.value, String(state.streak));
 
     const jump = isJump(spec.exercise), cm = lastJump(spec.exercise, state);
-    write(exercise, jump ? `${movement(spec.exercise)} · ${bar.rep}/${spec.repsPerSet}` : movement(spec.exercise));
+    // A lesson for another movement brings its own name. Its exercise is only the closest of the four.
+    const { move } = spec as GameSpec & { move?: { name: string } };
+    write(exercise, jump ? `${movement(spec.exercise)} · ${bar.rep}/${spec.repsPerSet}` : move?.name ?? movement(spec.exercise));
     write(rep, jump ? cm !== null ? String(Math.round(cm)) : bar.rep ? 'Not seen' : '—' : String(bar.rep));
     rep.classList.toggle('sm-jump', jump);
     rep.classList.toggle('sm-missing', jump && cm === null && bar.rep > 0);

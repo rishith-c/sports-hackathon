@@ -10,7 +10,7 @@
 
 A goal never leaves this computer. On a Mac with Apple Intelligence, Apple's own model writes the path. On any other computer, or with
 `SOMATIC_MODEL=<name>`, a model in [Ollama](https://ollama.com) does (`goal/local.mjs`): install Ollama, then `ollama pull qwen3-vl:4b-instruct` (3.3 GB).
-Without either, the page shows a saved path and says so.
+Without either, the page shows a saved path and says so. The Ollama model also adds lessons for other movements out of `src/moves/library.ts`, such as a lunge or a plank. Apple's program does not yet. A goal that names a movement gets a path that ends with it, and starts with it or, for a beginner, with something easier. Words, limits and safety rules stay in `goal/`: a model only picks from lists, and what it writes is checked.
 
 From the page, use `ask()` and `astraReady()` in `src/coach.ts`, and `src/goal.ts` for paths.
 
