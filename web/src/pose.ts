@@ -1,4 +1,5 @@
 import { FilesetResolver, PoseLandmarker, type NormalizedLandmark, type Landmark } from '@mediapipe/tasks-vision';
+import type { ToWorker } from './pose-worker';
 import { J, sideJoints, type PoseFrame, type Side } from './types';
 
 /**
@@ -79,6 +80,61 @@ export async function createPoseReader(model: 'full' | 'lite') {
     const r = landmarker.detectForVideo(video, t);
     if (!r.worldLandmarks[0] || !r.landmarks[0]) return null;
     return floor.place(t, r.worldLandmarks[0], r.landmarks[0], video.videoWidth / video.videoHeight);
+  };
+}
+
+/** The model needs some seconds for its first picture. Silent for longer than this, and the page reads the pictures itself. */
+const SILENT_MS = 8000;
+
+/**
+ * Like createPoseReader, but the model runs in a thread of its own, so the page keeps drawing while it works. The answer comes later, through `on`.
+ * One picture is worked on at a time. The newest one waits, and an older one that waited is left out.
+ * When the browser cannot do this, or it breaks, the page reads the pictures itself, as before.
+ */
+export async function createPoseWatcher(model: 'full' | 'lite', on: (f: PoseFrame | null) => void): Promise<(video: HTMLVideoElement, t: number) => void> {
+  type Picture = { picture: VideoFrame | ImageBitmap; t: number; aspect: number };
+  let worker: Worker | null = null, read: Awaited<ReturnType<typeof createPoseReader>> | null = null, busy: Picture | null = null, next: Picture | null = null, last = 0, timer = 0;
+  const floor = new FloorTracker();
+  const alone = async (why: unknown) => {
+    if (!worker) return;
+    console.warn('pose: tracking in the page itself.', why);
+    worker.terminate();
+    worker = null;
+    clearTimeout(timer);
+    next?.picture.close();
+    busy = next = null;
+    read = await createPoseReader(model);
+  };
+  const wait = () => { clearTimeout(timer); timer = window.setTimeout(() => void alone('No answer.'), SILENT_MS); };
+  const send = (p: Picture) => { busy = p; wait(); worker!.postMessage({ picture: p.picture, t: p.t } satisfies ToWorker, [p.picture]); };
+  try {
+    if (typeof VideoFrame === 'undefined' || typeof OffscreenCanvas === 'undefined') throw new Error('No VideoFrame or OffscreenCanvas.');
+    const w = (worker = new Worker(new URL('./pose-worker.ts', import.meta.url), { type: 'module' }));
+    await new Promise<void>((ready, failed) => {
+      timer = window.setTimeout(() => failed('It did not start.'), SILENT_MS * 2);
+      w.onerror = (e) => failed(e.message || 'The worker did not load.');
+      w.onmessage = ({ data }) => (data === 'ready' ? ready() : failed(data.error));
+      w.postMessage({ base: new URL('./', document.baseURI).href, model } satisfies ToWorker);
+    });
+    clearTimeout(timer);
+    w.onerror = (e) => void alone(e.message);
+    w.onmessage = ({ data }) => {
+      const p = busy;
+      if (data.error || !p) return void alone(data.error);
+      clearTimeout(timer);
+      busy = null;
+      if (next) { const n = next; next = null; send(n); }
+      on(data.world && data.image ? floor.place(p.t, data.world, data.image, p.aspect) : null);
+    };
+  } catch (e) { await alone(e); read ??= await createPoseReader(model); }
+  return (video, t) => {
+    if (read) return on(read(video, t));
+    if (!worker || t <= last || !video.videoWidth) return;
+    last = t;
+    const p = { picture: new VideoFrame(video, { timestamp: Math.round(t * 1000) }), t, aspect: video.videoWidth / video.videoHeight };
+    if (!busy) return send(p);
+    next?.picture.close();
+    next = p;
   };
 }
 
