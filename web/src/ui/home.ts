@@ -18,6 +18,8 @@ export interface HomeOptions {
   onAvatar?(): void;
   /** Say it out loud instead of typing. */
   onTalk?(): void;
+  /** Copy a coach's moves on the beat: Aadi's page. */
+  onFollow?(): void;
 }
 
 const IDEAS = ['Jump further', 'Jump higher', 'Push-ups', 'Squats', 'Pull-ups', 'Planks', 'Curl-ups'];
@@ -57,7 +59,8 @@ function build(host: HTMLElement, first: HomeOptions) {
   const stats = press('home-stats', () => { more.hidden = !more.hidden; stats.setAttribute('aria-expanded', String(!more.hidden)); }, streak, xp, today);
   stats.setAttribute('aria-controls', more.id); stats.setAttribute('aria-expanded', 'false'); stats.setAttribute('aria-label', 'Your progress');
   const me = press('so-quiet home-me', () => opts.onAvatar?.(), icon('visor'), 'Your athlete');
-  const bar = el('header', 'home-bar', el('span', 'home-name', 'Somatic'), el('div', 'home-right', stats, me), more);
+  const coach = press('so-quiet home-follow', () => opts.onFollow?.(), 'Follow the coach');
+  const bar = el('header', 'home-bar', el('span', 'home-name', 'Somatic'), el('div', 'home-right', stats, coach, me), more);
 
   // Left: the goal.
   const input = el('input'); Object.assign(input, { type: 'text', required: true, autocomplete: 'off', maxLength: 200, placeholder: 'Add 10 cm to my broad jump' });
@@ -87,7 +90,7 @@ function build(host: HTMLElement, first: HomeOptions) {
     opts = o;
     view.classList.toggle('busy', o.busy); form.setAttribute('aria-busy', String(o.busy)); input.readOnly = go.disabled = o.busy;
     write(label, o.busy ? 'Building' : 'Build my path'); write(status, o.busy ? 'Astra is writing your lessons' : o.error ?? '');
-    talk.hidden = !o.onTalk; me.hidden = !o.onAvatar;
+    talk.hidden = !o.onTalk; me.hidden = !o.onAvatar; coach.hidden = !o.onFollow;
     const data = pathData(o.units, o.progress, o.now), ids = o.units.map((u) => u.id).join();
     if (ids !== sent) { sent = ids; at = Math.max(0, data.path.findIndex((u) => u.steps.some((s) => s.current))); key = ''; }
     const k = JSON.stringify([data, at, o.progress.xp, o.progress.bestStreak, !!o.trail]);
