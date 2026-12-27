@@ -135,7 +135,7 @@ function where(): Place {
 function go(to: typeof over) { over = to; draw(); }
 
 /** What each place shows. `once` is for a screen that must not be built again under the player's hand: only when its value changes. */
-interface Shown { draw(): void; once?(): unknown; view?(): View; inset?: () => { top?: number; bottom?: number; left?: number; right?: number } }
+interface Shown { draw(): void; once?(): unknown; view?(): View | null; inset?: () => { top?: number; bottom?: number; left?: number; right?: number } }
 const besideWords = () => ({ left: innerWidth * 0.44, right: innerWidth * 0.1 }), underGame = () => ({ top: innerHeight * 0.15, bottom: innerHeight * 0.23 });
 const game: Shown = {
   inset: underGame,
