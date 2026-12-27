@@ -176,6 +176,7 @@ describe('feel', () => {
   it('never throws, and still counts, when sound is broken', async () => {
     heard.broken = true;
     vi.stubGlobal('localStorage', { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } });
+    vi.stubGlobal('addEventListener', undefined);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const feel = await load();
     expect(() => {
