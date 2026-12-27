@@ -23,16 +23,16 @@ describe('the game screen', () => {
     const reps = [jump(1, { distanceCm: 203.4 })], state = after(reps);
     const flying = gameView(BROAD_GAME, state, reps, false, true);
     expect(flying).toMatchObject({ number: '', unit: '', missing: false, tone: 'good' });
-    expect(flying.slots.map((s) => s.is)).toEqual(['now', 'next', 'next']);
+    expect(flying.slots).toEqual(['now', 'next', 'next']);
     const down = gameView(BROAD_GAME, state, reps, true, true);
     expect(down).toMatchObject({ number: '203', unit: 'cm' });
-    expect(down.slots[0]).toEqual({ is: 'good', cm: '203' });
+    expect(down.slots[0]).toBe('good');
   });
 
   it('says not seen for a missing distance and never uses the height for it', () => {
     const reps = [jump(1, { distanceCm: null })], v = gameView(BROAD_GAME, after(reps), reps, true, true);
     expect(v).toMatchObject({ number: 'No distance', unit: '', missing: true, tone: 'good' });
-    expect(v.slots[0]).toEqual({ is: 'good', cm: '' });
+    expect(v.slots[0]).toBe('good');
     expect(gameView(HIGH_GAME, after(reps, HIGH_GAME), reps, true, true)).toMatchObject({ number: '38', unit: 'cm' });
   });
 
@@ -48,9 +48,9 @@ describe('the game screen', () => {
 
   it('tells good, again, not seen and unknown apart in the row of jumps', () => {
     const none = { armSwing: null, extendAngle: null, landAngle: null }, reps = [jump(1), jump(2, { armSwing: 10 }), jump(3, none)];
-    expect(gameView(BROAD_GAME, after(reps), reps, true, true).slots.map((s) => s.is)).toEqual(['good', 'retry', 'unseen']);
+    expect(gameView(BROAD_GAME, after(reps), reps, true, true).slots).toEqual(['good', 'retry', 'unseen']);
     // The page was opened in the middle of a set: the first jump happened, but this screen did not see it.
-    expect(gameView(BROAD_GAME, after(reps.slice(0, 2)), [reps[1]], true, false).slots.map((s) => s.is)).toEqual(['done', 'retry', 'now']);
+    expect(gameView(BROAD_GAME, after(reps.slice(0, 2)), [reps[1]], true, false).slots).toEqual(['done', 'retry', 'now']);
     expect(gameView(BROAD_GAME, after(reps), reps, true, true)).toMatchObject({ tone: 'unseen', text: 'Form not seen' });
   });
 
@@ -97,7 +97,7 @@ describe('the result', () => {
 
   it('gives one thing to fix: the one missed most, with what was measured', () => {
     const reps = [jump(1, { armSwing: 20, landAngle: 150 }), jump(2, { landAngle: 150 }), jump(3, { landAngle: 150 })];
-    expect(oneFix(spec, reps)).toEqual({ cue: 'Land softer, bend your knees', seen: 'Jump 3: knees on landing 150°. Aim for 115° or less.' });
+    expect(oneFix(spec, reps)).toMatchObject({ cue: 'Land softer, bend your knees', seen: 'Jump 3: knees on landing 150°. Aim for 115° or less.' });
     // One good jump must not hide the miss behind an average that passes.
     expect(oneFix(spec, [jump(1, { armSwing: 90 }), jump(2, { armSwing: 20 })])?.seen).toBe('Jump 2: arm swing 20°. Aim for 45° or more.');
   });

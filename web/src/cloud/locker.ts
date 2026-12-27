@@ -201,16 +201,18 @@ const LINE = `uniform vec3 color; uniform float power; varying vec2 at;
   void main() { float r = length(at), d = abs(r - RING), w = max(.0021, fwidth(r)), core = exp(-d * d / (w * w)) * min(1., .0021 / w * 1.6);
     vec3 c = mix(color, vec3(1.), .55) * core * 2.7 + color * (FLAT); gl_FragColor = vec4(c * power, 1.); }`;
 
+const WHITE = globalThis.document?.documentElement.dataset.look !== 'dark';
+/** What he stands on: a low disc, white satin in the studio and dark in the gym. */
 function platform() {
   const g = new THREE.Group(), glow = { color: { value: new THREE.Color('#fff') }, power: { value: 1 } }, made: { dispose(): void }[] = [];
   const add = (geo: THREE.BufferGeometry, m: THREE.Material, y = 0) => { const o = new THREE.Mesh(geo, m); o.position.y = y; g.add(o); made.push(geo, m); return o; };
-  // Dark satin top with fine lines cut in, like a dial, so a turn can be seen.
+  // Satin top with fine lines cut in, like a dial, so a turn can be seen.
   const c = document.createElement('canvas'), n = c.width = c.height = 1024, x = c.getContext('2d')!;
-  x.fillStyle = '#0d0e10'; x.fillRect(0, 0, n, n); x.translate(n / 2, n / 2);
-  for (let i = 0; i < 120; i++) { const long = i % 10 === 0; x.save(); x.rotate((i / 120) * Math.PI * 2); x.fillStyle = long ? '#cebfad' : 'rgb(206 191 173 / .42)'; x.fillRect(n * 0.425, long ? -2.6 : -1.5, n * (long ? 0.03 : 0.016), long ? 5.2 : 3); x.restore(); }
+  x.fillStyle = WHITE ? '#e9e9e8' : '#0d0e10'; x.fillRect(0, 0, n, n); x.translate(n / 2, n / 2);
+  for (let i = 0; i < 120; i++) { const long = i % 10 === 0; x.save(); x.rotate((i / 120) * Math.PI * 2); x.fillStyle = WHITE ? (long ? '#26272a' : 'rgb(38 39 42 / .5)') : long ? '#cebfad' : 'rgb(206 191 173 / .42)'; x.fillRect(n * 0.425, long ? -2.6 : -1.5, n * (long ? 0.03 : 0.016), long ? 5.2 : 3); x.restore(); }
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; made.push(map);
   const top = add(new THREE.CircleGeometry(WIDE - 0.008, 160).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ map, roughness: 0.62, metalness: 0, envMapIntensity: 0.5, specularIntensity: 0.16 }), TALL); top.receiveShadow = true;
-  const steel = new THREE.MeshStandardMaterial({ color: '#cebfad', roughness: 0.42, metalness: 1 }), dark = new THREE.MeshStandardMaterial({ color: '#101114', roughness: 0.42, metalness: 0.5, envMapIntensity: 0.6 });
+  const steel = new THREE.MeshStandardMaterial(WHITE ? { color: '#f2f2f1', roughness: 0.5 } : { color: '#cebfad', roughness: 0.42, metalness: 1 }), dark = new THREE.MeshStandardMaterial(WHITE ? { color: '#d9d9d8', roughness: 0.55 } : { color: '#101114', roughness: 0.42, metalness: 0.5, envMapIntensity: 0.6 });
   const lathe = (p: [number, number][]) => new THREE.LatheGeometry(p.map(([a, b]) => new THREE.Vector2(a, b)), 200);
   add(lathe([[WIDE, TALL - 0.008], [WIDE - 0.001, TALL - 0.003], [WIDE - 0.004, TALL], [WIDE - 0.009, TALL + 0.0002]]), steel);
   const side = add(lathe([[WIDE - 0.045, 0.001], [WIDE - 0.045, 0.022], [WIDE - 0.004, 0.03], [WIDE, 0.036], [WIDE, TALL - 0.008]]), dark); side.castShadow = true;
@@ -218,9 +220,9 @@ function platform() {
     const o = add(new THREE.CircleGeometry(size, 96).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'varying vec2 at; void main() { at = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: LINE.replace('FLAT', flat).replace('RING', ring.toFixed(4)) }), y);
     o.renderOrder = 2; return o;
   };
-  // The ring let into the top, its shine on the dark top, and its light on the floor all round.
-  light(WIDE - 0.006, TALL + 0.0012, '.16 * exp(-d * 38.) + .05 * exp(-d * 7.)', RING);
-  light(1.95, 0.0075, '(.2 * exp(-d * 15.) + .05 * exp(-d * 4.)) * step(WIDE1, r) * (1. - smoothstep(1.2, 1.95, r))'.replace('WIDE1', (WIDE - 0.046).toFixed(3)), WIDE - 0.03);
+  // The ring let into the top, its shine on the dark top, and its light on the floor all round. On white there is no light to show.
+  if (!WHITE) light(WIDE - 0.006, TALL + 0.0012, '.16 * exp(-d * 38.) + .05 * exp(-d * 7.)', RING);
+  if (!WHITE) light(1.95, 0.0075, '(.2 * exp(-d * 15.) + .05 * exp(-d * 4.)) * step(WIDE1, r) * (1. - smoothstep(1.2, 1.95, r))'.replace('WIDE1', (WIDE - 0.046).toFixed(3)), WIDE - 0.03);
   return { group: g, glow, dispose: () => { for (const d of made) d.dispose(); } };
 }
 
