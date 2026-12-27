@@ -1,6 +1,6 @@
 import type { CourtView, FormActions, FormState, StatRow } from '../form/types';
 import { button, el, icon, stars } from './formUI';
-import { comparisonOptions, referenceValue, type Comparison } from './compare';
+import { coaching, comparisonOptions, referenceValue, teacherKey, type Comparison } from './compare';
 import { bestAttempt, measured, quantity, target } from './formStats';
 import { playback } from './playback';
 import { upload } from './capture';
@@ -179,9 +179,9 @@ export function resultPanel(root: HTMLElement, panel: HTMLElement, s: Result, a:
   }
   actions.append(button('Try again',()=>a.again(),s.next ? 'button' : 'primary','retry'));
   panel.append(actions);
-  const selectedCue = el('p','attempt-cue');
+  const selectedCue = el('section','coach-review');
   selectedCue.setAttribute('role', 'status');
-  panel.append(selectedCue);
+  panel.querySelector('.sf-grade')!.after(selectedCue);
   const stats = report(s);
   panel.append(stats.section);
 
@@ -215,7 +215,7 @@ export function resultPanel(root: HTMLElement, panel: HTMLElement, s: Result, a:
   const beside = el('select','select');
   beside.setAttribute('aria-label','Compare with');
   const compareLabel = el('label','compare-with');
-  compareLabel.append(el('span','','Compare with'),beside);
+  compareLabel.append(el('span','','Beside you'),beside);
   tools.append(attempts,compareLabel);
   root.append(tools);
 
@@ -227,13 +227,29 @@ export function resultPanel(root: HTMLElement, panel: HTMLElement, s: Result, a:
   }
   function select(show = true) {
     const choice = choices[beside.selectedIndex] ?? choices[0];
-    const cue = s.corrections?.[index] ?? s.attempts[index].cue;
-    selectedCue.hidden = !cue || (s.attempts.length === 1 && cue === s.fix?.cue);
-    selectedCue.textContent = cue ? name + ' ' + (index + 1) + ' · ' + cue : '';
-    stats.select(index,choice);
+    const g = s.attempts[index];
     if (show) {
-      court.show({attempt:s.attempts[index].attempt,beside:choice.beside});
+      court.show({attempt:g.attempt,beside:choice.beside});
       transport.refresh();
+    }
+    stats.select(index,choice);
+    const review = coaching(g,choice,s.corrections?.[index]);
+    const who = choice.beside ? ' with ' + (choice.column ?? choice.label) : '';
+    selectedCue.replaceChildren(el('h2','',name + ' ' + (index + 1) + who));
+    if (review.right) selectedCue.append(el('strong','','On target'),el('p','',review.right));
+    if (review.cue) {
+      selectedCue.append(el('strong','',review.cue));
+      if (review.difference) selectedCue.append(el('p','',review.difference));
+    }
+    if (review.how) selectedCue.append(el('p','watch',review.how));
+    if (!review.right && !review.cue) selectedCue.append(el('p','','This angle didn’t show enough for a comparison.'));
+    const mark = review.mark;
+    if (mark && choice.beside) {
+      const pause = button('Compare at ' + mark.label.toLowerCase(), () => {
+        court.pause();
+        court.seek(mark.t);
+      },'button');
+      selectedCue.append(pause);
     }
   }
   attempts.onchange = () => {
@@ -246,7 +262,7 @@ export function resultPanel(root: HTMLElement, panel: HTMLElement, s: Result, a:
   };
   beside.onchange = () => select();
   // Session resolves the copied player on the lesson, except for player-specific drills.
-  populate(choices.find(o => o.key === s.lesson.pro)?.key ?? s.player ?? '');
-  select(beside.value !== (s.lesson.pro ?? ''));
+  populate(teacherKey(choices,s.lesson.pro,s.player));
+  select(true);
   return transport;
 }

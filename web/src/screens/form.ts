@@ -239,7 +239,7 @@ function build(host: HTMLElement, s: FormState, a: FormActions, court: CourtView
     if (s.phase === 'home') {
       const path = el('div','learn');
       home(path,s,a);
-      library(panel,path,s,a,demo);
+      library(panel,path,s,a,demo,court);
     }
   }
   host.replaceChildren(root);

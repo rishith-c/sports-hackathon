@@ -19,3 +19,17 @@
   .sf-review-tools .sf-compare-with { padding-left: 0; }
   .sf-compare-with > span { display: none; }
 }
+
+.sf-coach-review {
+  margin: 16px 0;
+  padding: 15px 17px;
+  border-radius: var(--r-s);
+  border: 1px solid var(--line);
+  background: var(--lift);
+  font-variant-numeric: tabular-nums;
+}
+.sf-root .sf-coach-review h2 { font-size: 19px; margin: 0; }
+.sf-coach-review strong { display: block; margin-top: 11px; font-weight: 580; }
+.sf-root .sf-coach-review p { margin: 3px 0 0; color: var(--soft); font-size: 15px; line-height: 1.4; }
+.sf-root .sf-coach-review .sf-watch { margin-top: 10px; color: var(--text); }
+.sf-coach-review .sf-button { margin-top: 12px; min-height: 42px; width: 100%; }

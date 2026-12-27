@@ -115,3 +115,7 @@
   .sf-find-path input { font-size: 16px; }
   .sf-my-progress .sf-i-bolt { margin-left: 2px; }
 }
+.sf-watch-steps:not(:empty) { border-block: 1px solid var(--line); margin: 16px 0; padding: 14px 0; }
+.sf-watch-steps .sf-player-skills { margin: 10px 0; }
+.sf-root .sf-watch-steps h2 { margin: 0; font-size: 18px; }
+.sf-root .sf-watch-tip { margin: 0; line-height: 1.4; color: var(--text); }
