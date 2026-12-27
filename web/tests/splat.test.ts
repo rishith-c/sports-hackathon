@@ -1,5 +1,8 @@
+import { readFileSync, writeFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { isPhoto, place, placeState } from '../server/place';
+import { findFloor, settle } from '../src/cloud/place';
 import { readPly, sortFarToNear, spread, unfilm } from '../src/cloud/splat';
 import { room, ROOM } from './splat-room';
 
@@ -66,4 +69,47 @@ it('undoes the film curve of the stage, so the photo keeps its colours', () => {
   }
   const white = unfilm(new THREE.Color(1, 1, 1), 1.05);
   expect(Math.max(white.r, white.g, white.b)).toBeLessThan(3.2); // or the stage would make paper glow
+});
+
+describe('putting the athlete into the place', () => {
+  it('finds the floor from a tipped camera, and is not fooled by the box, the ball or the ceiling', () => {
+    for (const [eye, tilt] of [[1.3, 0.14], [0.7, 0], [1.6, 0.35], [1.1, -0.12]]) {
+      const f = findFloor(readPly(room({ ...ROOM, dots: 60000, eye, tilt })));
+      expect(f.sure).toBe(true); expect(Math.abs(f.eye - eye)).toBeLessThan(0.02);
+      expect(f.up.angleTo(new THREE.Vector3(0, -1, 0).applyAxisAngle(new THREE.Vector3(1, 0, 0), tilt))).toBeLessThan(0.01);
+    }
+  });
+  it('stands them upright on it, in the picture, on free floor', () => {
+    const cloud = readPly(room({ ...ROOM, dots: 120000 })), s = settle(cloud, ROOM.eye), v = new THREE.Vector3(), box = new THREE.Box3();
+    let floor = 0, off = 0; const near: number[] = [];
+    for (let i = 0; i < cloud.count; i++) { v.fromArray(cloud.xyz, i * 3).applyMatrix4(s.matrix); if (Math.abs(v.y) < 0.02) { floor++; off += v.y; } if (v.y > 0.1 && v.y < 1.9 && Math.hypot(v.x, v.z) < 0.9) near.push(i); box.expandByPoint(v); }
+    expect(floor).toBeGreaterThan(20000); expect(Math.abs(off / floor)).toBeLessThan(0.004);
+    expect(near.length).toBe(0); // nothing stands where they jump
+    expect(box.min.y).toBeGreaterThan(-0.05); expect(box.max.y).toBeCloseTo(2.9, 1);
+    expect(s.free).toBeGreaterThan(0.9);
+    const back = s.matrix.clone().invert();
+    for (const y of [0, 2.2]) { const p = new THREE.Vector3(0, y, 0).applyMatrix4(back); expect(p.z).toBeGreaterThan(1.5); expect(Math.abs(p.y / p.z)).toBeLessThan(s.half.y); }
+    expect(new THREE.Vector3(0, 0, 0).applyMatrix4(s.matrix).distanceTo(s.eye)).toBeLessThan(1e-6);
+  });
+  it('makes do with a level camera when there is no floor to see', () => {
+    const c = readPly(room({ ...ROOM, dots: 3000 })); for (let i = 0; i < c.count; i++) { c.xyz[i * 3] = Math.sin(i * 12.9) * 3; c.xyz[i * 3 + 1] = Math.sin(i * 78.2) * 2; c.xyz[i * 3 + 2] = 3 + Math.sin(i * 37.7) * 2; }
+    const f = findFloor(c); expect(f.eye).toBeGreaterThan(0.2); expect(f.up.y).toBeLessThan(-0.7);
+  });
+});
+
+describe('the server side', () => {
+  it('takes photos and nothing else', async () => {
+    const jpg = Buffer.alloc(2000); jpg.set([0xff, 0xd8, 0xff]);
+    expect(isPhoto(jpg)).toBe(true); expect(isPhoto(Buffer.alloc(2000))).toBe(false); expect(isPhoto(Buffer.from('GIF89a'))).toBe(false);
+    await expect(place(Buffer.alloc(2000), AbortSignal.timeout(1000))).rejects.toThrow('bad-request');
+  });
+  // Heavy: needs the model on this Mac. PHOTO=room.jpg OUT=room.ply npx vitest run tests/splat.test.ts
+  it.runIf(process.env.PHOTO)('makes a place from a real photo', async () => {
+    expect(placeState()).toBe('ready');
+    const t = Date.now(), b = await place(readFileSync(process.env.PHOTO!), AbortSignal.timeout(300_000)), s = (Date.now() - t) / 1000;
+    if (process.env.OUT) writeFileSync(process.env.OUT, b);
+    const c = readPly(b.buffer.slice(b.byteOffset, b.byteOffset + b.length) as ArrayBuffer), a = settle(c);
+    console.log(`${s.toFixed(1)} s, ${(b.length / 1e6).toFixed(0)} MB, ${c.count} dots, SHARP says the camera is ${a.floor.eye.toFixed(2)} m up, floor found: ${a.floor.sure}`);
+    expect(c.count).toBeGreaterThan(300_000); expect(c.photo).not.toBeNull();
+  }, 320_000);
 });
