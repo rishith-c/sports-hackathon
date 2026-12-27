@@ -378,7 +378,20 @@ export function measureJump(input: JumpInput): JumpClip | null {
     heightCm: askew ? null : to1(heightFor(flightMs)), distanceCm: distance !== null && distance > 20 ? Math.round(distance) : null, flightMs: askew ? null : Math.round(flightMs),
     extendAngle: aside ? Math.round(straight) : null, armSwing: swing, takeoffAngle, landAngle: landed && aside ? Math.round(caught.v) : null, impact: impact === null ? null : to1(impact),
   };
-  return { exercise, rep, frames, takeoff, top, land, heightError: askew ? null : to1(Math.max(0.3, heightOff(flightMs, contact.offMs + (far ? TURN_MS * (seenIn?.turned ?? 0) : TURN_MS_UP * (input.turned ?? 0))))), distanceErrorCm: rep.distanceCm != null && seenIn && stature ? Math.ceil(seenIn.off * stature * 100) : null, video: input.video ?? null };
+  return { exercise, rep, frames, takeoff, top, land, stepped: stepped(frames, land), heightError: askew ? null : to1(Math.max(0.3, heightOff(flightMs, contact.offMs + (far ? TURN_MS * (seenIn?.turned ?? 0) : TURN_MS_UP * (input.turned ?? 0))))), distanceErrorCm: rep.distanceCm != null && seenIn && stature ? Math.ceil(seenIn.off * stature * 100) : null, video: input.video ?? null };
+}
+
+/** A step after the landing: heel and toe of one foot both moved on by this share of the body, about 20 cm. Feet that only turn or that the tracker shakes stay below it. */
+const STEP = 0.12;
+function stepped(all: PoseFrame[], land: number): boolean {
+  const some = all.filter((f) => f.picture && f.t > land + 70), first = some.filter((f) => f.t < land + 240), last = some.slice(-4);
+  if (first.length < 2 || !last.length || last[0].t < land + 300) return false;
+  const size = middle(all.filter((f) => f.picture).map((f) => Math.max(pic(f, J.leftFoot, 1), pic(f, J.rightFoot, 1)) - (pic(f, J.leftEar, 1) + pic(f, J.rightEar, 1)) / 2));
+  return ([[J.leftHeel, J.leftFoot], [J.rightHeel, J.rightFoot]] as const).some((foot) => {
+    // The first picture after the landing: a quick step has begun before the middle of them.
+    const [heel, toe] = foot.map((i) => (middle(last.map((f) => pic(f, i))) - pic(first[0], i)) / size);
+    return heel * toe > 0 && Math.min(Math.abs(heel), Math.abs(toe)) > STEP;
+  });
 }
 
 // How far, in the picture
