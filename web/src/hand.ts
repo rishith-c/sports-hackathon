@@ -1,46 +1,34 @@
+import { AirClock, keepListening, perSecond } from './head';
 import type { HandSample } from './types';
 
 export type HandStatus = 'searching' | 'no-airpod' | 'streaming';
 
-interface MotionMessage { type: string; timestamp?: number; rotationRate?: { x: number; y: number; z: number }; airpodsConnected?: boolean }
+interface MotionMessage { type?: string; timestamp?: number; rotationRate?: { x: number; y: number; z: number }; airpodsConnected?: boolean }
 
-/** Reads AirPod motion from the Mac bridge and keeps retrying until it is there. */
+/** Reads how fast an AirPod on the hand turns, from the Mac bridge, and keeps retrying until it is there. */
 export class HandReader {
   samples: HandSample[] = [];
-  private offset: number | null = null;
+  private clock = new AirClock();
   private lastAt = -Infinity;
   private open = false;
 
-  constructor(private url: string) { this.connect(); }
+  constructor(url: string) { keepListening(url, (text) => this.read(text), (open) => { this.open = open; if (!open) this.lastAt = -Infinity; }); }
 
   get status(): HandStatus {
     if (performance.now() - this.lastAt < 1000) return 'streaming';
     return this.open ? 'no-airpod' : 'searching';
   }
 
-  /** Samples per second over the last two seconds. */
-  get rate(): number {
-    const now = performance.now();
-    return this.samples.filter((s) => s.t > now - 2000).length / 2;
-  }
-
-  private connect() {
-    const ws = new WebSocket(this.url);
-    ws.onopen = () => { this.open = true; this.offset = null; };
-    ws.onmessage = (e) => this.read(String(e.data));
-    ws.onclose = () => { this.open = false; setTimeout(() => this.connect(), 1500); };
-  }
+  /** Samples per second over the last two seconds, or since they began. */
+  get rate(): number { return perSecond(this.samples, performance.now()); }
 
   read(text: string, now = performance.now()) {
-    let m: MotionMessage;
+    let m: MotionMessage | null;
     try { m = JSON.parse(text); } catch { return; }
-    if (m.type !== 'motion' || !m.rotationRate || !m.timestamp) return;
-    // Bluetooth delivers in bursts. The AirPod's own clock is steady, so use it, shifted by the quickest delivery seen.
-    const own = m.timestamp * 1000;
-    const delay = now - own;
-    this.offset = this.offset === null || Math.abs(delay - this.offset) > 5000 ? delay : Math.min(this.offset + 0.01, delay);
-    const { x, y, z } = m.rotationRate;
-    this.add({ t: own + this.offset, speed: Math.hypot(x, y, z) * (180 / Math.PI) }, now);
+    if (m?.type === 'status' && m.airpodsConnected === false) this.lastAt = -Infinity;
+    if (m?.type !== 'motion' || !m.rotationRate || !Number.isFinite(m.timestamp)) return;
+    const { x, y, z } = m.rotationRate, speed = Math.hypot(x, y, z) * (180 / Math.PI);
+    if (Number.isFinite(speed)) this.add({ t: this.clock.at(m.timestamp!, now), speed }, now);
   }
 
   add(s: HandSample, now = performance.now()) {
