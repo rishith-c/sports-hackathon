@@ -12,7 +12,7 @@ export function mirrorOf(renderer: THREE.WebGLRenderer, room: THREE.Object3D): T
     o.position.set(...at); o.lookAt(0, 1.1, 0); o.renderOrder = 5; scene.add(o); made.push(g, m);
   };
   const side = (way: THREE.Vector3, far: number, y: number): [number, number, number] => [-way.z * far, y, way.x * far]; // toward where a light comes from, in world directions
-  lamp(3.4, 4.4, side(KEY, 5.5, 3.2), '#ffe9d3', 7);
+  lamp(3.4, 4.4, side(KEY, 5.5, 3.2), '#fff6ee', 8);
   lamp(1.1, 5.5, side(BACK, 5.5, 2.6), '#c3d6e6', 12);
   lamp(0.7, 5, [-6.2, 2.4, -2.2], '#c3d6e6', 7); lamp(0.8, 5, [5.4, 2.4, -4.2], '#c3d6e6', 7);
   scene.add(room);
