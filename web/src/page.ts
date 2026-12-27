@@ -418,7 +418,7 @@ const places: Record<Place, Shown> = {
   sports: {
     view: shown, inset: sportsRoom, leave() { sports?.leave(); sports = null; },
     draw() {
-      sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, study: () => go('study'), any: () => go('any'), back: () => go(null),
+      sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, study: () => go('study'), back: () => go(null),
         // Taught by the form coach. He has no shot or throw of his own here, so he stands and waits.
         ball: { look: () => look(null), open: (skill) => openForm(`app.html?skill=${skill}`) } });
       sports.draw({ progress: play.session.state.progress, lessons: ALL });
@@ -605,7 +605,7 @@ const camera = new Camera(video, (t) => {
   // The film study reads its own film: two at once are slow.
   if (at !== 'study') read?.(video, t);
 }, (c) => {
-  if (c.phase !== 'live') { if (c.phase !== 'starting') play.session.cameraLost(); film.stop(); filmed = null; }
+  if (c.phase !== 'live') { if (c.phase !== 'starting') play.session.cameraLost(); film.stop(); auto.keeper.stop(); filmed = null; }
   else if (camera.stream && camera.stream !== filmed && film.start(camera.stream)) filmed = camera.stream;
   $('camera-status').textContent = c.text;
   draw();
