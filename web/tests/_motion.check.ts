@@ -30,7 +30,7 @@ async function open(chrome: Awaited<ReturnType<typeof chromium.launch>>, calm = 
         glass.forEach((g, i) => { add(`${side} ${i}`, g); [...g.children].filter((c) => c.getClientRects().length).forEach((c, k) => add(`${side} ${i}.${k}`, c)); });
       }
       add('stage', document.querySelector('#stage canvas')!);
-      const bar = document.querySelector('header.bar, .bar, .home-bar'); if (bar && !bar.closest('#screens, .mo-exit')) add('bar', bar);
+      const bar = document.querySelector('header.bar'); if (bar) add('bar', bar);
       return rows;
     };
     w.start = (css: string) => { (document.querySelector(css) as HTMLElement).click(); const a = w.ours(); a.forEach((x: Animation) => x.pause()); w.held = a; return a.length; };
@@ -113,6 +113,26 @@ it('changes the page without a jump', async () => {
     say(`real time: ${live.out.length} frames in 1.5 s, layout shift ${live.shifts.toFixed(4)}, ${live.left} movements and ${live.exit} old pages left`);
     say(`camera: ${far(live.out[0]).toFixed(2)} m to go, biggest step in one frame ${jump.toFixed(2)} m, there (5 cm) after ${(live.out.find((a, i) => live.out.slice(i).every((b) => far(b) < 0.05))?.t ?? NaN).toFixed(0)} ms; sideways step of the picture ${Math.max(...live.out.slice(1).map((a, i) => Math.abs(a.off - live.out[i].off))).toFixed(0)} px`);
     expect(live.left).toBe(0); expect(live.exit).toBe(0); expect(live.shifts).toBeLessThan(0.001);
+
+    // Where the athlete stands, change by change: in the gym (metres) and in the picture (pixels), and small pictures of the 3D alone.
+    for (const [name, css] of [['home-lesson', '#screens .home-next .so-go'], ['lesson-home', '.sp-back'], ['home-athlete', '.bar-athlete'], ['athlete-home', '.bar-learn']]) {
+      const w = await page.evaluate(async (css) => {
+        const st = (window as any).somatic.stage, seen = document.querySelector('#stage canvas') as HTMLCanvasElement, film = new OffscreenCanvas(1920, 900), g = film.getContext('2d')!;
+        const out: { t: number; at: number[]; px: number; py: number }[] = []; let k = 0;
+        const V = st.camera.position.constructor, look = (t: number) => { const p = st.hero.group.position, v = new V(p.x, p.y + 1, p.z).project(st.camera); out.push({ t, at: [p.x, p.y, p.z], px: (v.x + 1) * innerWidth / 2, py: (1 - v.y) * innerHeight / 2 }); };
+        look(-1);
+        const b = document.querySelector(css) as HTMLElement | null; if (!b) return null;
+        b.click();
+        const t0 = performance.now(), when = [0, 50, 100, 150, 200, 300, 450, 700, 1000, 1500, 2000, 2500];
+        await new Promise<void>((done) => { const f = () => { const t = performance.now() - t0; look(t); if (k < 12 && t >= when[k]) { g.drawImage(seen, (k % 4) * 480, Math.floor(k / 4) * 300, 480, 300); k++; } if (t < 2700) requestAnimationFrame(f); else done(); }; requestAnimationFrame(f); });
+        const blob = await film.convertToBlob({ type: 'image/jpeg', quality: 0.85 }), bytes = new Uint8Array(await blob.arrayBuffer()); let str = ''; for (const c of bytes) str += String.fromCharCode(c);
+        return { out, pic: btoa(str) };
+      }, css);
+      if (!w) { say(`${name}: no button ${css}`); continue; }
+      writeFileSync(`${OUT}/motion-${name}.jpg`, Buffer.from(w.pic, 'base64'));
+      const a = w.out[0], b = w.out.at(-1)!, big = w.out.slice(1).map((o, i) => ({ t: o.t, px: Math.hypot(o.px - w.out[i].px, o.py - w.out[i].py), m: Math.hypot(...o.at.map((v, j) => v - w.out[i].at[j])) })).sort((x, y) => y.px - x.px)[0];
+      say(`${name}: athlete from ${a.at.map((v) => v.toFixed(2))} to ${b.at.map((v) => v.toFixed(2))} m, in the picture from ${a.px.toFixed(0)},${a.py.toFixed(0)} to ${b.px.toFixed(0)},${b.py.toFixed(0)}; biggest step in one frame ${big.px.toFixed(0)} px (${big.m.toFixed(2)} m in the gym) at ${big.t.toFixed(0)} ms, ${w.out.length} frames in 2.7 s`);
+    }
 
     // With reduced motion nothing travels.
     const calm = await open(chrome, true);
