@@ -488,7 +488,7 @@ const places: Record<Place, Shown> = {
   sports: {
     view: shown, inset: sportsRoom, leave() { sports?.leave(); sports = null; },
     draw() {
-      sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, study: () => go('study'), back: () => go(null),
+      sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, study: () => go('study'), any: () => go('any'), back: () => go(null),
         // Taught by the form coach. He has no shot or throw of his own here, so he stands and waits.
         ball: { look: () => look(null), open: (skill) => openForm(`app.html?skill=${skill}`) } });
       sports.draw({ progress: play.session.state.progress, lessons: ALL });
