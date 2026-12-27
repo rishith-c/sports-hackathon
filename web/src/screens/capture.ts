@@ -1,3 +1,5 @@
+import { feel } from '../feel';
+import { speak } from '../feel/speak';
 import type { FormActions, FormState } from '../form/types';
 import { button, el, icon } from './formUI';
 import { devices } from './devices';
@@ -81,10 +83,36 @@ export function recordPanel(root: HTMLElement, panel: HTMLElement, s: Phase<'rec
   const unit = el('span','attempt-unit');
   const label = el('div','attempt-label');
   const cue = el('p','live-cue');
+  cue.setAttribute('role','status');
+  cue.setAttribute('aria-atomic','true');
   label.append(count,unit);
   live.append(cue);
   root.append(bigCount,live);
-  const control = button('Record', () => a.record(),'primary','camera');
+  // Use the existing offline System voice on a slow connection. Only load
+  // the recorded sound pack if the browser has no local English voice.
+  const enableVoice = () => {
+    if (!feel.on) return;
+    try {
+      if (!window.speechSynthesis?.getVoices().some(v => v.localService && v.lang.startsWith('en'))) feel.prepare();
+    } catch { /* A camera session can still run with captions only. */ }
+  };
+  const voice = button('', () => {
+    feel.setOn(!feel.on);
+    updateVoice();
+    if (feel.on) { enableVoice(); speak('Voice on'); }
+  }, 'voice');
+  const updateVoice = () => {
+    voice.textContent = feel.on ? 'Voice on' : 'Voice off';
+    voice.setAttribute('aria-pressed', String(feel.on));
+  };
+  updateVoice();
+  enableVoice();
+  const control = button('Record', () => {
+    enableVoice();
+    // The first utterance is part of the click so browsers can unlock sound.
+    speak('Get ready');
+    a.record();
+  },'primary','camera');
   const stop = button('Stop and grade', () => a.stop(),'primary','stop');
   const retry = button('Try again', () => a.openCamera(),'primary','retry');
   const pick = upload(a);
@@ -93,7 +121,7 @@ export function recordPanel(root: HTMLElement, panel: HTMLElement, s: Phase<'rec
   controls.append(control,stop,retry,cancel,pick);
   const title = el('h1','capture-title');
   placeholder.append(icon('camera'));
-  preview.append(placeholder,status,counter);
+  preview.append(placeholder,status,counter,voice);
   const errorIcon = el('div','camera-blocked');
   errorIcon.append(icon('camera'));
   panel.append(errorIcon,title,message,label,preview,guide);
@@ -137,9 +165,12 @@ export function recordPanel(root: HTMLElement, panel: HTMLElement, s: Phase<'rec
       : next.hint || (!inView ? s.skill.setup : 'Record ' + quantity(s.lesson.attempts,s.skill) + ' with your whole body in view.');
     live.hidden = !recording;
     count.textContent = String(found);
-    unit.textContent = s.skill.noun[found === 1 ? 0 : 1] + ' found';
+    unit.textContent = next.clean !== undefined && found
+      ? next.unverified === found ? 'done · form partly seen' : 'done · ' + next.clean + ' clean'
+      : s.skill.noun[found === 1 ? 0 : 1] + ' found';
     cue.textContent = next.hint?.startsWith('Step back') ? 'Step back'
       : !inView ? 'Move into view'
+      : next.correction ? next.correction
       : s.lesson.id === s.skill.id + '-check' ? 'Keep going'
       : s.lesson.teaches.length <= 32 ? s.lesson.teaches : s.lesson.title;
     bigCount.hidden = !counting;

@@ -154,6 +154,12 @@ html[data-look=dark] :is(.sf-picker, .sf-progress-dialog)::backdrop { background
 .sf-timer, .sf-camera-status { position: absolute; padding: 6px 12px; font-size: 15px; font-weight: 600; border-radius: 20px; background: #101114e0; color: #f4f1ec; }
 .sf-timer { top: 12px; right: 12px; font-variant-numeric: tabular-nums; }
 .sf-timer::before, .sf-camera-status::before { display: inline-block; width: 9px; height: 9px; background: var(--accent); border-radius: 50%; margin-right: 7px; content: ""; }
+.sf-camera .sf-voice {
+  position: absolute; top: 12px; left: 12px; padding: 8px 14px; border: 1px solid #ffffff66;
+  background: #101114e0; color: white; border-radius: 24px; font: inherit; font-weight: 520; cursor: pointer;
+}
+.sf-camera .sf-voice[aria-pressed=true] { color: #111; background: #fff; }
+.sf-attempt-cue { font-weight: 560; margin: 18px 0 8px !important; }
 .sf-camera-status { bottom: 12px; left: 12px; }
 .sf-camera-status.sf-visible::before { background: white; }
 .sf-guide { font-size: 19px; line-height: 1.4; }

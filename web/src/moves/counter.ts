@@ -121,7 +121,21 @@ class Follower {
     this.out = false;
     this.restFrom = this.low.t;
     // Real tracking reads less bend than there is, so a repetition needs under half of the ideal way, but always a clear number of degrees.
-    return size >= COUNTS && size * Math.abs(this.range) >= 15 ? this.measure(size) : null;
+    if (size >= COUNTS && size * Math.abs(this.range) >= 15) return this.measure(size);
+    // A partial push-up still deserves feedback. Require a down-and-back
+    // elbow bend with support from several frames, not one noisy peak.
+    const m = this.move;
+    if (m.kind !== 'reps' || m.position !== 'faceDown' || m.joint !== 'elbow'
+        || m.first !== 'down' || m.sides !== 'both' || !m.straight) return null;
+    if (Math.min(size, back) * Math.abs(this.range) < 21) return null;
+    const stroke = this.measure(size);
+    if (!stroke) return null;
+    const part = this.raw.filter(x => x.t >= stroke.start - 100 && x.t <= stroke.end + 100);
+    if (part.some((x,i) => !x.placed || (i && x.t - part[i - 1].t > 150))) return null;
+    const angleAt = (t: number) => part.filter(x => Math.abs(x.t - t) <= 100).map(x => x.angle);
+    const low = angleAt(this.peak.t), start = angleAt(stroke.start), end = angleAt(stroke.end);
+    if (Math.min(start.length, low.length, end.length) < 2) return null;
+    return Math.min(mean(start), mean(end)) - mean(low) >= 20 ? stroke : null;
   }
 
   private before(t: number): Point | null {

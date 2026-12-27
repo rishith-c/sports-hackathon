@@ -1,6 +1,8 @@
 import { Court } from '../arena/court';
 import { newProgress } from '../learn';
 import { loadProgress, saveProgress } from '../learn/storage';
+import { hush, speak } from '../feel/speak';
+import { coachUpdates } from './corrections';
 import { drawForm } from '../screens/form';
 import { airpods } from './airpods';
 import { best } from './best';
@@ -42,14 +44,17 @@ function scene(s: FormState) {
   court.show(teacher(s, s.skill.id === 'shot' ? 'klay' : null));
 }
 
+const coach = coachUpdates(cue => { if (!document.hidden) speak(cue); }, hush);
 let shown = '';
 session.subscribe((s) => {
+  coach(s);
   const key = `${s.phase} ${s.skill.id} ${'lesson' in s ? `${s.lesson.id} ${s.lesson.pro}` : s.player}`;
   if (key !== shown && s.phase !== 'reading') { shown = key; scene(s); }
   court.inset(drawForm(host, s, session, court));
 });
 // Finish only the part actually recorded. Never keep a countdown running off-screen.
 function leaveCamera() {
+  hush();
   const s = session.state;
   if (s.phase !== 'record') return;
   if (s.seconds !== null) void session.stop();
