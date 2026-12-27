@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
-import { measures } from '../air/measures';
 import { bodyFrame, still } from '../cloud/locker';
 import type { Cast, Shot, View } from '../cloud/scene';
 import { PLACES } from '../contract';
+import { FootJumps, type FootJump } from '../air/foot';
+import { measures } from '../air/measures';
 import { type AirLink, type AirSample, type AirState, DoubleTap, down, type Spot } from '../head';
 import { HitFinder } from '../hits';
 import { J, type PoseFrame } from '../types';
+import { arrive } from './motion';
 import './tokens.css';
 import './pods.css';
 
@@ -87,23 +89,39 @@ class PodsView implements View {
   private ahead = new Q(); private to = new Q(); private now = WAITING.clone();
   private straight = true;
   private body: PoseFrame | null = null;
+  /** The same AirPod small, where it is worn. */
+  private worn: THREE.Group | null = null;
+  /** The foot: how gravity lies in the AirPod while it stands, the way it tips first, and how far, in degrees. */
+  private flat: THREE.Vector3 | null = null; private first: THREE.Vector3 | null = null; private tip = 0; private tipped = 0;
 
   /** From now on this is straight ahead. The tilt always stays the real one. */
-  centre() { this.straight = true; }
+  centre() { this.straight = true; this.flat = this.first = null; this.tip = 0; }
   feel(s: AirSample) {
     const q = lies(s);
     if (this.straight) { this.straight = false; const a = 2 * Math.atan2(-q.z, q.w); this.ahead.set(0, 0, Math.sin(a / 2), Math.cos(a / 2)); }
     this.to.copy(this.ahead).multiply(q);
     if (s.bud) this.bud = s.bud;
+    const g = new V(...down(s));
+    if (!this.flat || (s.turn < 30 && Math.abs(s.total - 1) < 0.1 && g.angleTo(this.flat) < 0.2)) this.flat = this.flat ? this.flat.lerp(g, 0.1).normalize() : g;
+    const lean = g.angleTo(this.flat);
+    // However it sits in the sock, the heel comes up first. So the first way it tips is toes down.
+    if (!this.first && lean > 0.2) this.first = g.clone().addScaledVector(this.flat, -g.dot(this.flat)).normalize();
+    this.tip = this.first ? Math.atan2(g.dot(this.first), g.dot(this.flat)) * (180 / Math.PI) : 0;
   }
-  enter(c: Cast) { this.pod ??= airPod(); c.scene.add(this.pod); }
-  leave(c: Cast) { if (this.pod) c.scene.remove(this.pod); this.points = {}; }
+  enter(c: Cast) { this.pod ??= airPod(); this.worn ??= this.pod.clone(); c.scene.add(this.pod, this.worn); }
+  leave(c: Cast) { if (this.pod && this.worn) c.scene.remove(this.pod, this.worn); this.points = {}; }
+
+  /** Where each place is on the athlete, in the room. */
+  private places({ joints: j }: PoseFrame): Record<Spot, THREE.Vector3> {
+    const p = (i: number, x = 0, y = 0, z = 0) => new V(j[i * 3] + x, j[i * 3 + 1] + y, j[i * 3 + 2] + z);
+    return { ears: p(J.leftEar), wrist: p(J.leftIndex), waist: p(J.leftHip, 0.09, 0.13, 0.05), pocket: p(J.leftHip, 0.06, -0.09, -0.06), foot: p(J.leftAnkle, 0.01, 0.05, -0.05) };
+  }
 
   frame(dt: number, c: Cast): Shot {
     // As it was drawn last: the camera hardly moves here.
     if (this.body) {
-      const w = c.host.clientWidth, h = c.host.clientHeight, j = this.body.joints, p = (i: number, x = 0, y = 0, z = 0) => { const v = new V(j[i * 3] + x, j[i * 3 + 1] + y, j[i * 3 + 2] + z).project(c.camera); return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h }; };
-      this.points = { ears: p(J.leftEar), wrist: p(J.leftWrist), waist: p(J.leftHip, 0.09, 0.13, 0.05), pocket: p(J.leftHip, 0.06, -0.09, -0.06), foot: p(J.leftAnkle, 0.02, 0.05) };
+      const w = c.host.clientWidth, h = c.host.clientHeight, places = this.places(this.body);
+      for (const id of PLACES) { const v = places[id].project(c.camera); this.points[id] = { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h }; }
     }
     const k = 1 - Math.exp(-dt * (this.live ? 30 : 5));
     this.now.slerp(this.live ? this.to : WAITING, k);
@@ -115,104 +133,136 @@ class PodsView implements View {
       const nose = new V(0, 1, 0).applyQuaternion(this.now), right = new V(1, 0, 0).applyQuaternion(this.now), deg = 180 / Math.PI, hold = THREE.MathUtils.clamp;
       b.headYaw = hold(Math.atan2(-nose.x, nose.y) * deg, -80, 80); b.headPitch = hold(-Math.asin(hold(nose.z, -1, 1)) * deg, -50, 55); b.headRoll = hold(-Math.asin(hold(right.z, -1, 1)) * deg, -45, 45);
     }
+    this.tipped += ((this.live && this.spot === 'foot' ? THREE.MathUtils.clamp(this.tip, -30, 62) : 0) - this.tipped) * k;
+    b.heelL = this.tipped;
     this.body = bodyFrame(b); c.pose(this.body);
 
     const pod = this.pod!, t = this.tapped, jump = t < 0.7 ? Math.sin(Math.min(1, t / 0.7) * Math.PI * 2) * Math.exp(-t * 4) : 0;
-    pod.position.copy(AT).add(new V(Math.sin(YAW) * 1.5 - Math.cos(YAW) * 0.47, 0.3 + jump * 0.08, Math.cos(YAW) * 1.5 + Math.sin(YAW) * 0.47));
+    pod.position.copy(AT).add(new V(Math.sin(YAW) * 1.5 - Math.cos(YAW) * 0.62, 0.3 + jump * 0.08, Math.cos(YAW) * 1.5 + Math.sin(YAW) * 0.62));
     pod.quaternion.copy(this.spot === 'ears' ? ATHLETE : PLAYER).multiply(this.now);
     const s = 0.0125 * (1 + jump * 0.22); pod.scale.set(this.bud === 'right' ? -s : s, s, s);
+    // Three times its real size, or nobody sees it.
+    this.worn!.position.copy(this.places(this.body)[this.spot]); this.worn!.quaternion.copy(ATHLETE); this.worn!.scale.setScalar(0.003);
     return { at: AT, yaw: YAW, rise: 0.05, tall: 2.35, wide: 1.9 };
   }
 }
 
 // ---- The words.
 
-const NAME: Record<Spot, string> = { ears: 'Ears', wrist: 'Hand', waist: 'Waist', foot: 'Foot', pocket: 'Pocket' };
-const WORN: Record<Spot, string> = { ears: 'In your ears', wrist: 'In your fist', waist: 'In your waistband', foot: 'In your sock', pocket: 'In a tight pocket' };
-const STEPS = [
-  ['Open the Mac app', 'It is called AirPods Lab Bridge and shows headphones in the menu bar. This page finds it by itself.'],
-  ['Allow motion', 'Click Allow when the Mac asks. If you said no: System Settings, Privacy & Security, Motion & Fitness.'],
-  ['Put them in your ears', 'AirPods Pro, AirPods Max, or AirPods 3 or newer, connected to this Mac.'],
-];
+const NAME: Record<Spot, string> = { ears: 'Ears', wrist: 'Hand, for boxing', waist: 'Waist', foot: 'Foot, for jumps', pocket: 'Pocket' };
 /** From Apple's support page 108764. Outside the ears the Mac stops them otherwise. */
 const SETTING = 'System Settings, the name of your AirPods, Automatic Ear Detection';
-const ELSEWHERE = ['Turn off Automatic Ear Detection', `Outside your ears they stop by themselves. ${SETTING}.`];
-/** Not connected yet, and not meant for the ears: the Mac only shows the setting while they are connected. */
-const FIRST = ['Put them in your ears once', `Then they connect to this Mac. Turn off Automatic Ear Detection: ${SETTING}. Then take one out.`];
-const HOW: Partial<Record<Spot, string>> = { wrist: 'Close your punching hand around one AirPod and hold it tight. Leave the other one in the case. For a paddle, wear it under a wristband.' };
-/** What to do as the proof, and what is said once it was felt. */
-const PROOF = (spot: Spot, felt: boolean) => spot === 'wrist' ? (felt ? 'It felt both punches. You are ready to box.' : 'Punch twice. The line below must jump twice.') : felt ? 'It felt both taps. Everything you see here is your own movement.' : 'Tap one twice. The big one jumps too.';
+const HOW: Record<Spot, string> = {
+  foot: 'Tuck one AirPod into your sock, on the outside of your ankle. Leave the other in the case.',
+  wrist: 'Close your punching hand around one AirPod and hold it tight. Leave the other in the case.',
+  ears: 'Wear them as always. The big one jumps too.',
+  waist: 'Tuck one AirPod tightly into your waistband. Leave the other in the case.',
+  pocket: 'Put one AirPod into a tight pocket. Leave the other in the case.',
+};
 
-/** What the page says in each state. `at` is the step to do now. */
-export function wordsFor(a: AirState, reach: boolean, felt: boolean, spot: Spot = 'ears'): { title: string; lead: string; at: number | null } {
-  if (!reach) return { title: 'AirPods need the Mac app', lead: 'A website cannot read AirPods. The camera measures your jumps, push-ups and squats on its own.', at: null };
-  if (a.status === 'moving') return { title: 'Your AirPods are live', lead: PROOF(spot, felt), at: null };
-  if (a.status === 'paused') return { title: 'Your AirPods are quiet', lead: 'They are connected, but no movement arrives.', at: 2 };
-  return { title: 'Connect your AirPods', lead: 'They feel what the camera cannot see.', at: a.status === 'no-bridge' ? 0 : a.status === 'not-allowed' ? 1 : 2 };
+/** What the page knows besides the state: the player said that Automatic Ear Detection is off (no app can read that setting), the proof was felt, the foot in a jump, the last jump, that the readings come without a direction, and how opening the Mac app went. */
+export interface Known { reach: boolean; spot: Spot; off: boolean; felt: boolean; foot: FootJumps['state']; jump: FootJump | null; blind: boolean; opening: 'no' | 'yes' | 'failed' }
+export interface Caption { title: string; lead: string; note?: string; ok?: boolean; /** The button of this step. */ go?: 'start' | 'off' | 'play' }
+
+/** The one thing to do now, in words. */
+export function captionFor(status: AirState['status'], { reach, spot, off, felt, foot, jump, blind, opening }: Known): Caption {
+  const away = spot !== 'ears';
+  if (!reach) return { title: 'AirPods need the Mac app', lead: 'A website cannot read them. The camera measures your jumps, push-ups and squats on its own.' };
+  if (status === 'no-bridge') return {
+    title: 'Start your AirPods', go: 'start',
+    lead: opening === 'failed' ? 'It did not open. Open AirPodsLabBridge in the bridge folder of this project.' : opening === 'yes' ? 'Opening. If the Mac asks about your motion, click Allow.' : 'This opens a small Mac app that reads them. The Mac asks if it may use your motion: click Allow.',
+  };
+  if (status === 'not-allowed') return { title: 'Allow motion', lead: 'Click Allow when the Mac asks. If you said no: System Settings, Privacy & Security, Motion & Fitness.' };
+  if (status === 'no-airpods') return { title: away ? 'Put them in your ears once' : 'Put them in your ears', lead: away ? 'That connects them to this Mac. After that one of them moves.' : 'AirPods Pro, AirPods Max, or AirPods 3 or newer, connected to this Mac.' };
+  if (status === 'paused' && !away) return { title: 'Put them in your ears', lead: 'Your AirPods are connected, but no movement arrives.' };
+  if (away && !off) return { title: 'Turn off Automatic Ear Detection', lead: `Or they stop as soon as they leave your ears. ${SETTING}.`, go: 'off' };
+  if (status === 'paused') return { title: 'No movement arrives', lead: 'Put it back in your ear for a moment. If it moves only there, Automatic Ear Detection is still on.', note: `${SETTING}.` };
+
+  if (spot === 'foot' && felt) {
+    if (blind) return { title: 'It feels your foot', lead: 'But these AirPods send no direction, and a jump cannot be timed without it. The camera measures your jumps.', ok: true, go: 'play' };
+    if (jump?.airMs && foot !== 'jumping') return { title: `${(jump.airMs.value / 1000).toFixed(2)} s in the air`, lead: `Give or take ${(jump.airMs.off / 1000).toFixed(2)} s, felt by your foot alone.`, note: `From here it also measures: ${measures.foot.slice(1, 5).join(', ').toLowerCase()}.`, ok: true, go: 'play' };
+    // A stamp is a hard hit too, so only a jump that was measured is called one.
+    return { title: 'Jump once', lead: foot === 'ready' || foot === 'jumping' ? 'Jump forward, and stand still where you land.' : 'Now stand still for a second.', ok: true, go: 'play' };
+  }
+  if (felt) return spot === 'wrist' ? { title: 'Ready to box', lead: 'It felt both punches, with the same rule that counts them in the game.', ok: true, go: 'play' } : { title: 'Your AirPods are live', lead: 'It felt both taps. Everything you see here is your own movement.', ok: true };
+  return { title: spot === 'foot' ? 'Stamp twice' : spot === 'wrist' ? 'Punch twice' : 'Tap it twice', lead: HOW[spot] };
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', ...inside: (Node | string)[]): HTMLElementTagNameMap[K] { const e = document.createElement(tag); e.className = cls; e.append(...inside); return e; }
 const press = (cls: string, click: () => void, ...inside: (Node | string)[]) => { const b = el('button', cls, ...inside); b.type = 'button'; b.onclick = click; return b; };
 const write = (e: Node, text: string) => { if (e.textContent !== text) e.textContent = text; };
 const SVG = 'http://www.w3.org/2000/svg';
-const SHOWN = 6000;
+const SHOWN = 6000, OFF = 'somatic-ear-detection-off';
 
-export function podsScreen(host: HTMLElement, on: { onSpot(s: Spot): void; onDone(): void }): { draw(s: PodsState): void; leave(): void; view: View } {
+export function podsScreen(host: HTMLElement, on: { onSpot(s: Spot): void; onDone(): void; /** Opens the game this AirPod is for. */ onPlay?(kind: 'punch' | 'broadjump'): void }): { draw(s: PodsState): void; leave(): void; view: View; inset(): { top: number; bottom: number } } {
   const view = new PodsView();
-  // The proof is felt by the same reader that counts punches in the game.
-  let taps = new DoubleTap(), punches = new HitFinder('punch'), hits: number[] = [];
-  const proven = (s: AirSample) => {
-    if (state?.spot !== 'wrist') return taps.feel(s);
-    const hit = punches.push({ t: s.t, speed: s.turn });
-    if (hit) hits = [...hits.filter((t) => hit.at - t < 5000), hit.at];
-    if (hits.length < 2) return false;
-    hits = []; return true;
-  };
-  let state: PodsState | null = null, seen = -Infinity, centred = 0, tapped = false, going = 0, was: AirState['status'] | null = null, top = 180;
+  let state: PodsState | null = null, seen = -Infinity, centred = 0, going = 0, was: AirState['status'] | null = null, top = 1, told = 0;
+  let off = false; try { off = localStorage.getItem(OFF) === 'yes'; } catch { /* Then it is asked again. */ }
+  let felt = false, opening: Known['opening'] = 'no', marks: number[] = [], jump: FootJump | null = null;
+  // The proof goes through the readers that the games use.
+  let taps = new DoubleTap(), punches = new HitFinder('punch'), foot = new FootJumps();
+  const fresh = (spot: Spot) => { felt = false; marks = []; jump = null; taps = spot === 'foot' ? DoubleTap.stamps() : new DoubleTap(); punches = new HitFinder('punch'); foot = new FootJumps(); view.centre(); };
 
-  const title = el('h1'), lead = el('p', 'pods-lead'); lead.setAttribute('role', 'status');
-  const steps = el('ol', 'pods-steps', ...STEPS.map(([a, b]) => el('li', '', el('div', '', el('strong', '', a), el('p', '', b)))));
-  const speed = el('b'), graph = el('canvas'), facts = el('p', 'pods-facts');
-  const straight = press('so-quiet', () => view.centre(), 'Straighten');
-  const live = el('div', 'pods-live', el('div', 'pods-speed', el('span', '', 'Turning speed'), el('span', '', speed, ' degrees a second')), graph, el('div', 'pods-under', facts, straight));
-  graph.setAttribute('aria-hidden', 'true');
-  const where = el('h2'), what = el('ul'), how = el('p'), wear = el('div', 'pods-wear', where, what, how);
+  function feel(s: AirSample) {
+    view.feel(s);
+    const { spot } = state!;
+    // In the ears a nod could pass for a punch: first the step before.
+    if (spot !== 'ears' && !off) return;
+    const hit = spot === 'wrist' ? punches.push({ t: s.t, speed: s.turn })?.at : (taps.feel(s), taps.hits.at(-1));
+    if (hit !== undefined && hit !== marks.at(-1)) {
+      marks.push(hit);
+      if (!felt && marks.length > 1 && hit - marks[marks.length - 2] < (spot === 'wrist' ? 5000 : 1500)) { felt = true; view.tapped = 0; }
+    }
+    if (spot === 'foot') { const j = foot.push(s); if (j) { jump = j; felt = true; view.tapped = 0; } }
+  }
+
+  const title = el('h1'), lead = el('p', 'pods-lead'), note = el('p', 'pods-note'), graph = el('canvas'), facts = el('p', 'pods-facts');
+  lead.setAttribute('role', 'status'); graph.setAttribute('aria-hidden', 'true');
+  const live = el('div', 'pods-live', graph, facts);
+  const go = press('so-go', async () => {
+    if (step === 'play') return on.onPlay?.(state?.spot === 'wrist' ? 'punch' : 'broadjump');
+    if (step === 'off') { off = true; try { localStorage.setItem(OFF, 'yes'); } catch { /* Then it is only for now. */ } fresh(state!.spot); return words(); }
+    const failed = () => { if (opening === 'yes') { opening = 'failed'; words(); } };
+    // Opened, and still nobody answers.
+    opening = 'yes'; words(); setTimeout(failed, 12_000); if (!await state?.link.start()) failed();
+  });
+  let step: Caption['go'];
   const done = press('', () => on.onDone());
-  const panel = el('section', 'pods-panel', title, lead, steps, live, wear, done);
+  const caption = el('section', 'pods-caption', title, lead, live, el('div', 'pods-row', go, done), note);
 
   const lines = document.createElementNS(SVG, 'svg'); lines.setAttribute('class', 'pods-lines'); lines.setAttribute('aria-hidden', 'true');
   const spots = PLACES.map((id) => {
-    const line = document.createElementNS(SVG, 'path'), dot = document.createElementNS(SVG, 'circle'); dot.setAttribute('r', '6'); lines.append(line, dot);
-    const b = press('pods-spot', () => { if (state && state.spot !== id) { on.onSpot(id); draw({ ...state, spot: id }); } }, NAME[id]);
-    return { id, b, line, dot };
+    const line = document.createElementNS(SVG, 'path'); lines.append(line);
+    return { id, line, b: press('pods-spot', () => { if (state && state.spot !== id) { on.onSpot(id); draw({ ...state, spot: id }); } }, NAME[id]) };
   });
   const names = el('div', 'pods-spots', ...spots.map((s) => s.b)); names.setAttribute('role', 'group'); names.setAttribute('aria-label', 'Where you wear it'); names.hidden = true; lines.style.opacity = '0';
-  const page = el('div', 'so pods', lines, names, panel);
+  const page = el('div', 'so pods', lines, names, caption);
 
-  /** The last six seconds. It stands still when nothing arrives. */
+  /** The last six seconds, with a dot on each hit it felt. A foot shows how hard it is pushed, everything else how fast it turns. */
   function trace(samples: AirSample[], now: number) {
-    const ratio = Math.min(2, devicePixelRatio), w = graph.clientWidth, h = graph.clientHeight, g = graph.getContext('2d')!;
+    const ratio = Math.min(2, devicePixelRatio), w = graph.clientWidth, h = graph.clientHeight, g = graph.getContext('2d')!, hard = state!.spot === 'foot';
     if (!w) return;
     if (graph.width !== Math.round(w * ratio)) { graph.width = Math.round(w * ratio); graph.height = Math.round(h * ratio); }
     g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, w, h);
     let i = samples.length; while (i && samples[i - 1].t > now - SHOWN) i--;
-    const part = samples.slice(i);
-    top += (Math.max(180, ...part.map((s) => s.turn)) * 1.08 - top) * 0.12;
-    g.fillStyle = g.strokeStyle = getComputedStyle(graph).color;
-    g.globalAlpha = 0.25; g.fillRect(0, h - 1, w, 1); g.globalAlpha = 1; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath();
-    part.forEach((s, k) => { const x = w - ((now - s.t) / SHOWN) * w, y = h - 2 - (Math.min(s.turn, top) / top) * (h - 6); if (!k || s.t - part[k - 1].t > 300) g.moveTo(x, y); else g.lineTo(x, y); });
+    const part = samples.slice(i).map((s) => ({ t: s.t, v: hard ? Math.hypot(...(s.push ?? [0, 0, 0])) : s.turn }));
+    const most = Math.max(hard ? 1.2 : 180, ...part.map((s) => s.v)) * 1.15; top = Math.abs(top - most) > most ? most : top + (most - top) * 0.15;
+    const x = (t: number) => w - ((now - t) / SHOWN) * w, y = (v: number) => h - 6 - (Math.min(v, top) / top) * (h - 14);
+    g.fillStyle = g.strokeStyle = getComputedStyle(graph).color; g.lineWidth = 2; g.lineJoin = 'round'; g.beginPath();
+    part.forEach((s, k) => { if (!k || s.t - part[k - 1].t > 300) g.moveTo(x(s.t), y(s.v)); else g.lineTo(x(s.t), y(s.v)); });
     g.stroke();
+    for (const m of marks) { const near = part.filter((s) => Math.abs(s.t - m) < 200); if (!near.length) continue; const peak = near.reduce((a, b) => (b.v > a.v ? b : a)); g.beginPath(); g.arc(x(peak.t), y(peak.v), 5, 0, 7); g.fill(); }
   }
 
   function place() {
     const ready = !!view.points.ears; names.hidden = !ready; lines.style.opacity = ready ? '1' : '0';
     if (!ready) return;
     // The names stand in one column beside him, each as near to its place as the others let it.
-    const x = Math.min(innerWidth - Math.min(60, Math.max(28, innerWidth * 0.036)) - Math.max(...spots.map((s) => s.b.offsetWidth)), Math.max(...spots.map((s) => view.points[s.id]!.x)) + 90), sorted = spots.map((s) => ({ ...s, p: view.points[s.id]!, y: view.points[s.id]!.y })).sort((a, b) => a.p.y - b.p.y);
-    for (let n = 0; n < 30; n++) for (let i = 1; i < sorted.length; i++) { const over = 60 - (sorted[i].y - sorted[i - 1].y); if (over > 0) { sorted[i].y += over / 2; sorted[i - 1].y -= over / 2; } }
-    for (const { b, line, dot, p, y } of sorted) {
-      b.style.transform = `translate(${x.toFixed(1)}px, ${(y - 24).toFixed(1)}px)`;
-      line.setAttribute('d', `M${p.x.toFixed(1)} ${p.y.toFixed(1)}L${(x - 34).toFixed(1)} ${y.toFixed(1)}H${(x - 8).toFixed(1)}`); dot.setAttribute('cx', p.x.toFixed(1)); dot.setAttribute('cy', p.y.toFixed(1));
+    const x = Math.max(...spots.map((s) => view.points[s.id]!.x)) + 70, sorted = spots.map((s) => ({ ...s, p: view.points[s.id]!, y: view.points[s.id]!.y })).sort((a, b) => a.p.y - b.p.y);
+    for (let n = 0; n < 30; n++) for (let i = 1; i < sorted.length; i++) { const over = 44 - (sorted[i].y - sorted[i - 1].y); if (over > 0) { sorted[i].y += over / 2; sorted[i - 1].y -= over / 2; } }
+    for (const { b, line, p, y } of sorted) {
+      b.style.transform = `translate(${x.toFixed(1)}px, ${(y - 22).toFixed(1)}px)`;
+      line.setAttribute('d', `M${(p.x + 12).toFixed(1)} ${p.y.toFixed(1)}L${(x - 26).toFixed(1)} ${y.toFixed(1)}H${(x - 4).toFixed(1)}`);
     }
   }
 
@@ -221,42 +271,32 @@ export function podsScreen(host: HTMLElement, on: { onSpot(s: Spot): void; onDon
     if (!state || !page.isConnected) return;
     const now = performance.now(), { reader } = state.link, a = state.link.state(now), all = reader.samples;
     if (reader.centred !== centred) { centred = reader.centred; view.centre(); }
-    if (a.status === 'moving' && was !== 'moving') view.centre();
-    if (a.status !== was) { was = a.status; words(a); }
+    if (a.status !== was) { if (a.status === 'moving') view.centre(); else if (was === 'moving') fresh(state.spot); was = a.status; if (a.status !== 'no-bridge') opening = 'no'; }
     let i = all.length; while (i && all[i - 1].t > seen) i--;
-    for (const s of all.slice(i)) { view.feel(s); if (proven(s) && a.status === 'moving') { view.tapped = 0; if (!tapped) { tapped = true; words(a); } } }
+    for (const s of all.slice(i)) feel(s);
     if (all.length) seen = all[all.length - 1].t;
     view.live = a.status === 'moving';
-    if (view.live) { trace(all, now); if (now - told > 150) { told = now; write(speed, String(Math.round(a.turn))); write(facts, `${Math.round(a.rate)} readings a second${a.bud ? `, from the ${a.bud} one` : ''}`); } }
-    place();
+    if (view.live) { trace(all, now); if (now - told > 250) { told = now; write(facts, `${Math.round(a.rate)} readings a second`); } }
+    words(); place();
     going = requestAnimationFrame(tick);
   }
-  let told = 0;
 
-  function words(a: AirState) {
-    const { link, spot } = state!, reach = link.url !== null, moving = a.status === 'moving', w = wordsFor(a, reach, tapped, spot);
-    write(title, w.title); write(lead, w.lead);
-    steps.hidden = w.at === null; live.hidden = !moving;
-    [...steps.children].forEach((li, i) => { (li as HTMLElement).dataset.is = i < w.at! ? 'done' : i === w.at ? 'now' : 'later'; if (i === w.at) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current'); });
-    write(where, WORN[spot]); const list = measures[spot].length ? measures[spot] : ['You see it move here, but the games do not use this place yet.'];
-    if (what.childElementCount !== list.length || what.firstChild?.textContent !== list[0]) what.replaceChildren(...list.map((t) => el('li', '', t)));
-    // Worn elsewhere and quiet: then it is this setting, and not the ears.
-    const setting = a.status === 'paused' && spot !== 'ears', first = a.status !== 'paused' && spot !== 'ears', step = steps.lastElementChild!.lastElementChild!;
-    [...step.children].forEach((e, i) => write(e, (setting ? ELSEWHERE : first ? FIRST : STEPS[2])[i]));
-    how.hidden = !reach || spot === 'ears';
-    write(how, HOW[spot] ?? `First turn off Automatic Ear Detection, or it stops outside your ears: ${SETTING}.`);
-    // One orange thing on the page: the step to do now, or else this button.
-    done.className = w.at === null ? 'so-go' : 'so-quiet'; write(done, moving ? 'Done' : 'Carry on with the camera');
+  function words() {
+    if (!state) return;
+    const { link, spot } = state, status = was ?? link.state().status, c = captionFor(status, { reach: link.url !== null, spot, off, felt, foot: foot.state, jump, blind: !!link.reader.samples.at(-1) && !link.reader.samples.at(-1)!.q, opening });
+    if (title.textContent !== c.title) { const first = !title.textContent; title.textContent = c.title; if (!first) arrive([title]); }
+    write(lead, c.lead); write(note, c.note ?? ''); note.hidden = !c.note; live.hidden = status !== 'moving'; title.toggleAttribute('data-ok', !!c.ok);
+    step = c.go === 'play' && !on.onPlay ? undefined : c.go;
+    go.hidden = !step; go.disabled = step === 'start' && opening === 'yes'; if (step) write(go, step === 'start' ? 'Start AirPods' : step === 'off' ? 'It is off' : spot === 'wrist' ? 'Start boxing' : 'Start jumping');
+    done.hidden = step === 'play'; done.className = step || (status === 'moving' && !c.ok) ? 'so-quiet' : 'so-go'; write(done, status === 'moving' && c.ok ? 'Done' : 'Carry on with the camera');
   }
 
   function draw(s: PodsState) {
-    const first = page.parentNode !== host;
-    if (first) { host.classList.remove('somatic-screens'); host.replaceChildren(page); host.hidden = false; tapped = false; seen = performance.now(); view.centre(); }
-    const changed = first || s.spot !== state?.spot || s.link !== state?.link;
-    if (s.spot !== state?.spot) { tapped = false; taps = new DoubleTap(); punches = new HitFinder('punch'); hits = []; }
+    const first = page.parentNode !== host, moved = s.spot !== state?.spot;
+    if (first) { host.classList.remove('somatic-screens'); host.replaceChildren(page); host.hidden = false; seen = performance.now(); }
     state = s; view.spot = s.spot;
-    if (changed) { if (!first) view.centre(); for (const p of spots) { const own = p.id === s.spot; p.b.setAttribute('aria-pressed', String(own)); p.line.classList.toggle('on', own); p.dot.classList.toggle('on', own); } words(s.link.state()); }
+    if (first || moved) { fresh(s.spot); for (const p of spots) { const own = p.id === s.spot; p.b.setAttribute('aria-pressed', String(own)); p.line.classList.toggle('on', own); } words(); }
     if (!going) going = requestAnimationFrame(tick);
   }
-  return { draw, view, leave() { cancelAnimationFrame(going); going = 0; state = null; was = null; page.remove(); } };
+  return { draw, view, inset: () => ({ top: 84, bottom: Math.min(330, innerHeight * 0.4) }), leave() { cancelAnimationFrame(going); going = 0; state = null; was = null; page.remove(); } };
 }
