@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('../src/form/door.css', () => ({}));
-const { formDoor } = await import('../src/form/door');
+import { MOVES } from '../src/moves';
+const { formDoor, clipDoor } = await import('../src/form/door');
 
 describe('the way from the home page to the form coach', () => {
   it.each([
@@ -21,4 +22,15 @@ describe('the way from the home page to the form coach', () => {
   });
   it.each(['Dunk a basketball', 'Improve my vertical jump for basketball', 'I play basketball and want to broad jump farther', 'Jump further', 'Add 10 cm to my broad jump', 'Jump higher', 'Push-ups', 'Boxing', 'Squats', 'higher vertical', 'get stronger legs', 'planks',
     'dunk a basketball', 'jump higher for basketball', 'jump like a pro', 'throw a punch', 'box jumps'])('leaves %s to the home page', (goal) => { expect(formDoor(goal)).toBeNull(); });
+});
+
+describe('same-movement clip fallback', () => {
+  it.each(['pushup', 'squat', 'broadjump', 'highjump'] as const)('keeps %s when the camera is blocked', id => {
+    expect(clipDoor(id)).toBe('app.html?skill=' + id + '&check');
+  });
+  it('uses the real drill over the exercise family and never guesses an unsupported drill', () => {
+    expect(clipDoor('squat', MOVES.pullup)).toBe('app.html?skill=pullup&check');
+    expect(clipDoor('pushup', { ...MOVES.pushup, name: 'My unknown move' })).toBeNull();
+    expect(clipDoor('punch')).toBeNull();
+  });
 });

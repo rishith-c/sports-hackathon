@@ -92,7 +92,7 @@ export interface GameOptions {
   stepped?: boolean;
   /** What stands on the court just now, over the number: "Your film", "Your athlete". While it is there the words are white, on the dark film. */
   says?: string | null;
-  stuck?: Stuck | null; onSample?(): void; onSkip?(): void;
+  stuck?: Stuck | null; onSample?(): void; onSkip?(): void; onRetryCamera?(): void; onClip?(): void;
   /** In a drill of the learning loop, the answer to the last try stands in the place of the number. */
   drill?: { verdict: Verdict | null; value: number | null } | null;
   /** Astra looks at pictures of each try. While it does (`waits`) and when it has answered (`fix`), its words stand in the place of ours. */
@@ -106,13 +106,15 @@ const CAMERA: Record<CameraTrouble, string> = {
 export const doNow = ({ why, trouble }: Stuck) => (why === 'nobody' ? 'Stand in front of the camera' : why === 'feet' ? 'Step back until I see your feet' : why === 'arms' ? "Close the screen a little, I can't see your arms" : trouble ? CAMERA[trouble] : 'I need the camera');
 
 /** What to do now, what the camera sees, and two ways on. It goes by itself when the body is good. */
-function helpLine(press: (way: 'onSample' | 'onSkip') => void, has: GameOptions) {
+function helpLine(press: (way: 'onSample' | 'onSkip' | 'onRetryCamera' | 'onClip') => void, has: GameOptions) {
   const line = el('h2'), body = outline(), keys = new AbortController();
   const ways = ([['onSample', 'Space', 'Show me how'], ['onSkip', 'S', 'Skip this lesson']] as const).filter(([way]) => has[way]);
   const go = (way: (typeof ways)[number][0]) => { if (!keys.signal.aborted) press(way); };
   const buttons = ways.map(([way, key, text]) => { const b = button(text, way === ways[0][0] ? 'so-go' : 'sp-plain', () => go(way)); b.append(el('kbd', '', key)); return b; });
   line.setAttribute('role', 'status');
-  const view = el('div', 'sp-help', el('div', '', body.svg, line), el('div', 'sp-ways', ...buttons));
+  const retry = button('Try camera again', 'so-go', () => press('onRetryCamera'));
+  const clip = button('Grade a clip', 'sp-plain', () => press('onClip'));
+  const view = el('div', 'sp-help', el('div', '', body.svg, line), el('div', 'sp-ways', retry, clip, ...buttons));
   addEventListener('keydown', (e) => {
     const on = e.target as Element, way = ways.find(([, key]) => (key === 'Space' ? e.key === ' ' : e.key.toUpperCase() === key));
     if (!view.isConnected) return keys.abort();
@@ -126,6 +128,10 @@ function helpLine(press: (way: 'onSample' | 'onSkip') => void, has: GameOptions)
     view,
     draw(stuck: Stuck) {
       const now = doNow(stuck);
+      const blocked = stuck.why === 'camera' && !!stuck.trouble;
+      retry.hidden = !blocked || !has.onRetryCamera;
+      clip.hidden = !has.onClip;
+      if (buttons.length) buttons[0].className = retry.hidden ? 'so-go' : 'sp-plain';
       body.draw(partsSeen(stuck.why, stuck.picture));
       if (was === now) return;
       line.textContent = now;

@@ -48,7 +48,7 @@ import { Upright } from './upright';
 import { type Page, topBar } from './ui/bar';
 import { cameraPick } from './ui/camera-pick';
 import { gameScreen, numberLands } from './ui/game';
-import { formDoor, openForm } from './form/door';
+import { clipDoor, formDoor, openForm } from './form/door';
 import { homeScreen } from './ui/home';
 import { Lens, type Part } from './ui/lens';
 import { lessonScreen } from './ui/lesson';
@@ -430,8 +430,10 @@ const game: Shown = {
     const s = play.session.state;
     if (!('game' in s)) return;
     const { spec } = s.lesson, dark = !madeUp() && !play.handOnly && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && !play.handOnly && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
+    const clip = play.stuck ? clipDoor(spec.exercise, s.move) : null;
     // The help card says it all by itself.
     gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck && { ...play.stuck, trouble: camera.state.why }, onSample: () => play.sample(), onSkip: () => play.skip(),
+      onRetryCamera: openCamera, onClip: clip ? () => openForm(clip) : undefined,
       astra: astraNow(spec), back: play.back, stepped: play.lastClip()?.stepped, says: over3d, drill: play.loop?.step === 'drill' ? play.loop.tries.at(-1) ?? null : null });
   },
 };

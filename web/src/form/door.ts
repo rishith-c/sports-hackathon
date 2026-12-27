@@ -1,6 +1,7 @@
 import './door.css';
 import { careFor } from '../../server/goal/path';
-import { findMove } from '../moves';
+import { findMove, MOVES, type Move } from '../moves';
+import type { Exercise } from '../contract';
 
 /**
  * The way from Somatic's home to the form coach (app.html on the same site) and back. A goal about shooting, dribbling or
@@ -57,6 +58,14 @@ export function formDoor(goal: string): string | null {
   const who = NAMES.find(([words]) => words.test(goal))?.[1];
   return `app.html${door[1]}${who && door[1].includes('skill') ? `&player=${who}` : ''}`;
 }
+/** A blocked live lesson can still open the same movement for film review.
+ * The engine's family alone cannot identify a custom movement. */
+export function clipDoor(exercise: Exercise, move?: Move | null) {
+  const id = move ? Object.entries(MOVES).find(([, m]) => m === move || m.name === move.name)?.[0]
+    : ['highjump', 'broadjump', 'squat', 'pushup'].includes(exercise) ? exercise : undefined;
+  return id ? 'app.html?skill=' + encodeURIComponent(id) + '&check' : null;
+}
+
 export function openForm(to: string) {
   const root = document.documentElement;
   if (root.classList.contains('to-form')) return;
@@ -72,6 +81,7 @@ function door(label: string, line: string, drawing: string, to: string) {
   const b = document.createElement('button'), words = document.createElement('span'), strong = document.createElement('strong'), small = document.createElement('small');
   strong.textContent = label; small.textContent = line; words.append(strong, small);
   b.type = 'button'; b.className = 'form-door'; b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round">${drawing}</svg>`; // only the fixed drawings above
+  b.setAttribute('aria-label', label + ', ' + line);
   b.append(words); b.onclick = () => openForm(to);
   return b;
 }
