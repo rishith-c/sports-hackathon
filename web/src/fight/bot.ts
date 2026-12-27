@@ -28,10 +28,10 @@ export interface Level {
 
 export const LEVELS: readonly Level[] = [
   { name: 'Rookie', about: 'Slow, and easy to read', windup: 700, every: 1900, strength: [0.15, 0.45], guard: 0.1, reaction: 550, walk: 0.9, again: 0, slip: 0.35, stands: 0.25, weight: 1 },
-  { name: 'Regular', about: 'Hits back when you wait', windup: 600, every: 420, strength: [0.4, 0.8], guard: 0.3, reaction: 420, walk: 1.2, again: 0.2, slip: 0.18, stands: 0.5, weight: 1.5 },
+  { name: 'Regular', about: 'Hits back when you wait', windup: 600, every: 420, strength: [0.4, 0.8], guard: 0.3, reaction: 420, walk: 1.2, again: 0.2, slip: 0.18, stands: 0.5, weight: 1.7 },
   { name: 'Quick', about: 'Light punches, one after the other', windup: 500, every: 400, strength: [0.4, 0.7], guard: 0.42, reaction: 340, walk: 1.6, again: 0.5, slip: 0.12, stands: 0.65, weight: 1.6 },
   { name: 'Heavy', about: 'Few punches, and each one counts', windup: 620, every: 600, strength: [0.75, 1], guard: 0.5, reaction: 340, walk: 1.2, again: 0.2, slip: 0.08, stands: 0.9, weight: 2 },
-  { name: 'Champion', about: 'Fast, hard, and rarely wrong', windup: 300, every: 450, strength: [0.78, 1], guard: 0.7, reaction: 240, walk: 1.7, again: 0.45, slip: 0.03, stands: 0.95, weight: 2.7 },
+  { name: 'Champion', about: 'Fast, hard, and rarely wrong', windup: 300, every: 360, strength: [0.78, 1], guard: 0.8, reaction: 240, walk: 1.7, again: 0.6, slip: 0.03, stands: 0.95, weight: 3.6 },
 ];
 
 /** What he knows about you: where you stood and what you did a moment ago. Never what your sensors say. */

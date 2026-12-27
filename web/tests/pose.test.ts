@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FloorTracker } from '../src/pose';
+import { createPoseWatcher, FloorTracker } from '../src/pose';
 import { practiceFrame, PUSHUP, pushupFrame, repLength } from '../src/practice';
 import { J, type PoseFrame } from '../src/types';
 
-vi.mock('@mediapipe/tasks-vision', () => ({}));
+const loaded = vi.hoisted(() => vi.fn(async () => ({ detectForVideo: () => ({ worldLandmarks: [], landmarks: [] }) })));
+vi.mock('@mediapipe/tasks-vision', () => ({ FilesetResolver: { forVisionTasks: async () => ({}) }, PoseLandmarker: { createFromOptions: loaded } }));
 
 const ASPECT = 16 / 9, LEGS: number[] = [J.leftKnee, J.rightKnee, J.leftAnkle, J.rightAnkle];
 /** A player standing in a 16:9 picture, as the model reports them. */
@@ -66,5 +67,42 @@ describe('FloorTracker and a player who walks', () => {
     expect(Math.max(...between(2100, 2590)), 'standing after the step back').toBeLessThan(0.02);
     expect(Math.max(...between(2600, 2600 + air))).toBeGreaterThan(0.26);
     expect(Math.max(...between(2600 + air + 60, 4000)), 'after landing').toBe(0);
+  });
+});
+
+describe('a tracking thread that is slow', () => {
+  /** The thread answers each picture after `slow` ms. */
+  async function thread(slow: () => number) {
+    vi.useFakeTimers();
+    loaded.mockClear();
+    const heard: number[] = [];
+    vi.stubGlobal('window', globalThis);
+    vi.stubGlobal('document', { baseURI: 'http://127.0.0.1/' });
+    vi.stubGlobal('OffscreenCanvas', class {});
+    vi.stubGlobal('VideoFrame', class { close() {} });
+    vi.stubGlobal('Worker', class {
+      onmessage: ((e: { data: unknown }) => void) | null = null;
+      terminate() {}
+      postMessage(m: object) { setTimeout(() => this.onmessage?.({ data: 'base' in m ? 'ready' : {} }), 'base' in m ? 20_000 : slow()); }
+    });
+    const started = createPoseWatcher('full', () => heard.push(performance.now()));
+    await vi.advanceTimersByTimeAsync(20_000);
+    const read = await started, video = { videoWidth: 1280, videoHeight: 720 } as HTMLVideoElement;
+    return { heard, async run(ms: number) { for (let t = 0; t < ms; t += 100) { read(video, performance.now()); await vi.advanceTimersByTimeAsync(100); } } };
+  }
+  it('gets time to load over a slow network and to answer on a busy computer, and nothing is loaded twice', async () => {
+    let slow = 30;
+    const t = await thread(() => slow);
+    await t.run(1000);
+    slow = 2500;
+    await t.run(6000);
+    expect(loaded).not.toHaveBeenCalled();
+    // Now it looks broken twice, and is only slow both times.
+    loaded.mockImplementation(async () => { await new Promise((r) => setTimeout(r, 1500)); return { detectForVideo: () => ({ worldLandmarks: [], landmarks: [] }) }; });
+    slow = 5000;
+    await t.run(16_000);
+    expect(loaded).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 });

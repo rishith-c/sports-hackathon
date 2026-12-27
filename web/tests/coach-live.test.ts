@@ -95,6 +95,17 @@ describe('before a jump', () => {
     expect(words(r)).toEqual(['Step back a little', 'I see all of you. Hold still']);
   });
 
+  it('never tells a jumper who waits in the dip to stand up or to come closer, but does tell someone on the floor', () => {
+    const STAND = ['Stand up tall', 'Stand up straight'], FAR = ['Come a little closer', 'One step closer'];
+    const sit = { ...KEY.kneel, ankle: [-0.1, 0.09], knee: [-0.42, 0.4], hip: [-0.75, 0.12], toe: [0.1, 0.06] } as Pose;
+    for (const [pose, far, wants] of [[squat(84), 3.5, []], [squat(70), 4.3, []], [KEY.kneel, 3, STAND], [sit, 3, STAND]] as [Pose, number, string[]][]) {
+      const a = new Athlete('highjump', 0, KEY.stand).to(null, 1500).to(pose, 600).to(null, 6000);
+      const said = words(run(webFilm(a, a.end, { ...WEB, far }, dice(5)), { exercise: 'highjump', rules: HIGH_GAME.rules }, { readyAt: 20000 })).flatMap((w) => w.split('. '));
+      expect(said.filter((w) => FAR.includes(w))).toEqual([]);
+      expect(said.some((w) => STAND.includes(w))).toBe(wants.length > 0);
+    }
+  });
+
   it('never calls a change smaller than the measuring error better or worse, and tells the error once', () => {
     const said: string[] = [], coach = new LiveCoach((l) => { said.push(l.text); }), rep = { ...BROAD_GOOD };
     coach.begin({ exercise: 'broadjump', rules: BROAD_GAME.rules });

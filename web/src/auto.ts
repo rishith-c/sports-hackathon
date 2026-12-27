@@ -115,8 +115,9 @@ export class Auto {
   get can() { return !!this.held && !this.running; }
 
   private get open() { return this.active || this.want || performance.now() < this.until; }
-  /** Every camera picture. */
-  saw(video: HTMLVideoElement, t: number) { if (this.open) this.keeper.saw(video, t); }
+  /** Every camera picture. About 30 a second are enough for the sheets, and each one is made into a JPEG. */
+  saw(video: HTMLVideoElement, t: number) { if (this.open && Math.abs(t - this.sawAt) >= 22) { this.sawAt = t; this.keeper.saw(video, t); } }
+  private sawAt = -Infinity;
   /** Every tracked body. */
   body(f: PoseFrame) {
     if (!this.open) return;

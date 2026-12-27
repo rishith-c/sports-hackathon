@@ -13,7 +13,7 @@ import { NOTES, SAVED, savedKey, savedPath } from '../server/goal/saved';
 import { SKILLS, TAUGHT } from '../server/goal/skills';
 import { Game, Session } from '../src/app';
 import { isHit, type Exercise, isJump, type Rep, type Rule } from '../src/contract';
-import { plan } from '../src/goal';
+import { GONE, LATE, plan } from '../src/goal';
 import { rulesFor } from '../src/moves';
 import { finishLesson, newProgress, statusOf } from '../src/learn';
 
@@ -251,13 +251,22 @@ describe('the page', () => {
   it('uses a saved path when the server is missing, refuses, or sends something else', async () => {
     const note = async () => { const p = await plan('jump higher'); check(p, 'jump higher'); return p.note; };
     vi.stubGlobal('fetch', async () => { throw new TypeError('no server'); });
-    expect(await note()).toBe(NOTES.missing);
+    expect(await note()).toBe(GONE);
     serve(['<!doctype html>'], 404);
-    expect(await note()).toBe(NOTES.missing);
+    expect(await note()).toBe(GONE);
     serve([`${JSON.stringify({ why: 'busy', text: 'Busy.' })}\n`]);
-    expect(await note()).toBe(NOTES.missing);
+    expect(await note()).toBe(GONE);
     serve([`${JSON.stringify({ path: { ...path, lessons: [{ id: 'x' }] } })}\n`]);
-    expect(await note()).toBe(NOTES.missing);
+    expect(await note()).toBe(GONE);
+  });
+  it('waits ten seconds at most, and then says that Astra was late', async () => {
+    let limit = Infinity;
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => { limit = ms; return AbortSignal.abort(new DOMException('late', 'TimeoutError')); });
+    vi.stubGlobal('fetch', async (_: string, { signal }: RequestInit) => { signal!.throwIfAborted(); throw new Error('it still waited'); });
+    const p = await plan('jump higher');
+    timeout.mockRestore();
+    check(p, 'jump higher');
+    expect([limit <= 10_000, p.note]).toEqual([true, LATE]);
   });
 });
 

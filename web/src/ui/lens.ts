@@ -179,8 +179,8 @@ export class Lens {
   fix: Part | null = null;
   /** Grow, and move in on this part of the body. */
   closer: Part | null = null;
-  /** Ask the player to stand side on. Turn it off for a movement that is filmed from the front. */
-  sideOn = true;
+  /** Ask the player to stand side on. Off: movements are followed from any side. */
+  sideOn = false;
   /** What the sport of now needs to see. */
   need: Need = 'body';
   /** Where to stand while nobody is there: a share of the picture from its left edge and from its top. */

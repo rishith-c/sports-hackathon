@@ -5,7 +5,7 @@ import './door.css';
  * throwing, or about a player to learn from, opens the right path there. Everything else stays with the home page.
  */
 const DOORS: [words: RegExp, ask: string][] = [
-  [/\bplayers?\b|\bpros?\b|\blearn from\b|\bcopy (a|the)\b/i, '?players'],
+  [/\bplayers\b|\blearn from\b|\bcopy (a|the)\b/i, '?players'],
   [/cross ?-?over/i, '?skill=crossover'], [/between (the |my )?legs/i, '?skill=betweenlegs'], [/behind (the |my )?back/i, '?skill=behindback'], [/in ?-?(and|&|n) ?-?out/i, '?skill=inandout'],
   [/dribbl|handles?\b|ball ?-?handling|\bpound\b/i, '?skill=pound'],
   [/\bthrow|\bpitch(ing|es)?\b|quarterback|baseball/i, '?skill=throw'],
@@ -20,8 +20,12 @@ const NAMES: [RegExp, string][] = [
   [/\bcaitlin\b/i, 'caitlin'], [/\bsabrina\b/i, 'sabrina'], [/\bkyrie\b/i, 'kyrie'], [/\biverson\b/i, 'iverson'], [/\bharden\b/i, 'harden'], [/\bchris paul\b/i, 'cp3'], [/\bcrawford\b/i, 'crawford'],
 ];
 
+/** Taught at home, whatever ball the goal names too: "dunk a basketball" is about jumping and "throw a punch" is boxing. A jump shot is a shot. */
+const HOME = /\b(jump(s|ing)?\b(?! ?-?shot)|dunk|vertical|leap|punch|jab|box(ing|er)?\b)/i;
+
 /** Where this goal is taught, or null when the home page teaches it itself. */
 export function formDoor(goal: string): string | null {
+  if (HOME.test(goal)) return null;
   const free = goal.replace(/free ?-?throw/gi, 'free shot'), door = DOORS.find(([words]) => words.test(free));
   if (!door) return null;
   const who = NAMES.find(([words]) => words.test(goal))?.[1];

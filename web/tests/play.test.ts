@@ -70,7 +70,11 @@ it('says when it cannot see anyone, and leaving clears the game', () => {
   t.play.open(newProgress(), [lesson]);
   t.play.session.choose(lesson.id);
   t.play.session.start();
-  t.run(8000, undefined, false);
+  // The camera or the tracking is only starting: nobody is missing yet.
+  t.run(4000, undefined, false);
+  expect(t.said).not.toContain('cantSeeYou');
+  t.play.picture(t.now());
+  t.run(4000, undefined, false);
   expect(t.play.session.state.phase).toBe('getReady');
   expect(t.said).toContain('cantSeeYou');
   t.run(60_000, () => !!t.play.replay);
