@@ -1,0 +1,104 @@
+import { describe, expect, it } from 'vitest';
+import { Game } from '../src/app/game';
+import type { GameState, Rep } from '../src/contract';
+import { BROAD_GAME, FAKE_JUMPS, FAKE_REPS, HIGH_GAME, PUSHUP_GAME } from '../src/fixtures';
+import { finishLesson, LESSONS, newProgress } from '../src/learn';
+import { gameView, replayTimes } from '../src/ui/game';
+import { oneFix, resultView } from '../src/ui/result';
+
+const jump = (n: number, over: Partial<Rep> = {}): Rep => ({ ...FAKE_JUMPS[0], n, start: n * 9000, bottom: n * 9000 + 620, end: n * 9000 + 1900, distanceCm: 180, ...over });
+/** Plays these jumps through the real engine. */
+function after(reps: Rep[], spec = BROAD_GAME): GameState {
+  const game = new Game(spec);
+  game.tick(0);
+  for (const r of reps) game.onRep(r);
+  return game.state;
+}
+
+describe('the game screen', () => {
+  it('shows no number before a jump, and none until the replay has landed', () => {
+    expect(gameView(BROAD_GAME, after([]), [], true, false)).toMatchObject({ number: '', unit: '', missing: false });
+    const reps = [jump(1, { distanceCm: 203.4 })], state = after(reps);
+    const flying = gameView(BROAD_GAME, state, reps, false, true);
+    expect(flying).toMatchObject({ number: '', unit: '', missing: false, tone: 'good' });
+    expect(flying.slots.map((s) => s.is)).toEqual(['now', 'next', 'next']);
+    const down = gameView(BROAD_GAME, state, reps, true, true);
+    expect(down).toMatchObject({ number: '203', unit: 'cm' });
+    expect(down.slots[0]).toEqual({ is: 'good', cm: '203' });
+  });
+
+  it('says not seen for a missing distance and never uses the height for it', () => {
+    const reps = [jump(1, { distanceCm: null })], v = gameView(BROAD_GAME, after(reps), reps, true, true);
+    expect(v).toMatchObject({ number: 'Not seen', unit: '', missing: true, tone: 'good' });
+    expect(v.slots[0]).toEqual({ is: 'good', cm: '' });
+    expect(gameView(HIGH_GAME, after(reps, HIGH_GAME), reps, true, true)).toMatchObject({ number: '38', unit: 'cm' });
+  });
+
+  it('keeps the words of the last jump of a set while it is shown, then says to rest', () => {
+    const reps = [jump(1), jump(2), jump(3, { armSwing: 10 })], state = after(reps);
+    expect(state.phase).toBe('rest');
+    expect(gameView(BROAD_GAME, state, reps, true, true)).toMatchObject({ tone: 'retry', text: 'Swing your arms further back' });
+    expect(gameView(BROAD_GAME, state, reps, true, false).tone).toBe('rest');
+    const one = { ...BROAD_GAME, sets: 1 }, done = after(reps, one);
+    expect(done.phase).toBe('done');
+    expect(gameView(one, done, reps, true, false)).toMatchObject({ tone: 'retry', number: '180', fraction: 1 });
+  });
+
+  it('tells good, again, not seen and unknown apart in the row of jumps', () => {
+    const none = { armSwing: null, extendAngle: null, landAngle: null }, reps = [jump(1), jump(2, { armSwing: 10 }), jump(3, none)];
+    expect(gameView(BROAD_GAME, after(reps), reps, true, true).slots.map((s) => s.is)).toEqual(['good', 'retry', 'unseen']);
+    // The page was opened in the middle of a set: the first jump happened, but this screen did not see it.
+    expect(gameView(BROAD_GAME, after(reps.slice(0, 2)), [reps[1]], true, false).slots.map((s) => s.is)).toEqual(['done', 'retry', 'now']);
+    expect(gameView(BROAD_GAME, after(reps), reps, true, true)).toMatchObject({ tone: 'unseen', text: 'Form not seen' });
+  });
+
+  it('names the best jump so far only when there is something to beat', () => {
+    const reps = [jump(1), jump(2, { distanceCm: 195 })];
+    expect(gameView(BROAD_GAME, after(reps.slice(0, 1)), reps.slice(0, 1), true, true).detail).toBe('');
+    expect(gameView(BROAD_GAME, after(reps), reps, false, true).detail).toBe('');
+    expect(gameView(BROAD_GAME, after(reps), reps, true, true).detail).toBe('Your best jump so far');
+  });
+
+  it('counts reps at once for a movement that is not a jump', () => {
+    const reps = FAKE_REPS.slice(0, 2);
+    expect(gameView(PUSHUP_GAME, after(reps, PUSHUP_GAME), reps, true, true)).toMatchObject({ number: '2', unit: 'of 5', tone: 'retry' });
+  });
+
+  it('knows when a replay lands, slower than the real flight', () => {
+    const t = replayTimes('broadjump', jump(1));
+    expect(t.takeoff).toBeGreaterThan(1000);
+    expect(t.land - t.takeoff).toBeGreaterThan(557 * 3);
+    expect(t.end).toBeGreaterThan(t.land);
+    expect(replayTimes('highjump', jump(1, { upMs: null, flightMs: null })).end).toBeLessThan(9000);
+  });
+});
+
+describe('the result', () => {
+  const lesson = { ...LESSONS[0], spec: { ...BROAD_GAME, sets: 1 } }, { spec } = lesson;
+  const finish = (reps: Rep[]) => {
+    const state = after(reps, spec);
+    return resultView(spec, state, reps, finishLesson(newProgress(), lesson, state, reps, new Date(2026, 11, 27, 12)).earned);
+  };
+
+  it('shows the best jump, the stars, the XP and nothing to fix when all was good', () => {
+    const v = finish([jump(1), jump(2, { distanceCm: 203 }), jump(3)]);
+    expect(v).toMatchObject({ big: { value: '203', unit: 'cm' }, stars: 3, fix: null });
+    expect(v.facts).toEqual([['+20', 'XP'], ['100%', 'good form'], ['1', 'day streak']]);
+  });
+
+  it('gives one thing to fix: the one missed most, with what was measured', () => {
+    const reps = [jump(1, { armSwing: 20, landAngle: 150 }), jump(2, { landAngle: 150 }), jump(3, { landAngle: 150 })];
+    expect(oneFix(spec, reps)).toEqual({ cue: 'Land softer, bend your knees', seen: 'Knees on landing: 150° on average. Aim for 115° or less.' });
+  });
+
+  it('is honest when the form, or only the distance, was not seen', () => {
+    const none = { armSwing: null, extendAngle: null, landAngle: null, distanceCm: null };
+    expect(finish([jump(1, none), jump(2, none), jump(3, none)])).toMatchObject({ big: { value: 'Nothing measured' }, stars: 0, facts: [], fix: null });
+    expect(finish([1, 2, 3].map((n) => jump(n, { distanceCm: null })))).toMatchObject({ big: { value: 'Not seen', unit: '' }, stars: 3 });
+  });
+
+  it('shows the score when no lesson paid XP, and form for a movement that is not a jump', () => {
+    const state = after([FAKE_REPS[0]], PUSHUP_GAME), v = resultView(PUSHUP_GAME, state, [FAKE_REPS[0]]);
+    expect(v).toMatchObject({ big: { name: 'Good form', value: '100', unit: '%' }, facts: [['100', 'points']] });
+  });
+});
