@@ -7,6 +7,7 @@ import { LESSONS, newProgress } from '../src/learn';
 import { MOVES, PushupCounter } from '../src/moves';
 import { Play } from '../src/play';
 import { doNow } from '../src/ui/game';
+import { nextStep, resultView } from '../src/ui/result';
 import type { PoseFrame } from '../src/types';
 import { dice } from './flow-noise';
 import { filmed, set, type One } from './front-body';
@@ -55,6 +56,18 @@ describe('push-ups right in front of the laptop, through the whole game', () => 
     expect(r.reps.map((x) => x.flaw)).toEqual([null, 'Half way down', null, expect.stringMatching(/straight/), null]);
     expect(r.said.filter((w) => /^\d/.test(w))).toEqual(['1', expect.stringMatching(/^2\. (Lower|A little lower|Down a bit more)$/), '3', expect.stringMatching(/^4\. (Arms straight at the top|All the way up)$/), '5']);
     expect(r.state.phase).toBe('result');
+  });
+});
+
+describe('the page after a set', () => {
+  // The longer lessons rest first.
+  for (const [at, l] of PUSHUPS.entries()) if (l.spec.sets === 1) for (const [name, one] of [['clean', {}], ['half way down', { depth: 0.5 }], ['arms never straight', { top: 0.4 }]] as [string, One][]) it(`${l.id}, ${name}: shows how many were done and how many were clean`, () => {
+    const n = l.spec.repsPerSet, r = lesson(front(times(n, one)), at), s = r.state;
+    if (s.phase !== 'result') throw new Error(`${s.phase}, ${r.reps.length} of ${n}`);
+    const v = resultView(s.lesson.spec, s.game, s.reps, s.earned);
+    expect(v.big.value).toBe(String(n));
+    expect(v.big.unit).toMatch(name === 'clean' ? /^done, [0-9]+ clean$/ : /^done, 0 clean$/);
+    expect(nextStep(l.title, v, null).title).toBeTruthy();
   });
 });
 
