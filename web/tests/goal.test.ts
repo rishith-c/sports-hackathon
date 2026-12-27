@@ -115,7 +115,10 @@ describe('what the AI chose', () => {
     const swift = readFileSync(new URL('../server/goal/PathPlanner.swift', import.meta.url), 'utf8');
     const names = (type: string) => new RegExp(`enum ${type}: String \\{ case ([^}]+) \\}`).exec(swift)![1]!.split(',').map((x) => x.trim()).sort();
     for (const [type, e] of [['HighSkill', 'highjump'], ['FarSkill', 'broadjump'], ['SquatSkill', 'squat'], ['PushupSkill', 'pushup']] as [string, Exercise][]) expect(names(type)).toEqual([...TAUGHT[e]].sort());
-    expect(LOCAL).toEqual(TAUGHT);
+    // Punches and pickleball have fixed lessons and may never be chosen by either planner.
+    expect(TAUGHT.dink).toEqual([]);
+    expect(TAUGHT.punch).toEqual([]);
+    expect(LOCAL).toEqual(Object.fromEntries(Object.entries(TAUGHT).filter(([, skills]) => skills.length)));
     for (const s of Object.values(TAUGHT).flat()) expect(SKILLS).toHaveProperty(s);
   });
   it('keeps lessons as they were while the path grows', () => {

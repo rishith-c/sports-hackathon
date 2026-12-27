@@ -41,7 +41,7 @@ it('answers a goal and a talk line by line, checked again on the way out', async
   const good = savedPath('jump higher', '');
   await start({ path: async (_, part) => { part({ ...good, mac: 'secret' }); return { ...good, source: 'codex', mac: 'secret' }; }, talk: async (_, say) => { say('Sit'); return { ...DONE, mac: 'secret' } as typeof DONE; } });
   const p = await said(await ask('/path'));
-  expect(Object.keys(p[0]) + Object.keys(p[1])).toBe('partpath');
+  expect(p.map((line) => Object.keys(line))).toEqual([['part'], ['path']]);
   expect(p[1].path.source).toBe('codex');
   expect(await said(await ask('/talk', { messages: [{ who: 'player', text: 'hi' }] }))).toEqual([{ say: 'Sit' }, { talk: DONE }]);
   expect(JSON.stringify(p)).not.toContain('secret');
