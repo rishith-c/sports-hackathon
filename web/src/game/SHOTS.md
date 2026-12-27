@@ -23,7 +23,7 @@ Times start when the ball starts to dip. They were read frame by frame, so expec
 
 ## Estimates
 
-These are not measurements of either player: the exact degrees of turn and lean, joint angles between the key moments, stance widths, forward drift, leg kick, Klay's jump height and launch angle. Ray's 48° launch angle and the two backward turns a second are second-hand. Ray's 38 cm jump is an estimate too: 0.26 s from take-off to the top gives 33 cm, and 0.03 s either way gives 26 to 41 cm. The page shows the gap under the shoe, which is larger than the rise of the hips: 42 cm for Ray, and 34 cm for Klay, whose hips rise 30 cm. How the ball rolls up the fingers in the last 0.05 s is made up as well. The page marks the elbow and the jump as estimates.
+These are not measurements of either player: the exact degrees of turn and lean, joint angles between the key moments, stance widths, forward drift, leg kick, Klay's jump height and launch angle. Ray's 48° launch angle and the two backward turns a second are second-hand. Ray's 38 cm jump is an estimate too: 0.26 s from take-off to the top gives 33 cm, and 0.03 s either way gives 26 to 41 cm. The page shows the gap under the shoe, which is larger than the rise of the hips, and stops it when the ball leaves the hand: 43 cm for Ray, and 31 cm for Klay, who is still going up (34 cm at the top, hips 30 cm higher). How the ball rolls up the fingers in the last 0.05 s is made up as well. The page marks the elbow and the jump as estimates.
 
 ## Use the player in the app
 
