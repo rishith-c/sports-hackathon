@@ -4,22 +4,18 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import type { BodyView } from './contract';
+import { glow, ParticleBody, torsoCurve } from './particles';
 import { J, sideJoints, type PoseFrame, type Side } from './types';
 
 export interface Heat { knee: number; hip: number; elbow: number; hand: number }
 export const COLD: Heat = { knee: 0, hip: 0, elbow: 0, hand: 0 };
 
 const UP = new THREE.Vector3(0, 1, 0);
-const LOW = new THREE.Color('#ff9a1f'), HIGH = new THREE.Color('#ff1450');
-
-/** Glow colour for 0 to 1. Values above 1 per channel are what the bloom pass picks up. */
-function glow(h: number, out = new THREE.Color()) {
-  return out.copy(LOW).lerp(HIGH, Math.min(1, h)).multiplyScalar(h * 2.4);
-}
-
 type Part = keyof Heat | null;
 
-class Body {
+/** The body as solid shapes. The ghost uses it, and `setBody` can show it as the player. */
+export class SolidBody implements BodyView {
   readonly group = new THREE.Group();
   private skin: THREE.Color;
   private materials = new Map<Part, THREE.MeshStandardMaterial>();
@@ -73,6 +69,14 @@ class Body {
     this.group.add(this.torso, this.neck, this.head);
   }
 
+  /** Solid shapes cannot come apart, so form does not change them. */
+  setForm() {}
+
+  dispose() {
+    this.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
+    for (const m of this.materials.values()) m.dispose();
+  }
+
   pose(f: PoseFrame, heat: Heat) {
     const p = (i: number) => new THREE.Vector3(f.joints[i * 3], f.joints[i * 3 + 1], f.joints[i * 3 + 2]);
     const span = (mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3) => {
@@ -113,11 +117,8 @@ class Body {
   }
 }
 
-/** A rounded trunk: narrow at the waist, wide at the shoulders. One unit tall, one unit half-width. */
 function torsoShape() {
-  const outline: [number, number][] = [[0, -0.16], [0.42, -0.14], [0.66, -0.06], [0.7, 0.06], [0.62, 0.28], [0.68, 0.5], [0.9, 0.78], [0.98, 0.94], [0.86, 1.04], [0.45, 1.09], [0, 1.1]];
-  const curve = new THREE.SplineCurve(outline.map(([x, y]) => new THREE.Vector2(x, y)));
-  return new THREE.LatheGeometry(curve.getPoints(40).map((v) => v.setX(Math.max(0, v.x))), 32);
+  return new THREE.LatheGeometry(torsoCurve().getPoints(40).map((v) => v.setX(Math.max(0, v.x))), 32);
 }
 
 /** The path of the shooting hand. It gets thicker and hotter where the hand is turning faster. */
@@ -167,6 +168,16 @@ class Trail {
   }
 }
 
+/** 0 for an upright or leaning trunk, rising to 1 when it is close to level with the floor. */
+function lyingDown(f: PoseFrame): number {
+  const mid = (a: number, b: number, k: number) => (f.joints[a * 3 + k] + f.joints[b * 3 + k]) / 2;
+  const [dx, dy, dz] = [0, 1, 2].map((k) => mid(J.leftShoulder, J.rightShoulder, k) - mid(J.leftHip, J.rightHip, k));
+  const length = Math.hypot(dx, dy, dz);
+  if (!(length > 0.05)) return 0;
+  const upright = Math.abs(dy) / length;
+  return 1 - THREE.MathUtils.smoothstep(upright, 0.4, 0.62);
+}
+
 function courtTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 2048;
@@ -190,15 +201,23 @@ export class Stage {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(34, 1, 0.1, 60);
   private controls: OrbitControls;
-  private body!: Body;
-  private ghost!: Body;
+  /** The live player: whatever `setBody` was given, or this stage's own particles. */
+  private body!: BodyView;
+  private particles: ParticleBody | null = null;
+  private ghost!: SolidBody;
+  private form = 1;
+  /** 0 when the player is upright, 1 when they lie flat, as in a push-up. Moves slowly between the two. */
+  private flat = 0;
+  /** Share of the window's height that words cover at the bottom: what `leaveRoom` asked for, and where the view is now. */
+  private roomAsked = 0;
+  private room = 0;
   private trail = new Trail();
   private shadow: THREE.Mesh;
   private ghostShadow: THREE.Mesh;
   private userMoved = false;
   private angle = 0.35;
 
-  constructor(private host: HTMLElement, side: Side) {
+  constructor(private host: HTMLElement, private side: Side) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.toneMapping = THREE.NeutralToneMapping;
@@ -219,6 +238,7 @@ export class Stage {
     const blob = () => {
       const m = new THREE.Mesh(new THREE.CircleGeometry(1, 40), new THREE.MeshBasicMaterial({ color: '#0b1748', transparent: true, opacity: 0.5, depthWrite: false }));
       m.rotation.x = -Math.PI / 2; m.position.y = 0.004;
+      m.visible = false;
       this.scene.add(m);
       return m;
     };
@@ -245,11 +265,34 @@ export class Stage {
   }
 
   setSide(side: Side) {
-    if (this.body) this.scene.remove(this.body.group, this.ghost.group);
-    this.body = new Body(side, '#eef2ff');
-    this.ghost = new Body(side, '#63e6cf', 0.5);
-    this.body.group.visible = this.ghost.group.visible = false;
-    this.scene.add(this.body.group, this.ghost.group);
+    this.side = side;
+    if (this.ghost) { this.scene.remove(this.ghost.group); this.ghost.dispose(); }
+    this.ghost = new SolidBody(side, '#63e6cf', 0.5);
+    this.ghost.group.visible = false;
+    this.scene.add(this.ghost.group);
+    // A body from `setBody` stays. Only the stage's own particles are rebuilt for the other hand.
+    if (!this.body || this.body === this.particles) this.setBody(null);
+  }
+
+  /**
+   * Swaps the live player for any other body, or back to the stage's own particles with null.
+   * Whoever made the body also disposes of it, and gives the stage a new one if the shooting hand changes.
+   */
+  setBody(body: BodyView | null) {
+    const old = this.body;
+    if (old) this.scene.remove(old.group);
+    if (this.particles && this.particles !== body) { this.particles.dispose(); this.particles = null; }
+    this.body = body ?? (this.particles = new ParticleBody(this.side));
+    this.body.setForm(this.form);
+    this.body.group.visible = false;
+    this.scene.add(this.body.group);
+  }
+
+  /** How good the player's form is, 0 to 1. At 1 the particles hold together, at 0 they scatter. */
+  setForm(form: number) {
+    if (!Number.isFinite(form)) return;
+    this.form = Math.min(1, Math.max(0, form));
+    this.body.setForm(this.form);
   }
 
   private resize() {
@@ -260,13 +303,26 @@ export class Stage {
   }
 
   private aim() {
-    const d = 5;
-    this.camera.position.set(Math.sin(this.angle) * d, 1.55, Math.cos(this.angle) * d);
+    // Someone lying down is low and wide, so the camera comes down, and as close as the window's shape allows.
+    const wide = Math.min(8, Math.max(3.7, 4.2 / this.camera.aspect));
+    const upright = 5 / (1 - this.room);
+    const d = upright + (wide - upright) * this.flat;
+    this.controls.target.y = 1.12 - 0.72 * this.flat;
+    this.camera.position.set(Math.sin(this.angle) * d, 1.55 - 0.55 * this.flat, Math.cos(this.angle) * d);
+    const { clientWidth: w, clientHeight: h } = this.host;
+    if (w && h) this.camera.setViewOffset(w, h, 0, (h * this.room * (1 - 0.5 * this.flat)) / 2, w, h);
   }
+
+  /**
+   * Keeps the bottom of the window free for words, as a share of its height from 0 to 0.5.
+   * A standing player gets smaller and moves up. Someone lying down only moves up a little.
+   */
+  leaveRoom(share: number) { this.roomAsked = Math.min(0.5, Math.max(0, share || 0)); }
 
   /** Swings the view toward `angle` (0 is front on) until the viewer drags it themselves. */
   look(angle: number, ease = 0.04) {
     if (this.userMoved) return;
+    this.room += (this.roomAsked - this.room) * 0.06;
     this.angle += (angle - this.angle) * ease;
     this.aim();
   }
@@ -274,6 +330,7 @@ export class Stage {
   releaseCamera() { this.userMoved = false; }
 
   show(f: PoseFrame | null, heat: Heat, shift = 0) {
+    if (f) this.flat += (lyingDown(f) - this.flat) * 0.04;
     this.place(this.body, this.shadow, f, heat, shift);
   }
 
@@ -281,14 +338,22 @@ export class Stage {
     this.place(this.ghost, this.ghostShadow, f, heat, shift);
   }
 
-  private place(body: Body, shadow: THREE.Mesh, f: PoseFrame | null, heat: Heat, shift: number) {
+  private place(body: BodyView, shadow: THREE.Mesh, f: PoseFrame | null, heat: Heat, shift: number) {
     body.group.visible = shadow.visible = !!f;
     if (!f) return;
     body.pose(f, heat);
     body.group.position.x = shift;
     const x = (f.joints[J.leftHip * 3] + f.joints[J.rightHip * 3]) / 2, z = (f.joints[J.leftHip * 3 + 2] + f.joints[J.rightHip * 3 + 2]) / 2;
-    shadow.position.set(x + shift, 0.004, z + 0.04);
-    shadow.scale.setScalar(0.3 / (1 + f.footHeight * 1.5));
+    const flat = lyingDown(f), round = 0.3 / (1 + f.footHeight * 1.5);
+    if (!flat) { shadow.position.set(x + shift, 0.004, z + 0.04); shadow.scale.setScalar(round); return; }
+    // Under someone lying down, the shadow reaches from the head to the feet.
+    const reach = (k: number) => {
+      const ends = [J.nose, J.leftShoulder, J.rightShoulder, J.leftAnkle, J.rightAnkle].map((i) => f.joints[i * 3 + k]);
+      return [Math.min(...ends), Math.max(...ends)];
+    };
+    const [x0, x1] = reach(0), [z0, z1] = reach(2), mix = THREE.MathUtils.lerp;
+    shadow.position.set(mix(x, (x0 + x1) / 2, flat) + shift, 0.004, mix(z + 0.04, (z0 + z1) / 2, flat));
+    shadow.scale.set(mix(round, Math.max(0.3, (x1 - x0) / 2), flat), mix(round, Math.max(0.3, (z1 - z0) / 2), flat), 1);
   }
 
   setTrail(points: [number, number, number][] | null, heat: number[], shift = 0) {
