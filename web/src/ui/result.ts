@@ -13,7 +13,7 @@ export type ResultOptions = {
   onNew(): void;
 };
 
-/** A star cut from titanium: ten flat faces, each with its own light. Not won, it is an empty seat in the glass. */
+/** A star cut from titanium: ten flat faces, each with its own light. Not won, it is a seat cut for one, with the star still faint inside. */
 export function star(won: boolean) {
   const p = Array.from({ length: 10 }, (_, i) => {
     const a = (i * Math.PI) / 5 - Math.PI / 2, r = i % 2 ? 22 : 47;
@@ -24,7 +24,7 @@ export function star(won: boolean) {
   const edge = `M${p.join('L')}Z`;
   return drawing('0 0 100 100', won
     ? `<path d="${edge}" fill="#cebfad" stroke="#e8dccb" stroke-width="5" stroke-linejoin="round"/>${faces}`
-    : `<path d="${edge}" fill="rgb(0 0 0 / .45)" stroke="rgb(206 191 173 / .4)" stroke-width="3" stroke-linejoin="round"/>`, won ? 'won' : '');
+    : `<path d="${edge}" fill="#070808" stroke="#8f8473" stroke-width="4" stroke-linejoin="round"/><g opacity=".2" transform="translate(9.5 10) scale(.81)">${faces}</g>`, won ? 'won' : '');
 }
 
 /** The cue that was needed most, and what was measured the last time it was. Null when nothing was missed. */

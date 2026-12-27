@@ -45,7 +45,7 @@ export const drop = (node: Element, delay = 0) => still() ? null : node.animate(
 
 /**
  * How long the 3D court needs to show a jump again, in real milliseconds: from 300 before the dip, the flight at a quarter
- * of its speed (cloud/scene.ts). The number lands at `end`. The page can also say so itself, with numberLands().
+ * of its speed (cloud/scene.ts). It is an estimate: the line under the number grows by it, and the number waits for numberLands().
  */
 export function replayTimes(exercise: Exercise, rep: Rep) {
   const takeoff = rep.bottom + (rep.upMs ?? 250), land = takeoff + (rep.flightMs ?? 450);
@@ -150,8 +150,8 @@ function createGame() {
         const at = isJump(s.exercise) ? replayTimes(s.exercise, g.last!) : null;
         // The line under the number grows while the athlete is in the air.
         if (at && !still()) line.animate([{ transform: 'scaleX(0)' }, { transform: 'none' }], { duration: at.land - at.takeoff, delay: at.takeoff, fill: 'backwards' });
-        // A little late on purpose, so the page's own numberLands() comes first when it is there.
-        if (at) timer = setTimeout(land, at.end + 250); else land();
+        // The page calls numberLands() at the end of the replay. This is only for when that never comes.
+        if (at) timer = setTimeout(land, at.end + 1200); else land();
       }
     }
     key = now; first = false;
@@ -162,7 +162,7 @@ function createGame() {
 
 const games = new WeakMap<HTMLElement, ReturnType<typeof createGame>>();
 
-/** The replay on the 3D court is over (its moment `end`). Without this call the screen goes by its own clock. */
+/** The replay on the 3D court is over (its moment `end`), so the number can land. */
 export const numberLands = (host: HTMLElement) => games.get(host)?.land();
 
 export function gameScreen(host: HTMLElement, spec: GameSpec, state: GameState, opts?: { saved?: boolean }): void {
