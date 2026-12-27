@@ -51,6 +51,8 @@ export class CourtStage {
   private camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 80);
   private court = new Court();
   private key = new THREE.DirectionalLight('#fff6ea', 3.0);
+  /** Sits by the camera, so the face is never in the dark. */
+  private fill = new THREE.DirectionalLight('#fff3e6', 1.15);
   private hero!: Athlete;
   private stills: Athlete[] = [];
   private name: SceneName = 'home';
@@ -85,7 +87,7 @@ export class CourtStage {
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1, 16).translate(0, 0.5, 0), new THREE.MeshStandardMaterial({ color: '#ffbc32', roughness: 0.4 }));
     const cap = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.014, 0.34), post.material);
     this.pole.add(post, cap); this.pole.visible = false;
-    this.scene.add(this.sky(), k, k.target, rim, this.court.mesh, this.pole);
+    this.scene.add(this.sky(), k, k.target, rim, this.fill, this.fill.target, this.court.mesh, this.pole);
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
   }
@@ -106,7 +108,7 @@ export class CourtStage {
     return m;
   }
 
-  async load(folder: string, name = 'robot') {
+  async load(folder: string, name = 'friend') {
     const fig = await loadFigure(name, folder);
     await document.fonts.load('800 40px "Saira Variable"').catch(() => null);
     this.hero = new Athlete(fig);
@@ -159,6 +161,8 @@ export class CourtStage {
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now; this.clock += dt * 1000;
     const want = this.play ? this.replay(dt) : this.loop();
+    // A blink now and then, sometimes two.
+    const b = this.clock % 3900; this.hero.blink.value = this.frozen !== null ? 1 : Math.min(1, Math.abs(b - 3300) / 75, Math.abs(b - 3560) / (this.clock % 11700 < 3900 ? 75 : 1));
     this.aim({ ...want, ...this.fixed }, dt);
     this.shade();
     this.court.mirror(this.renderer, this.scene, this.camera);
@@ -184,9 +188,9 @@ export class CourtStage {
     this.hero.pose(f, real ? this.heat : COLD);
     const hip = this.hero.place(SEG.hips);
     if (name === 'pushup') return { at: new THREE.Vector3(-0.15, 0.3, 0), yaw: 0.72, rise: 0.2, tall: 1.2, wide: 1.95 };
-    if (name === 'broadjump') return { at: new THREE.Vector3(hip.x + 0.16, 0.92, 0), yaw: 0.62, rise: 0.12, tall: 2.5, wide: 1.5 };
-    if (name === 'squat') return { at: new THREE.Vector3(0.02, 0.86, 0), yaw: 0.62, rise: 0.1, tall: 2.15, wide: 1.55 };
-    return { at: new THREE.Vector3(name ? -0.02 : hip.x, 1.34, 0), yaw: 0.62, rise: 0.05, tall: 3.35, wide: 1.4 };
+    if (name === 'broadjump') return { at: new THREE.Vector3(hip.x + 0.16, 0.92, 0), yaw: 0.78, rise: 0.12, tall: 2.5, wide: 1.5 };
+    if (name === 'squat') return { at: new THREE.Vector3(0.02, 0.86, 0), yaw: 0.85, rise: 0.1, tall: 2.2, wide: 1.45 };
+    return { at: new THREE.Vector3(name ? -0.02 : hip.x, 1.34, 0), yaw: 0.85, rise: 0.05, tall: 3.35, wide: 1.4 };
   }
 
   private replay(dt: number): Shot {
@@ -217,7 +221,7 @@ export class CourtStage {
     const u = smooth(p.done / 1.6), follow = new THREE.Vector3(hip.x + 0.16, 0.86, 0);
     return {
       at: follow.lerp(new THREE.Vector3(r.heel * 0.52, 0.78, 0), u),
-      yaw: 0.5 + 0.62 * u, rise: 0.1 + 0.12 * u, tall: 2.5 + 0.15 * u, wide: 1.5 + 0.75 * u,
+      yaw: 0.55 + 0.6 * u, rise: 0.1 + 0.12 * u, tall: 2.5 + 0.15 * u, wide: 1.5 + 0.75 * u,
     };
   }
 
@@ -232,6 +236,7 @@ export class CourtStage {
     this.camera.position.set(s.at.x + Math.sin(s.yaw) * flat, Math.max(0.16, s.at.y + Math.sin(s.rise) * d), s.at.z + Math.cos(s.yaw) * flat);
     this.camera.lookAt(s.at);
     this.camera.setViewOffset(w, h, (i.right - i.left) / 2, (i.bottom - i.top) / 2, w, h);
+    this.fill.position.copy(this.camera.position).add(new THREE.Vector3(0, 0.4, 0)); this.fill.target.position.copy(s.at);
     this.key.target.position.set(s.at.x, 0.6, 0); this.key.position.set(s.at.x + 2.2, 6.6, 4.2);
   }
 
