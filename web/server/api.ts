@@ -1,4 +1,4 @@
-// Our own server, inside `npm run dev` and `npm run preview`: a film of one try in, Astra's note out, and a goal in, a path out.
+// Our own server, inside `npm run dev` and `npm run preview`: a film or the pictures of one try in, Astra's note out, and a goal in, a path out.
 // Nothing is kept. A film, its pictures and its answer are gone as soon as the answer is sent.
 import { readdirSync, rmSync, statSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -13,6 +13,7 @@ import { askAstra, astraState, check, KINDS, MEASURED, shotsFor, warmAstra, type
 import { readMoments, twin, warmBody } from './body';
 import { cutFilm } from './cut';
 import { listenOn } from './ears';
+import { astraOnSheets, MAX_LOOK, readSheets, type SheetIn } from './look';
 import { warmPath, writePath } from './path';
 import { StoppedError, stopAll } from './run';
 import { warmTalk, writeTalk } from './talk';
@@ -125,6 +126,8 @@ function line(waiting: number, ms: number) {
 /** The parts that ask an AI. Tests put stand-ins here. */
 export interface Parts {
   work?: (film: Buffer, job: Job, signal: AbortSignal, onFix: (fix: string) => void) => Promise<AstraNote>;
+  /** The same for a try that the page has cut into sheets itself. */
+  look?: (job: Job, sheets: SheetIn[], onFix: (fix: string) => void, signal: AbortSignal) => Promise<AstraNote>;
   state?: () => Promise<AstraState>;
   path?: typeof writePath;
   log?: (text: string) => void;
@@ -134,7 +137,7 @@ export interface Parts {
 }
 
 /** Answers /api/ and leaves everything else to Vite. */
-export function api({ work = coach, state = astraState, path: write = writePath, talk = writeTalk, bridge = openBridge, log = console.log }: Parts = {}) {
+export function api({ work = coach, look = astraOnSheets, state = astraState, path: write = writePath, talk = writeTalk, bridge = openBridge, log = console.log }: Parts = {}) {
   const notes = line(WAITING, NOTE_MS), paths = line(WAITING, PATH_MS), talks = line(WAITING, TALK_MS), bodies = line(0, BODY_MS);
   let known: { at: number; is: Promise<AstraState> } | null = null;
   const astra = () => { if (!known || Date.now() - known.at > 15_000) known = { at: Date.now(), is: state() }; return known.is; };
@@ -171,6 +174,18 @@ export function api({ work = coach, state = astraState, path: write = writePath,
           res.end();
           return log(`Astra: ${job.exercise}, ${took()}${note.clear ? '' : ', film not clear enough'}`);
         }
+        case 'POST /api/look': {
+          let ask: { job?: unknown; sheets?: unknown } | null;
+          try { ask = JSON.parse(String(await readBody(req, MAX_LOOK))); } catch (e) { throw e instanceof SyntaxError ? new No('bad-request') : e; }
+          const job = readJob(JSON.stringify(ask?.job));
+          const sheets = readSheets(ask?.sheets);
+          if (!['ready', 'no-ffmpeg'].includes(await astra())) throw new No('astra-off');
+          const say = (o: unknown) => { if (res.destroyed) return; head(200, 'application/x-ndjson'); res.write(`${JSON.stringify(o)}\n`); };
+          const note = await notes.take(gone.signal, (signal) => look(job, sheets, (fix) => say({ fix }), signal));
+          say({ note });
+          res.end();
+          return log(`Astra: ${job.exercise}, ${took()}${note.clear ? '' : ', pictures not clear enough'}`);
+        }
         case 'POST /api/path': {
           let ask: unknown;
           try { ask = JSON.parse(String(await readBody(req, MAX_GOAL))); } catch (e) { throw e instanceof SyntaxError ? new No('bad-request') : e; }
@@ -203,7 +218,7 @@ export function api({ work = coach, state = astraState, path: write = writePath,
     } catch (e) {
       const { message, name } = e as Error;
       if (gone.signal.aborted) return log('The page stopped waiting');
-      const why: Why = e instanceof No ? e.why : message === 'bad-request' ? 'bad-request' : 'failed';
+      const why: Why = e instanceof No ? e.why : message === 'bad-request' || message === 'too-big' ? message : 'failed';
       // Only the kind of trouble is written down. Never the film, the goal or the words.
       log(`${path}: ${why}${why === 'failed' ? ` (${name}: ${message.slice(0, 80)})` : ''}`);
       const [status, text] = REASONS[why];

@@ -8,7 +8,7 @@ import type { Exercise, JumpClip } from '../contract';
 import { FAKE_JUMPS } from '../fixtures';
 import { COLD, type Heat } from '../stage';
 import { J, type PoseFrame } from '../types';
-import type { Avatar } from './avatar';
+import { readAvatar, type Avatar } from './avatar';
 import { Contact, Ground } from './ground';
 import { Figure } from './figure';
 import { ready } from './gym-ready';
@@ -150,6 +150,8 @@ export class CourtStage {
     const n = 5, made = await Promise.all(Array.from({ length: n }, (_, i) => Figure.load(1 - i / n)));
     for (const s of made) { s.group.visible = false; if (this.worn && this.view?.mood !== 'locker') s.wear(this.worn); this.feet.set(s, new Ground(s)); this.scene.add(s.group); }
     this.stills = made;
+    // The second body gets ready while nobody plays, so that the avatar maker can turn one into the other at once.
+    if (this.name === 'home') void this.hero.human.prepare(this.worn ?? readAvatar({}));
   }
 
   private cast(dt: number): Cast {

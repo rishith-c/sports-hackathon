@@ -47,7 +47,7 @@
 .as-ball .locker-swatch { display: block; width: var(--d, 74px); height: var(--d, 74px); margin: 0 auto; border-radius: 50%; box-shadow: 0 0 0 1px rgb(var(--fore) / .1); background: radial-gradient(circle at 42% 26%, color-mix(in oklab, var(--c), #fff 24%), var(--c) 45%, color-mix(in oklab, var(--c), #000 55%)); outline: 2px solid transparent; outline-offset: 3px; transition: outline-color .2s, transform .35s var(--spring); }
 .as-ball .locker-choice:hover .locker-swatch { transform: scale(1.05); }
 .as-ball .locker-choice:has(:checked) .locker-swatch { outline-color: var(--titanium); }
-.as-ball span span, .as-picture .locker-face span { color: var(--soft); font-size: 16px; font-weight: 560; transition: color .2s; }
+.as-ball span span, .as-picture .locker-face span { color: var(--soft); font-size: 16px; font-weight: 560; transition: color .2s; } .as-picture .locker-face span { color: var(--strong); }
 .as-ball .locker-face span:not(.locker-swatch) { display: block; margin-top: 7px; line-height: 1.2; }
 
 /* Skin, hair and cloth: the plain colour, softly lit. */
@@ -91,7 +91,7 @@
 .so .locker-none { position: absolute; right: 2px; top: -6px; height: 36px; color: var(--soft); } .so .locker-none:hover { color: var(--text); }
 
 .locker-foot { display: flex; gap: 12px; }
-.so .locker-foot .so-quiet { flex: 1; height: 64px; border-radius: 32px; font-size: 19px; } .so .locker-foot .so-go { flex: 1.25; }
+.so .locker-foot .so-quiet { flex: 1; height: 56px; border-radius: 28px; font-size: 19px; } .so .locker-foot .so-go { flex: 1.25; }
 .locker-hint { background: var(--glass-deep); position: absolute; left: 0; right: 528px; bottom: 1.1vh; width: fit-content; margin: 0 auto; padding: 9px 20px; border-radius: 21px; font-size: 17px; line-height: 24px; animation: locker-hint .45s 1.4s var(--out) both; transition: opacity .2s; } .locker-hint.gone { opacity: 0 !important; }
 @keyframes locker-hint { from { opacity: 0; transform: translateY(8px); } }
 /* The steps go by the height of the panel, not of the window, because the top bar of the app takes some of it. */
@@ -100,7 +100,7 @@
 @container locker (max-height: 745px) { .locker h1 { font-size: 32px; } .locker-tabs { margin-top: 14px; } .locker-pages { margin: 16px 0 14px; } .locker-list, .locker-page :is(.as-ball, .as-cloth) .locker-list { margin-top: 8px; }
   .as-picture .locker-face, .as-picture canvas { height: 116px; } .as-picture canvas { width: 120px; margin-left: -60px; } .locker-plate { height: 84px; } .so .locker-plate input { font-size: 70px; } }
 @container locker (max-height: 680px) { .as-word .locker-face { height: 50px; line-height: 50px; } .locker-plate { height: 72px; } .so .locker-plate input { font-size: 60px; } }
-@container locker (max-height: 620px) { .as-picture .locker-face, .as-picture canvas { height: 92px; } .as-picture canvas { width: 95px; margin-left: -47.5px; } .as-light .locker-face { height: 50px; } .locker-plate { height: 60px; } .so .locker-plate input { font-size: 50px; } .so .locker-step { width: 56px; height: 56px; } .so .locker-foot .so-quiet, .so .locker-foot .so-go { height: 56px; } }
+@container locker (max-height: 620px) { .as-picture .locker-face, .as-picture canvas { height: 92px; } .as-picture canvas { width: 95px; margin-left: -47.5px; } .as-light .locker-face { height: 50px; } .locker-plate { height: 60px; } .so .locker-plate input { font-size: 50px; } .so .locker-step { width: 56px; height: 56px; } }
 
 /* Ready: the panel leaves, and a small card with the picture and the way on comes in. */
 .locker-panel { transition: transform .45s var(--out), opacity .45s; } .locker.ready .locker-panel { transform: translateX(28px); opacity: 0; pointer-events: none; transition-duration: .2s; }
@@ -125,7 +125,7 @@
 .locker-page .of-light .locker-choice::after { border-radius: 14px; }
 .locker-card .locker-foot .so-quiet { min-width: max-content; }
 .so .locker-foot .locker-undo { color: var(--titanium); padding: 0 10px; font-size: 16px; font-weight: 600; border-radius: 22px; }
-.so .locker-foot .locker-undo:disabled { opacity: .4; cursor: default; }
+.so .locker-foot .locker-undo:disabled { visibility: hidden; }
 .so .locker-panel .locker-foot .so-quiet { padding-inline: 12px; white-space: nowrap; }
 .so .locker-panel .locker-foot .so-go { padding-inline: 22px; }
 .locker-tip { font-size: 17px; color: var(--titanium); margin-bottom: 18px; }

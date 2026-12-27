@@ -2,8 +2,8 @@
 // The address and the secret come from the settings on Vercel. Neither is ever written down or sent to the page.
 import { createHmac } from 'node:crypto';
 
-/** What the relay takes. */
-const MAX = 4 * 1024, size = (s: string) => new TextEncoder().encode(s).length;
+/** What the relay takes, and what the page may send: a long talk is cut to fit, pictures are not. */
+const MAX = 4 * 1024, FROM_PAGE = { path: 32 * 1024, talk: 32 * 1024, look: 1.2 * 1024 * 1024 }, size = (s: string) => new TextEncoder().encode(s).length;
 const WHY = {
   'not-ours': [403, 'Only the Somatic page can ask this.'], 'bad-request': [400, 'That could not be read.'], 'too-big': [413, 'That is too long.'],
   'astra-off': [503, 'Astra is not there right now.'],
@@ -35,12 +35,12 @@ function fit(text: string): string | null {
   return null;
 }
 
-export async function pass(req: Request, kind: 'path' | 'talk'): Promise<Response> {
+export async function pass(req: Request, kind: keyof typeof FROM_PAGE): Promise<Response> {
   if (!ours(req)) return no('not-ours');
-  if (Number(req.headers.get('content-length')) > 32 * 1024) return no('too-big');
+  if (Number(req.headers.get('content-length')) > FROM_PAGE[kind]) return no('too-big');
   const relay = there();
   if (!relay) return no('astra-off');
-  const text = await req.text(), body = text.length <= 32 * 1024 ? fit(text) : null;
+  const text = await req.text(), body = size(text) > FROM_PAGE[kind] ? null : kind === 'look' ? text : fit(text);
   if (!body) return no('too-big');
   // Vercel writes this header itself. Only a hash of it goes on, and nobody can turn that back without the secret.
   const from = req.headers.get('x-real-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0] ?? '';

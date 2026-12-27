@@ -16,11 +16,14 @@ export interface SportsOptions {
   back(): void;
   /** Shooting, dribbling and throwing are in the list only with this. */
   ball?: { look(skill: BallSkill): void; open(skill: BallSkill): void };
+  /** Opens the film study. It is the first in the list, and only there with this. */
+  study?(): void;
 }
-interface Sport { id: SportId | BallSkill; name: string; trains: string; exercises?: Exercise[]; ball?: true }
+interface Sport { id: SportId | BallSkill | 'study'; name: string; trains: string; exercises?: Exercise[]; ball?: true }
 
 /** What each one trains, as far as the code measures it today. */
 const LIST: Sport[] = [
+  { id: 'study', name: 'Film study', trains: 'Drop in a film and see which jump was your best' },
   { id: 'jump', name: 'Jump', trains: 'Distance, height and a soft landing', exercises: ['broadjump', 'highjump'] },
   { id: 'pushups', name: 'Push-ups', trains: 'Depth, a straight body and tempo', exercises: ['pushup'] },
   { id: 'squats', name: 'Squats', trains: 'Depth and tempo, and a still head with AirPods in', exercises: ['squat'] },
@@ -36,9 +39,11 @@ const LIST: Sport[] = [
 /** The free part of the world, in pixels from each side: beside the words and over the line and the button. The line stands under its middle. */
 export const sportsRoom = () => ({ left: 320, right: Math.min(320, Math.max(24, innerWidth - 1120)), top: 92, bottom: 168 });
 
+/** The film study and the sports with a ball are there only when they can be opened. */
+const shown = (ball: boolean, study: boolean) => LIST.filter((s) => (ball || !s.ball) && (study || s.id !== 'study'));
 /** The words of each sport. One without lessons has no count. */
-export function sportsView({ progress, lessons }: SportsState, ball = false) {
-  return LIST.filter((s) => ball || !s.ball).map((s) => {
+export function sportsView({ progress, lessons }: SportsState, ball = false, study = false) {
+  return shown(ball, study).map((s) => {
     const ids = [...new Set(lessons.filter((l) => !l.optional && s.exercises?.includes(l.spec.exercise)).map((l) => l.id))], done = ids.filter((id) => starsFor(progress, id) > 0).length;
     return { id: s.id, name: s.name, trains: s.trains, count: ids.length ? `${done} of ${ids.length} ${ids.length === 1 ? 'lesson' : 'lessons'}` : '' };
   });
@@ -53,7 +58,13 @@ const REST = 140;
 let last: Sport['id'] = 'jump';
 
 export function sportsScreen(host: HTMLElement, on: SportsOptions) {
-  const list = LIST.filter((s) => on.ball || !s.ball), tell = (what: 'look' | 'open', s: Sport) => (s.ball ? on.ball![what](s.id as BallSkill) : on[what](s.id as SportId));
+  const list = shown(!!on.ball, !!on.study);
+  /** The film study has no movement of its own: the athlete jumps. */
+  function tell(what: 'look' | 'open', s: Sport) {
+    if (s.id === 'study') { if (what === 'open') on.study!(); else on.look('jump'); }
+    else if (s.ball) on.ball![what](s.id as BallSkill);
+    else on[what](s.id as SportId);
+  }
   const rows = list.map((s) => {
     const row = el('button', `sports-row sports-${s.id}`, s.name);
     row.type = 'button'; row.onclick = () => { see(s); tell('open', s); };
@@ -98,7 +109,7 @@ export function sportsScreen(host: HTMLElement, on: SportsOptions) {
   let key = '';
   return {
     draw(s: SportsState) {
-      const all = sportsView(s, !!on.ball), k = JSON.stringify(all);
+      const all = sportsView(s, !!on.ball, !!on.study), k = JSON.stringify(all);
       if (k === key) return;
       key = k; words = all; write();
       all.forEach((v, i) => rows[i].setAttribute('aria-label', [v.name, v.trains, v.count].filter(Boolean).join('. ')));

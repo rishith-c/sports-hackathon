@@ -16,6 +16,12 @@ describe('the list of sports', () => {
     for (const r of more) { expect(r.trains).toMatch(/^[A-Z].+[a-zA-Z]$/); expect(r.trains.length).toBeLessThan(52); }
   });
 
+  it('puts the film study first, without a count, and only when it can be opened', () => {
+    const names = (study: boolean) => sportsView({ progress: newProgress(), lessons }, true, study).map((r) => r.name);
+    expect(names(true)).toEqual(['Film study', ...names(false)]); expect(names(false)).not.toContain('Film study');
+    expect(sportsView({ progress: newProgress(), lessons }, false, true)[0]).toMatchObject({ id: 'study', trains: 'Drop in a film and see which jump was your best', count: '' });
+  });
+
   it('counts only the lessons of that sport, once each and without the optional one', () => {
     const ids = (unit: string) => SPORTS.find((u) => u.id === unit)!.lessons.map((l) => l.id), soft = ids('pickleball'), boxing = ids('boxing');
     expect(row(newProgress(), 'pickleball').count).toBe(`0 of ${soft.length} lessons`);
