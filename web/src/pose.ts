@@ -113,9 +113,9 @@ let opened = 0;
 export async function createReader(model: 'full' | 'lite', setup: ReaderSetup = {}): Promise<Reader> {
   const { base = '.', thread = false, floor = new FloorTracker(), alignToImage = true } = setup;
   const files = await FilesetResolver.forVisionTasks(`${base}/wasm`, thread);
-  // A module runs only once per address, and the tracker uses up what it leaves behind. So every later one in a thread needs an address of its own.
-  const fresh = () => (thread && opened++ ? { ...files, wasmLoaderPath: `${files.wasmLoaderPath}?reader=${opened}` } : files);
-  const create = (delegate: 'CPU' | 'GPU') => PoseLandmarker.createFromOptions(fresh(), {
+  // Module setup is consumed on use. Give even a GPU-to-CPU retry a fresh loader URL.
+  const create = (delegate: 'CPU' | 'GPU') => PoseLandmarker.createFromOptions(
+    thread ? { ...files, wasmLoaderPath: `${files.wasmLoaderPath}?reader=${++opened}` } : files, {
     baseOptions: { modelAssetPath: `${base}/models/pose_landmarker_${model}.task`, delegate },
     runningMode: 'VIDEO',
     numPoses: 1,
