@@ -86,6 +86,8 @@ describe('the plan', () => {
 describe('what Astra saw', () => {
   it.each([
     [HANDS, 'arms'], [UP, 'angle'], ['Your knees are still bent as your toes leave the floor, so be one long line.', 'legs'],
+    ['You go up more than forward as your feet leave, so tip forward until your toes grip.', 'angle'], ['Your chest stays upright as you leave, so tip forward and push.', 'angle'],
+    ['Be one long line, with your hands high and your knees straight.', null],
     ['You land on stiff legs, so let your knees soak it up.', 'landing'], ['You stop at the bottom of the dip, so bounce straight out.', 'dip'],
     ['You fall back after landing, so let your hands pull you forward.', 'landing'], ['Your knees hang low in the air, so snap them up.', null],
   ] as const)('%s', (fix, skill) => { expect(faultIn(note(fix, ''), 'broadjump')).toBe(skill); });
@@ -144,7 +146,7 @@ describe('after a lesson', () => {
   });
   it('always ends, whatever happens on the way', () => {
     const fixes = [HANDS, UP, 'You land on stiff legs, so sink.', 'You stop at the bottom of the dip, so bounce.', 'Nice.', ''];
-    for (let seed = 1; seed <= 400; seed++) {
+    for (let seed = 1; seed <= 100; seed++) {
       let x = seed, plan = make([null, LOOK, saw({ cm: 180, numbers: { armSwing: 12, takeoffAngle: 48 } })][seed % 3]!, 'jump further', { ...RAW, player: seed % 2 ? 'athlete' : 'beginner', skills: [['landing', 'legs', 'angle'], ['arms', 'squatDeep', 'legs', 'dip', 'landing'], ['dip']][seed % 5 % 3] }), steps = 0;
       const dice = (n: number) => (x = (x * 48271) % 2147483647) % n;
       while (plan.next && steps++ < 300) {

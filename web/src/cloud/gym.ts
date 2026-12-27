@@ -4,6 +4,7 @@ import { air } from './air';
 import { BACK, KEY } from './gym-light';
 import { LANE, WORN } from './gym-look';
 import { roomOf, shine } from './gym-room';
+import { Track } from './trail-runway';
 
 /** How bright each light is. key, rim, lamp, air and top light the room; sun, edge and fill light the athlete; mirror is what his metal reflects. */
 export interface Light { key: number; rim: number; lamp: number; air: number; top: number; haze: number; beam: number; sun: number; edge: number; fill: number; mirror: number }
@@ -81,14 +82,10 @@ export async function gym(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
 /** The tape that rolls out along the lane to the heel. The marks themselves are part of the lane. */
 export class Strip {
   readonly group = new THREE.Group();
-  private tape: THREE.Mesh;
+  private tape = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.05).translate(0.5, 0, 0).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff7a1f', transparent: true, depthWrite: false }));
 
-  constructor(_anisotropy?: number) {
-    this.tape = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.05).translate(0.5, 0, 0).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#ff7a1f', transparent: true, depthWrite: false }));
-    this.tape.position.set(0, 0.005, 0.5); this.group.add(this.tape);
-    this.roll(0);
-  }
+  constructor(_anisotropy?: number) { this.tape.position.set(0, 0.005, 0.5); this.group.add(this.tape); this.roll(0); }
 
-  /** Length of the tape in metres. */
-  roll(m: number) { this.tape.visible = m > 0.001; this.tape.scale.x = Math.max(m, 0.001); }
+  /** Length of the tape in metres. In the white studio it is a thin dark line, painted with the runway. */
+  roll(m: number) { Track.floor?.roll(m); this.tape.visible = m > 0.001 && !Track.floor; this.tape.scale.x = Math.max(m, 0.001); }
 }

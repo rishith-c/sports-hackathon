@@ -137,12 +137,12 @@ export function dayPlan(path: DaysPath, p: Progress, now: Date, marks: Mark[] = 
     if (!e) return null;
     if (!e.tries) return `Nothing could be measured for ${it}, so it comes back later.`;
     if (e.stars >= FIXED_STARS) return `${up(it)} works now, ${e.good} of ${e.tries}, so it drops out.`;
-    return e.stars ? `${up(it)} worked in ${e.good} of ${e.tries}, so it comes back once more.` : `${up(it)} did not come yet, so it gets a break.`;
+    return e.stars ? `${up(it)} worked in ${e.good} of ${e.tries}, so it comes back once more.` : `${up(it)} was not there yet, so it gets a break.`;
   };
   const follows = (x: Planned, i: number): string => {
     const f = x.focus, it = f ? say(f.key).it : '', last = planned[i - 1], soon = planned[i + 1];
     if (x.kind === 'rest') {
-      return last.kind === 'light' ? `Day ${soon.n} is full power, so this one is free.` : `Day ${last.n} is full power, so this one is free.`;
+      return `Day ${last.kind === 'light' ? soon.n : last.n} is ${jump ? 'full power' : 'a full day'}, so this one is free.`;
     }
     if (x.n === 1) return d.first && firstCm ? `You start at ${size(firstCm)}. Every later number is compared with it.` : 'Every later number is compared with today.';
     if (x.kind === 'test') {
@@ -150,8 +150,8 @@ export function dayPlan(path: DaysPath, p: Progress, now: Date, marks: Mark[] = 
       return x.n === KINDS.length ? `Two weeks of ${list(done)}. Now it shows.` : `You worked on ${list(done)}. Now the number shows if it helps.`;
     }
     if (!f) return '';
-    if (f.why === 'stays') return f.misses > 1 ? `${up(it)} stayed out twice, so today you compare: with the tip and without it.` : `${up(it)} did not come last time, so it comes back in small pieces.`;
-    if (f.why === 'easy') return `Last time it was ${it} at full power. Today the same at half power.`;
+    if (f.why === 'stays') return f.misses > 1 ? `${up(it)} stayed out twice, so today you compare: with the tip and without it.` : `${up(it)} was not there yet last time, so it comes back in small pieces.`;
+    if (f.why === 'easy') return jump ? `Last time it was ${it} at full power. Today the same at half power.` : `Last time it was ${it}. Today only that, and nothing else.`;
     if (f.why === 'hold') return `Everything on your list works. This checks that ${it} still holds.`;
     const b = x.before, before = b && b.key !== f.key ? went(b) : null;
     if (f.why === 'again') return `${before && b?.last ? `${before} ` : ''}${up(it)} once more, and today it has to work every time.`;
@@ -175,7 +175,7 @@ export function dayPlan(path: DaysPath, p: Progress, now: Date, marks: Mark[] = 
       return { ...out, name: x.n === 1 && d.first ? 'Your first look' : l.title, because: x.n === 1 ? (d.first && firstCm ? `${size(firstCm)}, your best in the first look.` : 'This is your first number.') : old ? `Your best is ${size(old)}. That is the one to pass.` : 'The same as on day 1, so you can compare.' };
     }
     if (f!.why === 'stays' && f!.misses > 1) out.how = [`First two tries: think of “${l.spec.rules[0].cue}”`, 'Then try without thinking of it.', 'Keep the way that went better.'];
-    else if ((f!.why === 'stays' && !l.easier) || (x.kind === 'light' && jump)) out.how = l.how.some((h) => /half power/i.test(h)) ? out.how : ['Half power is enough today.', ...l.how.slice(0, 2)];
+    else if ((f!.why === 'stays' && !l.easier) || (x.kind === 'light' && jump)) out.how = l.how.some((h) => /half power/i.test(h)) ? out.how : [jump ? 'Half power is enough today.' : 'Slowly today, and only as far as it goes well.', ...l.how.slice(0, 2)];
     return { ...out, because: f!.why === 'new' ? out.because : follows(x, x.n - 1) };
   };
 
@@ -184,7 +184,7 @@ export function dayPlan(path: DaysPath, p: Progress, now: Date, marks: Mark[] = 
     if (x.kind === 'test') return x.n === 1 ? 'Where you start' : x.n === KINDS.length ? 'The last test' : 'Halfway test';
     const f = x.focus!, title = byId(f.lesson)?.title ?? up(say(f.key).it);
     const it = up(say(f.key).it), again = f.why === 'again' && lessons.find((l) => (l.skill ?? l.id) === f.key)?.id === f.lesson;
-    return f.why === 'easy' ? `${it}, half power` : f.why === 'hold' ? 'Does it hold?' : again ? `${it}, once more`
+    return f.why === 'easy' ? (jump ? `${it}, half power` : `Only ${say(f.key).it}`) : f.why === 'hold' ? 'Does it hold?' : again ? `${it}, once more`
       : f.why === 'stays' ? (f.misses > 1 ? 'With and without' : byId(f.lesson)?.easier ? title : `${it}, step by step`) : title;
   };
   const purposeOf = (x: Planned): string => {

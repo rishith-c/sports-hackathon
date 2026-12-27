@@ -17,6 +17,13 @@ export const HITS = {
   number: [4759, 225],
   count: [5065, 110],
   rep: [5255, 145],
+  'punch-light': [5481, 120],
+  'punch-light-2': [5681, 119],
+  'punch-solid': [5880, 182],
+  'punch-solid-2': [6143, 188],
+  'punch-big': [6411, 267],
+  'punch-block': [6758, 92],
+  'punch-special': [6931, 384],
 } as const;
 export type Hit = keyof typeof HITS;
 

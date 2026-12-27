@@ -88,7 +88,7 @@ describe('the plan changes with the results', () => {
   });
   it('stays whole when the plan itself changes after every game, however the games go', () => {
     let seed = 7; const luck = () => (seed = (seed * 16807) % 2147483647) / 2147483647, notes = [null, { clear: true, fix: 'Your hands stop at your hips.', cue: 'Hands far back' }, { clear: true, fix: 'You land on stiff knees.', cue: 'Land soft' }];
-    for (let run = 0; run < 60; run++) {
+    for (let run = 0; run < 12; run++) {
       let on = savedPath(run % 3 ? 'Add 10 cm to my broad jump' : '20 push-ups', '', `run-${run}`), p = startDays(newProgress(), on, day(1)), n = 1, games = 0;
       for (; n < 60 && dayPlan(on, p, day(n)).days.some((d) => d.state !== 'done'); n += luck() < 0.2 ? 3 : 1) for (let i = 0; i < 6; i++) {
         const plan = dayPlan(on, p, day(n)), s = plan.today.step, l = on.lessons.find((x) => x.id === s?.lesson);

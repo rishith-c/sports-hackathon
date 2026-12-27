@@ -2,6 +2,7 @@ import { GAP } from './lane';
 import { make, type Made, warm } from './live';
 import { cueKey, has, lane, onVoice, placeOf, player, quietly, sound, voiceOff, voiceOn } from './out';
 import type { Uttered } from './player';
+import { studioFails, studioMakes, studioStops, voice } from './studio';
 
 /** Hears when the voice starts, with its length in milliseconds or null while that is not known, and 0 when it ends or is cut off. */
 export { onVoice, warm };
@@ -10,8 +11,8 @@ export { onVoice, warm };
  * The coach's voice. speak() says a line now, one voice at a time, and never throws or waits, so it is safe in the frame loop.
  *
  * A line is said sentence by sentence. What the coach says in the game was made ahead and starts at once. A new sentence is
- * made in the page by Kokoro while the one before it is being said. When Kokoro is not there, the Mac browser's own offline
- * voice says the whole line.
+ * made while the one before it is being said: by VoiceStudio on our own server, or where there is no such server by Kokoro in the
+ * page. When Kokoro is not there either, the browser's own offline voice says the whole line.
  */
 export interface Word { text: string; from: number; to: number }
 /** What is being said, for the screen. All times are on the performance.now() clock. */
@@ -36,6 +37,8 @@ const BREATH = 110;
 const PATIENCE = 1500;
 /** Longest silence while Kokoro makes a sentence. Then the Mac's own voice says it. */
 const SLOW = 2000;
+/** VoiceStudio gets longer. Such a sentence is advice after a jump, while the player walks back. */
+const STUDIO_SLOW = 9000;
 
 let line: Line | null = null;
 /** What is said next. `kept` is the rest of an answer: it waits as long as it takes. */
@@ -47,10 +50,10 @@ quietly(() => speechSynthesis.getVoices());
 const sentences = (text: string) => text.split(/(?<=[.?!])\s+/).map((s) => s.trim()).filter(Boolean);
 const guess = (text: string) => 220 + text.length * 58;
 
-/** The recording of a sentence, or Kokoro's promise of one, or null. */
+/** The recording of a sentence, or the promise of one, or null. */
 function find(sentence: string): Source | null {
   const number = /^(\d+)\.?$/.exec(sentence), clip = number ? `n${number[1]}` : cueKey(sentence), buffer = has(clip) ? player.recording(clip) : undefined;
-  return buffer ? { buffer, place: placeOf(clip) } : make(sentence);
+  return buffer ? { buffer, place: placeOf(clip) } : voice.studio ? studioMakes(sentence) : make(sentence);
 }
 
 /** When the line being said is over. The Mac can take longer than the guess, but not forever. */
@@ -74,6 +77,7 @@ export function hush() {
   const was = line;
   line = null;
   if (!was) return;
+  studioStops();
   if (was.mac) speechSynthesis.cancel();
   was.out.forEach((o) => o.stop());
   voiceOff();
@@ -88,7 +92,7 @@ export function playerTalks(talking: boolean) {
     const now = performance.now(), on = line?.out.find((o) => o.from <= now && o.to > now);
     const left = line ? (on && !line.mac ? on.finish() - now : 0) : player.letFinish();
     line?.out.filter((o) => o !== on).forEach((o) => o.stop());
-    if (line) { line.todo = []; line.ends = now + left; }
+    if (line) { line.todo = []; line.ends = now + left; studioStops(); }
     if (left > 0) voiceOn(left); else { hush(); lane.stop(); }
   });
 }
@@ -138,9 +142,11 @@ function say(text: string, at?: number): number {
   const todo = sentences(text).map((t) => ({ text: t, made: find(t) }));
   const l: Line = line = { todo, out: [], caption: { text: '', from: 0, to: 0, words: [] }, at, ends: 0, pending: false, mac: false };
   // One voice for the whole line, unless the Mac has none. Then what was recorded has to do.
-  if (todo.some((s) => !s.made) && mac(l, text)) return guess(text);
-  l.todo = todo.filter((s) => s.made);
-  const ms = l.todo.reduce((all, s) => all + BREATH + (s.made instanceof Promise ? guess(s.text) : s.made!.place[1]), -BREATH);
+  if (voice.studio === false) {
+    if (todo.some((s) => !s.made) && mac(l, text)) return guess(text);
+    l.todo = todo.filter((s) => s.made);
+  }
+  const ms = l.todo.reduce((all, s) => all + BREATH + (!s.made || s.made instanceof Promise ? guess(s.text) : s.made.place[1]), -BREATH);
   run(l);
   return line === l && (l.out.length || l.pending) ? ms : (line = null, 0);
 }
@@ -152,7 +158,7 @@ function run(l: Line) {
     const { text, made } = l.todo[0];
     if (made instanceof Promise) {
       l.pending = true;
-      const late = new Promise<null>((done) => setTimeout(done, Math.max(0, l.ends - performance.now()) + SLOW, null));
+      const late = new Promise<null>((done) => setTimeout(done, Math.max(0, l.ends - performance.now()) + (voice.studio ? STUDIO_SLOW : SLOW), null));
       void Promise.race([made, late]).then((m) => { l.pending = false; if (l.todo.length) l.todo[0].made = m; quietly(() => run(l)); });
       break;
     }
@@ -164,6 +170,7 @@ function run(l: Line) {
         setTimeout(() => { l.pending = false; quietly(() => run(l)); }, left);
         break;
       }
+      if (voice.studio) { studioFails(); void player.load(false).catch(() => {}); }
       if (mac(l, l.todo.splice(0).map((s) => s.text).join(' '))) return;
       break;
     }
