@@ -58,14 +58,16 @@ if (!only) $('camera').style.opacity = '0'; // Not display: none, or the browser
 
 // The 3D court. Until its body has loaded, only the last scene and movement matter.
 let court = false, fps = 0;
+const moments: string[] = [];
 const waiting = new Map<string, ToStage>();
 const stage = new CourtStage($('stage'), (m: FromStage) => {
-  if (m.k === 'moment') { play.moment(m.at); if (m.at === 'end') numberLands(host); }
+  if (m.k === 'moment') { moments.push(m.at); play.moment(m.at); if (m.at === 'end') numberLands(host); }
   else if (m.k === 'fps') fps = m.v;
   else if (m.k === 'error') console.error(m.text);
 });
 $('stage').querySelector('canvas')!.style.cssText += 'width:100%;height:100%';
-const show = (m: ToStage) => { if (court) stage.take(m); else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
+// A replay has the court for itself: another view that leaves later would clear it.
+const show = (m: ToStage) => { if (court) { if (m.k === 'replay') stage.show(null); stage.take(m); } else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
 /** The athlete stands there, or moves with the player. For a place with no movement to show, and for a game, where he follows the jump. */
 const athlete = (tall: number): View => ({
   frame(_dt, c) {
@@ -321,4 +323,4 @@ listenToBridge(new HeadReader(), params.get('airpod') ?? 'ws://127.0.0.1:8765', 
 setInterval(() => { play.tick(performance.now()); draw(); }, 100);
 
 // For the checks in tests/page.check.ts.
-Object.assign(window, { somatic: { camera, stage, play, get bodies() { return bodies; } } });
+Object.assign(window, { somatic: { camera, stage, play, moments, get bodies() { return bodies; } } });

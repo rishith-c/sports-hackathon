@@ -160,6 +160,8 @@ it('plays a whole jump game with the made-up player, from the goal to the stars'
   await shot('play-result');
   expect(seen.at(-1)).toMatch(/^result false/);
   expect(darkest).toBeGreaterThan(20);
+  // Every replay really played, up to its last moment.
+  expect(await page.evaluate(() => (window as any).somatic.moments.filter((m: string) => m === 'end').length)).toBe(3);
   // Home again, where the athlete jumps to the next plate.
   const first = await page.evaluate(() => (window as any).somatic.play.session.state.lesson.title);
   await page.click('#screens .sm-primary');
