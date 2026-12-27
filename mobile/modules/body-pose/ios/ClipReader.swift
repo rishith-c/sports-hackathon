@@ -206,8 +206,9 @@ enum ClipReader {
   }
 
   /// How far the ankle has risen from where it stood when the toes leave the floor, and when the foot touches it again, as a share of body height.
-  /// Measured on 11 real jumps by stepping through the frames by eye: 0.035 and 0.045, each give or take 0.02, which is about 20 ms.
-  private static let ankleAtTakeoff = 0.035, ankleAtLanding = 0.045, ankleOff = 0.02
+  /// Measured on 11 real jumps by stepping through the frames by eye: 0.035 and 0.045, each give or take 0.02.
+  /// The times then scatter by 25 to 32 ms around the times by eye (30 frames a second films), so 30 ms is what we say.
+  private static let ankleAtTakeoff = 0.035, ankleAtLanding = 0.045, ankleOff = 0.03
 
   /// The moment the last foot leaves and the first foot lands, finer than one frame. Each foot is compared with its own place on the floor.
   private static func contact(_ line: [Line], _ span: (Double, Double), _ h: Double, _ fps: Double) -> (takeoff: Double, land: Double, off: Double)? {

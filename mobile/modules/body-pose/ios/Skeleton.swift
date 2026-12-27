@@ -110,7 +110,7 @@ struct CameraView {
   var aspect: Double
   /// Upright field of view from top to bottom, in radians. 0 when unknown.
   var fov = 0.0
-  /// Which way is up, in the axes of the upright picture (x right, y up, z out of the picture towards the player's back... towards the holder of the phone).
+  /// Which way is up, in the axes of the upright picture (x right, y up, z out of the picture towards whoever holds the phone).
   var up: SIMD3<Double>?
 
   /// From the tracker's 0...1 picture coordinates to a flat upright plane through the player.
