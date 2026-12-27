@@ -25,5 +25,5 @@
 .bar-air.live svg { fill: currentColor; color: var(--titanium); }
 .bar-stat { display: inline-flex; align-items: center; white-space: pre; }
 .bar-stat b { color: var(--text); font-weight: 650; }
-.bar-stat svg { margin-right: 9px; color: #8b867d; }
+.bar-stat svg { margin-right: 9px; color: var(--faint); }
 .kept svg { color: var(--titanium); }
