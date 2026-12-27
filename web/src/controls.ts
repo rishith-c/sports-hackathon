@@ -23,8 +23,6 @@ interface View {
   /** A game is running. */
   active: boolean;
   tracking: boolean;
-  /** Nobody is in the picture. */
-  away: boolean;
   /** A path takes the place of the lessons, and there is a way back. */
   path: boolean;
   lines: (string | null)[];
@@ -124,7 +122,8 @@ export function controls(on: On) {
       if (sound.ariaPressed !== String(v.sound)) { sound.ariaPressed = String(v.sound); sound.querySelector('svg')!.innerHTML = ICONS[v.sound ? 'on' : 'off']; }
       stop.hidden = !v.active;
       write(open.querySelector('span')!, c.phase === 'live' || c.phase === 'starting' ? 'Camera' : 'Camera is off');
-      write(warn, [...v.lines, !on.practice && c.phase !== 'live' && c.phase !== 'starting' ? c.text : null, v.away && !on.practice ? 'Nobody in the picture. Come closer, until you fill more than half of its height, and stand side on.' : null].filter(Boolean).join('\n'));
+      // In a game the game itself says what is wrong with the camera.
+      write(warn, [...v.lines, !on.practice && !v.active && c.phase !== 'live' && c.phase !== 'starting' ? c.text : null].filter(Boolean).join('\n'));
       all.hidden = !v.path;
 
       const a = v.astra, s = a?.asked;

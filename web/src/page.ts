@@ -344,8 +344,9 @@ const game: Shown = {
   draw() {
     const s = play.session.state;
     if (!('game' in s)) return;
-    const { spec } = s.lesson, dark = !madeUp() && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
-    gameScreen(host, s.phase === 'getReady' && why ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck, onSample: () => play.sample(), onSitting: sitting, onSkip: () => play.skip() });
+    const { spec } = s.lesson, dark = !madeUp() && !play.handOnly && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
+    // The help card says it all by itself.
+    gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck, onSample: () => play.sample(), onSitting: sitting, onSkip: () => play.skip() });
   },
 };
 const places: Record<Place, Shown> = {
@@ -474,7 +475,7 @@ function draw() {
       onStage = next;
     }
     if (lens) {
-      const game = !sample() && (isActive(s) || to === 'replay');
+      const game = !sample() && !play.handOnly && (isActive(s) || to === 'replay');
       if (!game || camera.state.phase !== 'live') lens.state = 'off';
       else if (lens.state === 'off') lens.state = 'looking';
       // The help for a player who is not seen stands where the big film would be, and says the same words.
@@ -482,7 +483,7 @@ function draw() {
       if ('lesson' in s) lens.sideOn = !s.move || s.move.view === 'side';
     }
   }
-  if (pick) safe('camera choice', () => pick.draw(camera.state, { needed: at === 'framing' }));
+  if (pick) safe('camera choice', () => pick.draw(camera.state, { needed: at === 'framing' && !play.handOnly }));
   safe('bar', () => bar.draw({ page: (!only && at && TAB[at]) || null, air: air.state(performance.now()), worn: WORN[spot], progress: s.progress, now: new Date() }));
   if (playing() && !sample()) coach.phase(at === 'framing' ? 'framing' : at === 'replay' ? 'replay' : at === 'result' ? 'done' : s.phase === 'rest' ? 'rest' : 'ready');
   corner(s);
@@ -493,7 +494,6 @@ function corner(s: typeof play.session.state) {
   panel.update({
     hidden: at === 'locker' || at === 'start', madeUp: madeUp(),
     camera: camera.state, fps, sound: feel.on, active: isActive(s), tracking: !!read,
-    away: isActive(s) && !sample() && !play.stuck && performance.now() - seenAt > 1000 && performance.now() - lookedAt < 700,
     path: at === 'home' && !!path,
     lines: [
       play.missed, 'saveError' in s ? s.saveError : null,
