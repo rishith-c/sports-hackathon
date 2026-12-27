@@ -149,6 +149,15 @@ describe('before a jump', () => {
     expect(said.slice(jump + 1)).toEqual(["Done. Good work. Let's go again"]);
   });
 
+  it('says nothing about a dip to someone who has not stood still in place yet, or who walks', () => {
+    const low = /ower|deep|Arms|Swing|go$/, dips = (far: number | ((t: number) => number), still: number) => {
+      const a = new Athlete('highjump', 0, KEY.stand).to(null, still).to(squat(128), 900).to(null, 2500);
+      return words(run(webFilm(a, a.end, { ...WEB, far }, dice(4)), { exercise: 'highjump', rules: HIGH_GAME.rules }, { readyAt: 100 })).filter((w) => low.test(w));
+    };
+    expect(dips(3.5, 200)).toEqual([]);
+    expect(dips(3.5, 2500)).toContain('Lower');
+  });
+
   it('says so when nobody is there, and does not nag', () => {
     const said: string[] = [], coach = new LiveCoach((l) => { said.push(l.text); }), a = new Athlete('highjump', 0, KEY.stand).to(null, 2000);
     coach.begin({ exercise: 'highjump', rules: [] });
@@ -208,8 +217,11 @@ describe('repetitions', () => {
       const r = run(webFilm(a, a.end, WEB, dice(5)), { exercise, rules: game.rules, repsPerSet: 8 }, { readyAt: exercise === 'pushup' ? 3800 : 1500 });
       r.print(exercise, a.truths.flatMap((j, i) => [[j.start, `rep ${i + 1} starts, to ${j.low}, ${j.downMs} ms down, line ${j.line}`], [j.bottom, 'lowest'], [j.end, 'top']] as [number, string][]));
       expect(words(r).filter((w) => /^\d/.test(w)).map((w) => parseInt(w))).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-      expect(words(r)).toContain('Slower');
+      // Speed is corrected only in the lesson about it.
+      expect(words(r)).not.toContain('Slower');
       expect(words(r)).toContain('7. Last one');
     }
+    const a = new Athlete('squat', 0, KEY.stand).to(null, 1500).rep({ downMs: 550 }).rep().rep();
+    expect(words(run(webFilm(a, a.end, WEB, dice(5)), { exercise: 'squat', rules: SQUAT_GAME.rules.filter((x) => x.metric === 'downMs'), repsPerSet: 8 }, { readyAt: 1500 }))).toContain('Slower');
   });
 });
