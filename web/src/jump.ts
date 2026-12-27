@@ -673,7 +673,6 @@ const SHORTEST_MS = 280;
 /** The landing is over by then: the knees have reached their lowest point. */
 const SETTLED_MS = 700;
 
-/** From live frames to measured jumps. One call per frame, for the page. */
 /** Shoulder to ankle in the picture, along the longer leg. */
 const limbLong = (f: PoseFrame) => Math.max(...(['left', 'right'] as const).map((s) => {
   const j = sideJoints(s), p = [j.shoulder, j.hip, j.knee, j.ankle];
@@ -707,6 +706,9 @@ export function leap(frames: PoseFrame[], after = -Infinity): Contact | null {
     if (then.length < 2 || dip - hips[i] < LEAP.hips || -rate(hips, i) < LEAP.rises || feet.some(([, y]) => middle(then.map((k) => y[k])) - y[i] < LEAP.feet)) continue;
     // Both feet stood just before. Who walks away from the camera also gets smaller and higher in the picture, with one foot always on its way.
     if (then.filter(stands).length * 4 < then.length * 3) continue;
+    // His feet left the picture in the air and stayed out: he landed too close to the laptop.
+    const later = frames.filter((f) => f.t > ts[i] + 100 && f.t < ts[i] + 100 + LEAP.wait), gone = later.findIndex((f, k) => !later.slice(k).some((x) => x.picture && legSeen(x)));
+    if (gone >= 0 && later.length - gone >= 5 && later[gone].t < ts[i] + 500 && later[later.length - 1].t - later[gone].t > 300) return { takeoff: ts[i] - 25, land: later[gone].t + 150, offMs: 60 };
     for (let j = i + 1; j < n; j++) {
       if (ts[j] < ts[i] + LEAP.least) continue;
       if (ts[j] > ts[i] + LEAP.most) break;
@@ -719,6 +721,7 @@ export function leap(frames: PoseFrame[], after = -Infinity): Contact | null {
   return null;
 }
 
+/** From live frames to measured jumps. One call per frame, for the page. */
 export class JumpWatcher {
   private lookedAt = -Infinity;
   private after = -Infinity;
@@ -743,7 +746,7 @@ export class JumpWatcher {
   push(f: PoseFrame, seen?: number[]): JumpClip | null {
     try {
       const hit = this.finder.push(f, seen);
-      if (hit) this.found = hit;
+      if (hit && hit.takeoff > this.after) this.found = hit;
       else if (!this.found && this.set.exercise === 'broadjump' && f.t - this.lookedAt > 100) {
         this.lookedAt = f.t;
         const near = this.finder.recent(3200), c = leap(near, this.after);
