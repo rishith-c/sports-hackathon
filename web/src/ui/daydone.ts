@@ -27,14 +27,14 @@ export function dayDone(host: HTMLElement, { plan, day, streak, world, onDone }:
   const view = el('section', 'so home day-done', column); view.setAttribute('role', 'status'); view.setAttribute('aria-label', 'Day done');
   let over = false; const timers: number[] = [];
 
-  function leave() { if (over) return; over = true; timers.forEach(clearTimeout); removeEventListener('keydown', skip, true); view.remove(); }
+  function leave() { if (over) return; over = true; timers.forEach(clearTimeout); removeEventListener('keydown', skip, true); if (world) world.high = false; view.remove(); }
   function end() { if (over) return; world?.finish(); leave(); onDone(); }
   function skip(e: Event) { if (e instanceof KeyboardEvent && (e.metaKey || e.ctrlKey || e.altKey || e.repeat)) return; e.preventDefault(); e.stopPropagation(); end(); }
 
   host.classList.remove('somatic-screens'); host.replaceChildren(view); host.hidden = false;
   then.style.visibility = 'hidden';
   if (world) {
-    world.wide = false; daysOnTrack(plan, world);
+    world.wide = false; world.high = true; daysOnTrack(plan, world);
     // He starts on the day that was just done, whatever the plan already calls today.
     world.stand(day); Object.assign(world.free, { left: 40, right: 40, top: 84, bottom: innerHeight - column.getBoundingClientRect().top + 24 });
     void world.next(day + 1);
