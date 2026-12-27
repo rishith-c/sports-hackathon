@@ -162,7 +162,8 @@ export function jumpHeight(frames: PoseFrame[]): { cm: number; error: number } |
   if (air < 0.15 || air > 0.95) return null;
   const inside = frames.filter((f) => f.t >= from && f.t <= to).length, gap = inside > 1 ? air / inside : 0.033;
   // The clock runs only while the feet are above that line, so the line itself is added again.
-  return { cm: (9.81 * air * air * 100) / 8 + UP * 100, error: Math.max(1, (9.81 * air * gap * 100) / 4) };
+  // Take-off and landing can each be a frame off.
+  return { cm: (9.81 * air * air * 100) / 8 + UP * 100, error: Math.max(1, (9.81 * air * gap * 100) / 2) };
 }
 
 /**
