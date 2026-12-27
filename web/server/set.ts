@@ -99,7 +99,9 @@ export function readReps(raw: unknown, sheets: SheetIn[]): SetRep[] {
 
 /** Turns Astra's answer into a note with one verdict for each repetition we sent, or says what is wrong with it. */
 export function checkSet(raw: unknown, reps: SetRep[]): AstraNote {
-  const note = check(raw, { measured: false, pictures: [], sheets: [] }), all = (raw as { reps?: unknown }).reps;
+  const a = (raw ?? {}) as Record<string, unknown>, say = tidy(a.say);
+  // One word that we do not say costs the long sentence, not the verdicts and not another quarter of a minute. Then the good thing and the fix are said.
+  const note = check(a.clear === true && say && bad(say) ? { ...a, say: `${a.good} ${a.fix}` } : raw, { measured: false, pictures: [], sheets: [] }), all = a.reps;
   const said = (Array.isArray(all) ? all : []) as ({ number?: unknown; done?: unknown; is?: unknown; reason?: unknown } | null)[];
   return { ...note, reps: reps.map(({ n }) => {
     const r = note.clear ? said.find((v) => v?.number === n) : null, real = r?.done === 'real' ? true : r?.done === 'not real' ? false : null;
