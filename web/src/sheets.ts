@@ -74,10 +74,11 @@ export class SheetKeeper {
     // The last moments may not have been filmed yet.
     while (this.last < end && performance.now() < until) await new Promise((r) => setTimeout(r, 30));
     if (!this.worker) return null;
+    // Without `shots` nothing was measured, so the tracked body may be wrong too: then the part where something moves is shown.
     const cut = await new Promise<Parameters<Parameters<typeof this.asks.set>[1]>[0]>((done) => {
       const late = setTimeout(() => { this.asks.delete(id); done(null); }, 5000);
       this.asks.set(id, (s) => { clearTimeout(late); done(s); });
-      this.worker!.postMessage({ k: 'cut', id, at, box: this.box(Math.min(...at), end) } satisfies ToSheets);
+      this.worker!.postMessage({ k: 'cut', id, at, box: shots ? this.box(Math.min(...at), end) : null } satisfies ToSheets);
     });
     const start = cut?.[0]?.pictures[0].t;
     if (!cut || start === undefined) return null;

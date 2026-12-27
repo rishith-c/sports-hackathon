@@ -67,14 +67,15 @@ export function resultView(spec: GameSpec, state: GameState, reps: Rep[], earned
   const won = rewards(spec, reps, earned), jump = isJump(spec.exercise), best = bestJump(spec.exercise, reps);
   // Only the jumps that were measured can be compared.
   const { title } = spec, seen = reps.filter((r) => jumpCm(spec.exercise, r) !== null).length;
-  const hand = handOnly(spec, reps);
+  // Every real repetition counts, and each is clean or not.
+  const hand = handOnly(spec, reps), clean = reps.filter((r) => assess(spec.rules, r).outcome === 'good').length;
   const big = hand ? { name: `${title}, hand speed`, value: String(Math.round(Math.max(...reps.map((r) => r.handSpeed!)))), unit: '°/s' }
     : !won.measured && best === null ? { name: title, value: 'Nothing measured', unit: '' }
-    : !jump ? { name: `${title}, good form`, value: String(won.quality), unit: '%' }
+    : !jump ? { name: title, value: String(reps.length), unit: `done, ${clean} clean` }
     : best === null ? { name: title, value: spec.exercise === 'broadjump' ? 'No distance' : 'No height', unit: '' } : { name: seen > 1 ? `${title}, best of ${seen}` : title, value: String(Math.round(best)), unit: 'cm' };
   // A zero says nothing, so it is left out.
   const facts = !won.measured ? [] : won.xp ? [[`+${won.xp}`, 'XP']] : won.xp === null && state.score ? [[String(state.score), 'points']] : [];
-  if (won.measured && jump && won.quality) facts.push([`${won.quality}%`, 'good form']);
+  if (won.measured && jump && clean) facts.push([`${clean} of ${reps.length}`, 'clean']);
   if (won.measured && earned) facts.push([String(earned.streak), 'day streak']);
   const news = [
     earned?.unlocked && (won.unlocked ? `${won.unlocked.title} is open` : 'The next lesson is open'),

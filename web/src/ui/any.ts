@@ -42,7 +42,7 @@ export function numbersOf(m: AnyMove): { text: string; from: string }[] {
     turn: d.turn && { text: `${d.turn.value.degrees}° to the ${d.turn.value.to}`, from: d.turn.from },
     high: d.heightCm && { text: `${d.heightCm.value} cm high`, from: d.heightCm.from },
     air: d.airMs && { text: `${(d.airMs.value / 1000).toFixed(2)} s in the air`, from: d.airMs.from },
-    far: d.travelCm && { text: `${d.travelCm.value} cm along the floor`, from: d.travelCm.from },
+    far: d.travelCm && { text: `hips moved ${d.travelCm.value} cm`, from: d.travelCm.from },
     foot: d.highestFoot && d.highestFoot.value.level !== 'floor' ? { text: `foot at ${d.highestFoot.value.level} height`, from: d.highestFoot.from } : null,
     hand: d.highestHand && ['shoulder', 'head'].includes(d.highestHand.value.level) ? { text: `hand at ${d.highestHand.value.level} height`, from: d.highestHand.from } : null,
     footSpeed: d.fastestFoot && { text: `foot ${d.fastestFoot.value.speed} m/s`, from: d.fastestFoot.from },

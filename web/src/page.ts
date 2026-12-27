@@ -395,7 +395,7 @@ const game: Shown = {
     const { spec } = s.lesson, dark = !madeUp() && !play.handOnly && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && !play.handOnly && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
     // The help card says it all by itself.
     gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck && { ...play.stuck, trouble: camera.state.why }, onSample: () => play.sample(), onSkip: () => play.skip(),
-      astra: astraNow(spec), back: play.back, says: over3d, drill: play.loop?.step === 'drill' ? play.loop.tries.at(-1) ?? null : null });
+      astra: astraNow(spec), back: play.back, stepped: play.lastClip()?.stepped, says: over3d, drill: play.loop?.step === 'drill' ? play.loop.tries.at(-1) ?? null : null });
   },
 };
 /** The feet stand above the words of this page, however many they are. */
@@ -549,6 +549,7 @@ function draw() {
       onStage = next;
     }
     if (lens) {
+      if ('lesson' in s && s.lesson) lens.need = isHit(s.lesson.spec.exercise) ? 'arms' : 'body';
       const game = !sample() && !play.handOnly && (isActive(s) || to === 'replay');
       if (!game || camera.state.phase !== 'live') lens.state = 'off';
       else if (lens.state === 'off') lens.state = 'looking';

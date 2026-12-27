@@ -1,4 +1,5 @@
 import { buildPath, careFor, type GoalPath, type RawPath } from './path';
+import type { Saw } from './saw';
 
 /** Paths for when Apple's AI is not there. They hold the same few choices the AI makes, and go through the same builder. */
 export const SAVED = {
@@ -49,12 +50,12 @@ export const NOTES: Record<Why, string> = {
 };
 
 /** A path with no AI, at once. */
-export function savedPath(goal: string, note = 'This is a saved path. The AI did not write it.', id = newId()): GoalPath {
+export function savedPath(goal: string, note = 'This is a saved path. The AI did not write it.', id = newId(), saw: Saw | null = null): GoalPath {
   const words = tidyGoal(goal);
   const raw: RawPath = { ...SAVED[savedKey(words)] };
   const asked = /(\d+)\s*(?:\w+\s+)?(?:push|press|squat|jump|rep)/i.exec(words);
   if (asked) raw.testReps = Number(asked[1]);
-  return buildPath(raw, words || raw.title!, id, true, 'saved', note)!.path;
+  return buildPath(raw, words || raw.title!, id, true, 'saved', note, saw)!.path;
 }
 
 /** Path ids are part of the lesson ids that progress is saved under, so they may never repeat. */

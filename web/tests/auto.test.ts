@@ -185,6 +185,34 @@ it('keeps a real note when a later movement was no jump, and does not ask withou
   expect([sent.length, auto.state.note?.clear]).toEqual([9, true]);
 });
 
+it('does not hold advice against a jump that was made before the advice came', async () => {
+  const { auto } = make();
+  auto.set(true);
+  auto.phase(PLAYING, false);
+  auto.jump(clip({ land: 2300 }), 'x'); await wait();
+  auto.jump(clip({ land: 7300 }), 'x'); await wait();
+  sent[0].on({ k: 'answered', note: NOTE }); await wait();
+  expect([sent.length, sent[1].one.before]).toEqual([2, []]);
+  sent[1].on({ k: 'answered', note: NOTE }); await wait();
+  auto.jump(clip({ land: 12300 }), 'x'); await wait();
+  expect(sent[2].one.before).toHaveLength(2);
+});
+
+it('lets a counted jump take the place of a guess, also when the old answer still comes', async () => {
+  const { auto } = make();
+  auto.set(true);
+  now = 1; auto.phase(PLAYING, false);
+  jumpAt(4000); now = 6400; auto.phase(PLAYING, false); await wait();
+  expect(sent.length).toBe(1);
+  const mine = clip({ land: 9000 });
+  auto.jump(mine, 'x'); await wait();
+  expect(sent.length).toBe(2);
+  sent[0].on({ k: 'answered', note: { ...NOTE, fix: 'old' } }); await wait();
+  expect([auto.state.k, auto.state.clip]).toEqual(['looking', mine]);
+  sent[1].on({ k: 'answered', note: { ...NOTE, fix: 'new' } }); await wait();
+  expect([auto.state.k, auto.state.clip, auto.state.note?.fix, auto.state.uncounted]).toEqual(['note', mine, 'new', false]);
+});
+
 it('does not take a counted jump for a missed one', async () => {
   const { auto } = make();
   auto.set(true);

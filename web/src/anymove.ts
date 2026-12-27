@@ -259,12 +259,12 @@ function judge(all: Look[], heightCm: number | null, contact = flight(all)): Omi
     const reach = (l: Look) => Math.hypot(l.hand[s][0] - l.chest[0], l.hand[s][2] - l.chest[2]) / h, out = all.reduce((m, l) => (reach(l) > reach(m) ? l : m)), was = all.filter((l) => l.t < out.t && l.t > out.t - 500);
     // Straight out from the shoulder, from a bent arm, at speed.
     if (was.length && hands[s].v > 1.5 && reach(out) > 0.25 && elbow(out, s) > 135 && Math.min(...was.map((l) => elbow(l, s))) < 110 && Math.abs(out.hand[s][1] - at(out.f, of[s].shoulder)[1]) < 0.16 * h && (!punch || hands[s].v > hands[punch.s].v)) punch = { s, t: out.t };
-    // A raised hand that goes from side to side.
+    // A raised hand that goes from side to side, wider than hands held up in a guard tremble.
     const raised = all.filter((l) => l.hand[s][1] > l.chest[1] - 0.04 * h && l.hand[s][1] > at(l.f, of[s].elbow)[1]);
     if (raised.length > 8) {
       const across = (l: Look): number => { const a = (l.yaw / DEG), e = sub(l.hand[s], at(l.f, of[s].elbow)); return e[0] * Math.cos(a) - e[2] * Math.sin(a); };
       let turns = 0, edge = across(raised[0]), way = 0;
-      for (const l of raised) { const x = across(l); if (way >= 0 && x < edge - 0.05 * h) { turns += way ? 1 : 0; way = -1; edge = x; } else if (way <= 0 && x > edge + 0.05 * h) { turns += way ? 1 : 0; way = 1; edge = x; } else if ((way > 0 && x > edge) || (way < 0 && x < edge)) edge = x; }
+      for (const l of raised) { const x = across(l); if (way >= 0 && x < edge - 0.075 * h) { turns += way ? 1 : 0; way = -1; edge = x; } else if (way <= 0 && x > edge + 0.075 * h) { turns += way ? 1 : 0; way = 1; edge = x; } else if ((way > 0 && x > edge) || (way < 0 && x < edge)) edge = x; }
       if (turns >= 2) wave = { s, t: raised[raised.length >> 1].t };
     }
   }
