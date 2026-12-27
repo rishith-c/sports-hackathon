@@ -348,7 +348,7 @@ export function measureJump(input: JumpInput): JumpClip | null {
 
   const aside = input.facing !== 0, seenIn = far ? pictureJump(frames, shown, land) : null;
   // One towards or away from the camera moves the floor under the feet, which looks like an early landing: a real one came
-  // out 106 ms short. So there is no height or distance. Without the picture nothing can put a turned jump right.
+  // out 106 ms short. So there is no height, and the distance from the picture is a rough one. Without the picture there is none.
   const askew = far && (seenIn ? seenIn.turned > TOO_FAR_TURNED : !aside || (input.turned ?? 0) > SIDE_ON);
   let takeoffAngle: number | null = null;
   if (far && !askew && travel && gone > 0.3 && flying.length >= 4) {
@@ -363,7 +363,7 @@ export function measureJump(input: JumpInput): JumpClip | null {
     const vy = ts.reduce((s, t, i) => s + (t - mt) * (ys[i] - my), 0) / ts.reduce((s, t) => s + (t - mt) ** 2, 0);
     if (vx > 0.3) takeoffAngle = to1(Math.atan2(vy, vx) * DEG);
   }
-  const distance = askew ? null : seenIn ? stature && seenIn.length * stature * 100 : far && !frames[0].picture && sized && travel && stature && !wasLost(frames, side, takeoff) ? gone * 100 - (TOE_AHEAD + HEEL_BEHIND) * stature * 100 : null;
+  const distance = seenIn ? stature && seenIn.length * stature * 100 : !askew && far && !frames[0].picture && sized && travel && stature && !wasLost(frames, side, takeoff) ? gone * 100 - (TOE_AHEAD + HEEL_BEHIND) * stature * 100 : null;
 
   const swing = whole && aside && had(start - 150, takeoff - 40) ? armSwing(k, start - 150, takeoff - 40, dip.at, travel && gone > 0.3 ? travel : input.facing ? [input.facing, 0, 0] : null) : null;
   const felt = air.length ? airFlight(air, takeoff - 500, land + 700) : null;
@@ -419,7 +419,7 @@ const IN_SHOE = 0.048;
  * milliseconds for each degree of turn, for a broad jump and for a high jump. From made-up jumps.
  */
 const TURN_MS = 1.6, TURN_MS_UP = 0.6;
-/** Turned further than this a broad jump gets no number, only the advice to turn side on. */
+/** Turned further than this a broad jump gets a distance with a wide error, and no height: when he landed is not sure enough. */
 export const TOO_FAR_TURNED = 40;
 
 const pic = (f: PoseFrame, i: number, c = 0) => f.picture![i * 3 + c];
@@ -441,12 +441,12 @@ const FILLS = 0.85;
  * The whole player is really in the picture and not guessed: both hips, both knees, and one leg that is clearly seen down to
  * the ankle. The other leg hides behind it when someone stands side on, and then the tracker gives it only 0.3 of 1.
  */
-export function wholeSeen(f: PoseFrame): boolean {
+export function wholeSeen(f: PoseFrame, fills = FILLS): boolean {
   if (!f.picture) return true;
   const inside = (i: number) => pic(f, i, 1) > 0 && pic(f, i, 1) < 1 && pic(f, i) > 0 && pic(f, i) < 2 * CENTRE, clear = (i: number) => inside(i) && pic(f, i, 2) >= 0.5;
   const low = Math.max(...[J.leftAnkle, J.rightAnkle, J.leftHeel, J.rightHeel, J.leftFoot, J.rightFoot].map((i) => pic(f, i, 1))), top = Math.min(...[J.nose, J.leftEar, J.rightEar].map((i) => pic(f, i, 1)));
   return clear(J.leftHip) && clear(J.rightHip) && inside(J.leftKnee) && inside(J.rightKnee) && ((clear(J.leftKnee) && clear(J.leftAnkle)) || (clear(J.rightKnee) && clear(J.rightAnkle)))
-    && (low - top) / 0.92 <= FILLS;
+    && (low - top) / 0.92 <= fills;
 }
 
 /**
@@ -456,8 +456,12 @@ export function wholeSeen(f: PoseFrame): boolean {
  */
 export function pictureJump(all: PoseFrame[], takeoff: number, land: number): { length: number; off: number; turned: number; size: number } | null {
   const frames = all.filter((f) => f.picture && legSeen(f)), feet = [[J.leftHeel, J.leftFoot], [J.rightHeel, J.rightFoot]] as const;
-  const during = (from: number, to: number) => frames.filter((f) => f.t >= from && f.t <= to), push = during(takeoff - 260, takeoff - 20), touch = during(land + 30, land + 170), stand = during(land + 60, land + 400);
-  if (push.length < 2 || touch.length < 2 || stand.length < 2) return null;
+  const during = (from: number, to: number) => frames.filter((f) => f.t >= from && f.t <= to);
+  // A busy computer gives few pictures. Then the ones a little further from the moment must do: the feet stand still there.
+  const few = during(takeoff - 260, takeoff - 20).length < 2 || during(land + 30, land + 170).length < 2;
+  const near = (from: number, to: number, wide: [number, number]) => { const best = during(from, to); return best.length < 2 ? during(...wide) : best; };
+  const push = near(takeoff - 260, takeoff - 20, [takeoff - 450, takeoff]), touch = near(land + 30, land + 170, [land, land + 350]), stand = near(land + 60, land + 400, [land, land + 700]);
+  if (!push.length || !touch.length || !stand.length) return null;
   const at = (some: PoseFrame[], i: number, c = 0) => middle(some.map((f) => pic(f, i, c))), toes = (some: PoseFrame[]) => (at(some, J.leftFoot, 1) + at(some, J.rightFoot, 1)) / 2;
   const y0 = toes(push), y1 = toes(stand);
 
@@ -484,7 +488,7 @@ export function pictureJump(all: PoseFrame[], takeoff: number, land: number): { 
   const side = (ahead[0] + ahead[1]) / 2, deep = away * (1 / grown - 1), whole = Math.hypot(side, deep), length = whole - IN_SHOE;
   const turned = Math.atan2(Math.abs(deep), Math.abs(side)) * DEG;
   const landed = (at(touch, J.leftHeel) + at(touch, J.rightHeel)) / 2 - CENTRE, slip = Math.abs(side * (landed / size) + deep * away) / whole / grown ** 2;
-  const off = Math.hypot((stood ? 0.04 : 0.08) * length, 0.02, Math.abs(ahead[0] - ahead[1]) / 4, 2 * loose * slip, 0.0035 * turned * length);
+  const off = Math.hypot((stood ? 0.04 : 0.08) * length, 0.02, Math.abs(ahead[0] - ahead[1]) / 4, 2 * loose * slip, 0.0035 * turned * length, few ? 0.06 : 0, turned > TOO_FAR_TURNED ? 0.2 * length : 0);
   return { length, off, turned, size };
 }
 
@@ -714,14 +718,17 @@ export class JumpWatcher {
     const shown = liftOff(frames, c), late = shown === null ? 0 : TAKEOFF_LATE_MS;
     const takeoff = (shown ?? c.takeoff) - late, close = frames.map((x) => x.t > takeoff - 1600 + 250), again = shown === null ? null : findContact(frames.filter((_, i) => close[i]), c.seen?.filter((_, i) => close[i]), sideSeen(c.seen), takeoff), land = again && Math.abs(again.land - c.land) < 80 ? again.land : c.land;
     // Someone who sits, leans in or walks up to the camera has no legs in the picture, only guessed ones.
-    const dip = middle(frames.filter((f) => f.t > takeoff - 420 && f.t < takeoff - 180).map((f) => f.t));
-    for (const at of [dip, takeoff, land]) { const near = frames.filter((f) => Math.abs(f.t - at) < 110); if (near.filter(wholeSeen).length * 3 < near.length * 2 || !near.length) return null; }
+    const dip = middle(frames.filter((f) => f.t > takeoff - 420 && f.t < takeoff - 180).map((f) => f.t)) || takeoff - 300;
+    const whole = (at: number) => { const near = frames.filter((f) => Math.abs(f.t - at) < 110); return near.filter((f) => wholeSeen(f, 1.1)).length / Math.max(1, near.length); };
+    if (Math.min(whole(dip), whole(takeoff)) < 0.5) return null;
+    // He landed outside the picture: the jump counts and has no distance.
+    const cut = whole(land) < 0.5;
     const contact = { takeoff, land, offMs: LEFT_MS + (FRAME_SHARE * (land - takeoff)) / Math.max(1, inAir) };
     const clip = measureJump({ exercise, n: this.n + 1, frames, ...view, contact, late, bodyHeightCm, air: this.air_, place });
-    if (!clip || clip.land - clip.takeoff < SHORTEST_MS || clip.rep.bottom < this.from || clip.takeoff <= this.from) return null;
+    if (!clip || clip.land - clip.takeoff < SHORTEST_MS || clip.takeoff <= this.from) return null;
     this.n++;
     // Slow starters begin their dip before the game says go. The game only takes what happened after that.
     const kept = clip.frames.filter((x) => x.t >= this.from);
-    return { ...clip, frames: kept, rep: { ...clip.rep, start: Math.max(clip.rep.start, this.from) } };
+    return { ...clip, ...(cut && { cut }), frames: kept, rep: { ...clip.rep, start: Math.max(clip.rep.start, this.from), bottom: Math.max(clip.rep.bottom, this.from), ...(cut && { distanceCm: null }) } };
   }
 }
