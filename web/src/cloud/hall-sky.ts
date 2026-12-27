@@ -114,7 +114,8 @@ export function bake(renderer: THREE.WebGLRenderer) {
           float s = 0.; for (int j = 1; j < 6; j++) s += dens(p + l * float(j) * .075);
           float a = 1. - exp(-d * .42), in1 = exp(-s * .62) * .8 + .2 * exp(-s * .14); lit += t * a * in1; high += t * a * clamp(p.y * .8 + .6, 0., 1.); all += t * a; t *= 1. - a; if (t < .02) break;
         }
-        float edge = smoothstep(1., .86, max(abs(u.x), abs(u.y))); gl_FragColor = vec4(lit / max(all, .001), high / max(all, .001), 0., all * edge);
+        float edge = smoothstep(.96, .80, abs(u.x)) * smoothstep(.64, .54, abs(u.y)); // nothing is left outside of .96 by .64: clouds() draws only that much
+         gl_FragColor = vec4(lit / max(all, .001), high / max(all, .001), 0., all * edge);
       }`,
   }));
   const s = new THREE.Scene(), c = new THREE.Camera(), was = renderer.getRenderTarget(), auto = renderer.autoClear; s.add(quad);
@@ -132,8 +133,8 @@ export function clouds(list: Cloud[], picture: THREE.Texture) {
   const m = new THREE.Mesh(g, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, uniforms: { ...sky, picture: { value: picture } },
     vertexShader: `attribute vec4 where, how; uniform float time; varying vec2 u; varying float fade, far;
-      void main() { float x = mod(where.x + time * how.y + how.z, how.z * 2.) - how.z; fade = smoothstep(how.z, how.z * .8, abs(x)); vec4 v = viewMatrix * modelMatrix * vec4(x, where.y + .06 * where.w * sin(time * .16 + where.z), where.z, 1.); far = -v.z;
-        v.xy += position.xy * vec2(1., .92) * where.w * .5; gl_Position = projectionMatrix * v; u = (vec2(position.x * how.w, position.y) * .496 + .5 + vec2(mod(how.x, 2.), floor(how.x / 2.))) * .5; }`,
+      void main() { vec2 q = position.xy * vec2(.96, .64); float x = mod(where.x + time * how.y + how.z, how.z * 2.) - how.z; fade = smoothstep(how.z, how.z * .8, abs(x)); vec4 v = viewMatrix * modelMatrix * vec4(x, where.y + .06 * where.w * sin(time * .16 + where.z), where.z, 1.); far = -v.z;
+        v.xy += q * vec2(1., .92) * where.w * .5; gl_Position = projectionMatrix * v; u = (vec2(q.x * how.w, q.y) * .496 + .5 + vec2(mod(how.x, 2.), floor(how.x / 2.))) * .5; }`,
     fragmentShader: `varying vec2 u; varying float fade, far; uniform sampler2D picture; uniform vec3 pal[6]; uniform float pier; ${MEANT} ${MIST}
       void main() { vec4 c = texture2D(picture, u); float a = c.a * fade; if (a < .006) discard;
         vec3 deep = mix(mix(pal[2], pal[3], c.g), vec3(1.), .30), s = mix(deep, vec3(1., .992, .98), smoothstep(.16, .74, c.r)); s = mix(s, mix(pal[1], vec3(1.), .45), (1. - c.g) * .35); s = mix(s, vec3(.975, .97, .965), smoothstep(26., 58., far) * .7 * pier);

@@ -163,8 +163,11 @@ export async function hall(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   pier.add(...moons, islands(), puffs(Array.from({ length: 26 }, (_, i) => { const r = (k: number) => { const v = Math.sin(i * 91.7 + k * 47.3) * 43758.5; return v - Math.floor(v); }, z = 1.5 - i * 1.42; return [(r(1) - 0.62) * (22 + i * 1.3), -4.3 - 1.7 * r(2) + (i > 20 ? 0.6 : 0), z, 4 + 3.6 * r(3) + i * 0.16, i % 4, 0.07 + 0.07 * r(4), 15 + i * 0.7] as [number, number, number, number, number, number, number]; })));
   all.add(dome(), ball, deck, pier, jetty, kit.group, specks); for (const w of KINDS) kit.of(w).visible = false;
   const rgb = new THREE.Color(PAPER).getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace); scene.background = new THREE.Color().setRGB(meant(rgb.r), meant(rgb.g), meant(rgb.b), THREE.LinearSRGBColorSpace);
-  scene.add(all, gloss(renderer, all)); scene.environment = shown;
-  const white = new THREE.Color('#fff6ec'), rim = new THREE.Color(), soft = new THREE.Color('#ffffff'), size = new THREE.Vector2(); let inside = false, last = performance.now(), was: World | null = null;
+  // His mirror picture in the floor was half of the time of a whole picture in Firefox: it is smaller now, only around him, and drawn every second time.
+  const mirror = gloss(renderer, all), draw = mirror.onBeforeRender; let turn = 0; mirror.geometry.dispose(); mirror.geometry = new THREE.PlaneGeometry(5.2, 5.2); mirror.getRenderTarget().setSize(448, 448);
+  mirror.onBeforeRender = (...a) => { if (turn++ % 2 === 0) draw.apply(mirror, a); };
+  scene.add(all, mirror); scene.environment = shown;
+  const white = new THREE.Color('#fff6ec'), rim = new THREE.Color(), soft = new THREE.Color('#ffffff'), size = new THREE.Vector2(); let inside = false, last = performance.now(), was: World | null = null, early = 3;
   scene.onBeforeRender = (_r, _s, camera) => {
     if (inside) return; // the reflection draws the scene a second time
     inside = true; const t = performance.now(), dt = Math.min(0.1, (t - last) / 1000), to = LOOKS[wanted.name], k = wanted.seconds ? 1 - Math.exp((-(t - last) / 1000 / wanted.seconds) * 3) : 1; last = t; if (!calm) sky.time.value += dt;
@@ -185,6 +188,9 @@ export async function hall(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
     const mood = wanted.name; kit.show(w, !home && mood !== 'locker' && mood !== 'replay' && mood !== 'win' && mood !== 'bare', dt, sky.time.value, calm);
     renderer.getDrawingBufferSize(size); sky.page.value.set(size.x, size.y, here.page === 'sports' ? 330 / innerWidth : here.page === 'start' || here.page === 'talk' ? Math.min(0.46, 640 / innerWidth) : 0, home ? 0 : here.page === 'sports' || here.page === 'progress' ? 0.2 : 0.07);
     (specks.material as THREE.ShaderMaterial).uniforms.dots.value = size.y / 900; specks.position.set(at.x, 0, at.z);
+    mirror.position.x = at.x + 0.6; mirror.position.z = at.z + 0.6;
+    // The first pictures, before the page shows any, draw every place once: then the browser has it all ready, and no sport stutters when it opens.
+    if (early > 0) { early--; for (const o of [deck, ...deck.children, pier, jetty, ground, kit.group, ...kit.group.children]) o.visible = true; } else if (early === 0) { early--; for (const o of kit.group.children) o.visible = o === kit.of(w); }
     const s = sun1.shadow.camera; if (s.right < 4.4 || s.far < 16) { Object.assign(s, { left: -4.4, right: 4.4, top: 4.4, bottom: -4.2, near: 0.5, far: 18 }); s.updateProjectionMatrix(); }
     const set = (l: THREE.DirectionalLight, way: THREE.Vector3 | null, color: THREE.Color, power: number) => { if (way) { l.position.copy(l.target.position).addScaledVector(way, -8); l.updateMatrixWorld(); } l.color.copy(color); l.intensity = power; };
     const p = sky.pal.value[home ? 2 : 1]; rim.setRGB(p.x, p.y, p.z, THREE.SRGBColorSpace);

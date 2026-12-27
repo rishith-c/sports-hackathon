@@ -126,7 +126,7 @@ export class CourtStage {
     const cap = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.012, 0.34), post.material);
     this.pole.add(post, cap); this.pole.visible = false;
     this.scene.add(s, s.target, this.edge, this.edge.target, this.fill, this.fill.target, this.lamp, this.pole);
-    const c = this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
+    const c = this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 2 }));
     c.addPass(new RenderPass(this.scene, this.camera));
     c.addPass(this.glow = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.55, 3.2));
     c.addPass(new OutputPass());
