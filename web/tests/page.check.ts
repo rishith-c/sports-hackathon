@@ -166,7 +166,8 @@ it('plays a whole jump game with the made-up player, from the goal to the stars'
   await page.waitForTimeout(500);
   await shot('play-result');
   expect(seen.at(-1)).toMatch(/^result false/);
-  expect(darkest).toBeGreaterThan(20);
+  // The flight around the best jump is dark on purpose: points of light in a black room.
+  expect(darkest).toBeGreaterThan(5);
   // Every replay really played, up to its last moment.
   expect(await page.evaluate(() => (window as any).somatic.moments.filter((m: string) => m === 'end').length)).toBe(3);
   // Home again, where the athlete jumps to the next plate.
@@ -221,7 +222,9 @@ it('opens the locker and the talk from the home page, and plays what the coach o
   await page.waitForTimeout(1500);
   await shot('locker');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('somatic.avatar')!).shell)).toBe('cobalt');
-  await page.click('#screens .locker-foot .so-go');
+  await page.click('#screens .locker-panel .so-go');
+  await page.waitForTimeout(900);
+  await page.click('#screens .locker-card .so-go');
   await page.waitForTimeout(1200);
   await shot('home-cobalt');
   await page.click('#screens .home-talk');

@@ -7,6 +7,7 @@ import { Camera } from './camera';
 import { signal } from './cloud/finish';
 import { loadAvatar, saveAvatar } from './cloud/avatar';
 import { Locker } from './cloud/locker';
+import { wear } from './cloud/look-words';
 import { Marks } from './cloud/marks';
 import { CourtStage, type View } from './cloud/scene';
 import { madeUpJump } from './cloud/moves';
@@ -315,7 +316,8 @@ function started(a: Answers) {
 interface Shown { draw(): void; leave?(): void; once?(): unknown; view?(): View | null; inset?: () => { top?: number; bottom?: number; left?: number; right?: number } }
 const besideWords = () => ({ left: Math.min(innerWidth * 0.46, 640) + 48, right: 24 });
 const game: Shown = {
-  view: () => player,
+  // The feet stand above the words.
+  view: () => player, inset: () => ({ top: innerHeight * 0.14, bottom: innerHeight * 0.27 }),
   draw() {
     const s = play.session.state;
     if (!('game' in s)) return;
@@ -359,7 +361,7 @@ const places: Record<Place, Shown> = {
       const avatar = loadAvatar();
       locker = new Locker();
       locker.wear(avatar);
-      lockerScreen(host, { avatar, onPart: (p) => locker.focus(p), onDone: () => go(null), onChange(a) { if (court) stage.wear(a); locker.wear(a); saveAvatar(a); } });
+      lockerScreen(host, { avatar, onPart: (p) => locker.focus(p), onDone: () => go(null), words: wear, onChange(a) { if (court) stage.wear(a); locker.wear(a); saveAvatar(a); } });
     },
   },
   talk: {
@@ -383,7 +385,7 @@ const places: Record<Place, Shown> = {
     view: () => { const s = play.session.state; return s.phase === 'lesson' && isHit(s.lesson.spec.exercise) ? swings[s.lesson.spec.exercise] : s.phase === 'lesson' && s.move && s.move !== MOVES.squat && s.move !== MOVES.pushup ? company : null; },
     draw() { const s = play.session.state; if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back() }); },
   },
-  framing: game, play: game, replay: { ...game, view: () => replay!.view, inset: () => ({ top: innerHeight * 0.15, bottom: innerHeight * 0.23 }) },
+  framing: game, play: game, replay: { ...game, view: () => replay!.view, inset: () => ({ top: innerHeight * 0.12, bottom: innerHeight * 0.2 }) },
   result: {
     once: () => play.session.state, inset: besideWords,
     draw() {
@@ -434,7 +436,7 @@ function draw() {
       if (next) {
         const start = (short = false) => { stage.show(next.view); next.start(document.body, short); };
         // The best jump: once around it in the air, and then its marks.
-        if (next.full && (practice || filming)) lead = sweepFirst(stage, next.clip, filming, () => start(true), { madeUp: practice });
+        if (next.full && (practice || filming)) lead = sweepFirst(stage, next.clip, filming, () => start(true), { madeUp: practice, long: true });
         else start();
       }
       onStage = next;
