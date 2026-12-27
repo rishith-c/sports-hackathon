@@ -58,8 +58,8 @@ export async function answer(messages: Message[], now: Now, onSay: (say: string)
       return null;
     }
   };
-  const a = await from(ai.astra, ASTRA_MS, (form) => answerFrom(form, messages, now, 'astra', first.fact), (text) => {
-    const say = after(settled(text, messages, now, first.fact));
+  const a = await from(ai.astra, ASTRA_MS, (form) => answerFrom(form, messages, now, 'astra', first), (text) => {
+    const say = after(settled(text, messages, now, first));
     if (say !== given && say.startsWith(given)) onSay(given = say);
   });
   if (a) return begins({ ...a, say: after(a.say) }, given);

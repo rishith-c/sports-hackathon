@@ -205,6 +205,26 @@ describe('right after a jump', () => {
   it('sees a miss that has no number to say', () => {
     expect(ask('was that good', { rules: [{ metric: 'shake', is: 'atMost', value: 0.08, cue: 'Try not to wobble', points: 100 }], last: { ...last, shake: 0.2 } })).toBe('About 34 centimetres. Next time, try not to wobble.');
   });
+  it('finishes only what is about the jump just done, whatever words are in it', () => {
+    for (const t of ['how far should i stand from the camera', 'how long should i rest', 'how much should i bend my knees', 'where do i put my feet', 'is it ok to jump barefoot', "what's the point of this", 'can you see me',
+      'what is the best way to swing my arms', 'what should i wear', 'what do i do if i fall', 'is it better to jump barefoot', 'will i jump higher with new shoes', 'my friend wants to try', 'my legs feel heavy', 'how do stars work',
+      'why is the picture so small', 'what do i do before i jump', 'how high can people jump', 'how far do pros jump', 'is it normal that my legs shake', 'can i use my hands', 'how high is the ceiling', 'how many stars did i get',
+      'how long is a lesson', 'how many feet should i stand back']) expect(ask(t), t).toBeNull();
+  });
+  it('never makes a number out of nothing', () => {
+    const far: Partial<Now> = { exercise: 'broadjump', jumps: [171, null], last: { ...last, heightCm: 21, distanceCm: null }, error: undefined };
+    for (const t of ['whats the world record', 'whats my best in feet', 'was that my best', 'how far was that', 'was that good']) expect(ask(t, far)).not.toMatch(/\b0\b|NaN|Infinity|\b21\b/);
+    expect(ask('whats my best in feet', far)).toBe('Your best this game: about 5 feet 7, or 171 centimetres.');
+  });
+  it('gives the best to no jump that did not count, or that is too close to call', () => {
+    expect(ask('was that my best', { missed: 'That jump did not count: the camera lost you. Jump again.' })).toBe('That one did not count. Your best this game is still 38 centimetres.');
+    expect(ask('was that my best', { jumps: [35, 38] })).toMatch(/^Level with your best/);
+    expect(ask('how high was that', { jumps: [35, 38] })).toBe('38 centimetres, give or take 4.');
+  });
+  it('talks about the knee bend that went wrong', () => {
+    expect(ask('what was my knee angle')).toMatch(/^Land softer.*152/);
+    expect(ask('was that deep enough')).toBe('Your dip was good: 98 degrees, and we want 105 or less.');
+  });
   it('works with only the last jump, and then claims no best', () => {
     const only = (text: string) => { const a = readAsk({ messages: says(text), now: { lesson: 'Straight up', move: 'highjump', rules, last } }); return atOnce(a.messages, a.now)?.say ?? null; };
     expect(only('how high was that')).toBe('34 centimetres.');
@@ -220,6 +240,7 @@ describe('right after a jump', () => {
     const a = atOnce([...says('my ankle hurts'), ...says('how do i jump higher')], now);
     expect(a).toMatchObject({ act: { move: { name: 'Lateral raise' } } });
     expect(a?.say).toMatch(/doctor/);
+    expect(atOnce([...says('my ankle hurts'), ...says('how high was that')], now)?.say).toBe('34 centimetres, give or take 4.');
   });
   it('keeps the other facts when one is wrong', () => {
     expect(ask('how high was that', { error: null, streak: 'three', left: -1 } as unknown as Partial<Now>)).toBe('34 centimetres.');
