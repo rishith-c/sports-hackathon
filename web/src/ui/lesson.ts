@@ -101,7 +101,7 @@ export function lessonScreen(host: HTMLElement, lesson: Lesson, opts: LessonOpti
     opts.onQuestion?.();
     question(caption, card, () => opts.onStart());
   }));
-  const airpods = lesson.needs === 'airpods' || spec.airpods ? `. AirPods ${WORN[spec.airpods ?? 'ears']}${lesson.needs === 'airpods' ? '. This lesson needs them' : ', if you have them'}` : '';
+  const airpods = lesson.needs === 'airpods' || spec.airpods ? `. ${spec.exercise === 'punch' ? 'One AirPod in your punching hand' : `AirPods ${WORN[spec.airpods ?? 'ears']}`}${lesson.needs === 'airpods' ? '. This lesson needs them' : spec.exercise === 'punch' ? ', if you have one' : ', if you have them'}` : '';
   caption.append(el('p', 'sp-note', `${spec.sets > 1 ? `${spec.sets} × ` : ''}${spec.repsPerSet} ${type}${airpods}`));
   if (study) caption.append(because(study));
   mount(host, el('section', 'so sp-page sp-lesson', button('Back', 'sp-corner sp-top sp-back', () => opts.onBack()), caption));
