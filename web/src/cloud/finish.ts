@@ -7,7 +7,6 @@ export type Part = 'shell' | 'black' | 'joint' | 'glass' | 'light' | 'accent' | 
 /** The line on the visor: `talk` 0 to 1 makes it breathe with the coach's voice, `wrong` 0 to 1 turns it orange. */
 export const signal = { talk: { value: 0 }, wrong: { value: 0 } };
 
-const ORANGE = '#ff7a1f';
 const HINGES = rig.bones.filter((b) => b.name !== 'pelvis' && b.name !== 'spine').map((b) => new THREE.Vector3(...b.from as [number, number, number]));
 
 /** A small tile that repeats: slope across and up in red and green, how deep it lies in blue. */
@@ -81,7 +80,7 @@ const RECIPES: Record<Exclude<Part, 'light'>, Recipe> = {
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.66, .65, .67), .7 * edgeOn);`,
   },
   black: {
-    look: { color: '#101114', metalness: 0, roughness: 0.58, envMapIntensity: 0.9, ior: 1.46 }, tile: 'pits',
+    look: { color: '#15161a', metalness: 0, roughness: 0.58, envMapIntensity: 0.9, ior: 1.46 }, tile: 'pits',
     surface: `vec4 pit = fLay(.026); normal = fTilt(normal, pit.xyz * .06); roughnessFactor += (pit.w - .5) * .16;`,
     tone: `diffuseColor.rgb *= 1. + 1.6 * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 3.);`,
   },
@@ -108,8 +107,9 @@ const RECIPES: Record<Exclude<Part, 'light'>, Recipe> = {
       vec3 in1 = normalize(vfTurn[1]); float lift = dot(refract(-look1, normal, .66), in1);
       diffuseColor.rgb += vec3(.010, .013, .020) * smoothstep(-.1, .75, lift + .35 * facing) * facing;`,
   },
+  // Our orange, #ff7a1f, once the film curve has paled it.
   accent: {
-    look: { color: ORANGE, metalness: 0, roughness: 0.42, envMapIntensity: 0.8 }, tile: 'pits',
+    look: { color: '#f8600c', metalness: 0, roughness: 0.5, envMapIntensity: 0.6 }, tile: 'pits',
     surface: `vec4 pit = fLay(.026); normal = fTilt(normal, pit.xyz * .06);`,
   },
 };
@@ -124,30 +124,38 @@ export function finish(part: Part, ghost = 0): THREE.Material {
     const m = new THREE.MeshBasicMaterial({ color: '#ffffff' });
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, { fDim: dim, fTalk: ghost ? { value: 0 } : signal.talk, fWrong: ghost ? { value: 0 } : signal.wrong });
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float fDim, fTalk, fWrong;')
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vfOut, vfView;')
+        .replace('#include <project_vertex>', `#include <project_vertex>
+          vec3 out1 = normal;
+          #ifdef USE_SKINNING
+            out1 = mat3(boneMatX) * normal * skinWeight.x + mat3(boneMatY) * normal * skinWeight.y + mat3(boneMatZ) * normal * skinWeight.z + mat3(boneMatW) * normal * skinWeight.w;
+          #endif
+          vfOut = normalMatrix * out1; vfView = -mvPosition.xyz;`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float fDim, fTalk, fWrong; varying vec3 vfOut, vfView;')
         // Just under what the bloom picks up, so it reads as lit but does not flare. A loud word takes it a little over.
-        .replace('#include <opaque_fragment>', 'outgoingLight = mix(vec3(2.35, 2.42, 2.5), vec3(1.55, .13, .002), fWrong) * (1. + .6 * fTalk) * fDim * fDim;\n#include <opaque_fragment>');
+        .replace('#include <opaque_fragment>', 'outgoingLight = mix(vec3(2.35, 2.42, 2.5), vec3(1.55, .13, .002), fWrong) * (1. + .6 * fTalk) * fDim * fDim;\noutgoingLight *= mix(.22, 1., smoothstep(.15, .85, abs(dot(normalize(vfOut), normalize(vfView)))));\n#include <opaque_fragment>');
     };
     m.customProgramCacheKey = () => 'finish-light';
     return m;
   }
-  const r = RECIPES[part], m = new THREE.MeshPhysicalMaterial(r.look);
+  // A copy stands still and further off, where a fine grain cannot be seen, so it goes without.
+  const r = RECIPES[part], fine = !ghost || r.tile !== 'pits' || part === 'metal', m = new THREE.MeshPhysicalMaterial(r.look);
   m.onBeforeCompile = (s) => {
     pits ??= blast(); yarn ??= knit();
     Object.assign(s.uniforms, { fDim: dim, fTile: { value: r.tile === 'yarn' ? yarn : pits }, fHinge: { value: HINGES } });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>' + VERTEX).replace('#include <begin_vertex>', '#include <begin_vertex>' + VERTEX_MAIN);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${FRAGMENT}${r.head ?? ''}`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${r.surface ?? ''}\n${r.tone ?? ''}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${fine ? r.surface ?? '' : ''}\n${r.tone ?? ''}`)
       // Gaps between the shells go dark for reflections first, then for direct light.
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-        float open1 = saturate(vfOpen), deep = smoothstep(.02, .55, open1);
-        reflectedLight.indirectDiffuse *= open1; reflectedLight.indirectSpecular *= open1 * deep;
+        float open1 = saturate(vfOpen), deep = mix(.1, 1., smoothstep(0., .5, open1));
+        reflectedLight.indirectDiffuse *= mix(.2, 1., open1); reflectedLight.indirectSpecular *= mix(.25, 1., open1) * deep;
         reflectedLight.directDiffuse *= deep; reflectedLight.directSpecular *= deep;`)
       .replace('#include <opaque_fragment>', `// Bright, but always under what the bloom picks up: the gym lamps glow, the body does not.
         outgoingLight *= fDim * min(1., 2.8 / max(max(outgoingLight.r, outgoingLight.g), max(outgoingLight.b, 1e-4)));\n#include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'finish-' + part;
+  m.customProgramCacheKey = () => `finish-${part}-${fine}`;
   return m;
 }
 
@@ -176,8 +184,8 @@ export function reflections(renderer: THREE.WebGLRenderer): THREE.Texture {
   sky.setAttribute('color', new THREE.BufferAttribute(tint, 3));
   (add(sky, '#ffffff', 1).material as THREE.MeshBasicMaterial).vertexColors = true;
   box(9, 5, [1.5, 7.5, 1], '#fff8ef', 4, 0.6);        // overhead soft box
-  box(5, 6.5, [6.5, 3, 5.5], '#fff6ea', 3.4, 0.7);     // key, front of the player
-  box(4, 6, [-6, 2.8, 5.5], '#e4ebff', 1.9, 0.7);        // cool side fill
+  box(5, 6.5, [6.5, 3, 5.5], '#fff6ea', 4.2, 1);     // key, front of the player
+  box(4, 6, [-6, 2.8, 5.5], '#e4ebff', 2.3, 1);        // cool side fill
   box(1.2, 6, [-5.5, 3, -6], '#ffe6cb', 5, 0.6);           // warm rim from behind
   for (const [x, z] of [[-8, 1.6], [-8, -2.6], [-3, -8], [2.4, -8], [7.8, -8], [9, 1]] as const) box(0.3, 5.2, [x, 2.7, z], '#ffffff', 16, 0.35);
   const wood = add(new THREE.PlaneGeometry(6, 4.4), '#b8aa9a', 0.2, 0.8); wood.rotation.x = -Math.PI / 2; wood.position.set(1, -0.9, 0);
