@@ -1,6 +1,7 @@
 import { loadAvatar } from '../cloud/avatar';
 import type { View } from '../cloud/scene';
 import { StudyView } from '../cloud/study-view';
+import { AWAY } from '../goal';
 import { askStudy, equal, furthest, type Found, type Part, PARTS, readFilm, readLive, type Skill, type Study } from '../study';
 import { J, type PoseFrame } from '../types';
 import { arrive, still } from './motion';
@@ -60,7 +61,7 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
     e.preventDefault(); e.stopPropagation();
   }, { signal: drop.signal, capture: true });
 
-  const go = (to: At) => { at = to; root.dataset.at = to; o.onInset(); };
+  const go = (to: At) => { at = to; root.dataset.at = to; view.empty = to === 'read' || to === 'record'; o.onInset(); };
   const put = (...lines: (Node | null)[]) => { const l = lines.filter((x): x is HTMLElement => !!x); foot.replaceChildren(...l); arrive(l); };
   const row = (...b: (Node | null)[]) => el('div', 'study-row', ...b.filter((x): x is Node => !!x));
   const note = (text: string) => el('p', 'study-note', text);
@@ -78,7 +79,8 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
   function start(trouble = '') {
     stop(); go('start'); jumps = []; study = null; view.set([], loadAvatar());
     put(el('h1', '', 'Drop in a film of your jumps'), el('p', 'study-say', trouble || 'Filmed from the side, with your feet in the picture. Somatic finds every jump, and you see them all at once.'),
-      row(press('study-main', 'Choose a film', () => pick.click()), o.stream() || o.open ? press('study-more', 'Record', () => void record()) : null), note('The film stays on this Mac.'));
+      row(press('study-main', 'Choose a film', () => pick.click()), o.stream() || o.open ? press('study-more', 'Record', () => void record()) : null),
+      yes && !AWAY ? el('p', 'study-note', 'The film stays on this Mac. Small pictures of each jump go to Astra at OpenAI. ', press('study-off', 'Turn off', () => { yes = false; o.onAstra?.(false); start(); })) : note(AWAY ? 'The film never leaves this page.' : 'The film stays on this Mac.'));
   }
   /** The jumps are measured while they happen, so nobody waits when the recording stops. */
   async function record() {
@@ -86,7 +88,7 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
     if (!root.isConnected) return;
     if (!stream) return start('The camera is not open. Choose a film.');
     stop(); const { signal } = work; jumps = []; study = null; landed = false; view.set([], loadAvatar()); go('record'); strip.replaceChildren(el('i'));
-    const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/mp4'].find((t) => MediaRecorder.isTypeSupported(t)), parts: Blob[] = [], mine = (tape = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 12e6 }));
+    const type = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01F', 'video/webm;codecs=vp9', 'video/webm'].find((t) => MediaRecorder.isTypeSupported(t)), parts: Blob[] = [], mine = (tape = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 12e6 }));
     const head = el('h1', '', 'Getting ready'), end = press('study-main', 'Stop', () => { end.disabled = true; setTimeout(() => { if (tape === mine) mine.stop(); }, 800); });
     end.disabled = true;
     put(head, el('p', 'study-say', 'Jump two to six times, always the same way across the picture. Stand still for a second after each landing.'), row(end));
@@ -97,17 +99,18 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
       mine.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
       mine.onstop = () => {
         if (tape !== mine) return;
-        tape = null; work.abort(); work = new AbortController(); seen = null; video.srcObject = null;
+        live.end(); tape = null; work.abort(); work = new AbortController(); seen = null; video.srcObject = null;
         if (!jumps.length) return start('No jump was found. Stand side on, with your whole body in the picture.');
         done(URL.createObjectURL(new Blob(parts, { type: mine.mimeType })));
       };
-      mine.onstart = () => { live.begin(); end.disabled = false; if (!jumps.length) head.textContent = 'Recording. Jump'; };
-      mine.start(500);
+      mine.onstart = () => { end.disabled = false; if (!jumps.length) head.textContent = 'Recording. Jump'; };
+      // The film begins here. The recorder's own start event can come more than half a second later.
+      live.begin(performance.now()); mine.start(500);
     } catch (e) { if (!signal.aborted) { console.warn('study:', e); start('The camera could not be recorded. Choose a film.'); } }
   }
   function found(j: Found, head: HTMLElement) { jumps.push(j); head.textContent = `${COUNT[jumps.length]} jump${jumps.length > 1 ? 's' : ''} found`; fall(j, jumps.length); StudyView.warm(jumps.length); }
   /** Every jump is known. Astra starts looking, and nobody waits for that. */
-  function done(film: string) { url = film; if (video.src !== film) video.src = film; if (yes) ask(); together(); }
+  function done(film: string) { url = film; if (video.src !== film) video.src = film; if (yes && !AWAY) ask(); together(); }
 
   // ---- 2. The film is read. Every number here is counted, nothing is pretended.
   async function read(blob: Blob) {
@@ -176,11 +179,11 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
     if (!landed) return put(el('h1', '', jumps.length > 1 ? `${COUNT[jumps.length]} jumps, one line` : 'Your jump'), el('p', 'study-say', 'In slow motion'));
     if (study) {
       const top = furthest(jumps), best = study.best, truth = jumps.length < 2 ? '' : !top.length ? '' : top.includes(best) ? (top.length > 1 ? ` Measured, jumps ${list(top)} went equally far.` : ' Measured, it also went furthest.') : ` Measured, jump ${top[0] + 1} went further.`;
-      return put(el('h1', '', jumps.length > 1 ? `Jump ${best + 1} was your best` : 'Your jump'), el('p', 'study-say', study.why), el('p', 'study-change', study.change), el('p', 'study-cue', `“${study.cue.replace(/[.”“"]+$/, '')}”`),
+      return put(el('h1', '', jumps.length > 1 ? `Jump ${best + 1} was your best` : 'Your jump'), el('p', 'study-say', study.why), el('p', 'study-change', study.change), el('p', 'study-cue', `“${study.cue.replace(/[.!”“"]+$/, '')}”`),
         row(press('study-main', 'Practise this', () => o.onPractise(PARTS[study!.part].skill)), press('study-more', 'See it again', again), press('study-more', 'New film', () => start())), chips(), tall(), note(`Technique is Astra’s opinion from still pictures.${truth}`));
     }
-    put(el('h1', '', measured()), el('p', 'study-say', asking ? 'Astra is looking at every jump' : noAstra ? 'Astra did not answer. The distances are measured in the film.' : 'Measured in the film. Astra can say which one was best, and why.'),
-      row(!asking && !noAstra ? press('study-main', 'Ask Astra', () => { yes = true; o.onAstra?.(true); ask(); say(); }) : null, press('study-more', 'See it again', again), asking ? null : press('study-more', 'New film', () => start())), chips(), tall(), asking || !noAstra ? note('Small still pictures of each jump go to OpenAI.') : null);
+    put(el('h1', '', measured()), el('p', 'study-say', asking ? 'Astra is looking at every jump' : noAstra ? 'Astra did not answer. The distances are measured in the film.' : AWAY ? 'Measured in the film, on this page.' : 'Measured in the film. Astra can say which one was best, and why.'),
+      row(!asking && !noAstra && !AWAY ? press('study-main', 'Ask Astra', () => { yes = true; o.onAstra?.(true); ask(); say(); }) : null, press('study-more', 'See it again', again), asking ? null : press('study-more', 'New film', () => start())), chips(), tall(), AWAY || noAstra ? null : note('Small still pictures of each jump go to OpenAI.'));
     foot.querySelector('.study-say')!.toggleAttribute('data-busy', asking);
   }
   function again() { landed = false; view.replay(); say(); }
@@ -227,7 +230,7 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
   start();
   return {
     view,
-    inset: () => at === 'one' ? { top: 84, bottom: innerHeight * 0.36, left: innerWidth * 0.5, right: 24 } : { top: 70, bottom: at === 'all' ? Math.max(250, innerHeight * 0.34) : innerHeight * 0.3, left: 0, right: 0 },
+    inset: () => at === 'one' ? { top: 84, bottom: 330, left: innerWidth * 0.5, right: 24 } : { top: 70, bottom: at === 'all' ? 330 : 240, left: 0, right: 0 },
     leave() { drop.abort(); stop(); work.abort(); },
   };
 }

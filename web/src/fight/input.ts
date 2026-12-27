@@ -17,6 +17,8 @@ export interface Measured {
   /** How fast the forearm turned at its fastest, in degrees a second. Never a force. */
   fastest: number | null;
   by: 'airpod' | 'camera' | 'both' | null;
+  /** Punches by key. Nothing was measured of these. */
+  keys: number;
 }
 
 /** How fast a punch has to be, in degrees a second: the least that counts, and what is as hard as it gets. The camera rounds off a quick hand, so it reads lower. Set with made-up punches. */
@@ -40,7 +42,7 @@ const sees = (f: PoseFrame, ...points: number[]) => points.every((i) => (f.pictu
 
 /** Turns the AirPod in the fist, the camera and the keys into the moves of the fight. Every time is on the clock of performance.now(). */
 export class FightInput {
-  readonly measured: Measured = { punches: 0, fastest: null, by: null };
+  readonly measured: Measured = { punches: 0, fastest: null, by: null, keys: 0 };
   /** The hardest punch so far for each sensor. Whoever punches faster than expected must also punch faster for a big hit. */
   private best: Record<By, number> = { airpod: 0, camera: 0 };
   private to: Moves | null = null;
@@ -65,7 +67,7 @@ export class FightInput {
   /** The next fight. The hardest punch stays known, the counted ones start again. */
   begin(to: Moves) {
     this.to = to; this.counts = false; this.up = null; this.stillFrom = null; this.arrows.clear(); this.walked = false; this.keyRest = 0;
-    Object.assign(this.measured, { punches: 0, fastest: null, by: null } satisfies Measured);
+    Object.assign(this.measured, { punches: 0, fastest: null, by: null, keys: 0 } satisfies Measured);
     this.guards = { airpod: false, camera: false, key: false };
   }
 
@@ -139,7 +141,7 @@ export class FightInput {
   key(code: string, down: boolean, now = performance.now()): boolean {
     const k = KEYS[code];
     if (k) {
-      if (down && this.counts && now >= this.keyRest && this.to?.swing(k.hand, k.punch, k.strength)) { this.keyRest = now + k.rest; this.last = { t: now, by: 'key' }; this.used = true; }
+      if (down && this.counts && now >= this.keyRest && this.to?.swing(k.hand, k.punch, k.strength)) { this.keyRest = now + k.rest; this.last = { t: now, by: 'key' }; this.measured.keys++; }
       return true;
     }
     if (code === 'Space') { this.cover('key', down); return true; }
@@ -152,7 +154,6 @@ export class FightInput {
     this.to?.walk(way as -1 | 0 | 1);
     return true;
   }
-  used = false;
 
   /** Call it now and then: a sensor that went silent guards nothing, and keys that were let go let him walk by himself again. */
   tick(now: number) {

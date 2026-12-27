@@ -16,7 +16,8 @@ export interface DayDone {
   /** Home comes next. Called once, also after a skip. */
   onDone(): void;
 }
-const ALL = 3700, LAND = 2050;
+/** LAND is when his feet touch the floor again: tests/plan-world.test.ts measures it. ALL leaves room for a slow computer, so that it stays under four seconds. */
+const ALL = 3500, LAND = 2050;
 const inDays = (n: number) => `${n} ${n === 1 ? 'day' : 'days'} in a row`;
 
 export function dayDone(host: HTMLElement, { plan, day, streak, world, onDone }: DayDone): { leave(): void } {

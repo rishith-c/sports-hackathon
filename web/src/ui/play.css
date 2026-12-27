@@ -1,6 +1,8 @@
 /* The lesson, the game and the result. The 3D world is the page: on it stand one caption at the bottom and a few quiet words.
    The caption stays clear of the corner at the bottom right, also in a narrow window. */
-.sp-page, .sp-game { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; background: linear-gradient(transparent 56%, rgb(var(--ground) / .84) 73%, rgb(var(--ground) / .95)); }
+.sp-page, .sp-game { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+/* The runway fades out over the words, however tall the caption is. */
+:is(.sp-page, .sp-game) > .sp-foot::before { content: ''; position: absolute; z-index: -1; inset: -90px -100vw -26px; background: linear-gradient(transparent, rgb(var(--ground) / .86) 90px, rgb(var(--ground) / .95)); }
 .sp-foot { position: absolute; inset: auto 0 26px; width: min(780px, calc(100vw - 430px)); margin: 0 auto; display: flex; flex-direction: column; align-items: center; text-align: center; }
 .sp-foot > :is(h1, h2), .sp-says h1 { font-size: clamp(34px, 5vh, 46px); font-weight: 550; line-height: 1.08; letter-spacing: -.022em; text-wrap: balance; }
 .sp-lead, .sp-lines { margin-top: 10px; font-size: 22px; line-height: 1.35; color: var(--strong); text-wrap: balance; }
@@ -8,14 +10,13 @@
 .sp-foot :is(a, button, input) { pointer-events: auto; }
 /* Every other way on: only its words. */
 .so .sp-plain { height: 56px; padding: 0 16px; border-radius: var(--r-s); font-size: 19px; font-weight: 550; color: var(--strong); transition: opacity .15s; }
-.so .sp-plain:hover, .sp-why:hover, .so .sp-corner:hover { opacity: .6; }
+.so .sp-plain:hover, .so .sp-corner:hover { opacity: .6; }
 .sp-ways { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0 18px; margin-top: 20px; }
 .sp-foot .sp-ways .so-go { margin: 0; }
 .sp-ways kbd { margin-left: 10px; font: inherit; font-size: .8em; opacity: .6; }
 .so .sp-corner { position: absolute; left: calc(var(--edge) - 12px); bottom: 22px; height: 44px; padding: 0 12px; border-radius: var(--r-s); font-size: 17px; color: var(--soft); pointer-events: auto; transition: opacity .15s; }
 .so .sp-top { top: 96px; bottom: auto; }
-.sp-note, .sp-facts, .sp-why { margin-top: 14px; font-size: 17px; line-height: 1.4; color: var(--soft); text-wrap: balance; }
-.sp-why { margin-top: 4px; padding: 4px 0; text-decoration: none; }
+.sp-note, .sp-facts { margin-top: 14px; font-size: 17px; line-height: 1.4; color: var(--soft); text-wrap: balance; }
 .sp-hide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* The steps stand in one place, so the caption never changes its height. */
@@ -32,12 +33,13 @@
 .so .sp-tall button { width: 48px; height: 48px; padding: 0; font-size: 28px; }
 .so .sp-tall button:nth-of-type(3) { width: 62px; font-size: 19px; }
 
-/* One plain question about the pictures. */
-.sp-let { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; min-height: 44px; font-size: 17px; color: var(--soft); }
-.so .sp-let .sp-plain { height: 44px; padding: 0 12px; font-size: 17px; }
+/* One plain question about the pictures, apart from the lesson. */
+.sp-let { position: absolute; left: var(--edge); bottom: 22px; width: 210px; font-size: 17px; line-height: 1.35; color: var(--soft); pointer-events: auto; }
+.so .sp-let .sp-plain { height: 44px; margin-left: -12px; padding: 0 12px; font-size: 17px; }
+.so .sp-let .sp-plain + .sp-plain { margin-left: 4px; }
 
 /* One quick question. The right answer gets a check, the player's own a line through it when it was another one. */
-.sp-lesson:has(.sp-ask) { background: none; }
+.sp-foot:has(.sp-ask)::before { display: none; }
 .sp-ask { outline: none; }
 .sp-answers { width: min(620px, 100%); margin-top: clamp(14px, 2.4vh, 24px); }
 .so .sp-answer { display: flex; align-items: center; gap: 16px; width: 100%; min-height: clamp(52px, 7vh, 62px); padding: 8px 10px; border-top: 1px solid var(--hair); font-size: 22px; font-weight: 500; line-height: 1.25; text-align: left; transition: opacity .15s; }
@@ -77,8 +79,10 @@
 .sp-slots [data-is=retry] { background: none; border: 3.5px solid var(--text); }
 .sp-slots [data-is=unseen] { height: 4px; background: var(--soft); }
 @keyframes sp-pop { from { transform: scale(.4); opacity: 0; } }
-/* The camera picture is big and has its own words under it. */
-.sp-game[data-lens] { background: none; }
+/* The film has its own dark shade, and the big camera picture its own words under it. */
+.sp-game:is([data-film], [data-lens]) .sp-foot::before { display: none; }
+/* One speaker at a time: the words under the camera picture, or these. */
+body:has(.lens-word:not(:empty)) .sp-game[data-lens] .sp-cue, body:has(.sp-game:is([data-back], [data-stuck])) .lens-word { visibility: hidden; }
 .sp-game[data-lens] :is(.sp-row, .sp-over, .sp-number, .sp-cue span) { display: none; }
 .sp-game[data-lens] .sp-cue { font-size: 21px; line-height: 1.25; letter-spacing: 0; }
 
@@ -100,9 +104,10 @@
 /* The result: the number stands in the world, beside the jump. */
 .sp-best { position: absolute; left: max(var(--edge), 6vw); top: 14vh; }
 .sp-best span { display: block; font-size: 22px; font-weight: 500; line-height: 1.3; color: var(--strong); }
-.sp-best h1 div { display: flex; align-items: baseline; gap: 14px; margin-top: 2vh; transform-origin: 40% 100%; }
+.sp-best h1 div { display: flex; align-items: last baseline; gap: 14px; margin-top: 2vh; transform-origin: 40% 100%; }
 .sp-best strong { margin-left: -.045em; font-size: min(26vh, 16vw); font-weight: 580; line-height: .8; letter-spacing: -.05em; }
-.sp-best small { font-size: min(6vh, 4vw); font-weight: 550; color: var(--soft); }
+/* "done, 5 clean" takes two lines, so it stays clear of an athlete who lies down. */
+.sp-best small { max-width: 4.4em; font-size: min(6vh, 4vw); font-weight: 550; line-height: 1.05; color: var(--soft); }
 .sp-words strong { margin-left: 0; font-size: clamp(48px, 9vh, 84px); line-height: 1.05; letter-spacing: -.03em; }
 .sp-coach { max-width: 400px; margin-top: 2.4vh; font-size: 19px; line-height: 1.4; color: var(--soft); text-wrap: pretty; }
 .sp-coach strong { display: block; margin: 0; font-size: 24px; font-weight: 550; line-height: 1.25; letter-spacing: -.015em; color: var(--text); }

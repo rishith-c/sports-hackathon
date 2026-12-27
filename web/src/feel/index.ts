@@ -1,8 +1,8 @@
 import { type Line, RANK } from './lane';
-import { cueKey, has, lane, player, quietly, SAVED, sound } from './out';
+import { cueKey, lane, player, quietly, SAVED, sound } from './out';
 import type { Player } from './player';
 import { hush, speak, until } from './speak';
-import { voice } from './studio';
+import { askStudio, has } from './studio';
 
 /**
  * What the player hears, from 3 to 4 metres away: recorded hits and a coach who says one short line at a time.
@@ -24,11 +24,14 @@ const hit = (name: Parameters<Player['hit']>[0], when?: number) => {
 };
 const say = (line: Line, when?: number) => {
   if (!sound.on || sound.live || sound.listening) return;
-  // VoiceStudio can say what nobody made ahead: a number, or a cue filed by its own sentence.
-  if (!has(line.clip)) return void (voice.studio && speak(line.clip.replace(/^n(?=\d+$)/, '')));
   const now = performance.now(), wait = Math.max(when === undefined ? 0 : when - now, until() - now);
   if (when === undefined && wait > line.patience) return;
-  if (wait <= 0) return void quietly(() => lane.say(line));
+  if (wait <= 0) return void quietly(() => {
+    if (has(line.clip)) return lane.say(line);
+    // What nobody made ahead, a number or a cue filed by its own sentence, is made now.
+    speak(line.clip.replace(/^n(?=\d+$)/, ''));
+    if (line.then) say(line.then);
+  });
   const t = setTimeout(() => {
     planned.delete(t);
     // Looks again: someone else may have started to speak.
@@ -44,6 +47,7 @@ export const feel = {
     if (prepared) return quietly(() => player.open());
     prepared = true;
     void player.load().catch((e) => console.warn('Somatic runs without sound:', e));
+    void askStudio();
     // Kept for the whole visit: the browser can put the sound to sleep again.
     quietly(() => {
       for (const type of ['pointerdown', 'pointerup', 'keydown'] as const) addEventListener(type, () => quietly(() => player.open()), { capture: true, passive: true });
@@ -105,12 +109,11 @@ export const feel = {
   lastOne() {
     say({ clip: 'last-one', rank: RANK.note, patience: 900 });
   },
-  /** The one thing to change. Gives false when that sentence was never recorded. */
+  /** The one thing to change. Gives false when that sentence was never recorded: then it comes a little later, or not at all. */
   cue(text: string): boolean {
     const clip = cueKey(text);
-    if (!has(clip) && !voice.studio) return false;
     say({ clip, rank: RANK.cue, patience: 2500 });
-    return true;
+    return has(clip);
   },
   setDone(rest: boolean) {
     hit('number');
@@ -141,8 +144,7 @@ export const feel = {
   measured(cm: number, best = false, when?: number) {
     hit('number', when);
     const clip = `n${Math.round(cm)}`, praise = best ? moment('best') : undefined;
-    if (has(clip) || voice.studio) say(moment(clip, praise), when);
-    else if (praise) say(praise, when);
+    say(moment(clip, praise), when);
   },
 
   // The fight

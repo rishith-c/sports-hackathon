@@ -1,7 +1,7 @@
 /* The words of the plan, beside the runway. The goal at the top, today at the bottom over the one button. */
 .plan { position: fixed; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
 .plan button { pointer-events: auto; }
-.plan-top, .plan-now { position: absolute; left: var(--edge); width: min(430px, 33vw); animation: plan-in .5s .5s var(--out) both; }
+.plan-top, .plan-now { position: absolute; left: var(--edge); width: min(430px, 33vw); animation: plan-in .4s .75s var(--out) both; }
 /* First the camera goes back and the days swing out from under the words, then the words come. */
 @keyframes plan-in { from { opacity: 0; } }
 .plan-top { top: clamp(96px, 13vh, 124px); }

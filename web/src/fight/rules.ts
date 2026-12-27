@@ -164,14 +164,14 @@ export class Fight {
       if (b.guarding && b.act !== 'guard') this.act(b, 'guard');
       else if (!b.guarding && b.act === 'guard') this.act(b, 'stand');
       const to = this.way ?? (there ? (Math.abs(d) > NEAR + 0.03 ? Math.sign(d) : 0) : Math.abs(b.x + 0.6 * b.facing) > 0.15 ? -Math.sign(b.x + 0.6 * b.facing) : 0);
-      b.walk = to * (b.act === 'guard' ? 0.7 : 1.7);
+      b.walk = to * (b.act === 'guard' ? 1.1 : 1.7);
     } else if (b.act === 'punch' && b.since < b.lands && Math.abs(d) > NEAR && Math.abs(d) < 1.8) b.walk = Math.sign(d) * 4; // A punch steps in.
   }
 
   private his(b: Body, dt: number) {
     b.walk = 0;
     if (!onFloor(b)) return;
-    const ease = 1 - 0.13 * (LIVES - this.you.lives), will = this.brain.think(this.t, dt, b, this.past[0], b.felt, ease);
+    const ease = 1 - 0.2 * (LIVES - this.you.lives), will = this.brain.think(this.t, dt, b, this.past[0], b.felt, ease);
     if (will.attack && free(b)) {
       Object.assign(b, { punch: will.attack.punch, hand: will.attack.punch === 'cross' ? 'right' : 'left', strength: will.attack.strength, big: will.attack.big });
       this.act(b, 'windup', will.attack.windup);

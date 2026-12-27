@@ -45,7 +45,7 @@ const UNEVEN = 0.3;
 
 const x = (f: PoseFrame, i: number) => f.picture![i * 3], y = (f: PoseFrame, i: number) => f.picture![i * 3 + 1], sure = (f: PoseFrame, i: number) => f.picture![i * 3 + 2];
 /** Seen and not guessed. The tracker also places what lies outside of the picture, with a low score. */
-const seen = (f: PoseFrame, i: number) => sure(f, i) >= 0.5 && y(f, i) > -0.05 && y(f, i) < 1.05;
+export const seen = (f: PoseFrame, i: number) => sure(f, i) >= 0.5 && y(f, i) > -0.05 && y(f, i) < 1.05;
 const middle = (v: number[]) => { const s = [...v].sort((a, b) => a - b), n = s.length >> 1; return s.length % 2 ? s[n] : (s[n - 1] + s[n]) / 2; };
 
 /** The value with half of the weight on each side. One wrong reading cannot move it far. */
@@ -60,7 +60,7 @@ function balance(all: { v: number; w: number }[]): number {
 }
 
 /** One picture, in picture heights. An arm is null when its elbow was not seen, a hand when its wrist was not. */
-interface Look {
+export interface Look {
   t: number;
   width: number;
   shoulder: number;
@@ -73,7 +73,7 @@ interface Look {
   hips: number;
 }
 
-function look(f: PoseFrame): Look | null {
+export function look(f: PoseFrame): Look | null {
   if (!f.picture) return null;
   const L = J.leftShoulder, R = J.rightShoulder, width = Math.hypot(x(f, L) - x(f, R), y(f, L) - y(f, R));
   // Under the picture the tracker still says about where the shoulders are, as long as it sees the head.
@@ -90,7 +90,7 @@ function look(f: PoseFrame): Look | null {
 }
 
 /** On straight arms, chest to the floor, facing the camera: where a push-up begins and ends. */
-function onArms(l: Look): boolean {
+export function onArms(l: Look): boolean {
   if (l.hips > 1.25 || Math.abs(l.shoulders[0] - l.shoulders[1]) > 0.4 * l.width) return false;
   const arms = l.elbows.map((e, s) => {
     const hand = l.hands[s];
@@ -230,7 +230,7 @@ export class FrontPushup {
     const size = this.low.d - this.high.d, back = this.low.d - d;
     this.fastest = Math.max(this.fastest, -slope);
     // Up again, or stopped on the way up, or going down again from there. Less than half of the way back is a wobble.
-    const up = back >= OVER * size || d < BEGINS, half = back >= Math.max(0.5 * size, 0.1);
+    const up = d < BEGINS || (back >= OVER * size && d < BENT), half = back >= Math.max(0.5 * size, 0.1);
     if (!half || -slope > 0.12 * this.fastest) this.slowAt = 0; else this.slowAt ||= at;
     if (!up && !(this.slowAt && at - this.slowAt > 120)) return null;
     const rep = this.finish(at, d, up);
@@ -262,7 +262,7 @@ export class FrontPushup {
     };
     return {
       n: ++this.n, start: Math.min(from.t, cross(0.15, -1, from.d)), bottom: low.t, end, seenBy: 'camera', downMs, upMs, lowAngle: null, lineOff: null, shake: null, headTilt: null,
-      flaw: flawOf(front, from.d < BENT && (up || d < BENT)), front,
+      flaw: flawOf(front, d < BENT), front,
     };
   }
 }

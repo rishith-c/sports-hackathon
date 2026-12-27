@@ -18,8 +18,9 @@ export function assess(rules: Rule[], rep: Rep) {
       cue ??= rule.cue;
     }
   }
-  const outcome = seen === 0 ? 'unseen' : passed === seen ? 'good' : 'retry';
-  return { outcome, points, cue, seen, passed } as const;
+  // Push-ups say themselves what was wrong with them, also when no rule could be measured. `cue` is always the cue of a rule.
+  const outcome = rep.flaw ? 'retry' : seen === 0 && rep.flaw === undefined ? 'unseen' : passed === seen ? 'good' : 'retry';
+  return { outcome, points, cue, flaw: rep.flaw ?? null, seen, passed } as const;
 }
 
 export function bestStreak(spec: GameSpec, reps: Rep[]) {

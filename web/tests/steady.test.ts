@@ -152,7 +152,21 @@ describe('steady', () => {
     expect(Math.max(...hand) - Math.min(...hand)).toBeGreaterThan(0.45);
   });
 
-  it('takes half a second to believe that the legs are gone or back, and goes there softly', () => {
+  it('takes a deep crouch for a crouch, and not for a chair, also when the tracker is unsure of the feet', () => {
+    const f = squat(deep), picture = f.picture!.map((v, n) => (n % 3 === 2 && n > 27 * 3 ? 0.1 : n % 3 === 2 && n > 25 * 3 ? 0.7 : v));
+    expect(stance({ ...f, picture })).toBe('whole');
+  });
+
+  it('jumps with the player when the tracker finds the legs only just before', () => {
+    // Off the floor in picture 60, 45 cm up and down again in 0.6 s. The legs are unseen until 0.15 s before that.
+    const up = (i: number) => { const t = (i - 60) * STEP / 1000; return t < 0 || t > 0.6 ? 0 : 5 * t * (0.6 - t); };
+    const raw = Array.from({ length: 90 }, (_, i) => { const f = seen(squatFrame(1000).joints.map((v, n) => v + (n % 3 === 1 ? up(i) : 0) + noise() * 0.005), 1000 + i * STEP); return i < 55 ? { ...f, picture: f.picture!.map((v, n) => (n % 3 === 2 && n > 25 * 3 ? 0.05 : v)) } : f; });
+    const out = run(90, (i) => raw[i]);
+    expect(out[54]!.stance).toBe('upper');
+    for (let i = 60; i < 90; i++) for (const j of [J.leftAnkle, J.rightAnkle]) expect(Math.abs(point(out[i]!, j)[1] - point(raw[i], j)[1])).toBeLessThan(0.06);
+  });
+
+  it('takes half a second to believe that the legs are gone, a moment that they are back, and goes there softly', () => {
     const s = new Steady(), out = Array.from({ length: 180 }, (_, i) => s.push(i % 40 === 20 || (i > 60 && i < 120) ? { ...desk(i, 0.05, SIZE * 1.1) , picture: desk(i, 0.05, SIZE * 1.1).picture!.map((v, n) => (n > 74 && n % 3 === 2 ? 0.1 : v)) } : squat(1000 + i * STEP), 1000 + i * STEP)!);
     expect(out.slice(0, 74).every((f) => f.stance === 'whole')).toBe(true);
     expect(out[80].stance).toBe('upper');

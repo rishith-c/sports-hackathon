@@ -14,7 +14,7 @@ export interface Skill {
 export const SKILLS = {
   beginner: { gap: [900, 1700], hard: [0.1, 0.55], sees: 0.25, answers: [400, 650] },
   regular: { gap: [650, 1150], hard: [0.25, 0.75], sees: 0.55, answers: [300, 520] },
-  strong: { gap: [450, 750], hard: [0.45, 1], sees: 0.8, answers: [230, 400] },
+  strong: { gap: [500, 880], hard: [0.4, 0.95], sees: 0.7, answers: [250, 450] },
 } satisfies Record<string, Skill>;
 
 export class MadeUpFighter {
