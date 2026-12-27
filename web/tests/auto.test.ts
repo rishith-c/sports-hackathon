@@ -88,7 +88,7 @@ it('drops what waits and stops what is on its way when it is turned off', async 
   auto.jump(clip({ land: 9000 }), 'x'); await wait();
   auto.set(false);
   sent[0].on({ k: 'answered', note: NOTE }); await wait();
-  expect([sent.length, sent[0].stopped, auto.state.k]).toEqual([1, true, 'idle']);
+  expect([sent.map((x) => x.stopped), auto.state.k]).toEqual([[true, true], 'idle']);
 });
 
 it('drops one whose pictures are still being cut when it is turned off', async () => {
@@ -112,18 +112,20 @@ it('asks once for one try after a no, and stays off', async () => {
   expect([sent.length, auto.state.on, auto.state.note]).toEqual([1, false, NOTE]);
 });
 
-it('looks at one jump at a time, the newest next, and has the fix early', async () => {
+it('looks at the newest jump at once and stops asking about the one before, and has the fix early', async () => {
   const { auto } = make();
   auto.set(true);
   auto.phase(PLAYING, false);
   const jumps = [2300, 9000, 16000].map((land) => clip({ land }));
   for (const j of jumps) { auto.jump(j, 'x'); await wait(); }
-  expect(sent.length).toBe(1);
-  sent[0].on({ k: 'watching', fix: 'early' });
+  expect(sent.map((x) => x.stopped)).toEqual([true, true, false]);
+  expect(auto.state).toMatchObject({ k: 'looking', clip: jumps[2] });
+  sent[2].on({ k: 'watching', fix: 'early' });
   expect(auto.state).toMatchObject({ k: 'fix', fix: 'early', uncounted: false });
-  sent[0].on({ k: 'answered', note: NOTE }); await wait();
-  expect(sent.length).toBe(2);
-  expect(auto.state.clip).toBe(jumps[2]);
+  sent[0].on({ k: 'answered', note: { ...NOTE, fix: 'old' } }); // too late, and about another jump
+  sent[2].on({ k: 'answered', note: NOTE }); await wait();
+  expect(auto.state).toMatchObject({ k: 'note', note: NOTE, clip: jumps[2] });
+  expect(sent.length).toBe(3);
 });
 
 it('shows Astra a jump that nobody counted, once it is over, and says so', async () => {
@@ -250,7 +252,7 @@ it('does not hold advice against a jump that was made before the advice came', a
   expect([sent.length, sent[1].one.before]).toEqual([2, []]);
   sent[1].on({ k: 'answered', note: NOTE }); await wait();
   auto.jump(clip({ land: 12300 }), 'x'); await wait();
-  expect(sent[2].one.before).toHaveLength(2);
+  expect(sent[2].one.before).toHaveLength(1); // the first answer came too late to be said
 });
 
 it('lets a counted jump take the place of a guess, also when the old answer still comes', async () => {
@@ -307,6 +309,7 @@ it('keeps about 30 pictures a second, also from a camera that gives 60', () => {
 });
 
 const rep = (n: number) => ({ n, start: n * 2000, bottom: n * 2000 + 700, end: n * 2000 + 1500, lowAngle: 90, lineOff: 30, downMs: 700, upMs: 800 }) as unknown as Rep;
+const punch = (n: number, seenBy = 'camera') => ({ n, start: n * 400, bottom: n * 400 + 150, end: n * 400 + 300, seenBy, punch: 'jab' }) as unknown as Rep;
 const pushups = (phase: string, reps: number, over = {}) => game(phase, { reps: Array.from({ length: reps }, (_, i) => rep(i + 1)), lesson: { id: 'push', spec: { exercise: 'pushup', goal: 'more push-ups' }, teaches: 'one line' }, ...over });
 const SET: AstraNote = { ...NOTE, reps: [{ n: 1, real: true, clean: true, reason: '' }, { n: 2, real: false, clean: null, reason: 'you were still getting into place' }, { n: 3, real: true, clean: false, reason: 'hips hang down' }, { n: 4, real: null, clean: null, reason: '' }] };
 
@@ -325,7 +328,7 @@ it('sends a set of push-ups once, when it is over, with two pictures of each one
   auto.sets = true;
   auto.set(true);
   for (const n of [0, 1, 1, 2, 3]) auto.phase(pushups('playing', n), false);
-  expect(keeper.hold.mock.calls).toEqual([[1, 2700, 3600], [2, 4700, 5600], [3, 6700, 7600]]);
+  expect(keeper.hold.mock.calls.map(([n, a, b]: any) => [n, a.name, a.t, b.name, b.t])).toEqual([[1, 'low', 2700, 'top', 3600], [2, 'low', 4700, 'top', 5600], [3, 'low', 6700, 'top', 7600]]);
   expect(sent).toEqual([]);
   // The last one ends the game, so it comes together with the result.
   auto.phase(pushups('result', 4), false);
@@ -378,4 +381,46 @@ it('sends no set without a yes, none of the made-up player and none of another m
     await wait();
     expect(sent.length).toBe(1);
   }
+});
+
+it('looks at punches as they leave and at the furthest reach, but not at one that only an AirPod felt', async () => {
+  const { auto, keeper } = make(), boxing = (phase: string, reps: Rep[]) => game(phase, { reps, lesson: { id: 'jab', spec: { exercise: 'punch', goal: 'a straight jab' }, teaches: 'reach' } });
+  auto.sets = true;
+  auto.set(true);
+  auto.phase(boxing('playing', [punch(1), punch(2, 'airpods')]), false);
+  auto.phase(boxing('result', [punch(1), punch(2, 'airpods'), punch(3, 'both')]), false);
+  await wait();
+  expect(keeper.hold.mock.calls.map(([n, a, b]: any) => [n, a.name, a.t, b.name, b.t])).toEqual([[1, 'before', 340, 'reach', 630], [3, 'before', 1140, 'reach', 1430]]);
+  expect(sent.map((x) => x.one.reps.map((r: Rep) => r.n))).toEqual([[1, 3]]);
+  sent[0].on({ k: 'answered', note: { ...NOTE, reps: [1, 3].map((n) => ({ n, real: false, clean: null, reason: 'you sat still' })) } });
+  expect(auto.counted([punch(1), punch(2, 'airpods'), punch(3, 'both')], 'punch')).toMatchObject({ reps: [{ n: 2 }], line: 'I took out 2 that were no punches.' });
+});
+
+it('says where the line and the off switch belong', () => {
+  const { auto } = make(), lesson = (exercise: string, move?: object) => ({ phase: 'lesson', move, lesson: { spec: { exercise } } }) as unknown as SessionState;
+  expect([lesson('broadjump'), lesson('pushup'), lesson('punch'), HOME].map((s) => auto.watches(s))).toEqual([true, false, false, false]);
+  auto.sets = true;
+  expect([lesson('highjump'), lesson('pushup'), lesson('squat', { name: 'pull-up' }), lesson('punch'), lesson('dink'), HOME].map((s) => auto.watches(s))).toEqual([true, true, false, true, false, false]);
+});
+
+it('waits with a set until the one before it is answered, so that no verdict is lost', async () => {
+  const { auto } = make();
+  auto.sets = true;
+  auto.set(true);
+  auto.phase(pushups('playing', 2), false);
+  auto.phase(pushups('rest', 2), false);
+  await wait();
+  auto.phase(pushups('playing', 3), false);
+  auto.phase(pushups('result', 4), false);
+  await wait();
+  expect(sent.map((x) => x.stopped)).toEqual([false]);
+  sent[0].on({ k: 'answered', note: { ...NOTE, reps: SET.reps!.slice(0, 2) } });
+  await wait();
+  sent[1].on({ k: 'answered', note: { ...NOTE, reps: SET.reps!.slice(2) } });
+  expect(auto.verdicts).toEqual(SET.reps);
+});
+
+it('does not take an old yes for jumps as a yes for every try', () => {
+  store.set('somatic.astra', 'yes');
+  expect(make().auto.state).toMatchObject({ on: null, asked: false });
 });

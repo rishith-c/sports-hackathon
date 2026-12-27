@@ -40,7 +40,7 @@ export interface Try {
   kind?: 'jab' | 'cross' | 'hook' | null;
   /** What the coach said about the tries before this one in the same lesson, the newest last. At most two are sent. */
   before?: { fix: string; cue: string }[];
-  /** A whole set of push-ups or squats. The sheets have two pictures of each one. */
+  /** A whole set of push-ups, squats or punches. The sheets have two pictures of each one. */
   reps?: readonly Rep[];
 }
 export const ofJump = (clip: JumpClip, goal: string, teaches?: string): Try =>
@@ -141,7 +141,7 @@ export function askTry(film: JumpFilm | null, one: Try, on: (s: AskState) => voi
 /** The same with sheets that the page has cut itself, for every browser. It cancels nothing: who asks says how many at a time. Never throws. */
 export const askSheets = (cut: CutSheets, one: Try, on: (s: AskState) => void): (() => void) =>
   post(one.reps ? '/api/set' : '/api/look', { 'content-type': 'application/json' }, JSON.stringify({
-    job: { ...tryJob(cut.start, one), reps: one.reps && cut.reps?.flatMap((n) => { const r = one.reps!.find((o) => o.n === n); return r ? [{ n, numbers: { lowAngle: r.lowAngle, lineOff: r.lineOff, downMs: r.downMs, upMs: r.upMs } }] : []; }) },
+    job: { ...tryJob(cut.start, one), reps: one.reps && cut.reps?.flatMap((n) => { const r = one.reps!.find((o) => o.n === n); return r ? [{ n, kind: r.punch ?? undefined, numbers: { lowAngle: r.lowAngle, lineOff: r.lineOff, downMs: r.downMs, upMs: r.upMs, elbowAngle: r.elbowAngle, guardMs: r.guardMs } }] : []; }) },
     sheets: cut.sheets,
   }), cut.start, isJump(one.exercise), on);
 

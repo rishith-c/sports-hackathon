@@ -8,13 +8,15 @@ export type ToSheets =
   | { k: 'picture'; picture: VideoFrame | ImageBitmap; t: number }
   /** The pictures closest to `at`, and the part of them to show, as shares of the picture. Without `box` it is the part where something moves. */
   | { k: 'cut'; id: number; at: number[]; box: Box | null }
-  /** One repetition has counted: its lowest point and the top after it stay here until the set is over, because a set takes longer than KEEP_MS. */
-  | { k: 'hold'; n: number; low: number; top: number }
+  /** One repetition has counted: its two pictures stay here until the set is over, because a set takes longer than KEEP_MS. */
+  | { k: 'hold'; n: number; first: Named; second: Named }
   /** All that are held, on sheets of their own. After that none is held. */
   | { k: 'set'; id: number }
   | { k: 'forget' }
   | { k: 'clear' };
 export interface Box { x: number; y: number; w: number; h: number }
+/** One moment, and the word that is written on its picture after the number. */
+export interface Named { t: number; name: string }
 export interface Cut { jpeg: Uint8Array<ArrayBuffer>; pictures: { t: number; /** Which repetition, on the sheets of a set. */ n?: number }[] }
 export type FromSheets = { k: 'kept'; t: number; moved: number; bytes: number; ms: number } | { k: 'cut'; id: number; sheets: Cut[] | null };
 
@@ -26,12 +28,12 @@ const W = 48, H = 27, STEP_MS = 120, CHANGED = 18;
 const SMALL = 160;
 /** All sheets together fit into one question. */
 const MAX_SHEET = 280 * 1024;
-/** A set: two sheets with bigger pictures. A picture further away than this does not show the lowest point any more. */
+/** A set: two sheets with bigger pictures. A picture further away than this does not show the moment any more. */
 const MAX_REPS = 12, SET_SIZE = 500, MAX_SET_SHEET = 390 * 1024, NEAR_MS = 200;
 
 interface Kept { t: number; jpeg: Blob; gray: Uint8Array }
 const kept: Kept[] = [];
-let held: { n: number; low: Kept; top: Kept }[] = [];
+let held: { n: number; p: Kept; name: string }[][] = [];
 let bytes = 0, big: OffscreenCanvas | null = null, tiny: OffscreenCanvasRenderingContext2D | null = null;
 const send = (m: FromSheets, move: Transferable[] = []) => (self as unknown as Worker).postMessage(m, move);
 const paper = (w: number, h: number, read = false) => new OffscreenCanvas(w, h).getContext('2d', { alpha: false, willReadFrequently: read })!;
@@ -66,18 +68,18 @@ async function keep(picture: VideoFrame | ImageBitmap, t: number) {
 
 const nearest = (t: number) => kept.reduce<Kept | undefined>((best, p) => (!best || Math.abs(p.t - t) < Math.abs(best.t - t) ? p : best), undefined);
 
-function hold(n: number, low: number, top: number) {
-  const a = nearest(low), b = nearest(top);
+function hold(n: number, first: Named, second: Named) {
+  const a = nearest(first.t), b = nearest(second.t);
   // Without both of its pictures nobody can judge it.
-  if (!a || !b || b.t <= a.t || Math.abs(a.t - low) > NEAR_MS || Math.abs(b.t - top) > NEAR_MS) return;
-  held = [...held, { n, low: a, top: b }].slice(-MAX_REPS);
+  if (!a || !b || b.t <= a.t || Math.abs(a.t - first.t) > NEAR_MS || Math.abs(b.t - second.t) > NEAR_MS) return;
+  held = [...held, [{ n, p: a, name: `${n} ${first.name}` }, { n, p: b, name: `${n} ${second.name}` }]].slice(-MAX_REPS);
 }
 
 async function cutSet(): Promise<Cut[] | null> {
-  const all = held;
+  const all = held.flat();
   held = [];
   // The whole picture: a tracker that loses the feet in loose trousers would cut them off.
-  return all.length ? lay(all.flatMap((r) => [r.low, r.top]), { x: 0, y: 0, w: 1, h: 1 }, SET_SIZE, MAX_SET_SHEET, all.flatMap((r) => [{ n: r.n, name: `${r.n} low` }, { n: r.n, name: `${r.n} top` }])) : null;
+  return all.length ? lay(all.map((h) => h.p), { x: 0, y: 0, w: 1, h: 1 }, SET_SIZE, MAX_SET_SHEET, all) : null;
 }
 
 async function cut(at: number[], box: Box | null): Promise<Cut[] | null> {
@@ -127,7 +129,7 @@ self.onmessage = ({ data }: MessageEvent<ToSheets>) => {
   if (data.k === 'picture') line = line.then(() => keep(data.picture, data.t)).catch((e) => { send({ k: 'kept', t: data.t, moved: 0, bytes, ms: -1 }); console.warn('sheets: a picture was left out.', e); });
   else if (data.k === 'cut') line = line.then(() => cut(data.at, data.box)).catch(() => null).then((sheets) => send({ k: 'cut', id: data.id, sheets }, sheets?.map((s) => s.jpeg.buffer)));
   else if (data.k === 'set') line = line.then(cutSet).catch(() => null).then((sheets) => send({ k: 'cut', id: data.id, sheets }, sheets?.map((s) => s.jpeg.buffer)));
-  else if (data.k === 'hold') line = line.then(() => hold(data.n, data.low, data.top));
+  else if (data.k === 'hold') line = line.then(() => hold(data.n, data.first, data.second));
   else if (data.k === 'forget') line = line.then(() => { held = []; });
   else line = line.then(() => { kept.length = 0; bytes = 0; held = []; });
 };

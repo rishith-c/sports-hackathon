@@ -7,7 +7,7 @@ const sheets = (n: number): SheetIn[] => [{ jpeg: Buffer.alloc(0), pictures: Arr
 const reps = [1, 2, 3].map((n) => ({ n, numbers: {} }));
 
 it('reads which repetitions are on the sheets, two pictures each', () => {
-  expect(readReps([{ n: 4, numbers: { lowAngle: 88.4, lineOff: null, heightCm: 3 } }, { n: 6 }], sheets(4))).toEqual([{ n: 4, numbers: { lowAngle: 88.4 } }, { n: 6, numbers: {} }]);
+  expect(readReps([{ n: 4, numbers: { lowAngle: 88.4, lineOff: null, heightCm: 3 } }, { n: 6, kind: 'jab' }, { n: 7, kind: '<b>' }], sheets(6))).toEqual([{ n: 4, numbers: { lowAngle: 88.4 } }, { n: 6, kind: 'jab', numbers: {} }, { n: 7, numbers: {} }]);
   for (const [raw, n] of [[[], 0], [null, 2], [[{ n: 1 }], 3], [[{ n: 2 }, { n: 1 }], 4], [[{ n: 1.5 }], 2], [[{ n: '1' }], 2], [Array.from({ length: 13 }, (_, i) => ({ n: i + 1 })), 26]] as const) expect(() => readReps(raw, sheets(n))).toThrow('bad-request');
 });
 
@@ -27,7 +27,14 @@ it('never calls one clean that was none, and a bad reason costs only the reason'
 
 it('tells Astra which numbers can be wrong and lets the pictures decide', () => {
   const text = promptSet({ exercise: 'pushup', goal: 'more push-ups', teaches: '', times: {}, reps: [{ n: 7, numbers: { lowAngle: 91.7 } }], numbers: {} } as SetJob, sheets(2));
-  expect(text).toContain('The repetitions: 7.');
+  expect(text).toContain('top row first: 7 low, 7 top');
   expect(text).toMatch(/7: .* 92/);
   expect(text).toContain('The pictures decide');
+});
+
+it('asks about punches in the words of boxing', () => {
+  const text = promptSet({ exercise: 'punch', goal: 'a straight jab', teaches: '', times: {}, reps: [{ n: 1, kind: 'jab', numbers: { elbowAngle: 160 } }, { n: 2, numbers: {} }], numbers: {} } as SetJob, sheets(4));
+  expect(text).toContain('1 before, 1 reach, 2 before, 2 reach');
+  expect(text).toMatch(/1: jab; .*160/);
+  expect(text).not.toContain('push-up');
 });

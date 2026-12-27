@@ -219,7 +219,7 @@ export function api({ work = coach, any = nameIt, look = astraOnSheets, set = as
         case 'POST /api/set': {
           let ask: { job?: { reps?: unknown }; sheets?: unknown } | null;
           try { ask = JSON.parse(String(await readBody(req, MAX_LOOK))); } catch (e) { throw e instanceof SyntaxError ? new No('bad-request') : e; }
-          const sheets = readSheets(ask?.sheets), job = { ...readJob(JSON.stringify(ask?.job)), reps: readReps(ask?.job?.reps, sheets) };
+          const sheets = readSheets(ask?.sheets, true), job = { ...readJob(JSON.stringify(ask?.job)), reps: readReps(ask?.job?.reps, sheets) };
           if (!['ready', 'no-ffmpeg'].includes(await astra())) throw new No('astra-off');
           const say = (o: unknown) => { if (res.destroyed) return; head(200, 'application/x-ndjson'); res.write(`${JSON.stringify(o)}\n`); };
           const note = await notes.take(gone.signal, (signal) => set(job, sheets, (fix) => say({ fix }), signal));

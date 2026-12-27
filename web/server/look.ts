@@ -7,14 +7,14 @@ import { ACROSS, DOWN } from '../src/shots';
 import { askAstra, check, type Job, shotsFor } from './astra';
 import type { CutFilm, Picture } from './cut';
 import { StoppedError } from './run';
-import type { Codex } from './talk/codex';
+import type { Codex, Effort } from './talk/codex';
 
 /** One sheet, four pictures across and three down. `t` is in ms from the start of the clip. */
 export interface SheetIn { jpeg: Buffer; pictures: { t: number }[] }
 
 /** Base64 and all, for the whole question. */
 export const MAX_LOOK = 1.2 * 1024 * 1024;
-const MAX_SHEETS = 3, EACH = ACROSS * DOWN, MAX_JPEG = 400 * 1024, MAX_SIDE = 2048, MAX_MS = 60_000;
+const MAX_SHEETS = 3, EACH = ACROSS * DOWN, MAX_JPEG = 400 * 1024, MAX_SIDE = 2048, MAX_MS = 60_000, MAX_SET_MS = 900_000;
 /** api.ts sweeps away what a server that was cut off left behind. */
 const TEMP = 'somatic-coach-';
 
@@ -29,8 +29,8 @@ export function sizeOf(b: Buffer): { w: number; h: number } | null {
   return null;
 }
 
-/** What a page sent, checked. Throws 'bad-request' or 'too-big'. */
-export function readSheets(raw: unknown): SheetIn[] {
+/** What a page sent, checked. Throws 'bad-request' or 'too-big'. A set can take minutes, and in fast punches the next one begins before the last one is all the way out. */
+export function readSheets(raw: unknown, set = false): SheetIn[] {
   const bad = () => new Error('bad-request');
   if (!Array.isArray(raw) || !raw.length || raw.length > MAX_SHEETS) throw bad();
   let last = -1;
@@ -43,7 +43,7 @@ export function readSheets(raw: unknown): SheetIn[] {
     if (jpeg.length > MAX_JPEG || Math.max(size.w, size.h) > MAX_SIDE) throw new Error('too-big');
     const pictures = s.pictures.map((p: { t?: unknown } | null) => {
       const t = p?.t;
-      if (typeof t !== 'number' || !(t > last) || t > MAX_MS) throw bad();
+      if (typeof t !== 'number' || !(t > (set ? -1 : last)) || t > (set ? MAX_SET_MS : MAX_MS)) throw bad();
       return { t: last = t };
     });
     return { jpeg, pictures };
@@ -94,6 +94,6 @@ export function astraOnSheets(job: Job, sheets: SheetIn[], onFix: (fix: string) 
 }
 
 /** Any other question about sheets, to a Codex of your own. Gives back what Astra said as JSON, not checked. */
-export function lookAt(codex: Codex, text: string, schema: unknown, sheets: SheetIn[], onText: (half: string) => void, signal: AbortSignal): Promise<unknown> {
-  return withFiles(sheets, async (files) => JSON.parse(await codex.ask(text, schema, onText, signal, files)));
+export function lookAt(codex: Codex, text: string, schema: unknown, sheets: SheetIn[], onText: (half: string) => void, signal: AbortSignal, effort?: Effort): Promise<unknown> {
+  return withFiles(sheets, async (files) => JSON.parse(await codex.ask(text, schema, onText, signal, files, effort)));
 }

@@ -1,13 +1,14 @@
-// One question to Astra about a whole set of push-ups or squats: two pictures of each repetition in, a verdict for each one out.
+// One question to Astra about a whole set of push-ups, squats or punches: two pictures of each one in, a verdict for each one out.
 import type { AstraNote } from '../src/coach';
-import { bad, check, films, fixIn, type Job, NAMES, tidy } from './astra';
-import { listOf, lookAt, type SheetIn } from './look';
+import { bad, check, films, fixIn, type Job, KINDS, NAMES, tidy } from './astra';
+import { lookAt, type SheetIn } from './look';
 import { StoppedError } from './run';
+import type { Effort } from './talk/codex';
 
 /** Two sheets hold no more. */
 const MAX_REPS = 12;
-const MEASURED = ['lowAngle', 'lineOff', 'downMs', 'upMs'] as const;
-export interface SetRep { n: number; numbers: Partial<Record<(typeof MEASURED)[number], number>> }
+const MEASURED = ['lowAngle', 'lineOff', 'downMs', 'upMs', 'elbowAngle', 'guardMs'] as const;
+export interface SetRep { n: number; /** Which punch our tracker took it for. */ kind?: (typeof KINDS)[number]; numbers: Partial<Record<(typeof MEASURED)[number], number>> }
 export type SetJob = Job & { reps: SetRep[] };
 
 const words = (about: string, max: number) => ({ type: 'string', description: about, pattern: `^[^0-9]{0,${max}}$` });
@@ -35,33 +36,44 @@ const SCHEMA = {
   },
 };
 
-const CLEAN = {
-  pushup: `- low: the elbows are well bent and the chest has come down towards the floor. About level upper arms are enough.
+interface Look { one: string; many: string; /** The names on the two pictures, and what they show. */ first: string; second: string; shows: string; none: string; clean: string }
+const LOOK: Record<'pushup' | 'squat' | 'punch', Look> = {
+  pushup: { one: 'push-up', many: 'push-ups', first: 'low', second: 'top', shows: '"low" at its lowest point and "top" when it is up again',
+    none: 'the player sits, stands around, walks, kneels, lies down, gets into place or is not in the picture, or nothing has moved between the two',
+    clean: `- low: the elbows are well bent and the chest has come down towards the floor. About level upper arms are enough.
 - both: the body is roughly one line from the shoulders to the heels, or to the knees in a push-up on the knees, which is just as good. A small bend is fine. It is not clean when the hips clearly hang down towards the floor or clearly stick up.
-- top: the arms are about straight. The picture is taken while they come up, so nearly straight counts as straight.`,
-  squat: `- low: the hips have come down until the thighs are close to level. A little above that is fine.
+- top: the arms are about straight. The picture is taken while they come up, so nearly straight counts as straight.` },
+  squat: { one: 'squat', many: 'squats', first: 'low', second: 'top', shows: '"low" at its lowest point and "top" when it is up again',
+    none: 'the player sits, walks, bends over to reach something, gets into place or is not in the picture, or nothing has moved between the two',
+    clean: `- low: the hips have come down until the thighs are close to level. A little above that is fine.
 - low: the feet stand flat, and the chest is not folded down onto the thighs.
-- top: the player stands up tall again. The picture is taken while they come up, so nearly straight counts as straight.`,
+- top: the player stands up tall again. The picture is taken while they come up, so nearly straight counts as straight.` },
+  punch: { one: 'punch', many: 'punches', first: 'before', second: 'reach', shows: '"before" as the hand leaves and "reach" when it is furthest out. The player punches into the air, towards the camera or past it',
+    none: 'the player sits or stands still, walks, talks, or the hands stay down, rest, touch the face or the laptop, or are in neither picture. A punch brings one fist out in front of the shoulder, so in "reach" one arm is clearly further out than in "before", or its fist is much bigger because it comes towards the camera',
+    clean: `- reach: the arm is long and nearly straight. For a hook the elbow stays bent and the fist comes round from the side.
+- reach: the other hand is up near the chin or the cheek.
+- reach: the player has not fallen forward after the punch, as far as the picture shows it.` },
 };
 
 export function promptSet({ exercise, goal, teaches, reps }: SetJob, sheets: SheetIn[]): string {
-  const what = exercise === 'squat' ? 'squats' : 'push-ups';
-  const ours = reps.map(({ n, numbers }) => `  ${n}: ${MEASURED.flatMap((k) => (numbers[k] === undefined ? [] : [`${NAMES[k]} ${Math.round(numbers[k])}`])).join('; ') || 'nothing'}`).join('\n');
-  return `This time it is a whole set of ${what} and not one try. Every repetition has two pictures side by side: "low" at its lowest point and "top" when it is up again. Its number is written in the corner of both.
-${listOf(sheets)}
-The repetitions: ${reps.map((r) => r.n).join(', ')}.
+  const l = LOOK[exercise === 'squat' || exercise === 'punch' ? exercise : 'pushup'], names = reps.flatMap((r) => [`${r.n} ${l.first}`, `${r.n} ${l.second}`]);
+  let from = 0;
+  const list = sheets.map((s, k) => `Sheet ${k + 1}, left to right, top row first: ${names.slice(from, from += s.pictures.length).join(', ')}`).join('\n');
+  const ours = reps.map(({ n, kind, numbers }) => `  ${n}: ${[...(kind ? [kind] : []), ...MEASURED.flatMap((k) => (numbers[k] === undefined ? [] : [`${NAMES[k]} ${Math.round(numbers[k])}`]))].join('; ') || 'nothing'}`).join('\n');
+  return `This time it is a whole set of ${l.many} and not one try. Every ${l.one} has two pictures side by side: ${l.shows}. Its number is written in the corner of both.
+${list}
 
-First "reps": one entry for each number, in this order. Look at the two pictures of that repetition alone, as a fair coach who stands next to the player and counts out loud.
-"done" comes first: did the player really do it? Our tracker counted it and can be fooled. "not real" when these two pictures show that nobody did one: the player sits, stands around, walks, gets into place or is not in the picture, or nothing has moved between the two. "cannot tell" when they do not show it. Bad form is still real.
+First "reps": one entry for each number, in this order. Look at the two pictures of that one alone, as a fair coach who stands next to the player and counts out loud.
+"done" comes first: did the player really do it? Our tracker counted it and can be fooled. "not real" when these two pictures show that there was none: ${l.none}. "cannot tell" when they do not show it. Bad form is still real.
 "is" for a real one. "clean" is good form at normal speed:
-${CLEAN[exercise === 'squat' ? 'squat' : 'pushup']}
-"not clean" only when its own pictures plainly show the fault, so that everybody in the room would see it. Then "reason" says what falls short, like "hips hang down at the bottom".
+${l.clean}
+"not clean" only when its own pictures plainly show the fault, so that everybody in the room would see it. Then "reason" says what falls short, like "${exercise === 'punch' ? 'other hand drops to the chest' : 'hips hang down at the bottom'}".
 "cannot tell" when its pictures do not show it: a body part that matters is hidden or outside, or the picture is blurred. When it is between clean and not clean, it is clean. For one that is not real it is "cannot tell", and "reason" says what the player did instead.
-Loose clothes hang down from the body. Cloth below the belly, the hips or the legs is not the body: find the shoulders, the seat, the knees and the ankles, and judge the line between them.
+Loose clothes hang down from the body. Cloth below the belly, the hips, the arms or the legs is not the body: find the shoulders, the seat, the elbows, the knees and the ankles, and judge the line between them.
 
-What our tracker measured, in degrees and milliseconds:
+What our tracker took them for and measured, in degrees and milliseconds:
 ${ours}
-Loose clothes make its hip and knee points wrong, so these numbers can be wrong. The pictures decide. Never call a repetition not clean because of a number.
+Loose clothes make its points wrong, so all of this can be wrong. The pictures decide. Never call one not clean because of a number.
 
 "clear" is false only when it is too dark or too blurred to see a person at all. When none of them is real it stays true: then "fix" says kindly what you saw instead and how to begin, and "good" is about what they can do next.
 "fix": the one thing that would help most and that several of these pictures plainly show. When all of them are clean, it is a real compliment instead: the best thing you can see, so exact that the player knows you watched, and never a made-up fault. "cue" fits it, and "drill" is then one good next exercise.
@@ -75,11 +87,12 @@ Loose clothes make its hip and knee points wrong, so these numbers can be wrong.
 export function readReps(raw: unknown, sheets: SheetIn[]): SetRep[] {
   if (!Array.isArray(raw) || !raw.length || raw.length > MAX_REPS || sheets.reduce((n, s) => n + s.pictures.length, 0) !== raw.length * 2) throw new Error('bad-request');
   let last = 0;
-  return raw.map((r: { n?: unknown; numbers?: Record<string, unknown> } | null) => {
+  return raw.map((r: { n?: unknown; kind?: unknown; numbers?: Record<string, unknown> } | null) => {
     const n = r?.n;
     if (typeof n !== 'number' || !Number.isInteger(n) || n <= last || n > 999) throw new Error('bad-request');
     last = n;
-    return { n, numbers: Object.fromEntries(MEASURED.flatMap((k) => { const v = r?.numbers?.[k]; return typeof v === 'number' && Number.isFinite(v) ? [[k, v]] : []; })) };
+    const kind = KINDS.find((k) => k === r?.kind);
+    return { n, ...(kind && { kind }), numbers: Object.fromEntries(MEASURED.flatMap((k) => { const v = r?.numbers?.[k]; return typeof v === 'number' && Number.isFinite(v) ? [[k, v]] : []; })) };
   });
 }
 
@@ -97,11 +110,11 @@ export function checkSet(raw: unknown, reps: SetRep[]): AstraNote {
 }
 
 /** Astra's note on a set, already checked. onFix gets the fix once, early. */
-export async function astraOnSet(job: SetJob, sheets: SheetIn[], onFix: (fix: string) => void, signal: AbortSignal): Promise<AstraNote> {
+export async function astraOnSet(job: SetJob, sheets: SheetIn[], onFix: (fix: string) => void, signal: AbortSignal, effort: Effort = 'low'): Promise<AstraNote> {
   let told = false;
   const early = (half: string) => { const fix = told ? null : fixIn(half); if (fix) { told = true; onFix(fix); } };
   for (let left = 2; ; left--) {
     // A second try only when Astra's words broke a rule, never when the time is up.
-    try { return checkSet(await lookAt(await films(), promptSet(job, sheets), SCHEMA, sheets, early, signal), job.reps); } catch (e) { if (left === 1 || signal.aborted || e instanceof StoppedError) throw e; }
+    try { return checkSet(await lookAt(await films(), promptSet(job, sheets), SCHEMA, sheets, early, signal, effort), job.reps); } catch (e) { if (left === 1 || signal.aborted || e instanceof StoppedError) throw e; }
   }
 }

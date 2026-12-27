@@ -1,4 +1,4 @@
-import type { Box, Cut, FromSheets, ToSheets } from './sheets-worker';
+import type { Box, Cut, FromSheets, Named, ToSheets } from './sheets-worker';
 import { closer, type Shot } from './shots';
 import { J, type PoseFrame } from './types';
 
@@ -7,7 +7,7 @@ export interface CutSheets {
   /** On the page clock. Every `t` below counts from here. */
   start: number;
   sheets: { /** Base64. */ jpeg: string; pictures: { t: number }[] }[];
-  /** Only for a set: the repetitions on the sheets, two pictures each, the lowest point first. */
+  /** Only for a set: the repetitions on the sheets, two pictures each. */
   reps?: number[];
 }
 
@@ -79,9 +79,9 @@ export class SheetKeeper {
     return this.sheets((id) => ({ k: 'cut', id, at, box: shots ? this.box(Math.min(...at), end) : null }));
   }
 
-  /** A repetition has counted. The pictures of its lowest point and of the top after it stay until cutSet: a set takes longer than seven seconds. */
-  hold(n: number, low: number, top: number) {
-    this.holding = this.holding.then(() => this.filmed(top)).then(() => this.worker?.postMessage({ k: 'hold', n, low, top } satisfies ToSheets));
+  /** A repetition has counted. Two pictures of it stay until cutSet, each with its name on it: a set takes longer than seven seconds. */
+  hold(n: number, first: Named, second: Named) {
+    this.holding = this.holding.then(() => this.filmed(second.t)).then(() => this.worker?.postMessage({ k: 'hold', n, first, second } satisfies ToSheets));
   }
   /** A new set begins, and nobody asked about the last one. */
   forget() { this.holding = this.holding.then(() => this.worker?.postMessage({ k: 'forget' } satisfies ToSheets)); }

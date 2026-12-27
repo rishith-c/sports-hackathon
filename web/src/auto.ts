@@ -3,6 +3,7 @@ import type { SessionState } from './app';
 import { type Exercise, isJump, type JumpClip, type Rep } from './contract';
 import { MOVES } from './moves';
 import { type CutSheets, SheetKeeper } from './sheets';
+import type { Named } from './sheets-worker';
 import { closer, plan } from './shots';
 import { missedJump, type Stand, standOf } from './tries';
 import type { PoseFrame } from './types';
@@ -29,7 +30,8 @@ export interface AutoState {
 type Look = Omit<AutoState, 'on' | 'asked'>;
 interface Ask { cut: Promise<CutSheets | null>; one: Try; clip: JumpClip | null }
 
-const KEY = 'somatic.astra';
+/** The question covers every try. An older yes was only about jumps, and was kept under another name. */
+const KEY = 'somatic.astra.tries';
 /** Astra looks at pictures up to 0.6 s after the landing. */
 const BEFORE = 400, AFTER = 640;
 /** A jump that nobody counted, from the dip to standing again, and how much of the picture has to change on average for it. */
@@ -41,10 +43,13 @@ const NOTHING: Look = { k: 'idle', fix: null, note: null, text: null, clip: null
 
 /** Counted by us: a jump, or a whole set. Everything else only may have been one. */
 const real = (a: Ask) => !!a.clip || !!a.one.reps;
-/** Push-ups and squats are judged as a set, two pictures of each repetition. The other movements that a goal can ask for are not. */
-const isSet = (s: Extract<SessionState, { game: unknown }>) => (s.lesson.spec.exercise === 'pushup' && (!s.move || s.move === MOVES.pushup)) || (s.lesson.spec.exercise === 'squat' && (!s.move || s.move === MOVES.squat));
-/** A repetition is over a little before the arms or legs are all the way straight. */
-const TOP_MS = 100;
+/** Push-ups, squats and punches are judged as a set, two pictures of each one. The other movements that a goal can ask for are not. */
+function isSet({ lesson, move }: Pick<Extract<SessionState, { game: unknown }>, 'lesson' | 'move'>): boolean {
+  const { exercise } = lesson.spec;
+  return exercise === 'punch' || ((exercise === 'pushup' || exercise === 'squat') && (!move || move.name === MOVES[exercise].name));
+}
+/** The two pictures of one repetition. It is over a little before the arms or legs are all the way straight, and a hand is fastest a little before it is furthest out. */
+const twoOf = (r: Rep, e: Exercise): [Named, Named] => (e === 'punch' ? [{ t: r.start - 60, name: 'before' }, { t: r.bottom + 80, name: 'reach' }] : [{ t: r.bottom, name: 'low' }, { t: r.end + 100, name: 'top' }]);
 
 /** The moments of a jump that was counted, on the page clock. */
 export function shotsOf(clip: JumpClip) {
@@ -81,7 +86,7 @@ export class Auto {
   /** How many of those went to Astra in this set. Walking around must not ask all the time. */
   private guesses = 0;
   private cancel: (() => void) | null = null;
-  /** A game of a real player is on, with jumps, push-ups or squats. */
+  /** A game of a real player is on, with something that Astra looks at. */
   private active = false;
   /** The repetitions of the set that is on, and how many of the game were in the sets before or are in it. */
   private reps: Rep[] = [];
@@ -129,6 +134,8 @@ export class Auto {
   /** once() has something to send. */
   get can() { return !!this.held && !this.running; }
 
+  /** Astra looks at what is done in this lesson. The page shows the line, the question and the off switch wherever this is true. */
+  watches(s: SessionState): boolean { return 'lesson' in s && !!s.lesson && (isJump(s.lesson.spec.exercise) || (this.sets && isSet(s))); }
   /** For the result page: what Astra saw in each repetition of this game that she could judge, over all sets. Another list each time an answer comes, and empty before. */
   get verdicts(): readonly RepVerdict[] { return this.judged; }
   /** Astra's verdict for one repetition, by Rep.n. Undefined before she has answered. Where real or clean is null our own judgement stays. */
@@ -200,9 +207,10 @@ export class Auto {
     }
   }
 
-  /** Push-ups and squats. Each one leaves two pictures when it counts, and at the end of the set Astra gets all of them. */
+  /** Push-ups, squats and punches. Each one leaves two pictures when it counts, and at the end of the set Astra gets all of them. */
   private count(reps: readonly Rep[], over: boolean) {
-    for (const r of reps.slice(this.had)) { this.reps.push(r); this.keeper.hold(r.n, r.bottom, r.end + TOP_MS); }
+    // One that only an AirPod felt has nothing to look at.
+    for (const r of reps.slice(this.had)) if (this.job && r.seenBy !== 'airpods') { this.reps.push(r); this.keeper.hold(r.n, ...twoOf(r, this.job.exercise)); }
     this.had = reps.length;
     const ended = over && !this.resting;
     this.resting = over;
@@ -242,10 +250,10 @@ export class Auto {
     return this.job && { cut: this.keeper.cut(seen.from, seen.to), one: { ...this.job, times: {}, numbers: {}, before: this.before }, clip: null };
   }
 
-  /** One at a time. Of the jumps that counted the newest waits, and one of them is worth more than any that may have been a jump. */
+  /** One at a time. A jump that counted takes the place of an older one and of any that only may have been a jump. A set waits for the set before it, because each has its own verdicts. */
   private ask(one: Ask) {
     if (!real(one)) this.guesses++;
-    if (real(one) && this.running && !real(this.running)) this.stop();
+    if (real(one) && this.running && !this.running.one.reps) this.stop();
     if (!this.running) return void this.run(one);
     if (real(one)) this.next = [one];
     // Whoever has jumped walks to the laptop next, so the newest movement is not always the jump.
