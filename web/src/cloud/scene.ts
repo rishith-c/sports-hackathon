@@ -13,6 +13,8 @@ import { Contact, Ground } from './ground';
 import { gym, Strip } from './gym';
 import { madeUpJump, move } from './moves';
 
+/** How far the camera can go in Mario's gym, in metres. His walls are at about 8.5 and 7.5. */
+const WALL = { x: 7.8, z: 7 };
 const FOV = 30;
 /** What the player wears on screen. A generic body, not a likeness of anyone. */
 const KIT: Look = { shirt: '#b4b1ab', shorts: '#23262b', trim: '#ff7a1f', shoe: '#c4c1ba', sole: '#ff7a1f', lace: '#2a2c30', skin: '#a87552', hair: '#17100c' };
@@ -229,7 +231,10 @@ export class CourtStage {
     for (const key of ['yaw', 'rise', 'tall', 'wide'] as const) s[key] += (want[key] - s[key]) * k;
     const w = this.host.clientWidth, h = this.host.clientHeight, i = this.inset;
     const freeH = Math.max(0.25, (h - i.top - i.bottom) / h), freeW = Math.max(0.25, (w - i.left - i.right) / w), tan = Math.tan((FOV * Math.PI) / 360);
-    const d = Math.max(s.tall / freeH / 2 / tan, s.wide / freeW / 2 / tan / (w / h));
+    const far = Math.max(s.tall / freeH / 2 / tan, s.wide / freeW / 2 / tan / (w / h));
+    // Behind the gym's walls the picture is black. The camera stays inside, and the lens opens up instead.
+    const d = Math.min(far, (WALL.x - s.at.x) / Math.max(0.01, Math.sin(s.yaw)), WALL.z / Math.max(0.01, Math.cos(s.yaw)));
+    this.camera.fov = (Math.atan((tan * far) / d) * 360) / Math.PI;
     const flat = Math.cos(s.rise) * d;
     this.camera.position.set(s.at.x + Math.sin(s.yaw) * flat, Math.max(0.16, s.at.y + Math.sin(s.rise) * d), s.at.z + Math.cos(s.yaw) * flat);
     this.camera.lookAt(s.at);
