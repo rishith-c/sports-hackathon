@@ -41,7 +41,7 @@ const CSS = `
 #controls p.strong { color: var(--text); font-weight: 600; }
 #controls .made-up { font-size: 14px; text-shadow: 0 0 6px rgb(8 9 10 / .9), 0 1px 2px rgb(8 9 10 / .9); }
 #controls :is(select, input) { background: var(--lift-more); border-radius: 10px; padding: 8px 12px; }
-#controls .so-quiet { height: 40px; padding: 0 16px; font-size: 15px; }
+#controls .so-quiet { white-space: nowrap; height: 40px; padding: 0 16px; font-size: 15px; }
 #controls > div .so-quiet { background: var(--glass); -webkit-backdrop-filter: blur(26px); backdrop-filter: blur(26px); color: #d5d0c7; }
 #controls > div .so-quiet:hover { background: var(--glass-deep); }
 #controls svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

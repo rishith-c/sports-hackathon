@@ -33,6 +33,7 @@ import { createPoseReader } from './pose';
 import { Replay } from './replay';
 import { assess, jumpCm } from './screens/stats';
 import { nowOf } from './talk';
+import { SPORTS } from './sports';
 import { talkScreen } from './talkbox';
 import type { PoseFrame } from './types';
 import { Upright } from './upright';
@@ -153,7 +154,7 @@ const play: Play = new Play({
 
 /** The jumps come first, and take turns, so that the high jump opens after one game. The ids stay the same: stars are saved under them. */
 const [far, high] = [savedPath('jump further', '', 'start-far'), savedPath('jump higher', '', 'start-high')].map((p) => [p.lessons[0], p.lessons.at(-1)!]);
-const HOME: Unit[] = [{ id: 'start-jumps', title: 'Jump further and higher', lessons: far.flatMap((l, i) => [l, high[i]]) }, ...UNITS], ALL = HOME.flatMap((u) => u.lessons);
+const HOME: Unit[] = [{ id: 'start-jumps', title: 'Jump further and higher', lessons: far.flatMap((l, i) => [l, high[i]]) }, ...SPORTS, ...UNITS], ALL = HOME.flatMap((u) => u.lessons);
 let path: GoalPath | null = course.path, planning: AbortController | null = null;
 function usePath(p: GoalPath | null) { path = p; play.open(play.session.state.progress, p?.lessons ?? ALL); }
 
