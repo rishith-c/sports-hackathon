@@ -33,7 +33,7 @@ function setup(tilt: number) {
   }
   const second = { on: false, touch, press: { value: new THREE.Vector2() }, lay() {} };
   const body = {
-    group, human: second as unknown as Human, setForm() {}, dispose() {},
+    group, human: second as unknown as Human, setForm() {},
     pose(f: PoseFrame) { for (const [bone, ankle] of FEET) bones[names.indexOf(bone)].matrixWorld.makeRotationX(tilt).setPosition(f.joints[ankle * 3], f.joints[ankle * 3 + 1], f.joints[ankle * 3 + 2]).multiply(new THREE.Matrix4().makeTranslation(from(bone).negate())); },
   } satisfies BodyView & { human: Human };
   const wear = (w: 'slim' | 'runner' | 'human') => { slim.visible = w === 'slim'; runner.visible = w === 'runner'; him.visible = second.on = w === 'human'; };

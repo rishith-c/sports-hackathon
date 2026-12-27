@@ -14,7 +14,11 @@ export const BUILDS = { lean: { name: 'Lean' }, even: { name: 'Even' }, strong: 
 export const VISORS = { oval: { name: 'Oval' }, wide: { name: 'Wide' }, full: { name: 'Full' } } as const;
 export const HEADS = { none: { name: 'Nothing' }, band: { name: 'Headband' }, phones: { name: 'Headphones' }, cap: { name: 'Cap' } } as const;
 export const SHOES = { slip: { name: 'Slim' }, runner: { name: 'Runner' }, high: { name: 'High-top' } } as const;
-/** Only for the human. The shell colour is the jersey, the accent its trim, the base the shoes. */
+/** Only for the human. The accent is the trim of the jersey, the base the shoes. No colours of a real team. */
+export const JERSEYS = {
+  graphite: { name: 'Graphite', color: '#4b4e55' }, sand: { name: 'Sand', color: '#b8a488' }, pearl: { name: 'Pearl', color: '#efece6' },
+  rust: { name: 'Rust', color: '#9c5438' }, moss: { name: 'Moss', color: '#6f8a62' }, dusk: { name: 'Dusk', color: '#5f5b78' },
+} as const;
 export const SKINS = {
   light: { name: 'Light', color: '#efc9ae' }, fair: { name: 'Fair', color: '#dfae87' }, medium: { name: 'Medium', color: '#c9925f' },
   tan: { name: 'Tan', color: '#a66f45' }, brown: { name: 'Brown', color: '#82522f' }, deep: { name: 'Deep', color: '#553321' },
@@ -24,7 +28,7 @@ export const HAIR_COLORS = { black: { name: 'Black', color: '#14110f' }, brown: 
 
 const one = <T extends object>(o: T, d: keyof T & string) => z.enum(Object.keys(o) as [keyof T & string, ...(keyof T & string)[]]).catch(d as never);
 const Shape = z.object({
-  body: one(BODIES, 'machine'), skin: one(SKINS, 'medium'), hair: one(HAIRS, 'short'), hairColor: one(HAIR_COLORS, 'black'),
+  body: one(BODIES, 'machine'), jersey: one(JERSEYS, 'graphite'), skin: one(SKINS, 'medium'), hair: one(HAIRS, 'short'), hairColor: one(HAIR_COLORS, 'black'),
   shell: one(SHELLS, 'titanium'), base: one(BASES, 'black'), light: one(LIGHTS, 'white'), accent: one(ACCENTS, 'orange'),
   build: one(BUILDS, 'even'), visor: one(VISORS, 'oval'), head: one(HEADS, 'none'), shoes: one(SHOES, 'slip'),
   /** On the chest and the back. Null is no number. */
@@ -40,4 +44,4 @@ export function saveAvatar(a: Avatar): boolean { try { localStorage.setItem(KEY,
 
 const pick = (o: object) => { const k = Object.keys(o); return k[Math.floor(Math.random() * k.length)]; };
 /** A whole new look at once, on the same body. */
-export const surprise = (body: Avatar['body'] = 'machine'): Avatar => readAvatar({ body, skin: pick(SKINS), hair: pick(HAIRS), hairColor: pick(HAIR_COLORS), shell: pick(SHELLS), base: pick(BASES), light: pick(LIGHTS), accent: pick(ACCENTS), build: pick(BUILDS), visor: pick(VISORS), head: pick(HEADS), shoes: pick(SHOES), number: Math.floor(Math.random() * 100) });
+export const surprise = (body: Avatar['body'] = 'machine'): Avatar => readAvatar({ body, jersey: pick(JERSEYS), skin: pick(SKINS), hair: pick(HAIRS), hairColor: pick(HAIR_COLORS), shell: pick(SHELLS), base: pick(BASES), light: pick(LIGHTS), accent: pick(ACCENTS), build: pick(BUILDS), visor: pick(VISORS), head: pick(HEADS), shoes: pick(SHOES), number: Math.floor(Math.random() * 100) });

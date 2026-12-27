@@ -3,12 +3,12 @@ import type { Athlete } from '../game/body';
 import type { Look } from '../game/look';
 import type { Player } from '../game/player';
 import type { Heat } from '../stage';
-import type { PoseFrame } from '../types';
-import { ACCENTS, BASES, HAIR_COLORS, SHELLS, SKINS, type Avatar } from './avatar';
+import { J, type PoseFrame } from '../types';
+import { ACCENTS, BASES, HAIR_COLORS, JERSEYS, SKINS, type Avatar } from './avatar';
 
 /** Mario's player in the clothes of our avatar. Nobody's face, number or team. */
 const lookOf = (a: Avatar): Look => {
-  const cloth = SHELLS[a.shell].color, accent = ACCENTS[a.accent].color;
+  const cloth = JERSEYS[a.jersey].color, accent = ACCENTS[a.accent].color;
   return {
     jersey: cloth, shorts: cloth, trim: accent, number: a.number === null ? '' : String(a.number),
     shoe: BASES[a.base].color, accent, sole: '#eeebe3', lace: a.base === 'bone' ? '#f6f4ef' : BASES[a.base].color, sock: '#efece5',
@@ -77,6 +77,13 @@ function twin(m: THREE.MeshPhysicalMaterial, kind: Kind, dim: number, press: { v
 const shadow = new THREE.MeshDepthMaterial();
 shadow.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float under;').replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z -= .1 * under * projectionMatrix[2][2];'); };
 
+/** Each finger from the thumb: how far it moves sideways, then the bend of its three joints, in degrees on top of the model's own hand. */
+type Grasp = readonly (readonly [number, number, number, number])[];
+const EASY: Grasp = [[-14, 6, 8, 6], [-10, 6, 12, 6], [-3, 10, 16, 8], [2.5, 2, 18, 9], [16, 18, 16, 8]];
+const REACH: Grasp = [[-22, 0, 0, 0], [-9, -12, -6, -2], [-3, -13, -3, -1], [2, -25, 0, 0], [13, -10, -1, 0]];
+const FLAT: Grasp = [[0, 0, 0, 0], [-2, -14, -7, -3], [0, -15, -4, -2], [0, -27, 0, 0], [4, -13, -2, 0]];
+const v3 = (a: readonly number[]) => new THREE.Vector3(a[0], a[1], a[2]), about = (at: THREE.Vector3, axis: THREE.Vector3, degrees: number) => new THREE.Matrix4().makeTranslation(at).multiply(new THREE.Matrix4().makeRotationAxis(axis, degrees * THREE.MathUtils.DEG2RAD)).multiply(new THREE.Matrix4().makeTranslation(at.clone().negate()));
+
 const HANDS = ['hand.L', 'hand.R'] as const, FEET = ['foot.L', 'foot.R'] as const;
 let PRESSED = '';
 /** Skin and soles that can touch the floor, by the bone that moves them, in the rest pose. */
@@ -106,11 +113,26 @@ function cover(skin: THREE.BufferGeometry, clothes: THREE.BufferGeometry[]) {
   skin.setAttribute('under', new THREE.BufferAttribute(under, 1));
 }
 
+/** Takes in the jersey at the waist. It hangs away from the body there, and blew up like a bag when he bent. */
+function slim(jersey: THREE.BufferGeometry, skin: THREE.BufferGeometry) {
+  const p = jersey.getAttribute('position'), n = jersey.getAttribute('normal'), P = skin.getAttribute('position'), out = new Float32Array(p.count * 3), rows = new Map<number, number[]>(), ROW = 0.02;
+  for (let v = 0; v < P.count; v++) { const y = P.getY(v), r = Math.floor(y / ROW); if (y < 0.95 || y > 1.4 || Math.abs(P.getX(v)) > 0.2) continue; if (!rows.has(r)) rows.set(r, []); rows.get(r)!.push(P.getX(v), P.getZ(v)); }
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = n.getX(i), c = n.getZ(i), l = Math.hypot(a, c) || 1; let gap = 0.12;
+    // How far the skin is straight behind the cloth.
+    for (const r of [-1, 0, 1]) { const row = rows.get(Math.floor(y / ROW) + r) ?? []; for (let q = 0; q < row.length; q += 2) { const dx = x - row[q], dz = z - row[q + 1], out = (dx * a + dz * c) / l, side = Math.abs(dx * c - dz * a) / l; if (side < 0.012 && out > -0.01) gap = Math.min(gap, out); } }
+    const take = gap < 0.12 ? Math.max(0, gap - 0.009) * 0.8 * (1 - THREE.MathUtils.smoothstep(y, 1.12, 1.3)) : 0;
+    out.set([x - (a / l) * take, y, z - (c / l) * take], i * 3);
+  }
+  const g = new THREE.BufferGeometry(); for (const name of Object.keys(jersey.attributes)) g.setAttribute(name, jersey.getAttribute(name));
+  g.setAttribute('position', new THREE.BufferAttribute(out, 3)); g.setIndex(jersey.index); return g;
+}
+
 /** The first human that was made. It brings the pictures, and the others borrow them. */
 let first: Promise<{ player: Player; clothes: THREE.Object3D[]; shoes: THREE.Object3D }> | null = null, free = true;
 let cloth: { key: string; jersey: THREE.MeshPhysicalMaterial; shorts: THREE.MeshPhysicalMaterial } | null = null;
 let kit: typeof import('../game/kit') | null = null;
-const clothKey = (a: Avatar) => `${a.shell} ${a.accent} ${a.number}`;
+const clothKey = (a: Avatar) => `${a.jersey} ${a.accent} ${a.number}`;
 
 /** Everything that changes without new pictures. */
 function colour(a: Avatar, shoes?: THREE.Object3D) {
@@ -133,10 +155,13 @@ export class Human {
   private wants: Avatar | null = null;
   private ready: Promise<void> | null = null;
   private key = '';
-  private dim: number;
+  private reach = [0, 0];
+  private fingers: Record<'L' | 'R', { at: THREE.Vector3[]; bend: THREE.Vector3[]; palm: THREE.Vector3 }[]> = { L: [], R: [] };
 
   /** `still` is undefined for the player, and 0 to 1 for the copies a replay leaves behind. */
-  constructor(private into: THREE.Group, private still?: number) { this.dim = 1 - 0.8 * (still ?? 0); }
+  constructor(private into: THREE.Group, private still?: number) {}
+  /** The copies are all a little darker than the player, and equally, so they stay one person. */
+  private get dim() { return this.still === undefined ? 1 : 0.8; }
 
   wear(a: Avatar) {
     this.wants = a;
@@ -186,6 +211,7 @@ export class Human {
     first ??= Player.load(lookOf(a)).then((player) => {
       const get = (n: string) => player.group.getObjectByName(n) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>, shoes = get('shoes') as THREE.Object3D;
       cloth = { key: clothKey(a), jersey: get('jersey').material, shorts: get('shorts').material };
+      get('jersey').geometry = slim(get('jersey').geometry, get('skin').geometry);
       cover(get('skin').geometry, [get('jersey').geometry, get('shorts').geometry]); colour(a, shoes);
       return { player, shoes, clothes: player.group.children.filter((g) => g !== player.body.group) };
     });
@@ -207,8 +233,26 @@ export class Human {
     for (const o of body.group.children as THREE.SkinnedMesh[]) { const m = o.material as THREE.MeshPhysicalMaterial; fit(m, 'skin', this.dim, this.press); if (o.name === 'skin') { m.color = worn.skin; o.customDepthMaterial = shadow; } }
     this.group.add(body.group, ...clothes);
     this.group.traverse((o) => { if (o instanceof THREE.SkinnedMesh) this.meshes[o.name] = o; });
+    for (const s of ['L', 'R'] as const) this.fingers[s] = rig.hands[s].pads.map((pad, f) => {
+      const parts = [...'abc'].map((q) => rig.bones[names.indexOf(`finger.${f + 1}.${q}.${s}`)]);
+      return { at: parts.map((b) => v3(b.from)), bend: parts.map((b) => v3(b.to).sub(v3(b.from)).cross(v3(pad)).normalize()), palm: v3(rig.hands[s].palm).normalize() };
+    });
     this.key = cloth!.key; this.feel(body, names);
-    this.body = body; this.into.add(this.group); this.show();
+    await this.warm(); this.body = body; this.into.add(this.group); this.show();
+  }
+
+  /** Builds the shaders beside the picture while the machine is still on show. Without this the first picture of him stops the page for seconds. */
+  private async warm() {
+    if (this.still !== undefined) return;
+    const m = this.into.children.find((o): o is THREE.SkinnedMesh => o instanceof THREE.SkinnedMesh && o.visible); if (!m) return;
+    const old = m.onBeforeRender;
+    const at = await new Promise<{ r: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.Camera; to: THREE.WebGLRenderTarget | null } | null>((done) => {
+      m.onBeforeRender = (r, scene, camera) => done({ r, scene, camera, to: r.getRenderTarget() }); setTimeout(() => done(null), 500);
+    });
+    m.onBeforeRender = old; if (!at) return;
+    const { r: gl, scene, camera, to } = at, was = gl.getRenderTarget();
+    // For the same target as the real picture, or the shaders would be other ones.
+    gl.setRenderTarget(to); const ready = gl.compileAsync(this.group, camera, scene); gl.setRenderTarget(was); await ready;
   }
 
   /** Finds the skin of the hands and the soles of the shoes. */
@@ -229,12 +273,19 @@ export class Human {
     for (const f of FEET) { const all = ['outsole', 'midsole'].flatMap((n) => sort(this.meshes[n], [body.bones.get(f)!], (y) => y < 0.04)); this.touch.set(f, { all, palm: all }); }
   }
 
-  pose(f: PoseFrame, heat: Heat) { if (this.on) this.body!.pose(f, heat); }
+  pose(f: PoseFrame, heat: Heat) {
+    if (!this.on) return;
+    this.body!.pose(f, heat);
+    HANDS.forEach((h, k) => { const [wrist, shoulder] = k ? [J.rightWrist, J.rightShoulder] : [J.leftWrist, J.leftShoulder]; this.reach[k] = THREE.MathUtils.smoothstep(f.joints[wrist * 3 + 1] - f.joints[shoulder * 3 + 1], 0.05, 0.35); this.lay(h, 0); });
+  }
 
-  /** Opens the fingers of a hand that is put on the floor: 0 is as posed, 1 is straight. */
+  /** Sets the fingers: easy, straight when the arm reaches up, and flat on the floor when `flat` is 1. */
   lay(hand: 'hand.L' | 'hand.R', flat: number) {
-    const bones = this.body!.bones, to = bones.get(hand)!.matrixWorld.elements;
-    for (const [n, b] of bones) if (n.startsWith('finger') && n.endsWith(hand.slice(-1))) { const e = b.matrixWorld.elements; for (let i = 0; i < 16; i++) e[i] += (to[i] - e[i]) * flat; }
+    const bones = this.body!.bones, to = bones.get(hand)!.matrixWorld, s = hand.slice(-1) as 'L' | 'R', k = s === 'L' ? 1 : -1, up = this.reach[s === 'L' ? 0 : 1];
+    this.fingers[s].forEach(({ at, bend, palm }, i) => {
+      const turn = (q: number) => THREE.MathUtils.lerp(THREE.MathUtils.lerp(EASY[i][q], REACH[i][q], up), FLAT[i][q], flat), m = about(at[0], palm, k * turn(0));
+      for (let q = 0; q < 3; q++) bones.get(`finger.${i + 1}.${'abc'[q]}.${s}`)!.matrixWorld.multiplyMatrices(to, m.multiply(about(at[q], bend[q], turn(q + 1))));
+    });
   }
 
   dispose() { this.group.traverse((o) => { if (o instanceof THREE.Mesh) (o.material as THREE.Material).dispose(); }); this.body?.dispose(); }
