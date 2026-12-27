@@ -79,4 +79,12 @@ describe('the real arms on the boxer', () => {
     expect(a.right[0]).toBeGreaterThan(0.45); expect(Math.abs(a.right[1])).toBeLessThan(0.12); expect(a.left[0]).toBeLessThan(0.35);
     expect(b.left[1]).toBeGreaterThan(0.4); expect(b.right[1]).toBeLessThan(0.15);
   });
+  it('forgets a broken picture, and does not follow a hand that nobody sees', () => {
+    const arms = new Arms(), good = person(0, ahead, guard), broken = { ...good, joints: good.joints.map((v, i) => (i === J.rightWrist * 3 ? NaN : v)) };
+    for (let i = 0; i < 5; i++) arms.see(broken, 1 / 60, true); for (let i = 0; i < 400; i++) arms.see(good, 1 / 60, true);
+    expect(build(arms.on(STANCE, false)).every(Number.isFinite)).toBe(true);
+    const blind = new Arms(), dark = { ...person(0, up, up), picture: Array.from({ length: 99 }, (_, i) => (i % 3 === 2 ? (([J.leftWrist, J.rightWrist] as number[]).includes((i - 2) / 3) ? 0 : 1) : 0.5)) };
+    for (let i = 0; i < 400; i++) blind.see(dark, 1 / 60, true);
+    expect(blind.on(STANCE, false)).toEqual(STANCE);
+  });
 });
