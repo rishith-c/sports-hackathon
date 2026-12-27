@@ -1,4 +1,5 @@
 import './door.css';
+import { findMove } from '../moves';
 
 /**
  * The way from Somatic's home to the form coach (app.html on the same site) and back. A goal about shooting, dribbling or
@@ -23,11 +24,26 @@ const NAMES: [RegExp, string][] = [
 /** Where this goal is taught, or null when the home page teaches it itself. */
 export function formDoor(goal: string): string | null {
   const free = goal.replace(/free ?-?throw/gi, 'free shot'), door = DOORS.find(([words]) => words.test(free));
+  // A request to grade a named exercise must not silently open the default shot.
+  const check = /\b(check|grade|rate|film|analy[sz]e)\b|\bmy form\b/i.test(goal);
+  if (door?.[1] !== '?players' && check) {
+    const found = findMove(goal);
+    const skill = door?.[1].startsWith('?skill=') ? door[1].slice(7)
+      : found?.as === 'jump' ? found.exercise : found?.as === 'move' ? found.id : null;
+    if (skill) return 'app.html?skill=' + skill + '&check';
+  }
   if (!door) return null;
   const who = NAMES.find(([words]) => words.test(goal))?.[1];
   return `app.html${door[1]}${who && door[1].includes('skill') ? `&player=${who}` : ''}`;
 }
-export function openForm(to: string) { document.documentElement.classList.add('to-form'); setTimeout(() => location.assign(to), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180); }
+export function openForm(to: string) {
+  const root = document.documentElement;
+  if (root.classList.contains('to-form')) return;
+  root.classList.add('to-form');
+  // Safari can restore this page (and its fade class) from the back/forward cache.
+  addEventListener('pageshow', () => root.classList.remove('to-form'), { once: true });
+  setTimeout(() => location.assign(to), matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180);
+}
 
 const SCAN = '<path d="M4 8V5.500A1.500 1.500 0 0 1 5.500 4H8M16 4h2.500A1.500 1.500 0 0 1 20 5.500V8M20 16v2.500a1.500 1.500 0 0 1-1.500 1.500H16M8 20H5.500A1.500 1.500 0 0 1 4 18.500V16"/><circle cx="12" cy="8.500" r="1.700"/><path d="M12 11v4m-3-2.500 3-1.500 3 1.500M10 18l2-3 2 3"/>';
 const SHIRT = '<path d="M8 3.500 5.500 5c.3 2.500-.2 4.500-1.500 6V20h16v-9c-1.300-1.500-1.800-3.500-1.500-6L16 3.500c-.6 2.700-2 4-4 4s-3.400-1.300-4-4Z"/><path d="M10 12h1.800v4.500"/>';

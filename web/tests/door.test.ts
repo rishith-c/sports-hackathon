@@ -8,6 +8,13 @@ describe('the way from the home page to the form coach', () => {
     ['Dribbling', 'pound'], ['better handles', 'pound'], ['learn the crossover', 'crossover'], ['dribble between the legs', 'betweenlegs'], ['behind the back dribble', 'behindback'], ['in and out', 'inandout'],
     ['Throwing', 'throw'], ['throw a football further', 'throw'], ['baseball pitching', 'throw'],
   ])('%s opens %s', (goal, skill) => { expect(formDoor(goal)).toBe(`app.html?skill=${skill}`); });
+  it.each([
+    ['grade my squat form', 'squat'], ['check my vertical jump', 'highjump'],
+    ['grade my broad jump', 'broadjump'], ['check my push-ups', 'pushup'],
+    ['grade my dribbling', 'pound'], ['rate my crossover', 'crossover'], ['grade my free throw', 'shot'],
+  ])('keeps the movement when asked to %s', (goal, skill) => {
+    expect(formDoor(goal)).toBe('app.html?skill=' + skill + '&check');
+  });
   it('knows players by name, the library and a check of any form', () => {
     expect(formDoor('shoot like Steph Curry')).toBe('app.html?skill=shot&player=steph'); expect(formDoor('Kyrie Irving')).toBe('app.html?skill=crossover&player=kyrie');
     expect(formDoor('show me the players')).toBe('app.html?players'); expect(formDoor('check my form')).toBe('app.html?check');

@@ -111,7 +111,7 @@ it('changes the page without a jump', async () => {
     });
     const end = live.out.at(-1)!, far = (a: typeof end) => Math.hypot(a.x - end.x, a.y - end.y, a.z - end.z), jump = Math.max(...live.out.slice(1).map((a, i) => Math.hypot(a.x - live.out[i].x, a.y - live.out[i].y, a.z - live.out[i].z)));
     say(`real time: ${live.out.length} frames in 1.5 s, layout shift ${live.shifts.toFixed(4)}, ${live.left} movements and ${live.exit} old pages left`);
-    say(`camera: ${far(live.out[0]).toFixed(2)} m to go, biggest step in one frame ${jump.toFixed(2)} m, there (5 cm) after ${(live.out.find((a, i) => live.out.slice(i).every((b) => far(b) < 0.05))?.t ?? NaN).toFixed(0)} ms; sideways step of the picture ${Math.max(...live.out.slice(1).map((a, i) => Math.abs(a.off - live.out[i].off))).toFixed(0)} px`);
+    say(`camera: ${far(live.out[0]).toFixed(2)} m to go, biggest step in one frame ${jump.toFixed(2)} m, there (5 cm) after ${(live.out.find((_, i) => live.out.slice(i).every((b) => far(b) < 0.05))?.t ?? NaN).toFixed(0)} ms; sideways step of the picture ${Math.max(...live.out.slice(1).map((a, i) => Math.abs(a.off - live.out[i].off))).toFixed(0)} px`);
     expect(live.left).toBe(0); expect(live.exit).toBe(0); expect(live.shifts).toBeLessThan(0.001);
 
     // Where the athlete stands, change by change: in the gym (metres) and in the picture (pixels), and small pictures of the 3D alone.

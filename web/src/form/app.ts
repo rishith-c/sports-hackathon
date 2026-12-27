@@ -26,6 +26,8 @@ const session = new FormSession({
   player: asked.get('player') ?? read(COPY), savePlayer: (id) => keep(COPY, id),
   best: trying ? undefined : best, air: airpods(),
 });
+// A named check opens Record / Upload without requesting permission on navigation.
+if (asked.has('check') && asked.get('skill') === session.state.skill.id) session.check(false);
 session.onLive((f) => court.live(f));
 
 /** Who the gym shows for a movement: the player being copied when they do it, Klay for a shot, otherwise the app's own demonstration. */
