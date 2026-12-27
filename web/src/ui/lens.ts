@@ -6,14 +6,14 @@ import { J, type PoseFrame } from '../types';
 
 /**
  * The camera view: the real picture, and thin lines that lock on to the body in it.
- * The page only calls draw() for every picture it tracked. The lens keeps the last few pictures and always shows a picture
+ * The page only calls draw() for every picture it tracked, and jump() for every measured jump. The lens keeps the last few pictures and always shows a picture
  * together with the points that were measured in that same picture, so the lines never slide behind a fast leg.
  */
 export type LensState = 'off' | 'looking' | 'found' | 'locked' | 'lost';
 export type LensSize = 'big' | 'small' | 'hidden';
 export type Part = 'knee' | 'hip' | 'feet' | 'arms' | 'head';
-/** A tracked point in the picture: 0 to 1 from the left and from the top, as MediaPipe gives it. */
-export interface Spot { x: number; y: number; z?: number; visibility?: number }
+/** The 33 tracked points in the picture: x, y and how well each was seen. x and y are in picture heights, from the top left. */
+type Picture = ArrayLike<number>;
 
 const WHITE = '#f4f1ec', TITANIUM = '#cebfad', ORANGE = '#ff7a1f', DARK = '10 11 13';
 const FONT = '-apple-system, "SF Pro Display", system-ui, sans-serif';
@@ -32,25 +32,24 @@ const seat = (k: number) => { const x = clamp(k) - 1; return 1 + 2.7 * x ** 3 + 
 const L = { ear: J.leftEar, shoulder: J.leftShoulder, elbow: J.leftElbow, wrist: J.leftWrist, hip: J.leftHip, knee: J.leftKnee, ankle: J.leftAnkle, heel: J.leftHeel, toe: J.leftFoot };
 /** From, to, and when the line starts to run, in milliseconds after the body was found. From the feet up. */
 const LIMBS: [number, number, number][] = [
-  [L.toe, L.heel, 0], [L.heel, L.ankle, 60], [L.ankle, L.knee, 110], [L.knee, L.hip, 190], [L.hip, L.shoulder, 270], [L.shoulder, L.elbow, 350], [L.shoulder, L.ear, 370], [L.elbow, L.wrist, 420],
+  [L.toe, L.heel, 0], [L.heel, L.ankle, 60], [L.ankle, L.knee, 110], [L.knee, L.hip, 190], [L.hip, L.shoulder, 270], [L.shoulder, L.elbow, 350], [L.elbow, L.wrist, 420],
 ];
 const LIMB_MS = 170;
 /** Joint, its size, and when it settles. */
 const JOINTS: [number, number, number][] = [
-  [L.toe, 0.55, 0], [L.ankle, 0.85, 110], [L.knee, 1, 240], [L.hip, 1.1, 320], [L.shoulder, 1, 400], [L.elbow, 0.8, 470], [L.ear, 0.55, 490], [L.wrist, 0.7, 540],
+  [L.toe, 0.55, 0], [L.ankle, 0.85, 110], [L.knee, 1, 240], [L.hip, 1.1, 320], [L.shoulder, 1, 400], [L.elbow, 0.8, 470], [L.wrist, 0.7, 540],
 ];
 
 // Where a point is
 
 const KNEE = 99, HIP = 101, SIZE = 103;
 
-/** One tracked picture as numbers: x, y and how well it was seen for 33 points, then knee and hip angles, left and right. */
-export function pack(f: PoseFrame, image: Spot[]): Float32Array {
+/** One tracked picture as numbers: the 33 points, then the knee and hip angles, left and right. */
+export function pack(f: PoseFrame, points: Picture, aspect: number): Float32Array {
   const v = new Float32Array(SIZE);
-  image.forEach((p, i) => {
-    const inside = p.x > -0.005 && p.x < 1.005 && p.y > -0.005 && p.y < 1.005;
-    v[i * 3] = p.x; v[i * 3 + 1] = p.y; v[i * 3 + 2] = inside ? (p.visibility ?? 1) : 0;
-  });
+  v.set(points);
+  // A point outside the picture is a guess, whatever the tracker says.
+  for (let i = 0; i < KNEE; i += 3) if (v[i] < 0 || v[i] > aspect || v[i + 1] < 0 || v[i + 1] > 1) v[i + 2] = 0;
   for (const s of [0, 1]) {
     v[KNEE + s] = angle(f.joints, L.hip + s, L.knee + s, L.ankle + s);
     v[HIP + s] = angle(f.joints, L.shoulder + s, L.hip + s, L.knee + s);
@@ -78,7 +77,7 @@ export class Track {
   }
 
   /** Every value at this moment, with neighbours in time before and after it. null when nothing was tracked near it. */
-  at(t: number, aspect = 16 / 9): Float32Array | null {
+  at(t: number): Float32Array | null {
     const { list } = this;
     let lo = list.length;
     while (lo > 0 && list[lo - 1].t >= t - 200) lo--;
@@ -99,7 +98,7 @@ export class Track {
       }
     };
     for (let i = 0; i < 33; i++) {
-      const speed = Math.hypot((b.v[i * 3] - a.v[i * 3]) * aspect, b.v[i * 3 + 1] - a.v[i * 3 + 1]) / span;
+      const speed = Math.hypot(b.v[i * 3] - a.v[i * 3], b.v[i * 3 + 1] - a.v[i * 3 + 1]) / span;
       even(mix(70, 17, clamp((speed - 0.05) / 0.5)), i * 3, i * 3 + 3);
     }
     for (let c = KNEE; c < SIZE; c++) even(mix(70, 20, clamp((Math.abs(b.v[c] - a.v[c]) / span - 15) / 120)), c, c + 1);
@@ -109,22 +108,22 @@ export class Track {
 
 /**
  * What the picture shows: `seen` when there is enough of a body to draw, and the one thing the player should change.
- * light is the average brightness of the picture, 0 to 1.
+ * light is the average brightness of the picture, 0 to 1. A body it already had is kept more easily than a new one is found.
  */
-export function look(image: Spot[] | null, aspect: number, light: number | null, sideOn = true): { seen: boolean; word: string | null } {
-  const dark = light !== null && light < 0.13;
-  const sure = (i: number) => image![i].visibility ?? 1;
-  const best = (i: number) => Math.max(sure(i), sure(i + 1));
-  if (!image || image.length < 33 || (best(L.hip) < 0.5 && best(L.shoulder) < 0.5)) return { seen: false, word: dark ? 'More light' : 'Step into view' };
-  const p = (i: number) => [((image[i].x + image[i + 1].x) / 2) * aspect, (image[i].y + image[i + 1].y) / 2];
-  const [sx, sy] = p(L.shoulder), [hx, hy] = p(L.hip), torso = Math.hypot(sx - hx, sy - hy), low = Math.max(...[L.heel, L.toe].flatMap((i) => [image[i].y, image[i + 1].y]));
-  const high = Math.min(image[J.nose].y, image[L.ear].y, image[L.ear + 1].y), x = hx / aspect;
-  const seen = [L.shoulder, L.hip, L.knee].every((i) => best(i) > 0.5);
-  if (low > 0.995 || high < 0.005) return { seen: seen && torso > 0.05, word: 'Step back' };
-  if (x < 0.03 || x > 0.97) return { seen: false, word: 'Step into view' };
+export function look(points: Picture | null, aspect: number, light: number | null, sideOn = true, had = false): { seen: boolean; word: string | null } {
+  const dark = light !== null && light < 0.13, away = { seen: false, word: dark ? 'More light' : 'Step into view' };
+  if (!points) return away;
+  const X = (i: number) => points[i * 3], Y = (i: number) => points[i * 3 + 1], best = (i: number) => Math.max(points[i * 3 + 2], points[i * 3 + 5]);
+  const need = had ? 0.3 : 0.5;
+  if (best(L.hip) < need && best(L.shoulder) < need) return away;
+  const mid = (of: (i: number) => number, i: number) => (of(i) + of(i + 1)) / 2;
+  const torso = Math.hypot(mid(X, L.shoulder) - mid(X, L.hip), mid(Y, L.shoulder) - mid(Y, L.hip)), low = Math.max(...[L.heel, L.heel + 1, L.toe, L.toe + 1].map(Y)), high = Math.min(Y(J.nose), Y(L.ear), Y(L.ear + 1));
+  const seen = (had || torso > 0.05) && [L.shoulder, L.hip, L.knee].every((i) => best(i) > need), x = mid(X, L.hip);
+  if (x < 0.03 || x > aspect - 0.03) return { seen: false, word: 'Step into view' };
+  if (low > 0.995 || high < 0.005) return { seen, word: 'Step back' };
   if (best(L.ankle) < 0.4) return { seen, word: dark ? 'More light' : 'Show your feet' };
   if (torso < 0.07) return { seen, word: 'Come closer' };
-  if (sideOn && Math.abs(image[L.shoulder].x - image[L.shoulder + 1].x) * aspect > torso * 0.55) return { seen, word: 'Turn side on' };
+  if (sideOn && Math.abs(X(L.shoulder) - X(L.shoulder + 1)) > torso * 0.55) return { seen, word: 'Turn side on' };
   return { seen, word: null };
 }
 
@@ -166,7 +165,7 @@ export class Lens {
   closer: Part | null = null;
   /** Ask the player to stand side on. Turn it off for a movement that is filmed from the front. */
   sideOn = true;
-  /** Where to stand, in the picture, while nobody is there. */
+  /** Where to stand while nobody is there: a share of the picture from its left edge and from its top. */
   place = { x: 0.5, y: 0.86 };
   /** The lens works out its own state from what it is given. Set this to false to do it yourself. */
   auto = true;
@@ -197,7 +196,7 @@ export class Lens {
   private box = { x: new Spring(0, 0.62, 0.84), y: new Spring(0, 0.62, 0.84), w: new Spring(0, 0.62, 0.84), h: new Spring(0, 0.62, 0.84) };
   private crop = { x: new Spring(0.5, 0.7, 1), y: new Spring(0.5, 0.7, 1), zoom: new Spring(1, 0.7, 0.95) };
   private alpha = new Spring(0, 0.4, 1);
-  private ring = { x: new Spring(0.5, 0.45, 0.9), y: new Spring(0.86, 0.45, 0.9), r: new Spring(0.1, 0.45, 0.9), open: new Spring(1, 0.4, 0.8), a: new Spring(1, 0.4, 1) };
+  private ring = { x: new Spring(0.89, 0.45, 0.9), y: new Spring(0.86, 0.45, 0.9), r: new Spring(0.1, 0.45, 0.9), open: new Spring(1, 0.4, 0.8), a: new Spring(1, 0.4, 1) };
   /** 1 when the left side is the near one. */
   private near = new Spring(1, 0.35, 1);
   /** 1 when the body faces the camera, 0 side on. */
@@ -211,6 +210,8 @@ export class Lens {
   private bad = 0;
   private light: number | null = null;
   private lightAt = 0;
+  private dim = 0.12;
+  private calmAt = 0;
   private word: string | null = null;
   private digits: Record<string, { v: number; at: number }> = {};
   private before = 0;
@@ -253,12 +254,13 @@ export class Lens {
   /** One plain line instead of the lens's own, or null to let the lens choose. */
   say(word: string | null) { this.word = word; }
 
-  /** Call this for every picture that was tracked: with the body and its 33 points in the picture, or null when nobody was found. */
-  draw(f: PoseFrame | null, image: Spot[] | null, now: number) {
+  /** Call this for every picture that was tracked: with the body, or with null when nobody was found. */
+  draw(f: PoseFrame | null, now: number) {
     if (this.s === 'off') return;
-    if (f && image && image.length >= 33) this.track.push(f.t, pack(f, image));
+    const points = (f as (PoseFrame & { picture?: number[] }) | null)?.picture;
+    if (f && points) this.track.push(f.t, pack(f, points, this.aspect));
     if (!this.auto) return;
-    const { seen, word } = look(f && image, this.aspect, this.light, this.sideOn), had = this.s === 'found' || this.s === 'locked';
+    const had = this.s === 'found' || this.s === 'locked', { seen, word } = look(points ?? null, this.aspect, this.light, this.sideOn, had);
     if (seen) { this.good++; this.bad = 0; } else { this.good = 0; this.bad ||= now; }
     if (!had) {
       if (this.good >= 3) this.state = 'found';
@@ -270,19 +272,18 @@ export class Lens {
   private advice: string | null = null;
 
   /** A measured jump. Marks where the feet were, the path of the hips, and the measured length with its error. */
-  jump(clip: JumpClip, distanceError: number | null = null) {
-    const at = (t: number) => this.track.at(t, this.aspect), a = at(clip.takeoff - 15), b = at(clip.land + 50), top = at(clip.top);
+  jump(clip: JumpClip & { distanceErrorCm?: number | null }) {
+    const at = (t: number) => this.track.at(t), a = at(clip.takeoff - 15), b = at(clip.land + 50), top = at(clip.top);
     if (!a || !b || !top) return;
     const mid = (v: Float32Array): V => [(v[L.hip * 3] + v[L.hip * 3 + 3]) / 2, (v[L.hip * 3 + 1] + v[L.hip * 3 + 4]) / 2];
-    const way = Math.sign(mid(b)[0] - mid(a)[0]) || 1, s = this.near.to > 0.5 ? 0 : 1;
+    const s = this.near.to > 0.5 ? 0 : 1;
     const spot = (v: Float32Array, i: number): V => [v[(i + s) * 3], v[(i + s) * 3 + 1]];
     const path: V[] = [];
     for (let t = clip.rep.start; t <= Math.min(clip.rep.end, this.track.last); t += 16) { const v = at(t); if (v) path.push(mid(v)); }
     const far = clip.exercise === 'broadjump';
     // From the toes at take-off to the heels at landing, the way a broad jump is measured.
     const feet = (v: Float32Array, i: number): V => { const [x, y] = spot(v, i), [, other] = spot(v, i === L.toe ? L.heel : L.toe); return [x, Math.max(y, other)]; };
-    void way;
-    this.jumpDone = { exercise: clip.exercise, from: far ? feet(a, L.toe) : mid(a), to: far ? feet(b, L.heel) : mid(top), path, top: mid(top), cm: (far ? clip.rep.distanceCm : clip.rep.heightCm) ?? null, off: far ? distanceError : clip.heightError, at: performance.now(), gone: 0 };
+    this.jumpDone = { exercise: clip.exercise, from: far ? feet(a, L.toe) : mid(a), to: far ? feet(b, L.heel) : mid(top), path, top: mid(top), cm: (far ? clip.rep.distanceCm : clip.rep.heightCm) ?? null, off: (far ? clip.distanceErrorCm : clip.heightError) ?? null, at: performance.now(), gone: 0 };
   }
 
   /** Takes the marks of the last jump away. */
@@ -304,7 +305,7 @@ export class Lens {
     if (s.c.width !== w || s.c.height !== h) { s.c.width = w; s.c.height = h; }
     s.g.drawImage(this.video, 0, 0, w, h);
     s.t = t;
-    if (this.s !== 'locked' && now - this.lightAt > 700) { this.lightAt = now; this.light = brightness(s.c); }
+    if (now - this.lightAt > 700) { this.lightAt = now; this.light = brightness(s.c); }
   }
 
   /** The picture to show now: a little late while a body is tracked, the newest one when not. */
@@ -336,13 +337,15 @@ export class Lens {
     if (shot) {
       const zoom = Math.max(1, this.crop.zoom.x), sw = shot.c.width / zoom, sh = shot.c.height / zoom;
       const cx = clamp(this.crop.x.x, 0.5 / zoom, 1 - 0.5 / zoom), cy = clamp(this.crop.y.x, 0.5 / zoom, 1 - 0.5 / zoom);
-      this.map = (x, y) => { const u = (x - cx) * zoom + 0.5; return [(this.mirror ? 1 - u : u) * w, ((y - cy) * zoom + 0.5) * h]; };
+      this.map = (x, y) => { const u = (x / this.aspect - cx) * zoom + 0.5; return [(this.mirror ? 1 - u : u) * w, ((y - cy) * zoom + 0.5) * h]; };
       g.save();
       if (this.mirror) { g.translate(w, 0); g.scale(-1, 1); }
       g.drawImage(shot.c, cx * shot.c.width - sw / 2, cy * shot.c.height - sh / 2, sw, sh, 0, 0, w, h);
       g.restore();
-      const shade = g.createLinearGradient(0, 0, 0, h);
-      shade.addColorStop(0, `rgb(${DARK} / .3)`); shade.addColorStop(0.3, `rgb(${DARK} / .12)`); shade.addColorStop(0.7, `rgb(${DARK} / .12)`); shade.addColorStop(1, `rgb(${DARK} / .34)`);
+      // A bright picture is turned down, like a darker lens: white lines have to read on a white wall.
+      this.dim += (clamp(((this.light ?? 0.4) - 0.3) * 0.72, 0.06, 0.42) - this.dim) * (1 - Math.exp(-dt * 3));
+      const shade = g.createLinearGradient(0, 0, 0, h), d = this.dim;
+      shade.addColorStop(0, `rgb(${DARK} / ${(d + 0.2).toFixed(3)})`); shade.addColorStop(0.3, `rgb(${DARK} / ${d.toFixed(3)})`); shade.addColorStop(0.7, `rgb(${DARK} / ${d.toFixed(3)})`); shade.addColorStop(1, `rgb(${DARK} / ${(d + 0.2).toFixed(3)})`);
       g.fillStyle = shade;
     } else g.fillStyle = '#101113';
     g.fillRect(0, 0, w, h);
@@ -358,24 +361,27 @@ export class Lens {
   private pt = 0;
   private map: (x: number, y: number) => V = () => [0, 0];
   private unit = 1;
+  /** The small view has room for fewer and thinner things. */
+  private get tiny() { return this.box.w.x < 460; }
 
   /** The points that belong to this picture, and what follows from them slowly: near side, size, floor. */
   private points(t: number, now: number) {
     this.pt = t;
-    const p = this.s === 'found' || this.s === 'locked' ? this.track.at(t, this.aspect) : null;
+    const p = this.s === 'found' || this.s === 'locked' ? this.track.at(t) : null;
     if (!p) return;
     this.p = p;
-    const X = (i: number) => p[i * 3] * this.aspect, Y = (i: number) => p[i * 3 + 1], sure = (i: number) => p[i * 3 + 2];
+    const X = (i: number) => p[i * 3], Y = (i: number) => p[i * 3 + 1], sure = (i: number) => p[i * 3 + 2];
     for (let i = 0; i < 33; i++) this.seen[i] = sure(i) > (this.seen[i] ? 0.45 : 0.62);
     const torso = Math.hypot((X(11) + X(12) - X(23) - X(24)) / 2, (Y(11) + Y(12) - Y(23) - Y(24)) / 2), tall = torso * 3.4;
-    this.tall = this.tall ? mix(this.tall, tall, 0.08) : tall;
+    // A player who bends down is not smaller.
+    this.tall = this.tall ? mix(this.tall, tall, tall > this.tall ? 0.08 : 0.01) : tall;
     const side = [L.shoulder, L.elbow, L.hip, L.knee, L.ankle].reduce((s, i) => s + sure(i) - sure(i + 1), 0);
     if (Math.abs(side) > 0.25) this.near.to = side > 0 ? 1 : 0;
     this.front.to = clamp((Math.abs(X(11) - X(12)) / Math.max(0.01, torso) - 0.38) / 0.2);
     const s = this.near.to > 0.5 ? 0 : 1, toe = X(L.toe + s) - X(L.heel + s);
     if (Math.abs(toe) > this.tall * 0.05) this.facing = Math.sign(toe);
     // The floor is where the feet rest. In the air it stays where it was.
-    const old = this.track.at(t - 100, this.aspect), feet = [L.heel, L.heel + 1, L.toe, L.toe + 1], low = (v: Float32Array) => Math.max(...feet.map((i) => v[i * 3 + 1]));
+    const old = this.track.at(t - 100), feet = [L.heel, L.heel + 1, L.toe, L.toe + 1], low = (v: Float32Array) => Math.max(...feet.map((i) => v[i * 3 + 1]));
     const still = old && Math.abs(low(old) - low(p)) < this.tall * 0.02;
     if (!still) this.quiet = now;
     if (now - this.quiet > 90 || !this.floor) {
@@ -400,9 +406,16 @@ export class Lens {
       this.placed = true;
     }
     const spot = this.p && this.closer && this.partSpot(this.closer);
-    crop.zoom.to = spot ? clamp(0.62 / Math.max(0.05, this.tall), 1.5, 3.2) : 1;
-    crop.x.to = spot ? spot[0] : 0.5; crop.y.to = spot ? spot[1] : 0.5;
-    const has = this.s === 'found' || this.s === 'locked', at = has && this.floor ? this.floor : this.place;
+    if (spot) { crop.zoom.to = clamp(0.62 / Math.max(0.05, this.tall), 1.5, 3.2); crop.x.to = spot[0] / this.aspect; crop.y.to = spot[1]; }
+    else if (this.p && this.s === 'locked' && this.z === 'big' && !this.jumpDone) {
+      // Once it has the player, it moves in until the body fills the view. The whole picture is back for a jump.
+      const hip = this.partSpot('hip'), was = this.track.at(this.pt - 120), i = (L.hip + (this.near.to > 0.5 ? 0 : 1)) * 3, speed = was ? Math.hypot(hip[0] - was[i], hip[1] - was[i + 1]) / 0.12 / this.tall : 0;
+      if (speed > 0.9) this.calmAt = performance.now() + 900;
+      const still = performance.now() > this.calmAt;
+      crop.zoom.to = still ? clamp(0.74 / Math.max(0.05, this.tall), 1, 1.7) : 1;
+      crop.x.to = still ? hip[0] / this.aspect : 0.5; crop.y.to = still ? hip[1] - this.tall * 0.02 : 0.5;
+    } else { crop.zoom.to = 1; crop.x.to = crop.y.to = 0.5; }
+    const has = this.s === 'found' || this.s === 'locked', at = has && this.floor ? this.floor : { x: this.place.x * this.aspect, y: this.place.y };
     ring.x.to = at.x; ring.y.to = at.y; ring.r.to = has && this.tall ? this.tall * 0.2 : 0.13;
     ring.open.to = this.s === 'locked' ? 0 : 1;
     ring.a.to = this.z === 'big' && !this.closer ? 1 : 0;
@@ -413,6 +426,8 @@ export class Lens {
     style.transform = `translate(${box.x.x.toFixed(2)}px, ${box.y.x.toFixed(2)}px) scale(${(0.97 + 0.03 * k).toFixed(4)})`;
     style.borderRadius = `${clamp(box.w.x * 0.036, 16, 34).toFixed(1)}px`;
     style.opacity = k.toFixed(3);
+    const small = layout('small', this.W, this.H, this.aspect).w, big = layout('big', this.W, this.H, this.aspect).w;
+    this.root.style.setProperty('--big', (k * clamp((box.w.x - small) / (big - small))).toFixed(3));
   }
 
   private partSpot(part: Part): V {
@@ -444,7 +459,7 @@ export class Lens {
   private body(now: number) {
     const { p, g, map, unit } = this;
     if (!p || (this.s !== 'found' && this.s !== 'locked' && now - this.goneAt > LET_GO_MS + 50)) return;
-    const front = this.front.x, at = (i: number) => map(p[i * 3], p[i * 3 + 1]), r = 7.5 * unit, thin = 2.4 * Math.max(0.62, unit);
+    const front = this.front.x, at = (i: number) => map(p[i * 3], p[i * 3 + 1]), r = this.tiny ? 4.6 : 7.5 * Math.max(0.8, unit), thin = this.tiny ? 2.4 : 3.5 * Math.max(0.86, unit);
     const far = this.near.x > 0.5 ? 1 : 0, flip = Math.abs(this.near.x - 0.5) * 2;
     for (const s of [far, 1 - far]) {
       const a = s === far ? mix(0.42, 1, front) : mix(0.6, 1, flip), wide = s === far ? mix(0.7, 1, front) : 1;
@@ -456,6 +471,12 @@ export class Lens {
         const path = this.seen[i + s] && this.seen[j + s] ? good : poor, end = gap + (long - 2 * gap) * k;
         path.moveTo(ax + ux * gap, ay + uy * gap); path.lineTo(ax + ux * end, ay + uy * end);
       }
+      if (s !== far) {
+        // The neck: from the shoulders towards the ears. It stops there, so nothing is ever drawn on a face.
+        const k = out(this.reach(now, 400)), [ax, ay] = at(L.shoulder + s), [cx, cy] = at(L.shoulder + far), x = mix(ax, cx, front / 2), y = mix(ay, cy, front / 2), [ex, ey] = at(L.ear), [fx, fy] = at(L.ear + 1);
+        const from = mix(Math.min(0.4, (r * 1.35) / (Math.hypot((ex + fx) / 2 - x, (ey + fy) / 2 - y) || 1)), 0.12, front), end = from + (0.68 - from) * k;
+        if (k > 0) { good.moveTo(mix(x, (ex + fx) / 2, from), mix(y, (ey + fy) / 2, from)); good.lineTo(mix(x, (ex + fx) / 2, end), mix(y, (ey + fy) / 2, end)); }
+      }
       if (s !== far && front > 0.02) for (const i of [L.shoulder, L.hip]) {
         const k = out(this.reach(now, 300)), [ax, ay] = at(i), [bx, by] = at(i + 1), gap = Math.min(0.3, (r * 1.35) / (Math.hypot(bx - ax, by - ay) || 1));
         if (k > 0) { good.moveTo(mix(ax, bx, gap), mix(ay, by, gap)); good.lineTo(mix(ax, bx, gap + (1 - 2 * gap) * k), mix(ay, by, gap + (1 - 2 * gap) * k)); }
@@ -464,11 +485,31 @@ export class Lens {
       g.setLineDash([thin * 0.1, thin * 2.6]);
       this.stroke(poor, TITANIUM, thin * wide, a * 0.6);
       g.setLineDash([]);
+      if (s !== far && this.s === 'locked' && !this.calm.matches) for (const [i, j, start] of LIMBS) if (this.seen[i + s] && this.seen[j + s]) {
+        const A = at(i + s), B = at(j + s);
+        this.glint((u) => [mix(A[0], B[0], u), mix(A[1], B[1], u)], (now - this.lockedAt - 420 - start * 1.15) / 210, 0.9, thin);
+      }
       for (const [i, big, start] of JOINTS) {
         const k = this.reach(now, start);
         if (k > 0) this.joint(at(i + s), r * big * wide * mix(1.7, 1, seat(k)), a * out(k), this.seen[i + s]);
       }
     }
+  }
+
+  /** A short light on the way from A to B: k goes from 0 to 1 and the light fades at both ends of its own length. */
+  private glint(point: (k: number) => V, k: number, long: number, width: number) {
+    if (k <= 0 || k >= 1 + long) return;
+    const { g } = this, N = 12;
+    g.strokeStyle = '#fff'; g.lineCap = 'round';
+    for (let n = 0; n < N; n++) {
+      const a = k - long * (1 - n / N), b = a + long / N;
+      if (b <= 0 || a >= 1) continue;
+      const lit = ((n + 1) / N) ** 2;
+      g.beginPath(); g.moveTo(...point(clamp(a))); g.lineTo(...point(clamp(b)));
+      g.globalAlpha = 0.16 * lit; g.lineWidth = width * 4; g.stroke();
+      g.globalAlpha = lit; g.lineWidth = width * 1.35; g.stroke();
+    }
+    g.globalAlpha = 1;
   }
 
   /** A small turned part: a bright rim, a dark recess and a pin. A joint that is not really seen is only an open, faint ring. */
@@ -495,6 +536,8 @@ export class Lens {
       for (const half of [0, Math.PI]) path.ellipse(x, y, rx, ry, 0, half + gap + turn, half + Math.PI - gap + turn), half || path.moveTo(x + rx * Math.cos(Math.PI + gap + turn), y + ry * Math.sin(Math.PI + gap + turn));
       this.stroke(path, open > 0.5 ? TITANIUM : WHITE, mix(2.6, 2, open), a * mix(0.95, 0.8, open));
     }
+    // It closes, and one light runs all the way round. body() takes it on up through the limbs.
+    if (this.s === 'locked' && a > 0.01 && !this.calm.matches) this.glint((u) => [x - rx * Math.cos(u * 6.2832), y - ry * Math.sin(u * 6.2832)], (now - this.lockedAt - 60) / 520, 0.45, 3);
     const k = this.floor ? out(this.reach(now, 0)) : 0;
     if (k <= 0 || !this.floor) return;
     const [fx, fy] = map(this.floor.x, this.floor.y), long = this.tall * h * this.crop.zoom.x * 0.75 * k, from = rx * a;
@@ -512,37 +555,39 @@ export class Lens {
   /** The path of the hips over the last moments. */
   private trail(now: number) {
     if (this.s !== 'locked' || !this.p || now - this.lockedAt < 200) return;
-    const { g, map } = this, N = 26;
-    let last: V | null = null;
+    const { g, map } = this, N = 28, path: V[] = [];
     for (let n = N; n >= 0; n--) {
-      const v = this.track.at(this.pt - n * 34, this.aspect);
-      if (!v) { last = null; continue; }
-      const q = map((v[69] + v[72]) / 2, (v[70] + v[73]) / 2);
-      if (last && Math.hypot(q[0] - last[0], q[1] - last[1]) > 0.4) {
-        const path = new Path2D(); path.moveTo(...last); path.lineTo(...q);
-        g.globalAlpha = 1; this.stroke(path, TITANIUM, 1.6, 0.8 * (1 - n / N));
-      }
-      last = q;
+      const v = this.track.at(this.pt - n * 32);
+      if (v) path.push(map((v[69] + v[72]) / 2, (v[70] + v[73]) / 2)); else path.length = 0;
     }
+    const long = path.reduce((l, q, i) => (i ? l + Math.hypot(q[0] - path[i - 1][0], q[1] - path[i - 1][1]) : 0), 0);
+    if (long < 12) return;
+    // It gets thinner in time, not in steps: one dark edge below, then the light line on top.
+    g.lineCap = 'butt';
+    for (const [style, width, most] of [[`rgb(${DARK})`, 5, 0.26], [TITANIUM, this.tiny ? 1.8 : 2.6, 0.95]] as const) {
+      g.strokeStyle = style; g.lineWidth = width;
+      for (let i = 1; i < path.length; i++) { g.globalAlpha = most * (i / path.length) ** 1.4 * clamp(long / 40); g.beginPath(); g.moveTo(...path[i - 1]); g.lineTo(...path[i]); g.stroke(); }
+    }
+    g.globalAlpha = 1;
   }
 
   /** The knee and the hip: the angle itself, drawn between the two bones, with its number. */
   private angles(now: number) {
     const { p, map } = this;
     if (!p || this.s !== 'locked' || this.front.x > 0.6) return;
-    const s = this.near.to > 0.5 ? 0 : 1, a = out((now - this.lockedAt) / 300) * (1 - this.front.x), way = this.facing * (this.mirror ? -1 : 1), tiny = this.box.w.x < 460;
+    const s = this.near.to > 0.5 ? 0 : 1, a = out((now - this.lockedAt) / 300) * (1 - this.front.x), way = this.facing * (this.mirror ? -1 : 1); const { tiny } = this;
     for (const [part, from, mid, to, value] of [['knee', L.hip, L.knee, L.ankle, p[KNEE + s]], ['hip', L.shoulder, L.hip, L.knee, p[HIP + s]]] as const) {
       if (![from, mid, to].every((i) => this.seen[i + s])) continue;
       const at = (i: number) => map(p[(i + s) * 3], p[(i + s) * 3 + 1]), [x, y] = at(mid), one = at(from), two = at(to);
-      const bad = this.fix === part, r = Math.min(34 * this.unit, Math.hypot(one[0] - x, one[1] - y) * 0.5, Math.hypot(two[0] - x, two[1] - y) * 0.5) * (bad ? 1.15 : 1);
+      const bad = this.fix === part, r = Math.min(tiny ? 17 : 40 * Math.max(0.8, this.unit), Math.hypot(one[0] - x, one[1] - y) * 0.5, Math.hypot(two[0] - x, two[1] - y) * 0.5) * (bad ? 1.15 : 1);
       // The knee closes behind the leg, the hip closes in front of the body.
       const a1 = Math.atan2(one[1] - y, one[0] - x), a2 = Math.atan2(two[1] - y, two[0] - x), back = part === 'knee' ? -way : way, anti = back > 0 ? false : true;
       const path = new Path2D();
       path.arc(x, y, r, a1, a2, anti);
-      this.stroke(path, bad ? ORANGE : WHITE, bad ? 3 : 1.8, a);
+      this.stroke(path, bad ? ORANGE : WHITE, tiny ? 1.8 : bad ? 4 : 2.6, a);
       if (tiny && part === 'hip' && !bad) continue;
       let sweep = anti ? a1 - a2 : a2 - a1; sweep = ((sweep % 6.2832) + 6.2832) % 6.2832;
-      const m = a1 + (anti ? -1 : 1) * sweep / 2, px = tiny ? 17 : 25, d = r + px * 1.05;
+      const m = a1 + (anti ? -1 : 1) * sweep / 2, px = tiny ? 19 : 32, d = r + px * 1.05;
       this.text(`${this.steady(part, value, now)}°`, x + Math.cos(m) * d + Math.sign(Math.cos(m)) * px * 0.45, y + Math.sin(m) * d, px, bad ? ORANGE : WHITE, a);
     }
   }
@@ -578,7 +623,7 @@ export class Lens {
     if (!m) return;
     const gone = m.gone ? 1 - (now - m.gone) / 400 : 1, t = this.calm.matches ? 9999 : now - m.at;
     if (gone <= 0) { this.jumpDone = null; return; }
-    const { map, g } = this, path = new Path2D(), upto = Math.ceil(m.path.length * out((t - 120) / 620)), tiny = this.box.w.x < 460, px = tiny ? 21 : 34;
+    const { map, g } = this, path = new Path2D(), upto = Math.ceil(m.path.length * out((t - 120) / 620)), { tiny } = this, px = tiny ? 24 : 46;
     m.path.slice(0, upto).forEach((q, i) => { const [x, y] = map(...q); if (i) path.lineTo(x, y); else path.moveTo(x, y); });
     this.stroke(path, WHITE, 1.8, 0.9 * gone);
     const A = map(...m.from), B = map(...m.to), far = m.exercise === 'broadjump';
@@ -586,9 +631,9 @@ export class Lens {
       if (m.cm === null || a <= 0) return;
       const main = `${Math.round(m.cm)} cm`, off = m.off === null ? '' : `± ${Math.ceil(m.off)}`;
       g.font = `650 ${px}px ${FONT}`;
-      const one = g.measureText(main).width, two = off ? (g.font = `500 ${px * 0.62}px ${FONT}`, g.measureText(off).width + px * 0.35) : 0, left = clamp(x - (one + two) / 2, 14, w - 14 - one - two);
+      const one = g.measureText(main).width, two = off ? (g.font = `500 ${px * 0.68}px ${FONT}`, g.measureText(off).width + px * 0.35) : 0, left = clamp(x - (one + two) / 2, 14, w - 14 - one - two);
       this.text(main, left + one / 2, y, px, WHITE, a, 650);
-      if (off) this.text(off, left + one + px * 0.35 + (two - px * 0.35) / 2, y + px * 0.1, px * 0.62, TITANIUM, a, 500);
+      if (off) this.text(off, left + one + px * 0.35 + (two - px * 0.35) / 2, y + px * 0.09, px * 0.68, TITANIUM, a, 500);
     };
     if (far) {
       const base = Math.min(h - (tiny ? 14 : 22), Math.max(A[1], B[1]) + (tiny ? 20 : 40)), line = out((t - 560) / 320);
@@ -618,7 +663,7 @@ export class Lens {
   /** The one word under the view. */
   private caption() {
     const small = this.z !== 'big', { box, words } = this;
-    const word = this.word ?? (this.s === 'locked' ? (small ? '' : 'Locked on') : this.s === 'lost' ? (this.advice ?? 'Step into view') : this.s === 'found' ? (this.advice ?? '') : this.s === 'looking' && !small ? 'Step into view' : '');
+    const word = this.word ?? (this.s === 'locked' ? (small || performance.now() - this.lockedAt > 3200 ? '' : 'Locked on') : this.s === 'lost' ? (this.advice ?? 'Step into view') : this.s === 'found' ? (this.advice ?? '') : this.s === 'looking' && !small ? 'Step into view' : '');
     if (word !== this.said) { this.said = word; words.style.opacity = '0'; setTimeout(() => { words.textContent = this.said; words.classList.toggle('small', this.z !== 'big'); words.style.opacity = '1'; }, words.textContent ? 180 : 0); }
     words.style.transform = `translate(${(box.x.x + box.w.x / 2).toFixed(1)}px, ${(box.y.x + box.h.x + (small ? 14 : 26)).toFixed(1)}px) translateX(-50%)`;
   }
