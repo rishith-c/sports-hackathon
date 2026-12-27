@@ -52,7 +52,7 @@ import { change, press } from './ui/motion';
 import { podsScreen } from './ui/pods';
 import { progressScreen } from './ui/progress';
 import { resultScreen } from './ui/result';
-import { type SportId, sportsScreen } from './ui/sports';
+import { type SportId, sportsRoom, sportsScreen } from './ui/sports';
 import { type Answers, forPlan, startScreen } from './ui/start';
 
 /** The Somatic page: ?practice runs it with a made-up player and no camera, ?camera shows only the camera and the 3D body. */
@@ -123,6 +123,8 @@ function boxer(): View {
   const arm = new Hitter('punch'), { frame } = athlete(2.5), body = { t: 0, joints: standing(), footHeight: 0 };
   return { frame(dt, c) { body.t += dt * 1000; if (body.t > arm.end) arm.hit(body.t); return frame(dt, { ...c, live: arm.on(body) }); } };
 }
+/** The floor alone, for a page that covers the middle. */
+const floor: View = { frame(dt, c) { const shot = company.frame(dt, c); c.hero.group.visible = false; return shot; } };
 const company = athlete(2.5), player = athlete(2.45), boxing = boxer();
 const trail = new Trail({ pick: (id) => choose(id) });
 let locker = new Locker();
@@ -272,9 +274,9 @@ const TAB: Partial<Record<Place, Page>> = { home: 'learn', talk: 'learn', lesson
 const bar = topBar(document.body, { go: (to) => visit(to === 'learn' ? null : to === 'athlete' ? 'locker' : to) });
 
 /** Where the player wears the AirPod. */
-const SPOT = 'somatic-air-spot', WORN: Record<Spot, string> = { ears: 'in your ears', wrist: 'on your wrist', waist: 'at your waist', ankle: 'on your ankle', pocket: 'in your pocket' };
+const SPOT = 'somatic-air-spot', WORN: Record<Spot, string> = { ears: 'in your ears', wrist: 'on your wrist', waist: 'at your waist', foot: 'on your foot', pocket: 'in your pocket' };
 let podsPage: ReturnType<typeof podsScreen> | null = null, spot: Spot = safe('AirPods place', () => localStorage.getItem(SPOT)) as Spot;
-if (!(spot in WORN)) spot = 'ears';
+if (!(spot in WORN)) spot = 'foot';
 
 /** Opens the lesson of a sport that comes next. */
 function train(way: Way | null, has: Exercise[] = []) {
@@ -284,13 +286,15 @@ function train(way: Way | null, has: Exercise[] = []) {
   if (l) choose(l.id); else draw();
 }
 const LOOKS: Record<SportId, Exercise> = { jump: 'broadjump', pushups: 'pushup', squats: 'squat', pickleball: 'dink', boxing: 'punch', coach: 'squat', form: 'highjump' };
-let looks: Exercise = 'broadjump', sports: ReturnType<typeof sportsScreen> | null = null, progressPage: ReturnType<typeof progressScreen> | null = null, starting: ReturnType<typeof startScreen> | null = null;
-function look(kind: Exercise) {
+let looks: Exercise | null = 'broadjump', sports: ReturnType<typeof sportsScreen> | null = null, progressPage: ReturnType<typeof progressScreen> | null = null, starting: ReturnType<typeof startScreen> | null = null;
+/** The court knows most movements itself. Null: he stands. */
+const shown = () => (looks === 'punch' ? boxing : looks ? null : company);
+function look(kind: Exercise | null) {
   looks = kind;
   if (!court || at !== 'sports') return;
   show({ k: 'scene', name: 'plan' });
   show({ k: 'move', name: kind === 'punch' ? null : kind });
-  stage.show(kind === 'punch' ? boxing : null);
+  stage.show(shown());
 }
 function openSport(id: SportId) {
   if (id === 'coach' || id === 'form') { location.href = id === 'coach' ? './follow.html' : './app.html'; return; }
@@ -360,14 +364,16 @@ const places: Record<Place, Shown> = {
     draw() { starting = startScreen(host, { build: (a) => void write(a), done: started }); starting.draw({ lessons: [], building: false }); },
   },
   sports: {
-    view: () => (looks === 'punch' ? boxing : null), inset: () => ({ left: innerWidth * 0.5, right: 24 }), leave() { sports?.leave(); sports = null; },
+    view: shown, inset: sportsRoom, leave() { sports?.leave(); sports = null; },
     draw() {
-      sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, back: () => go(null) });
+      sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, back: () => go(null),
+        // Taught by the form coach. He has no shot or throw of his own here, so he stands and waits.
+        ball: { look: () => look(null), open: (skill) => openForm(`app.html?skill=${skill}`) } });
       sports.draw({ progress: play.session.state.progress, lessons: ALL });
     },
   },
   progress: {
-    view: () => company, leave() { progressPage?.leave(); progressPage = null; },
+    view: () => floor, leave() { progressPage?.leave(); progressPage = null; },
     draw() {
       progressPage ??= progressScreen(host, { onPractise: (id) => { over = null; choose(id); }, onJump: (kind) => { over = null; void play.session.goal(kind === 'broadjump' ? 'broad jump' : 'high jump'); } });
       progressPage.draw({ course, progress: play.session.state.progress, lessons: path?.lessons ?? ALL, now: new Date(), practice });
@@ -405,14 +411,14 @@ const places: Record<Place, Shown> = {
     }),
   },
   lesson: {
-    once: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson; }, inset: besideWords,
+    once: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson; }, inset: () => ({ top: 92, bottom: 250 }),
     // The court can show jumps, squats, push-ups and pickleball.
     view: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson.spec.exercise === 'punch' ? boxing : s.phase === 'lesson' && s.move && s.move !== MOVES.squat && s.move !== MOVES.pushup ? company : null; },
     draw() { const s = play.session.state; if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back(), height: practice ? MADE_UP_HEIGHT : Number(tall()) || null, onHeight: setHeight }); },
   },
   framing: game, play: game, replay: { ...game, view: () => replay!.view, inset: () => ({ top: innerHeight * 0.12, bottom: innerHeight * 0.2 }) },
   result: {
-    once: () => play.session.state, inset: besideWords,
+    once: () => play.session.state, inset: () => ({ left: innerWidth * 0.36, top: 92, bottom: 230 }),
     draw() {
       const s = play.session.state, { session } = play;
       if (s.phase !== 'result') return;
