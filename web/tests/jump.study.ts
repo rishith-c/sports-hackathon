@@ -48,7 +48,9 @@ export function measureAll(kind: Kind, camera: Camera, count: number, seed = 100
     let found = 0;
     j.frames.forEach((f, n) => { if (finder.push(f, j.seen[n])) found++; });
     if (found !== 1) missed++;
-    const contact = withContact ? { takeoff: j.t.takeoff, land: j.t.landed, offMs: 3 } : null;
+    // The phone finds both moments in its fast film. Its real clips so far say 12 ms at 240 frames a second and 17 ms at 30.
+    const off = withContact ? 11 + 170 / camera.fps : 0, e = dice(seed + i + 77);
+    const contact = withContact ? { takeoff: j.t.takeoff + e.between(-off, off), land: j.t.landed + e.between(-off, off), offMs: off } : null;
     const c = measureJump({ exercise: kind, n: 1, frames: j.frames, seen: j.seen, contact, bodyHeightCm: 178.5, scaled: true });
     if (!c) { unmeasured++; continue; }
     note('takeoff', c.takeoff - j.t.takeoff); note('land', c.land - j.t.landed);

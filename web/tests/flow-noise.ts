@@ -16,7 +16,11 @@ export function dice(seed: number) {
 }
 export type Dice = ReturnType<typeof dice>;
 
-export interface Camera { fps: number; jitter: number; drop: number; toes?: boolean; blind?: [number, number][] }
+export interface Camera {
+  fps: number; jitter: number; drop: number; toes?: boolean; blind?: [number, number][];
+  /** Share of frames in which the whole body is upside down. Seen in real films of fast jumps. */
+  flip?: number;
+}
 
 /**
  * What a tracker would report. `jitter` is how far each joint is off in metres (root mean square, all three directions
@@ -31,6 +35,7 @@ export function film(a: Athlete, from: number, to: number, c: Camera, d: Dice, j
     const f = a.body(t).frame;
     for (const i of USED) f.joints[i] += drift[i] + d.normal() * sd;
     jolt?.(t, f);
+    if (c.flip && d.next() < c.flip) for (let k = 1; k < 99; k += 3) f.joints[k] = 2.05 - f.joints[k];
     frames.push(f);
     seen.push(c.toes ? [...SIDE_ON, 30, 32] : SIDE_ON);
   }

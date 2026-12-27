@@ -7,10 +7,12 @@ export type HeadStatus = 'off' | 'no-airpods' | 'streaming';
 export interface AirSample extends HeadSample {
   /** Everything the AirPod feels, gravity included, in g: 1 standing still, near 0 in the air, high on landing. */
   total: number;
+  /** Which AirPod sent it, when Apple says so. Apple reads only one of the two, and an app cannot choose which. */
+  bud: 'left' | 'right' | null;
 }
 
 interface Vec { x: number; y: number; z: number }
-interface Packet { type?: string; timestamp?: number; rotationRate?: Vec; userAcceleration?: Vec; gravity?: Vec; airpodsConnected?: boolean }
+interface Packet { type?: string; timestamp?: number; rotationRate?: Vec; userAcceleration?: Vec; gravity?: Vec; airpodsConnected?: boolean; sensorLocation?: unknown }
 
 const DEG = 180 / Math.PI;
 const KEEP_MS = 20_000;
@@ -61,6 +63,7 @@ export class HeadReader {
       pitch: Math.atan2(-gy, -gz) * DEG,
       roll: Math.asin(Math.max(-1, Math.min(1, gx))) * DEG,
       turn: Math.hypot(w.x, w.y, w.z) * DEG,
+      bud: m.sensorLocation === 'left' || m.sensorLocation === 'right' ? m.sensorLocation : null,
     };
     this.samples.push(s);
     while (this.samples[0].t < s.t - KEEP_MS) this.samples.shift();

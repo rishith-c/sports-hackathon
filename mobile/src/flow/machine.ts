@@ -22,6 +22,7 @@ const GLITCH_MS = 400, LEFT_MS = 700, LOST_MS = 1500, BACK_MS = 600;
 const READ_MS = 12_000;
 /** A jump was seen live, but its film did not come. Then the live frames are measured instead. */
 const FILM_LATE_MS = 3500, FILM_READ_MS = 25_000;
+const FROM_THE_SIDE: (keyof RepMetrics)[] = ['lowAngle', 'extendAngle', 'landAngle', 'armSwing'];
 const KEYS = { progress: 'somatic.progress', paths: 'somatic.paths', open: 'somatic.open', days: 'somatic.days', history: 'somatic.history', height: 'somatic.height' };
 const NO_COACH: CoachView = { state: 'off', part: 0, note: null, why: null, again: false, n: null };
 
@@ -38,6 +39,8 @@ interface Run {
   counter: RepCounter;
   player: PracticePlayer | null;
   bestStreak: number;
+  /** Jumps in a row that were not side on. */
+  turned: number;
   /** For each measured jump: which rules it met, and the AirPod's view. */
   verdicts: Map<number, Pick<FlowState, 'verdict' | 'check'>>;
 }
@@ -161,7 +164,7 @@ export class Flow {
     const x = lesson.spec.exercise;
     this.run = {
       lesson, game: new Game(lesson.spec), head: new HeadReader(), ready: new Ready(), finder: new JumpFinder(), counter: new RepCounter(x === 'pushup' ? 'pushup' : 'squat'),
-      player: this.state.practice ? new PracticePlayer({ ...lesson.spec, airpods: lesson.place }, this.clock()) : null, bestStreak: 0, verdicts: new Map(),
+      player: this.state.practice ? new PracticePlayer({ ...lesson.spec, airpods: lesson.place }, this.clock()) : null, bestStreak: 0, turned: 0, verdicts: new Map(),
     };
     this.set({
       step, lesson, answered: null, earned: null, summary: null, game: this.run.game.state, reps: [], jumps: [], jump: null, verdict: null, check: null, moment: null,
@@ -382,6 +385,11 @@ export class Flow {
     try { film = await this.ports.readFilm(uri, this.state.bodyHeightCm ?? 175, run.lesson.spec.exercise); } catch { why = 'That film could not be read. Jump once more.'; }
     if (mine !== this.reading || this.run !== run) return;
     this.reading++;
+    // Knees and arms only show from the side. Asked twice, then the height counts without them.
+    if (film && !film.problem && film.facing === 0 && run.lesson.spec.rules.some((r) => FROM_THE_SIDE.includes(r.metric)) && run.turned++ < 2) {
+      this.noJump('I need to see you from the side. Turn, and jump once more.');
+      return;
+    }
     const clip = film && !film.problem ? this.measure(film) : null;
     if (clip) this.landed(clip);
     else if (late) this.fromLive(late);
