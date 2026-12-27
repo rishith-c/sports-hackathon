@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { FromStage, ToStage } from '../../../mobile/src/link';
 import type { Exercise, JumpClip } from '../contract';
@@ -15,6 +16,7 @@ import { reflections } from './finish';
 import { gym, Strip } from './gym';
 import { madeUpJump, move } from './moves';
 import { LiveBody } from '../live';
+import { covered, Pace } from '../pace';
 
 /** How far the camera can go in Mario's gym, in metres. His walls are at about 8.5 and 7.5. */
 const WALL = { x: 7.8, z: 7 };
@@ -86,7 +88,8 @@ export class CourtStage {
   private cut = true;
   private heat: Heat = { ...COLD };
   private last = 0;
-  private drawn = 0; private since = 0; private ratio = Math.min(devicePixelRatio, 2); private good = 0; private drops = 0;
+  private pace = new Pace(() => Math.min(devicePixelRatio, 2), () => this.simpler());
+  private hidden = false; private looked = 0;
   private clock = 0;
   /** For looking at one instant: ?t= in the address stops time there. */
   private frozen: number | null = null;
@@ -173,34 +176,37 @@ export class CourtStage {
   private resize() {
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (!w || !h) return;
-    this.renderer.setPixelRatio(this.ratio); this.renderer.setSize(w, h, false);
-    this.composer.setPixelRatio(this.ratio); this.composer.setSize(w, h);
+    const { ratio, plain } = this.pace;
+    this.renderer.setPixelRatio(ratio); this.renderer.setSize(w, h, false);
+    if (!plain) { this.composer.setPixelRatio(ratio); this.composer.setSize(w, h); }
     this.camera.aspect = w / h;
   }
 
+  /** What the pace asks for: fewer dots, and later no glow, no smoothed edges and a smaller mirror. */
+  private simpler() {
+    if (this.pace.plain) {
+      const s = this.sun.shadow;
+      if (s.mapSize.x > 1024) { s.mapSize.set(1024, 1024); s.map?.dispose(); s.map = null; }
+      this.scene.traverse((o) => { if (o instanceof Reflector) o.getRenderTarget().setSize(256, 144); });
+    }
+    this.resize();
+  }
+
   private frame(now: number) {
+    if (!this.pace.due(now)) return;
+    // Behind a page that covers it, the gym would only take time away from the body tracker.
+    if (now - this.looked > 300) { this.looked = now; this.hidden = covered(this.renderer.domElement); }
+    if (this.hidden) { this.last = now; this.pace.rest(); return; }
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now; this.clock += dt * 1000;
     const want = this.view ? this.view.frame(dt, this.cast()) : this.play ? this.replay(dt) : this.loop();
     this.aim({ ...want, ...this.fixed }, dt);
     this.contact.clear();
     for (const [f, a] of [...this.standing].reverse()) if (a.group.visible) this.contact.add(f, a.group);
-    this.composer.render();
+    if (this.pace.plain) this.renderer.render(this.scene, this.camera); else this.composer.render();
     this.cut = false;
-    this.drawn++;
-    if (now - this.since > 1000) {
-      const v = Math.round((this.drawn * 1000) / (now - this.since));
-      if (this.since) { this.say({ k: 'fps', v }); this.sharp(v); }
-      this.drawn = 0; this.since = now;
-    }
-  }
-
-  /** Softer when the Mac cannot keep up, sharp again after some good seconds: a covered window also looks slow. Every drop doubles the wait. */
-  private sharp(fps: number) {
-    const best = Math.min(devicePixelRatio, 2);
-    this.good = fps > 56 ? this.good + 1 : 0;
-    if (fps < 48 && this.ratio > 1.3) { this.drops++; this.ratio = Math.max(1.3, this.ratio * 0.85); this.resize(); }
-    else if (this.good > 2 ** this.drops && this.ratio < best) { this.good = 0; this.ratio = Math.min(best, this.ratio / 0.85); this.resize(); }
+    const v = this.pace.drew(now);
+    if (v !== null) this.say({ k: 'fps', v });
   }
 
   /** The made-up movement, or the player as they are tracked. */

@@ -80,19 +80,28 @@ type Picture = HTMLVideoElement | ImageBitmap;
 /** The body, and the two answers of the model it was made from. */
 export interface Read { frame: PoseFrame; world: Landmark[]; image: NormalizedLandmark[] }
 
-/** `base` is the folder of the page. A thread of its own needs it, and needs the module kind of the tracker. */
-export async function createReader(model: 'full' | 'lite', base = '.', thread = false) {
+export interface Reader { read(picture: Picture, t: number): Read | null; close(): void }
+export interface ReaderSetup {
+  /** The folder of the page. A thread of its own needs it, and needs the module kind of the tracker. */
+  base?: string;
+  thread?: boolean;
+  /** The graphics chip or the processor. Which one is faster depends on the computer. */
+  delegate?: 'GPU' | 'CPU';
+  /** So that a new reader keeps the floor of the one before. */
+  floor?: FloorTracker;
+}
+
+export async function createReader(model: 'full' | 'lite', { base = '.', thread = false, delegate = 'GPU', floor = new FloorTracker() }: ReaderSetup = {}): Promise<Reader> {
   const files = await FilesetResolver.forVisionTasks(`${base}/wasm`, thread);
   const landmarker = await PoseLandmarker.createFromOptions(files, {
-    baseOptions: { modelAssetPath: `${base}/models/pose_landmarker_${model}.task`, delegate: 'GPU' },
+    baseOptions: { modelAssetPath: `${base}/models/pose_landmarker_${model}.task`, delegate },
     runningMode: 'VIDEO',
     numPoses: 1,
     minPoseDetectionConfidence: 0.5,
     minTrackingConfidence: 0.5,
   });
-  const floor = new FloorTracker();
   let last = 0;
-  return (picture: Picture, t: number): Read | null => {
+  return { close: () => landmarker.close(), read(picture, t) {
     if (t <= last) return null;
     last = t;
     const r = landmarker.detectForVideo(picture, t);
@@ -100,13 +109,13 @@ export async function createReader(model: 'full' | 'lite', base = '.', thread = 
     if (!world || !image) return null;
     const [w, h] = 'videoWidth' in picture ? [picture.videoWidth, picture.videoHeight] : [picture.width, picture.height];
     return { frame: floor.place(t, world, image, w / h), world, image };
-  };
+  } };
 }
 
 /** Only the body. It reads in the page itself: tracker.ts does the same in a thread of its own. */
 export async function createPoseReader(model: 'full' | 'lite') {
-  const read = await createReader(model);
-  return (video: HTMLVideoElement, t: number): PoseFrame | null => read(video, t)?.frame ?? null;
+  const reader = await createReader(model);
+  return (video: HTMLVideoElement, t: number): PoseFrame | null => reader.read(video, t)?.frame ?? null;
 }
 
 /** Calls back once per new video frame, with the time the frame was captured when the browser knows it. */
