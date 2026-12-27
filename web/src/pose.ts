@@ -109,9 +109,12 @@ export interface ReaderSetup {
   alignToImage?: boolean;
 }
 
+let opened = 0;
 export async function createReader(model: 'full' | 'lite', setup: ReaderSetup = {}): Promise<Reader> {
   const { base = '.', thread = false, floor = new FloorTracker(), alignToImage = true } = setup;
   const files = await FilesetResolver.forVisionTasks(`${base}/wasm`, thread);
+  // A module runs only once per address, and the tracker uses up what it leaves behind. So every reader in a thread needs an address of its own.
+  if (thread) files.wasmLoaderPath += `?reader=${++opened}`;
   const create = (delegate: 'CPU' | 'GPU') => PoseLandmarker.createFromOptions(files, {
     baseOptions: { modelAssetPath: `${base}/models/pose_landmarker_${model}.task`, delegate },
     runningMode: 'VIDEO',

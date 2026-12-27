@@ -7,8 +7,10 @@ import type { PoseFrame } from './types';
 export interface Look { frame: PoseFrame | null; framing: Framing }
 
 type Way = { model: 'full' | 'lite'; delegate: 'GPU' | 'CPU' };
-/** Pictures timed before judging, and those left out first: the tracker warms up on them. */
-const TIMED = 15, WARM = 5;
+/** While the page is still loading everything is slow, so the first seconds say nothing. After a change it is ready sooner. */
+const LOADING_MS = 4000, READY_MS = 1000;
+/** Judged once a second, by the middle of at least this many pictures. Two slow seconds in a row are no hitch any more. */
+const TIMED = 5, SECOND = 1000;
 /** A picture has to be read before the next one comes, 33 ms later, with a little to spare. */
 const FAST_MS = 26;
 
@@ -18,20 +20,25 @@ const FAST_MS = 26;
  */
 export class Chooser {
   private times: number[] = [];
-  private skip = WARM;
+  private from: number | null = null;
+  private slow = 0;
   private readonly tried: { way: Way; ms: number }[] = [];
   private done = false;
   constructor(private way: Way) {}
 
-  /** The next way to try or to stay with, or null to go on as now. */
-  timed(ms: number): Way | null {
-    if (this.done || this.skip-- > 0) return null;
+  /** After every picture, with how long it took. Gives the next way to try or to stay with, or null to go on as now. */
+  timed(ms: number, now: number): Way | null {
+    if (this.done) return null;
+    this.from ??= now + (this.tried.length ? READY_MS : LOADING_MS);
+    if (now < this.from) return null;
     this.times.push(ms);
-    if (this.times.length < TIMED) return null;
-    const middle = this.times.sort((a, b) => a - b)[TIMED >> 1];
-    this.times = [];
+    if (this.times.length < TIMED || now - this.from < SECOND) return null;
+    const middle = this.times.sort((a, b) => a - b)[this.times.length >> 1];
+    this.times = []; this.from = now;
     // A graphics chip can get busy later, when the game starts. So a fast one is timed again and again.
-    if (middle <= FAST_MS) return null;
+    this.slow = middle <= FAST_MS ? 0 : this.slow + 1;
+    if (this.slow < 2) return null;
+    this.slow = 0;
     this.tried.push({ way: this.way, ms: middle });
     const next = ([{ model: this.way.model, delegate: 'CPU' }, { model: 'lite', delegate: 'CPU' }] as Way[]).find((w) => !this.tried.some((x) => x.way.model === w.model && x.way.delegate === w.delegate));
     if (!next) this.done = true;
@@ -40,7 +47,7 @@ export class Chooser {
 
   private go(way: Way): Way | null {
     const same = way.model === this.way.model && way.delegate === this.way.delegate;
-    this.way = way; this.skip = WARM;
+    this.way = way; this.from = null;
     return same ? null : way;
   }
 }
@@ -58,7 +65,7 @@ export class Looker {
   }
 
   look(picture: HTMLVideoElement | ImageBitmap, t: number): Look {
-    const from = performance.now(), r = this.reader.read(picture, t), way = this.changing ? null : this.chooser.timed(performance.now() - from);
+    const from = performance.now(), r = this.reader.read(picture, t), now = performance.now(), way = this.changing ? null : this.chooser.timed(now - from, now);
     if (way) void this.change(way);
     if (!r) { this.visible.reset(); return { frame: null, framing: { confidence: 0 } }; }
     return { frame: r.frame, framing: { confidence: this.visible.read(t, r.world).confidence, tooClose: tooClose(r.image) } };

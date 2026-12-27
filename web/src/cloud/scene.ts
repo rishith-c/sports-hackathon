@@ -103,7 +103,7 @@ export class CourtStage {
   private cut = true;
   private heat: Heat = { ...COLD };
   private last = 0;
-  private hidden = false; private looked = -Infinity;
+  private hidden = false; private looked = -Infinity; private began = 0;
   private drawn = 0; private since = 0; private pace = new Pace(kept()); private ratio = Math.min(devicePixelRatio, this.pace.look.ratio);
   private glow: UnrealBloomPass; private floor: THREE.Object3D | null = null;
   private clock = 0;
@@ -264,9 +264,12 @@ export class CourtStage {
     // A covered stage should leave the GPU free for the camera. A replay
     // still advances so its moment and end events cannot get stuck.
     if (now - this.looked > 300) { this.looked = now; this.hidden = covered(this.renderer.domElement); }
-    if (this.hidden) {
-      if (this.play && !this.view) this.replay(Math.min(0.05, (now - this.last) / 1000));
-      this.last = now; this.drawn = this.since = 0; return;
+    // It is still drawn a little: at first, and then once a second. Otherwise everything is set up at the moment it comes into view, and that takes a second.
+    this.began ||= now;
+    if (this.hidden && now - this.began > 2000) {
+      this.drawn = this.since = 0;
+      if (this.play && !this.view) { this.replay(Math.min(0.05, (now - this.last) / 1000)); this.last = now; return; }
+      if (now - this.last < 1000) return;
     }
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now; this.clock += dt * 1000;
