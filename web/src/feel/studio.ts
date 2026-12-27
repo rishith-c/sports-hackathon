@@ -19,7 +19,7 @@ const kept = new Map<string, Promise<Made | null>>();
 export function askStudio(): Promise<boolean> {
   return there ??= (async () => {
     awake = performance.now();
-    const answer = await fetch(SAY, { signal: AbortSignal.timeout(8000) });
+    const answer = await fetch(SAY, { signal: AbortSignal.timeout(30_000) });
     return answer.ok && (await answer.json()).ready === true;
   })().catch(() => false).then((ready) => {
     if (!ready) setTimeout(() => { there = null; }, 20_000);

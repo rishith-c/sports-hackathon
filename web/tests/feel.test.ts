@@ -63,7 +63,7 @@ afterEach(() => {
 describe('the recordings', () => {
   it('has the counts of a long set', async () => {
     const { STUDIO } = await vi.importActual<typeof import('../src/feel/studio-clips')>('../src/feel/studio-clips');
-    for (let n = 1; n <= 12; n++) expect(STUDIO[`n${n}`][1]).toBeGreaterThan(150);
+    for (let n = 1; n <= 20; n++) expect(STUDIO[`n${n}`][1]).toBeGreaterThan(150);
   });
 
   it('has every sentence the coach can be asked to say', () => {

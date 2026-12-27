@@ -54,10 +54,10 @@ export function finish(pcm: Buffer): Buffer {
   return wav;
 }
 
-/** Through the films' sound chain. Without ffmpeg it is the same voice, slower and duller. */
+/** Through the films' sound chain. Without ffmpeg, or when it hangs, it is the same voice, slower and duller. */
 const shaped = (pcm: Buffer) => new Promise<Buffer>((done) => {
   const raw = ['-f', 's16le', '-ar', String(RATE), '-ac', '1'];
-  const p = execFile('ffmpeg', ['-v', 'error', ...raw, '-i', 'pipe:0', '-af', SOUND, ...raw, 'pipe:1'], { encoding: 'buffer', maxBuffer: 16e6 }, (e, out) => done(e ? pcm : out));
+  const p = execFile('ffmpeg', ['-v', 'error', ...raw, '-i', 'pipe:0', '-af', SOUND, ...raw, 'pipe:1'], { encoding: 'buffer', maxBuffer: 16e6, timeout: 4000, killSignal: 'SIGKILL' }, (e, out) => done(e ? pcm : out));
   p.stdin!.on('error', () => {});
   p.stdin!.end(pcm);
 });
