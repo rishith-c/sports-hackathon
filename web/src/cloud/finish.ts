@@ -72,7 +72,7 @@ interface Recipe { look: THREE.MeshPhysicalMaterialParameters; tile?: 'pits' | '
 
 const RECIPES: Record<Exclude<Part, 'light'>, Recipe> = {
   shell: {
-    look: { color: '#cebfad', metalness: 1, roughness: 0.4, envMapIntensity: 1 }, tile: 'pits',
+    look: { color: '#cfbca4', metalness: 1, roughness: 0.43, envMapIntensity: 1 }, tile: 'pits',
     surface: `vec4 pit = fLay(.02);
       normal = fTilt(normal, pit.xyz * .035);
       roughnessFactor = clamp(roughnessFactor + (pit.w - .5) * .08, .05, 1.);`,
@@ -144,7 +144,8 @@ export function finish(part: Part, ghost = 0): THREE.Material {
         float open1 = saturate(vfOpen), deep = smoothstep(.02, .55, open1);
         reflectedLight.indirectDiffuse *= open1; reflectedLight.indirectSpecular *= open1 * deep;
         reflectedLight.directDiffuse *= deep; reflectedLight.directSpecular *= deep;`)
-      .replace('#include <opaque_fragment>', 'outgoingLight *= fDim;\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', `// Bright, but always under what the bloom picks up: the gym lamps glow, the body does not.
+        outgoingLight *= fDim * min(1., 2.8 / max(max(outgoingLight.r, outgoingLight.g), max(outgoingLight.b, 1e-4)));\n#include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => 'finish-' + part;
   return m;
