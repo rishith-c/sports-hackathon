@@ -47,14 +47,13 @@ export class SheetKeeper {
     if (this.busy >= BUSY) { this.doing.left++; return; }
     this.last = t;
     this.aspect = video.videoWidth / video.videoHeight;
-    try {
-      const to = this.open();
-      this.busy++;
-      if (typeof VideoFrame !== 'undefined') {
-        const picture = new VideoFrame(video, { timestamp: Math.round(t * 1000) });
-        to.postMessage({ k: 'picture', picture, t } satisfies ToSheets, [picture]);
-      } else void createImageBitmap(video).then((picture) => to.postMessage({ k: 'picture', picture, t } satisfies ToSheets, [picture]), () => { this.busy--; });
-    } catch (e) { this.off(e); }
+    let to: Worker;
+    try { to = this.open(); } catch (e) { return this.off(e); }
+    this.busy++;
+    const give = (picture: VideoFrame | ImageBitmap) => to.postMessage({ k: 'picture', picture, t } satisfies ToSheets, [picture]);
+    // A camera that has just changed has no picture for a moment. The next one will do.
+    const none = () => { this.busy--; this.doing.left++; };
+    try { if (typeof VideoFrame === 'undefined') void createImageBitmap(video).then(give).catch(none); else give(new VideoFrame(video, { timestamp: Math.round(t * 1000) })); } catch { none(); }
   }
 
   /** Every tracked body, so that the sheets show the player and not the room. */
@@ -107,7 +106,7 @@ export class SheetKeeper {
   private open(): Worker {
     if (this.worker) return this.worker;
     const w = this.worker = new Worker(new URL('./sheets-worker.ts', import.meta.url), { type: 'module' });
-    w.onerror = (e) => this.off(e.message);
+    w.onerror = (e) => this.off(e.message || 'The worker did not load.');
     w.onmessage = ({ data }: MessageEvent<FromSheets>) => {
       if (data.k === 'cut') { this.asks.get(data.id)?.(data.sheets); this.asks.delete(data.id); return; }
       this.busy = Math.max(0, this.busy - 1);

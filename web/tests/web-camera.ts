@@ -17,7 +17,7 @@ export interface WebCamera {
   /** Share of frames that never arrive, and of frames in which nobody is found. */
   drop: number;
   /** Camera height in metres, how far it looks down in degrees, and how far it is turned away from straight side on. */
-  height?: number; down?: number; turned?: number; far?: number;
+  height?: number; down?: number; turned?: number; far?: number | ((t: number) => number);
 }
 
 /** MediaPipe's filter for landmarks, a One Euro filter. The numbers are from its pose graph as I remember them. */
@@ -36,13 +36,13 @@ class Even {
 
 export function webFilm(a: Athlete, to: number, c: WebCamera, d: Dice, people = 0.95): PoseFrame[] {
   const floor = new FloorTracker(), out: PoseFrame[] = [], step = 1000 / c.fps, aspect = 16 / 9, zoom = 1.37;
-  const far = c.far ?? 3.5, high = c.height ?? 1, down = ((c.down ?? 0) * Math.PI) / 180, turn = ((c.turned ?? 0) * Math.PI) / 180, sd = c.jitter / Math.sqrt(3) / Math.SQRT2, keep = Math.exp(-step / 100);
+  const high = c.height ?? 1, down = ((c.down ?? 0) * Math.PI) / 180, turn = ((c.turned ?? 0) * Math.PI) / 180, sd = c.jitter / Math.sqrt(3) / Math.SQRT2, keep = Math.exp(-step / 100);
   const image = Array.from({ length: 66 }, () => new Even(0.05, 80)), world = Array.from({ length: 99 }, () => new Even(0.1, 40)), drift = new Array<number>(99).fill(0);
   let last = -Infinity;
   for (let t = d.between(0, step); t < to; t += step) {
     for (let i = 0; i < 99; i++) drift[i] = drift[i] * keep + d.normal() * sd * Math.sqrt(1 - keep * keep);
     if (d.next() < c.drop) continue;
-    const j = [...a.body(t).frame.joints], seen: [number, number, number][] = [];
+    const far = typeof c.far === 'function' ? c.far(t) : c.far ?? 3.5, j = [...a.body(t).frame.joints], seen: [number, number, number][] = [];
     // The model marks toes and heels inside the shoe: about 3 cm behind the tip and 5.5 cm in front of the back, on the films.
     if (c.strict) for (const [heel, toe] of [[J.leftHeel, J.leftFoot], [J.rightHeel, J.rightFoot]]) {
       const way = [0, 1, 2].map((k) => j[toe * 3 + k] - j[heel * 3 + k]), long = Math.hypot(...way) || 1;

@@ -4,9 +4,9 @@ import { Auto, busiest, shotsOf } from '../src/auto';
 import type { AskState, AstraNote } from '../src/coach';
 import type { JumpClip } from '../src/contract';
 
-const NOTE: AstraNote = { good: 'g', fix: 'f', why: 'w', drill: 'd', cue: 'c', moments: [], clear: true };
+const NOTE: AstraNote = { good: 'g', fix: 'f', why: 'w', drill: 'd', cue: 'c', say: 's', better: 'first', moments: [], clear: true };
 const clip = (over: Partial<JumpClip> = {}) => ({ exercise: 'broadjump', rep: { n: 1, start: 1000, bottom: 1500, end: 2900 }, takeoff: 1800, top: 2050, land: 2300, frames: [], ...over }) as unknown as JumpClip;
-const game = (phase: string, over = {}) => ({ phase, game: {}, reps: [], lesson: { spec: { exercise: 'broadjump', goal: 'jump further' }, teaches: 'arms' }, ...over }) as unknown as SessionState;
+const game = (phase: string, over = {}) => ({ phase, game: {}, reps: [], lesson: { id: 'far', spec: { exercise: 'broadjump', goal: 'jump further' }, teaches: 'arms' }, ...over }) as unknown as SessionState;
 const PLAYING = game('playing'), RESULT = game('result', { nothing: 'nobody' }), HOME = { phase: 'home' } as unknown as SessionState;
 
 let now = 0, sent: { on(s: AskState): void; one: any; stopped: boolean }[] = [], moved: { t: number; v: number }[] = [];
@@ -145,6 +145,21 @@ it('keeps the landing of the last jump, which ends the game', () => {
   now = 700; auto.saw({} as HTMLVideoElement, 700);
   now = 3000; auto.saw({} as HTMLVideoElement, 3000);
   expect(keeper.saw).toHaveBeenCalledTimes(1);
+});
+
+it('tells Astra its last two pieces of advice, and forgets them with a new lesson and when it is turned off', async () => {
+  const { auto } = make(), other = game('playing', { lesson: { id: 'high', spec: { exercise: 'highjump', goal: 'x' } } });
+  let land = 2300;
+  const jump = async (fix: string) => { auto.jump(clip({ land: land += 5000 }), 'x'); await wait(); const { one, on } = sent.at(-1)!; on({ k: 'answered', note: { ...NOTE, fix } }); await wait(); return one.before.map((b: { fix: string }) => b.fix); };
+  auto.set(true);
+  auto.phase(PLAYING, false);
+  expect([await jump('one'), await jump('two'), await jump('three'), await jump('four')]).toEqual([[], ['one'], ['one', 'two'], ['two', 'three']]);
+  auto.phase(RESULT, false); auto.phase(PLAYING, false);
+  expect(await jump('five')).toEqual(['three', 'four']); // the same lesson again
+  auto.phase(HOME, false); auto.phase(other, false);
+  expect(await jump('six')).toEqual([]);
+  auto.set(false); auto.set(true);
+  expect(await jump('seven')).toEqual([]);
 });
 
 it('does not take a counted jump for a missed one', async () => {

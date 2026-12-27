@@ -420,6 +420,20 @@ export function legSeen(f: PoseFrame): boolean {
   return Math.max(leg('left'), leg('right')) >= 1;
 }
 
+/** How much of the picture's height a body may fill. Nearer than this there is no room for a jump. */
+const FILLS = 0.85;
+/**
+ * The whole player is really in the picture and not guessed: both hips, both knees, and one leg that is clearly seen down to
+ * the ankle. The other leg hides behind it when someone stands side on, and then the tracker gives it only 0.3 of 1.
+ */
+export function wholeSeen(f: PoseFrame): boolean {
+  if (!f.picture) return true;
+  const inside = (i: number) => pic(f, i, 1) > 0 && pic(f, i, 1) < 1 && pic(f, i) > 0 && pic(f, i) < 2 * CENTRE, clear = (i: number) => inside(i) && pic(f, i, 2) >= 0.5;
+  const low = Math.max(...[J.leftAnkle, J.rightAnkle, J.leftHeel, J.rightHeel, J.leftFoot, J.rightFoot].map((i) => pic(f, i, 1))), top = Math.min(...[J.nose, J.leftEar, J.rightEar].map((i) => pic(f, i, 1)));
+  return clear(J.leftHip) && clear(J.rightHip) && inside(J.leftKnee) && inside(J.rightKnee) && ((clear(J.leftKnee) && clear(J.leftAnkle)) || (clear(J.rightKnee) && clear(J.rightAnkle)))
+    && (low - top) / 0.92 <= FILLS;
+}
+
 /**
  * The length of a jump from toe to heel, measured in the picture with the player as the ruler, all in body heights. The model's
  * own metres are no use for this: it judges a turned body by the camera's line of sight, so a player at the edge of a wide
@@ -665,6 +679,9 @@ export class JumpWatcher {
     const view = c.seen ? {} : viewOf(frames);
     const shown = liftOff(frames, c), late = shown === null ? 0 : TAKEOFF_LATE_MS;
     const takeoff = (shown ?? c.takeoff) - late, again = shown === null ? null : findContact(frames, c.seen, sideSeen(c.seen), takeoff), land = again && Math.abs(again.land - c.land) < 80 ? again.land : c.land;
+    // Someone who sits, leans in or walks up to the camera has no legs in the picture, only guessed ones.
+    const dip = middle(frames.filter((f) => f.t > takeoff - 420 && f.t < takeoff - 180).map((f) => f.t));
+    for (const at of [dip, takeoff, land]) { const near = frames.filter((f) => Math.abs(f.t - at) < 110); if (near.filter(wholeSeen).length * 3 < near.length * 2 || !near.length) return null; }
     const contact = { takeoff, land, offMs: LEFT_MS + (FRAME_SHARE * (land - takeoff)) / Math.max(1, inAir) };
     const clip = measureJump({ exercise, n: this.n + 1, frames, ...view, contact, late, bodyHeightCm, air: this.air_, place });
     if (!clip || clip.land - clip.takeoff < SHORTEST_MS || clip.rep.bottom < this.from || clip.takeoff <= this.from) return null;

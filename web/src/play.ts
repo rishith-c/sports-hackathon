@@ -4,7 +4,7 @@ import { type GameSpec, isHit, isJump, type JumpClip, type Rep } from './contrac
 import type { Feel } from './feel';
 import type { AirSample } from './head';
 import type { HitOptions } from './hits';
-import { JumpWatcher, legSeen, SIDE_ON } from './jump';
+import { JumpWatcher, legSeen, SIDE_ON, wholeSeen } from './jump';
 import type { Lesson, Progress } from './learn';
 import { Loop, type LoopKind, type LoopState, type Try } from './loop';
 import { MadeUp } from './madeup';
@@ -32,7 +32,7 @@ const SAMPLE_MS = 25_000, SAMPLE_HEIGHT = 178;
 /** The part of the body a game needs: shoulders for hits of the hand, which work at a desk, and for everything else the legs. */
 function usable(f: PoseFrame, spec: GameSpec): boolean {
   const seen = (i: number) => !f.picture || (f.picture[i * 3 + 2] >= 0.5 && f.picture[i * 3 + 1] <= 1.02);
-  return isHit(spec.exercise) ? seen(J.leftShoulder) || seen(J.rightShoulder) : legSeen(f);
+  return isHit(spec.exercise) ? seen(J.leftShoulder) || seen(J.rightShoulder) : isJump(spec.exercise) ? wholeSeen(f) : legSeen(f);
 }
 
 export interface Stuck {
