@@ -23,10 +23,12 @@ const hit = (name: Parameters<Player['hit']>[0], when?: number) => {
 const say = (line: Line, when?: number) => {
   if (!sound.on || sound.live || sound.listening || !has(line.clip)) return;
   const now = performance.now(), wait = Math.max(when === undefined ? 0 : when - now, until() - now);
+  if (when === undefined && wait > line.patience) return;
   if (wait <= 0) return void quietly(() => lane.say(line));
   const t = setTimeout(() => {
     planned.delete(t);
-    if (sound.on) quietly(() => lane.say(line));
+    // Looks again: someone else may have started to speak.
+    say(line);
   }, wait);
   planned.add(t);
 };

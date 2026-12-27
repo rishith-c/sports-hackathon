@@ -47,7 +47,7 @@ export function onVoice(cb: Heard): () => void {
 export const placeOf = (clip: string) => WORDS[clip] ?? NUMBERS[clip];
 export const has = (clip: string) => Object.hasOwn(WORDS, clip) || Object.hasOwn(NUMBERS, clip);
 /** Cues are filed by their own sentence. */
-export const cueKey = (text: string) => text.toLowerCase().replace(/[^a-z ]/g, '').trim();
+export const cueKey = (text: string) => text.toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
 
 export const lane = new Lane({
   now: () => performance.now(),

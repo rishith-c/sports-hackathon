@@ -32,13 +32,13 @@ export const GAP = 140;
 
 export class Lane {
   private busyUntil = -Infinity;
-  private waiting: { line: Line; cancel: () => void } | null = null;
+  private waiting: { line: Line; ends: number; cancel: () => void } | null = null;
 
   constructor(private mouth: Mouth) {}
 
-  /** The line being said ends then. */
+  /** The line being said ends then, or the one that waits for its turn. */
   get until() {
-    return this.busyUntil;
+    return this.waiting?.ends ?? this.busyUntil;
   }
 
   say(line: Line) {
@@ -47,7 +47,7 @@ export class Lane {
     const start = Math.max(now + (line.lead ?? LEAD), this.busyUntil + GAP);
     if (start - now > line.patience) return;
     this.waiting?.cancel();
-    this.waiting = { line, cancel: this.mouth.after(start - now, () => this.start(line)) };
+    this.waiting = { line, ends: start + this.mouth.length(line.clip), cancel: this.mouth.after(start - now, () => this.start(line)) };
   }
 
   /** Says it this instant, whatever else is going on. For the countdown, where the word has to land on the beat. */
