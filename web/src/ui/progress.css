@@ -4,7 +4,8 @@
 .prog h1 { font-size: clamp(42px, 7vh, 62px); font-weight: 580; line-height: 1; letter-spacing: -.025em; font-variant-numeric: proportional-nums; }
 .prog-text { margin-top: 12px; max-width: 46em; color: var(--soft); font-size: 17px; text-wrap: pretty; }
 .prog-made { margin-top: 4px; color: var(--titanium); font-size: 17px; }
-.prog-side { flex: none; display: grid; justify-items: end; gap: 10px; }
+.prog-side { flex: none; display: grid; justify-items: end; gap: 8px; }
+.so .prog-study { height: 40px; padding: 0 18px; }
 .prog-pick { display: flex; gap: 4px; padding: 4px; border-radius: 24px; background: var(--lift); }
 .so .prog-pick button { height: 40px; padding: 0 18px; border-radius: 20px; color: var(--soft); font-size: 17px; font-weight: 550; transition: background .2s, color .2s; }
 .so .prog-pick button:hover { color: var(--text); }
