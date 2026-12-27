@@ -67,7 +67,7 @@ vec4 fLay(float size) {
 vec3 fTilt(vec3 n, vec3 slope) { vec3 o = normalize(vfOut); return normalize(n - vfTurn * (slope - o * dot(o, slope))); }
 `;
 
-interface Recipe { look: THREE.MeshPhysicalMaterialParameters; tile?: 'pits' | 'yarn'; head?: string; surface?: string; tone?: string }
+interface Recipe { look: THREE.MeshPhysicalMaterialParameters; /** How much light still reaches a closed gap. */ gap?: number; tile?: 'pits' | 'yarn'; head?: string; surface?: string; tone?: string }
 
 const RECIPES: Record<Exclude<Part, 'light'>, Recipe> = {
   shell: {
@@ -80,12 +80,12 @@ const RECIPES: Record<Exclude<Part, 'light'>, Recipe> = {
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.66, .65, .67), .7 * edgeOn);`,
   },
   black: {
-    look: { color: '#15161a', metalness: 0, roughness: 0.58, envMapIntensity: 0.9, ior: 1.46 }, tile: 'pits',
+    look: { color: '#191a1f', metalness: 0, roughness: 0.52, envMapIntensity: 1.25, ior: 1.5 }, gap: 0.4, tile: 'pits',
     surface: `vec4 pit = fLay(.026); normal = fTilt(normal, pit.xyz * .06); roughnessFactor += (pit.w - .5) * .16;`,
     tone: `diffuseColor.rgb *= 1. + 1.6 * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 3.);`,
   },
   joint: {
-    look: { color: '#1b1c20', metalness: 0, roughness: 0.82, envMapIntensity: 0.8 }, tile: 'yarn',
+    look: { color: '#212227', metalness: 0, roughness: 0.8, envMapIntensity: 1.1 }, gap: 0.45, tile: 'yarn',
     surface: `vec4 knit = fLay(.0135); normal = fTilt(normal, knit.xyz * .85); roughnessFactor = .92 - .22 * knit.w;`,
     tone: `diffuseColor.rgb *= .35 + 1.5 * knit.w + 1.1 * pow(1. - saturate(dot(normal, normalize(vViewPosition))), 3.);`,
   },
@@ -149,7 +149,7 @@ export function finish(part: Part, ghost = 0): THREE.Material {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${fine ? r.surface ?? '' : ''}\n${r.tone ?? ''}`)
       // Gaps between the shells go dark for reflections first, then for direct light.
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
-        float open1 = saturate(vfOpen), deep = mix(.1, 1., smoothstep(0., .5, open1));
+        float open1 = mix(${(r.gap ?? 0).toFixed(2)}, 1., saturate(vfOpen)), deep = mix(.1, 1., smoothstep(0., .5, open1));
         reflectedLight.indirectDiffuse *= mix(.2, 1., open1); reflectedLight.indirectSpecular *= mix(.25, 1., open1) * deep;
         reflectedLight.directDiffuse *= deep; reflectedLight.directSpecular *= deep;`)
       .replace('#include <opaque_fragment>', `// Bright, but always under what the bloom picks up: the gym lamps glow, the body does not.
@@ -188,7 +188,7 @@ export function reflections(renderer: THREE.WebGLRenderer): THREE.Texture {
   box(4, 6, [-6, 2.8, 5.5], '#e4ebff', 2.3, 1);        // cool side fill
   box(1.2, 6, [-5.5, 3, -6], '#ffe6cb', 5, 0.6);           // warm rim from behind
   for (const [x, z] of [[-8, 1.6], [-8, -2.6], [-3, -8], [2.4, -8], [7.8, -8], [9, 1]] as const) box(0.3, 5.2, [x, 2.7, z], '#ffffff', 16, 0.35);
-  const wood = add(new THREE.PlaneGeometry(6, 4.4), '#b8aa9a', 0.2, 0.8); wood.rotation.x = -Math.PI / 2; wood.position.set(1, -0.9, 0);
+  const wood = add(new THREE.PlaneGeometry(6, 4.4), '#c0b19d', 0.32, 0.9); wood.rotation.x = -Math.PI / 2; wood.position.set(1, -0.9, 0);
   const pmrem = new THREE.PMREMGenerator(renderer), map = pmrem.fromScene(room, 0, 0.1, 60, { size: 512, position: new THREE.Vector3(0, 1, 0) }).texture;
   pmrem.dispose(); for (const d of made) d.dispose();
   return map;
