@@ -6,6 +6,12 @@ export function matchingSkills(skills: SkillInfo[], query: string): SkillInfo[] 
   const clean = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
   const term = clean(query);
   if (!term) return skills;
+  // A hand drill can also contain the words “basketball” or “shot”.
+  // Match a specific drill before the generic movement library.
+  const drills = skills.filter(k => k.group === 'Handles');
+  const drill = drills.find(k => term.includes(clean(k.name)) || term.includes(clean(k.id)));
+  if (drill) return [drill];
+  if (drills.length && /dribbl|ballhandling|handles/.test(term)) return drills;
   const direct = skills.filter(skill => [skill.name, skill.id, skill.group].some(name => clean(name).includes(term)));
   if (direct.length) return direct;
   const found = findMove(query);

@@ -32,16 +32,16 @@
 .locker-choice:active .locker-face { transform: scale(.965) !important; transition-duration: .09s; }
 .locker-choice:has(:focus-visible) { outline: 2.5px solid var(--text); outline-offset: 5px; border-radius: 40px; }
 
-/* Materials: a ball of the real thing, photographed in 3D. The plain colour is only there until the picture is. */
+/* Swatches use the material colours without loading a second renderer. */
 .as-ball .locker-list { display: grid; grid-template-columns: repeat(var(--n, 3), 1fr); gap: 12px 0; margin-top: 12px; }
 .as-ball.of-base { --n: 4; --d: 70px; } .as-ball.of-accent { --n: 5; --d: 64px; }
 .as-ball .locker-choice { display: grid; justify-items: center; }
 .as-ball .locker-face { width: max-content; text-align: center; }
-.as-ball canvas { display: block; width: var(--d, 74px); height: var(--d, 74px); margin: 0 auto; border-radius: 50%; box-shadow: 0 0 0 1px rgb(var(--fore) / .1); background: radial-gradient(circle at 42% 26%, color-mix(in oklab, var(--c), #fff 24%), var(--c) 45%, color-mix(in oklab, var(--c), #000 55%)); outline: 2px solid transparent; outline-offset: 4px; transition: outline-color .2s, transform .35s var(--spring); }
-.as-ball canvas.here { background: none; } .as-ball .locker-choice:hover canvas { transform: scale(1.05); }
-.as-ball .locker-choice:has(:checked) canvas { outline-color: var(--titanium); }
+.as-ball .locker-swatch { display: block; width: var(--d, 74px); height: var(--d, 74px); margin: 0 auto; border-radius: 50%; box-shadow: 0 0 0 1px rgb(var(--fore) / .1); background: radial-gradient(circle at 42% 26%, color-mix(in oklab, var(--c), #fff 24%), var(--c) 45%, color-mix(in oklab, var(--c), #000 55%)); outline: 2px solid transparent; outline-offset: 4px; transition: outline-color .2s, transform .35s var(--spring); }
+.as-ball .locker-choice:hover .locker-swatch { transform: scale(1.05); }
+.as-ball .locker-choice:has(:checked) .locker-swatch { outline-color: var(--titanium); outline-offset: 4px; }
 .as-ball span span, .as-picture .locker-face span { color: var(--soft); font-size: 16px; font-weight: 560; transition: color .2s; }
-.as-ball span span { display: block; margin-top: 7px; line-height: 1.2; }
+.as-ball .locker-face span:not(.locker-swatch) { display: block; margin-top: 7px; line-height: 1.2; }
 
 /* Skin, hair and cloth: the plain colour, softly lit. */
 .as-cloth .locker-list { display: grid; grid-template-columns: repeat(var(--n, 6), 1fr); gap: 12px 0; margin-top: 12px; }
@@ -107,3 +107,53 @@
 .locker-words { position: absolute; left: 0; right: 528px; bottom: 1.1vh; width: 420px; margin: 0 auto; border-radius: 22px; pointer-events: auto; transition: opacity .5s; } .locker.ready .locker-words, .locker:has(.locker-hint:not(.gone)) .locker-words { opacity: 0; pointer-events: none; }
 .so .locker-words input { width: 100%; height: 44px; padding: 0 20px; border: 0; border-radius: 22px; background: none; color: var(--text); font: inherit; font-size: 17px; text-align: center; } .so .locker-words input::placeholder { color: var(--soft); }
 .locker-words.no { animation: locker-no .4s; } @keyframes locker-no { 25% { transform: translateX(-7px); } 60% { transform: translateX(5px); } }
+
+/* Give the choices their own scroll area. The tabs and Done stay in reach. */
+.locker-pages { overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; overscroll-behavior: contain; margin-inline: -10px; padding-inline: 10px; }
+.locker-page { height: auto; min-height: 100%; gap: 22px; padding-block: 8px; }
+.locker-page[hidden] { display: none; }
+.locker-page .as-ball .locker-list, .locker-page .as-cloth .locker-list { grid-template-columns: repeat(5,minmax(0,1fr)); gap: 14px 3px; }
+.locker-page :is(.of-base,.of-skin,.of-hairColor) .locker-list { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.locker-page :is(.as-ball,.as-cloth) { --d: 46px; }
+.locker-page :is(.as-ball,.as-cloth) .locker-face span { font-size: 14px; }
+.locker-page .of-light .locker-list { grid-template-columns: repeat(6,minmax(0,1fr)); gap: 6px; }
+.locker-page .of-light .locker-face { height: 48px; border-radius: 14px; }
+.locker-page .of-light .locker-choice::after { border-radius: 14px; }
+.locker-card .locker-foot .so-quiet { min-width: max-content; }
+.so .locker-foot .locker-undo { color: var(--titanium); padding: 0 10px; font-size: 16px; font-weight: 600; border-radius: 22px; }
+.so .locker-foot .locker-undo:disabled { opacity: .4; cursor: default; }
+.so .locker-panel .locker-foot .so-quiet { padding-inline: 12px; white-space: nowrap; }
+.so .locker-panel .locker-foot .so-go { padding-inline: 22px; }
+.locker-tip { font-size: 17px; color: var(--titanium); margin-bottom: 18px; }
+.locker-outfits { display: grid; gap: 10px; }
+.so .locker-outfit {
+  display: flex; align-items: center; gap: 22px; width: 100%; border-radius: var(--r-m);
+  padding: 14px 20px; background: var(--lift); color: var(--text); border: 1px solid transparent;
+  transition: background-color .14s, border-color .14s;
+}
+.so .locker-outfit strong { font-size: 19px; font-weight: 580; letter-spacing: -.02em; }
+.so .locker-outfit:hover { background: var(--lift-more); }
+.so .locker-outfit[aria-pressed=true] { border-color: var(--orange); background: rgb(255 122 31 / .09); }
+.locker-selected { margin-left: auto; color: var(--orange); font-size: 21px; opacity: 0; }
+.locker-outfit[aria-pressed=true] .locker-selected { opacity: 1; }
+.locker-palette { display: flex; align-items: center; }
+.locker-palette i {
+  display: block; width: 38px; height: 38px; border-radius: 50%; box-shadow: 0 0 0 2px #222;
+  background: radial-gradient(circle at 36% 20%,color-mix(in srgb,var(--c),white 23%),var(--c) 56%,color-mix(in srgb,var(--c),black 35%));
+}
+.locker-palette i + i { margin-left: -11px; }
+.locker-palette i:first-child { width: 49px; height: 49px; }
+.locker-palette i:last-child { width: 28px; height: 28px; }
+.locker.no-pictures .as-picture .locker-face { height: 56px; }
+.locker.no-pictures .as-picture .locker-face span { bottom: 16px; }
+@media (max-height: 800px) {
+  .so .locker-outfit { padding: 9px 16px; }
+  .locker-tip { margin-bottom: 12px; }
+  .locker-outfits { gap: 8px; }
+  .locker-page :is(.as-ball,.as-cloth) { --d: 39px; }
+  .locker-page .as-picture .locker-face { height: 114px; }
+  .locker-page .as-picture canvas { height: 111px; width: 115px; margin-left: -57.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .locker *, .locker *::before, .locker *::after { animation: none !important; transition: none !important; }
+}

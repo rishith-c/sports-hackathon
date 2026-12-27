@@ -2,7 +2,6 @@ import { type Progress, type Unit, statusOf } from '../learn';
 import { goalBox, type GoalOptions } from './goal';
 import { pathData, type PathData } from './learning';
 import { brand, button, el, icon, mount, stars } from './ui';
-import { mascot } from './mascot';
 import './path.css';
 
 export type PathOptions = GoalOptions & {
@@ -136,7 +135,7 @@ function createPath(initial: PathOptions) {
   nav.append(learnTab, competeTab, meTab);
   top.append(brand(), nav);
   const goal = el('div', 'sm-home-goal');
-  goal.append(mascot('idle'), entry.box);
+  goal.append(entry.box);
   learn.append(goal, body);
   wrap.append(top, learn, me);
   view.append(wrap);

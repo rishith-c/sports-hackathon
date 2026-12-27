@@ -27,9 +27,16 @@ const SHELL: Record<Avatar['shell'], { color: string; rough: number; metal: numb
   cobalt: { color: '#2350c4', rough: 0.35, metal: 1, grain: 0.9, edge: '#86a6ff', etch: '#dfe6fb' },
   copper: { color: '#cf6f42', rough: 0.34, metal: 1, grain: 0.9, edge: '#ffc8a4', etch: '#33170d' },
   moss: { color: '#48603f', rough: 0.8, metal: 0, grain: 2.2, edge: '#7c8d72', etch: '#1c251a' },
+  onyx: { color: '#40454d', rough: 0.28, metal: 0.85, grain: 0.45, edge: '#939fab', etch: '#f0eee9' },
+  glacier: { color: '#a6c5d2', rough: 0.32, metal: 0.72, grain: 0.5, edge: '#deeff3', etch: '#192c39' },
+  garnet: { color: '#993f51', rough: 0.4, metal: 0.76, grain: 0.8, edge: '#d7888d', etch: '#fff0df' },
+  jade: { color: '#247f77', rough: 0.45, metal: 0.56, grain: 1.1, edge: '#89c7b9', etch: '#e7f6ec' },
 };
 /** The soft parts under the shells: a little deeper than the picker shows them, since the gym's lamps lift them. */
-const BASE: Record<Avatar['base'], string> = { black: '#191a1f', slate: '#3a404a', bone: '#b3ab9d', navy: '#131b3a' };
+const BASE: Record<Avatar['base'], string> = {
+  black: '#191a1f', slate: '#3a404a', bone: '#b3ab9d', navy: '#131b3a',
+  forest: '#162f28', wine: '#40202d', sand: '#91795e', steel: '#405365',
+};
 /** What the athlete wears now. Every material reads these same values, so one change reaches them all. */
 const worn = {
   shell: { value: rgb(SHELL.titanium.color) }, base: { value: rgb(BASE.black) }, accent: { value: rgb(ACCENTS.orange.color) }, light: { value: rgb(LIGHTS.white.color) },

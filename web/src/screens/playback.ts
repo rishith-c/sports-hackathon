@@ -97,7 +97,8 @@ export function playback(court: CourtView, film?: HTMLVideoElement) {
   // Keep the ticks at their true times even if adjacent labels need to move apart.
   function placeLabels() {
     const width = marks.clientWidth;
-    if (!width || !labels.length) return;
+    if (!width || !labels.length || !(to > from)) return;
+    marks.style.visibility = 'visible';
     marks.style.setProperty('--pb-max', width / labels.length + 'px');
     const sizes = labels.map(m => m.button.offsetWidth);
     let edge = 0;
@@ -131,6 +132,8 @@ export function playback(court: CourtView, film?: HTMLVideoElement) {
   function refresh() {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) court.pause();
     previous = from = to = NaN;
+    marks.style.visibility = 'hidden';
+    range.disabled = true;
     // Demo tracks without named moments only support real speed.
     speed.hidden = !court.moments.length;
     labels = court.moments.map(({ label, t }) => {

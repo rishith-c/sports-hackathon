@@ -43,6 +43,7 @@ import { Upright } from './upright';
 import { type Page, topBar } from './ui/bar';
 import { cameraPick } from './ui/camera-pick';
 import { gameScreen, numberLands } from './ui/game';
+import { formDoor, openForm } from './form/door';
 import { homeScreen } from './ui/home';
 import { Lens, type Part } from './ui/lens';
 import { lessonScreen } from './ui/lesson';
@@ -192,6 +193,8 @@ function usePath(p: Way | null) { path = p; play.open(play.session.state.progres
 const sportOf = (goal: string) => SPORTS.find((u) => u.id === (/pickle|\bdink/i.test(goal) ? 'pickleball' : /\b(box|punch|jab)/i.test(goal) ? 'boxing' : ''));
 
 async function onGoal(goal: string) {
+  const door = formDoor(goal);
+  if (door) return openForm(door);
   const sport = sportOf(goal);
   if (sport) { planning?.abort(); planning = null; return usePath(sport); }
   const found = findMove(goal);

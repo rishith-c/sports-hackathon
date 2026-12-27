@@ -143,11 +143,16 @@ function slim(jersey: THREE.BufferGeometry, skin: THREE.BufferGeometry) {
   g.setAttribute('position', new THREE.BufferAttribute(out, 3)); g.setIndex(jersey.index); return g;
 }
 
-/** Where the picture is made, as seen from the player's own drawing. */
-type Host = { gl: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.Camera; to: THREE.WebGLRenderTarget };
-let host: Promise<Host | null> | null = null;
-/** The still copies, which are made after the player and share all they can. */
-const copies: Human[] = [];
+// WebGLRenderer sorts even uncullable meshes by their bounding sphere. Computing
+// SkinnedMesh bounds there skins every vertex on the CPU and can dereference a
+// bone while the rig is being attached. These meshes only need a sorting centre.
+export function setSortBounds(mesh: THREE.SkinnedMesh) {
+  if (mesh.frustumCulled || mesh.boundingSphere) return;
+  const g = mesh.geometry;
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  mesh.boundingSphere = g.boundingSphere!.clone();
+}
+
 /** The first human that was made. It brings the pictures, and the others borrow them. */
 let first: Promise<{ player: Player; clothes: THREE.Object3D[]; shoes: THREE.Object3D }> | null = null, free = true;
 let cloth: { key: string; jersey: THREE.MeshPhysicalMaterial; shorts: THREE.MeshPhysicalMaterial } | null = null;
@@ -175,30 +180,32 @@ export class Human {
   private body: Athlete | null = null;
   private meshes: Record<string, THREE.SkinnedMesh> = {};
   private wants: Avatar | null = null;
-  private ready: Promise<void> | null = null; private whole: Promise<void> | null = null;
+  private ready: Promise<void> | null = null;
   private key = '';
   private reach = [0, 0];
   private fingers: Record<'L' | 'R', { at: THREE.Vector3[]; bend: THREE.Vector3[]; palm: THREE.Vector3 }[]> = { L: [], R: [] };
 
   /** `still` is undefined for the player, and 0 to 1 for the copies a replay leaves behind. */
-  constructor(private into: THREE.Group, private still?: number) { if (still !== undefined) copies.push(this); }
+  constructor(private into: THREE.Group, private still?: number) {}
   /** The copies are all a little darker than the player, and equally, so they stay one person. */
   private get dim() { return this.still === undefined ? 1 : 0.8; }
 
   wear(a: Avatar) {
     this.wants = a;
-    if (a.body === 'human') void this.prepare(a);
+    if (a.body === 'human') void this.prepare(a).catch(() => { /* The machine stays visible. */ });
     this.show();
   }
 
-  /** Loads him and builds his shaders while nothing of him shows, so that he can appear at once. */
+  /** The replay figures load on demand. They never block the editor. */
   prepare(a: Avatar): Promise<void> {
-    return (this.whole ??= this.load(a).then(async () => {
-      if (this.still !== undefined) return;
-      await this.warm(true); for (const c of copies) await c.prepare(a);
-    }));
+    return this.ready ??= this.build(a).catch((error) => {
+      this.ready = null;
+      this.group.clear();
+      this.touch.clear();
+      this.meshes = {};
+      throw error;
+    });
   }
-  private load(a: Avatar) { return (this.ready ??= this.build(a).catch((e) => { this.ready = this.whole = null; console.error('The human could not be loaded', e); })); }
 
   /** Shows both bodies, while one turns into the other. False when there is no human yet. */
   share(both: boolean) { this.both = both && !!this.body; this.show(); return this.both; }
@@ -210,9 +217,13 @@ export class Human {
     this.group.visible = this.on || this.both;
     // Layers, because the machine's own parts switch `visible` for visors and gear.
     for (const m of this.into.children) if (m !== this.group) m.layers.mask = this.on && !this.both ? 0 : 1;
-    if (this.on) void this.dress(a);
+    if (this.on && this.dressed !== a) {
+      this.dressed = a;
+      void this.dress(a);
+    }
   }
 
+  private dressed: Avatar | null = null;
   private async dress(a: Avatar) {
     const { shoes } = await first!;
     if (a !== this.wants) return;
@@ -248,7 +259,7 @@ export class Human {
       get('jersey').geometry = slim(get('jersey').geometry, get('skin').geometry);
       cover(get('skin').geometry, [get('jersey').geometry, get('shorts').geometry]); colour(a, shoes);
       return { player, shoes, clothes: player.group.children.filter((g) => g !== player.body.group) };
-    });
+    }).catch(error => { first = null; throw error; });
     const { player, clothes: from } = await first, near = this.still === undefined;
     const lead = near && free; if (lead) free = false;
     const body = lead ? player.body : await Athlete.load({ ...lookOf(a), hairStyle: near ? 'short' : 'shaved' });
@@ -265,46 +276,22 @@ export class Human {
     }));
     for (const o of body.group.children as THREE.SkinnedMesh[]) { const m = o.material as THREE.MeshPhysicalMaterial; fit(m, near ? 'skin' : 'far', this.dim, this.press); if (o.name === 'skin') { m.color = worn.skin; o.customDepthMaterial = shadow; } }
     this.group.add(body.group, ...clothes);
-    this.group.traverse((o) => { if (o instanceof THREE.SkinnedMesh) this.meshes[o.name] = o; });
+    this.group.traverse((o) => {
+      if (o instanceof THREE.SkinnedMesh) {
+        setSortBounds(o);
+        this.meshes[o.name] = o;
+      }
+    });
     for (const s of ['L', 'R'] as const) this.fingers[s] = rig.hands[s].pads.map((pad, f) => {
       const parts = [...'abc'].map((q) => rig.bones[names.indexOf(`finger.${f + 1}.${q}.${s}`)]);
       return { at: parts.map((b) => v3(b.from)), bend: parts.map((b) => v3(b.to).sub(v3(b.from)).cross(v3(pad)).normalize()), palm: v3(rig.hands[s].palm).normalize() };
     });
     this.key = cloth!.key; this.feel(body, names);
-    if (near || copies[0] === this) await this.warm(false); this.body = body; this.into.add(this.group); this.show();
-  }
-
-  /**
-   * Builds his shaders and brings his pictures to the graphics chip while the machine is still on show: one piece at a time,
-   * each drawn once into a picture of a few pixels. Without this he stops the page for a second or more when he first appears.
-   * With `cuts` it does the same for the shaders of both bodies that can be cut, for the change from one to the other.
-   */
-  private async warm(cuts: boolean) {
-    const theirs = this.into.children.filter((o): o is THREE.SkinnedMesh => o instanceof THREE.SkinnedMesh), probe = theirs.find((o) => o.visible);
-    if (this.still === undefined && probe) host ??= new Promise((done) => {
-      const old = probe.onBeforeRender, end = (h: Host | null) => { probe.onBeforeRender = old; done(h); };
-      probe.onBeforeRender = (gl, scene, camera) => { const to = gl.getRenderTarget(); if (to) end({ gl, scene, camera, to }); }; setTimeout(() => end(null), 3000);
-    });
-    const at = await host; if (!at) return;
-    const { gl, scene, camera, to } = at, small = to.clone(), him: THREE.SkinnedMesh[] = [], rest = (ms = 16) => new Promise((z) => setTimeout(z, ms)); small.setSize(8, 8);
-    this.group.traverse((o) => { if (o instanceof THREE.SkinnedMesh) him.push(o); });
-    const all = cuts ? [...him, ...theirs] : him, inside = (run: () => void) => { const was = gl.getRenderTarget(); gl.setRenderTarget(small); try { run(); } finally { gl.setRenderTarget(was); } };
-    /** Does something with the material as it is during a change. */
-    const as = (m: THREE.SkinnedMesh, run: () => void) => { const mat = m.material as THREE.Material, was = mat.defines; if (cuts) { mat.defines = { ...was, CUT: '' }; mat.needsUpdate = true; } run(); if (cuts) { mat.defines = was; mat.needsUpdate = true; } };
-    const built: Promise<unknown>[] = [];
-    for (const m of all) { as(m, () => inside(() => { built.push(gl.compileAsync(m, camera, scene)); })); await rest(0); }
-    await Promise.all(built);
-    for (const m of all) {
-      // Drawn alone: everything else is on no layer for a moment, and the lamps stay, or it would be another shader.
-      const masks: [THREE.Object3D, number][] = [], home = m.parent!, seen = m.visible, up = this.into.visible, mine = him.includes(m);
-      scene.traverse((o) => { if (!(o as THREE.Light).isLight && o.layers.mask) { masks.push([o, o.layers.mask]); o.layers.mask = 0; } });
-      const layer = m.layers.mask; m.layers.mask = 1; this.into.visible = m.visible = true; if (mine) this.into.add(m);
-      as(m, () => inside(() => gl.render(scene, camera)));
-      if (mine) home.add(m);
-      m.visible = seen; m.layers.mask = layer; this.into.visible = up; for (const [o, k] of masks) o.layers.mask = k;
-      await rest();
-    }
-    small.dispose();
+    // Never move meshes into the live scene one by one for a warmup render.
+    // The last outfit stays visible until the new skeleton and all its parts are attached.
+    this.body = body;
+    this.into.add(this.group);
+    this.show();
   }
 
   /** Finds the skin of the hands and the soles of the shoes. */
