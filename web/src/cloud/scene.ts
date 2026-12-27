@@ -6,19 +6,17 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import type { FromStage, ToStage } from '../../../mobile/src/link';
 import type { Exercise, JumpClip } from '../contract';
 import { FAKE_JUMPS } from '../fixtures';
-import { Athlete, type Look } from '../game/athlete';
 import { COLD, type Heat } from '../stage';
 import { J, type PoseFrame } from '../types';
 import { Contact, Ground } from './ground';
+import { Figure } from './figure';
+import { reflections } from './finish';
 import { gym, Strip } from './gym';
 import { madeUpJump, move } from './moves';
 
 /** How far the camera can go in Mario's gym, in metres. His walls are at about 8.5 and 7.5. */
 const WALL = { x: 7.8, z: 7 };
 const FOV = 30;
-/** What the player wears on screen. A generic body, not a likeness of anyone. */
-const KIT: Look = { shirt: '#b4b1ab', shorts: '#23262b', trim: '#ff7a1f', shoe: '#c4c1ba', sole: '#ff7a1f', lace: '#2a2c30', skin: '#a87552', hair: '#17100c' };
-const dim = (k: number) => Object.fromEntries(Object.entries(KIT).map(([n, c]) => [n, '#' + new THREE.Color(c).multiplyScalar(k).getHexString()])) as unknown as Look;
 type SceneName = Extract<ToStage, { k: 'scene' }>['name'];
 type Moment = Extract<FromStage, { k: 'moment' }>['at'];
 
@@ -65,12 +63,12 @@ export class CourtStage {
   /** Sits by the camera, so the face is never in the dark. */
   private fill = new THREE.DirectionalLight('#dfe6ff', 0.7);
   private strip!: Strip;
-  private hero!: Athlete;
-  private stills: Athlete[] = [];
-  private feet = new Map<Athlete, Ground>();
+  private hero!: Figure;
+  private stills: Figure[] = [];
+  private feet = new Map<Figure, Ground>();
   private contact = new Contact();
   /** What is on the floor in this picture, for the soft shadows under it. */
-  private standing: [PoseFrame, Athlete][] = [];
+  private standing: [PoseFrame, Figure][] = [];
   private name: SceneName = 'home';
   private sample: Exercise | null = null;
   private live: { f: PoseFrame; at: number } | null = null;
@@ -112,8 +110,9 @@ export class CourtStage {
   }
 
   async load() {
-    const STILLS = 5, [hero, ...stills] = await Promise.all([Athlete.load(KIT), ...Array.from({ length: STILLS }, (_, i) => Athlete.load(dim(0.34 + 0.09 * i))), gym(this.renderer, this.scene)]);
-    this.hero = hero as Athlete; this.stills = stills.slice(0, STILLS) as Athlete[];
+    const STILLS = 5, [hero, ...stills] = await Promise.all([Figure.load(), ...Array.from({ length: STILLS }, (_, i) => Figure.load(1 - i / STILLS)), gym(this.renderer, this.scene)]);
+    this.hero = hero as Figure; this.stills = stills.slice(0, STILLS) as Figure[];
+    this.scene.environment = reflections(this.renderer); this.scene.environmentRotation.set(0, 0, 0); this.scene.environmentIntensity = 1;
     for (const a of [this.hero, ...this.stills]) this.feet.set(a, new Ground(a));
     for (const s of this.stills) s.group.visible = false;
     this.strip = new Strip(this.renderer.capabilities.getMaxAnisotropy());
@@ -196,7 +195,7 @@ export class CourtStage {
     const say = (at: Moment, when: number) => { if (p.t >= when && !p.said.has(at)) { p.said.add(at); this.say({ k: 'moment', at }); } };
     say('dip', r.stills[0] ?? takeoff - 320); say('takeoff', takeoff); say('top', top); say('land', land);
 
-    const g = this.hero.group, set = (a: Athlete) => { a.group.position.copy(r.start); a.group.rotation.y = r.back ? Math.PI : 0; };
+    const g = this.hero.group, set = (a: Figure) => { a.group.position.copy(r.start); a.group.rotation.y = r.back ? Math.PI : 0; };
     g.visible = true; set(this.hero); 
     this.strip.group.visible = true;
     // Each instant stays behind as a still figure once the player has moved out of it.
@@ -244,7 +243,7 @@ export class CourtStage {
     this.edge.target.position.set(s.at.x, 0.9, 0); this.edge.position.set(s.at.x - 3.5, 3.2, -3);
   }
 
-  private pose(a: Athlete, f: PoseFrame, heat: Heat) {
+  private pose(a: Figure, f: PoseFrame, heat: Heat) {
     this.feet.get(a)!.pose(f, heat);
     this.standing = [...this.standing.filter(([, b]) => b !== a), [f, a]];
   }
