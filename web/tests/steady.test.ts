@@ -46,8 +46,10 @@ describe('steady', () => {
   });
 
   it('gives in when the tracker keeps the other side for longer', () => {
-    const out = run(120, (i) => { const f = squat(1000 + i * STEP); return i > 40 ? swap(f, LEGS) : f; });
-    expect(apart(out[70]!, J.rightAnkle, J.leftAnkle, squat(1000 + 70 * STEP))).toBeLessThan(0.05);
+    const out = run(170, (i) => { const f = squat(1000 + i * STEP); return i > 40 ? swap(f, LEGS) : f; });
+    // The toes still point the same way, so it takes three seconds.
+    expect(apart(out[100]!, J.rightAnkle, J.rightAnkle, squat(1000 + 100 * STEP))).toBeLessThan(0.05);
+    expect(apart(out[165]!, J.rightAnkle, J.leftAnkle, squat(1000 + 165 * STEP))).toBeLessThan(0.05);
   });
 
   it('leaves out a joint that jumps away for one picture, and says so', () => {
@@ -97,5 +99,28 @@ describe('steady', () => {
     expect(Math.max(...bone) - Math.min(...bone)).toBeLessThan(0.01);
     out.forEach((f, i) => { for (const j of [J.leftKnee, J.rightKnee, J.rightAnkle, J.leftShoulder]) expect(apart(f, j, j, squat(1000 + i * STEP))).toBeLessThan(0.05); });
     expect(raw[50].joints).not.toBe(out[50].joints);
+  });
+
+  /** The deepest moment of the squat, seen from the side, with one arm and one leg hidden: the tracker makes those up anew in every picture. */
+  const deep = Array.from({ length: 120 }, (_, i) => 1000 + i * STEP).reduce((a, t) => (point(squat(t), J.leftHip)[1] < point(squat(a), J.leftHip)[1] ? t : a));
+  const far = point(squat(deep), J.leftHip)[2] < point(squat(deep), J.rightHip)[2] ? 0 : 1, near = 1 - far;
+  const crouch = (i: number, wild: number, step = 0): PoseFrame => {
+    const f = { ...squat(deep, 0.008), t: 1000 + i * STEP };
+    for (const j of [25, 27, 29, 31, 13, 15, 17, 19, 21]) { for (let c = 0; c < 3; c++) f.joints[(j + far) * 3 + c] += noise() * wild; if (j > 24) f.joints[(j + far) * 3] += step; f.picture![(j + far) * 3 + 2] = 0.35; }
+    return f;
+  };
+  const angle = (f: PoseFrame, a: number, b: number, g: PoseFrame) => { const u = point(f, b).map((v, c) => v - point(f, a)[c]), w = point(g, b).map((v, c) => v - point(g, a)[c]); return (Math.acos(Math.min(1, u.reduce((q, v, c) => q + v * w[c], 0) / Math.hypot(...u) / Math.hypot(...w))) * 180) / Math.PI; };
+
+  it('holds a deep crouch from the side still, and the hidden arm and leg do what the ones in view do', () => {
+    const raw = Array.from({ length: 90 }, (_, i) => crouch(i, 0.05)), out = run(90, (i) => raw[i]) as PoseFrame[];
+    const shake = (fs: PoseFrame[], side: number) => { let sum = 0, n = 0; for (let i = 40; i < 90; i++) for (const [a, b] of [[23, 25], [25, 27], [11, 13], [13, 15]]) { sum += angle(fs[i - 1], a + side, b + side, fs[i]); n++; } return sum / n; };
+    expect(shake(out, near)).toBeLessThan(shake(raw, near) / 3);
+    expect(shake(out, far)).toBeLessThan(shake(raw, far) / 8);
+    for (let i = 40; i < 90; i++) expect(angle(out[i], J.leftKnee + far, J.leftHip + far, squat(deep))).toBeLessThan(8);
+  });
+
+  it('leaves a hidden leg where it is when it took a step', () => {
+    const out = run(90, (i) => crouch(i, 0.01, 0.7)) as PoseFrame[];
+    for (let i = 40; i < 90; i++) expect(Math.abs(point(out[i], J.leftAnkle + far)[0] - point(squat(deep), J.leftAnkle + far)[0] - 0.7)).toBeLessThan(0.1);
   });
 });
