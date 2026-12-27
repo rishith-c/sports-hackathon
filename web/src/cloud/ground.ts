@@ -84,13 +84,17 @@ export class Ground {
   /** Poses the body so that nothing goes through the floor. The measured frame itself is left alone. */
   pose(f: PoseFrame, heat: Heat) {
     const human = this.body.human, alone = human?.on && !human.both;
-    // The machine first: its pose moves both bodies, and then the human is set on soles of his own.
-    if (alone) this.body.pose(f, heat); else this.settle(f, this.points, this.press, (g) => this.body.pose(g, heat));
-    if (human && (human.on || human.both)) this.settle(f, human.touch, human.press, (g) => human.pose(g, heat), (hand, flat) => human.lay(hand, flat));
+    // Figure.pose already moves the visible human. Only a transition can put
+    // the machine's shoe correction on the human before we settle its soles.
+    this.body.pose(f, heat);
+    if (!alone) this.settle(f, this.points, this.press, (g) => this.body.pose(g, heat));
+    if (human && (human.on || human.both)) {
+      if (human.both) human.pose(f, heat);
+      this.settle(f, human.touch, human.press, (g) => human.pose(g, heat), (hand, flat) => human.lay(hand, flat));
+    }
   }
 
   private settle(f: PoseFrame, points: Map<string, { all: Touch; palm: Touch }>, press: { value: THREE.Vector2 }, pose: (f: PoseFrame) => void, lay?: (hand: 'hand.L' | 'hand.R', flat: number) => void) {
-    pose(f);
     const j = [...f.joints], push = [0, 0], open = [0, 0];
     let moved = false;
     const lift = (joints: readonly number[], by: number) => { if (Math.abs(by) > 0.0004 && Number.isFinite(by)) { moved = true; for (const i of joints) j[i * 3 + 1] += by; } };

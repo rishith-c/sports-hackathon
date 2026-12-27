@@ -86,7 +86,14 @@ type Grasp = readonly (readonly [number, number, number, number])[];
 const EASY: Grasp = [[-14, 6, 8, 6], [-10, 6, 12, 6], [-3, 10, 16, 8], [2.5, 2, 18, 9], [16, 18, 16, 8]];
 const REACH: Grasp = [[-22, 0, 0, 0], [-9, -12, -6, -2], [-3, -13, -3, -1], [2, -25, 0, 0], [13, -10, -1, 0]];
 const FLAT: Grasp = [[0, 0, 0, 0], [-2, -14, -7, -3], [0, -15, -4, -2], [0, -27, 0, 0], [4, -13, -2, 0]];
-const v3 = (a: readonly number[]) => new THREE.Vector3(a[0], a[1], a[2]), about = (at: THREE.Vector3, axis: THREE.Vector3, degrees: number) => new THREE.Matrix4().makeTranslation(at).multiply(new THREE.Matrix4().makeRotationAxis(axis, degrees * THREE.MathUtils.DEG2RAD)).multiply(new THREE.Matrix4().makeTranslation(at.clone().negate()));
+const v3 = (a: readonly number[]) => new THREE.Vector3(a[0], a[1], a[2]);
+// Finger transforms are consumed synchronously by multiplyMatrices, which
+// copies the result into the bone. Keep the chain separate from each bend.
+const chain = new THREE.Matrix4(), bendStep = new THREE.Matrix4(), rotation = new THREE.Matrix4(), back = new THREE.Matrix4();
+function about(out: THREE.Matrix4, at: THREE.Vector3, axis: THREE.Vector3, degrees: number) {
+  return out.makeTranslation(at).multiply(rotation.makeRotationAxis(axis, degrees * THREE.MathUtils.DEG2RAD))
+    .multiply(back.makeTranslation(-at.x, -at.y, -at.z));
+}
 
 const HANDS = ['hand.L', 'hand.R'] as const, FEET = ['foot.L', 'foot.R'] as const;
 let PRESSED = '';
@@ -313,8 +320,8 @@ export class Human {
   lay(hand: 'hand.L' | 'hand.R', flat: number) {
     const bones = this.body!.bones, to = bones.get(hand)!.matrixWorld, s = hand.slice(-1) as 'L' | 'R', k = s === 'L' ? 1 : -1, up = this.reach[s === 'L' ? 0 : 1];
     this.fingers[s].forEach(({ at, bend, palm }, i) => {
-      const turn = (q: number) => THREE.MathUtils.lerp(THREE.MathUtils.lerp(EASY[i][q], REACH[i][q], up), FLAT[i][q], flat), m = about(at[0], palm, k * turn(0));
-      for (let q = 0; q < 3; q++) bones.get(`finger.${i + 1}.${'abc'[q]}.${s}`)!.matrixWorld.multiplyMatrices(to, m.multiply(about(at[q], bend[q], turn(q + 1))));
+      const turn = (q: number) => THREE.MathUtils.lerp(THREE.MathUtils.lerp(EASY[i][q], REACH[i][q], up), FLAT[i][q], flat), m = about(chain, at[0], palm, k * turn(0));
+      for (let q = 0; q < 3; q++) bones.get(`finger.${i + 1}.${'abc'[q]}.${s}`)!.matrixWorld.multiplyMatrices(to, m.multiply(about(bendStep, at[q], bend[q], turn(q + 1))));
     });
   }
 
