@@ -39,6 +39,9 @@ const bright = (hex: string) => [0.3, 0.59, 0.11].reduce((s, w, i) => s + (w * p
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const button = (cls: string, text: string, does?: () => void) => { const b = el('button', cls, text); b.type = 'button'; if (does) b.addEventListener('click', does); return b; };
 
+/** What the field for words suggests. A test keeps them in words the reader knows. */
+export const EXAMPLES: Record<Avatar['body'], string> = { machine: 'copper, wide visor, number 23', human: 'rust jersey, shaved hair, number 23' };
+
 export function lockerScreen(host: HTMLElement, opts: LockerOptions): void {
   let now: Avatar = { ...opts.avatar }, part: Part | null = null, step = 0;
   const root = el('section', 'so locker'), panel = el('div', 'so-glass locker-panel'), tabs = el('div', 'locker-tabs'), pages = el('div', 'locker-pages');
@@ -207,7 +210,7 @@ export function lockerScreen(host: HTMLElement, opts: LockerOptions): void {
   });
   const drawBody = () => {
     for (const b of bodies) { const off = b.dataset.is === 'human' && !link.human; b.setAttribute('aria-pressed', String(b.dataset.is === shown())); b.setAttribute('aria-disabled', String(off)); if (off) b.setAttribute('aria-describedby', soon.id); else b.removeAttribute('aria-describedby'); }
-    soon.hidden = link.human;
+    soon.hidden = link.human; field.placeholder = `Or write it: ${EXAMPLES[shown()]}`;
     soon.textContent = link.failed ? 'Reopen to retry the human model.' : 'Loading human model…';
     undo.disabled = !previous;
     undo.textContent = reverted ? 'Redo' : 'Undo';
@@ -215,7 +218,7 @@ export function lockerScreen(host: HTMLElement, opts: LockerOptions): void {
   const human = () => { if (root.isConnected) draw(); else link.removeEventListener('human', human); }; link.addEventListener('human', human);
 
   const head = el('header', 'locker-head'), foot = el('footer', 'locker-foot'); head.append(el('h1', '', 'Your athlete'), kinds, soon);
-  let reverted = false;
+  let reverted = false; const field = el('input');
   const undo = button('locker-undo','Undo',() => {
     if (!previous) return;
     const last = previous;
@@ -247,7 +250,7 @@ export function lockerScreen(host: HTMLElement, opts: LockerOptions): void {
   const look = (e: Event) => { if (root.isConnected) change((e as CustomEvent<Avatar>).detail); else link.removeEventListener('look', look); }; link.addEventListener('look', look);
   const ask = opts.words && el('form', 'so-glass locker-words');
   if (ask) {
-    const field = el('input'); Object.assign(field, { type: 'text', autocomplete: 'off', placeholder: 'Or write it: copper, wide visor, number 23' }); field.setAttribute('aria-label', 'Write the look you want'); ask.append(field);
+    Object.assign(field, { type: 'text', autocomplete: 'off' }); field.setAttribute('aria-label', 'Write the look you want'); ask.append(field);
     ask.addEventListener('submit', (e) => { e.preventDefault(); const next = field.value.trim() && opts.words!(field.value, now); if (next) { field.value = ''; at(null); change(next); } else if (field.value.trim()) { ask.classList.remove('no'); void ask.offsetWidth; ask.classList.add('no'); field.select(); } });
     root.append(ask);
   }
