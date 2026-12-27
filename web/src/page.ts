@@ -126,7 +126,7 @@ const trail = new Trail({ pick: (id) => choose(id) });
 let locker = new Locker();
 /** Two pictures later, what was asked for has been drawn. A page in the background draws nothing, so it does not wait for ever. */
 const drawn = () => Promise.race([new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))), new Promise<void>((r) => setTimeout(r, 1500))]);
-$('stage').style.filter = 'brightness(0)';
+$('stage').style.opacity = '0'; // the page's own paper (or the dark) until the world is ready
 void stage.load().then(async () => {
   stage.wear(loadAvatar());
   // Draw every kind of picture one time now, in the dark, so that none of them stops the game later.
@@ -138,9 +138,8 @@ void stage.load().then(async () => {
   waiting.forEach((m) => stage.take(m));
   if (at) stage.show(places[at].view?.() ?? null);
   draw();
-  // The lights go up on the athlete.
-  $('stage').style.filter = '';
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('stage').animate([{ filter: 'brightness(0)' }, { filter: 'brightness(.35)', offset: 0.35 }, { filter: 'brightness(1)' }], { duration: 1400, easing: 'ease-out' });
+  $('stage').style.opacity = '';
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) $('stage').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 900, easing: 'cubic-bezier(.25, .1, .25, 1)' });
 });
 
 // The film of the last jump. It stays in this page until the player asks Astra about it.
