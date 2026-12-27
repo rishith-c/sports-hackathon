@@ -119,6 +119,8 @@ function createGame() {
     view.dataset.tone = v.tone;
     view.toggleAttribute('data-number', !!v.number || !landed);
     view.toggleAttribute('data-missing', v.missing);
+    // While the camera picture is big, the lens says what to do right under it, and this screen steps back.
+    view.toggleAttribute('data-lens', Number(document.querySelector<HTMLElement>('.lens')?.style.getPropertyValue('--big')) > 0.05);
     const mood = `${v.tone} ${key}`;
     if (tone !== mood) { tone = mood; mark.replaceChildren(...(MARKS[v.tone] ? [drawing('0 0 64 64', MARKS[v.tone])] : [])); }
     const now = JSON.stringify(v.slots);

@@ -34,7 +34,7 @@ function question(panel: HTMLElement, back: Node, card: Card, go: () => void) {
   }
   addEventListener('keydown', (e) => {
     if (!panel.isConnected) keys.abort();
-    else if (!e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && answers[Number(e.key) - 1]) pick(Number(e.key) - 1);
+    else if (!(e.target as Element).closest?.('input, select, textarea') && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && answers[Number(e.key) - 1]) pick(Number(e.key) - 1);
   }, { signal: keys.signal });
   panel.replaceChildren(back, ask, el('div', 'sp-answers', ...answers), foot);
   // Not the first answer: the Enter that pressed Start must not answer too.
