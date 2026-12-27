@@ -84,14 +84,16 @@ export function sportsScreen(host: HTMLElement, on: SportsOptions) {
   }
   function keys(e: KeyboardEvent) {
     if (host.hidden || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
-    const free = document.activeElement === document.body, by = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    const at = document.activeElement as HTMLElement | null, free = at === document.body || rows.includes(at as HTMLButtonElement), by = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (e.key === 'Escape') { e.preventDefault(); on.back(); }
-    else if (by && (free || view.contains(document.activeElement))) { e.preventDefault(); rows[(list.indexOf(now!) + by + rows.length) % rows.length].focus({ preventScroll: true }); }
+    else if (by && !at?.matches('input, textarea, select')) { e.preventDefault(); rows[(list.indexOf(now!) + by + rows.length) % rows.length].focus({ preventScroll: true }); }
+    // The black word is opened, also when the pointer chose it after the keys.
     else if (e.key === 'Enter' && !e.repeat && free && now) { e.preventDefault(); tell('open', now); }
   }
   addEventListener('keydown', keys);
   host.replaceChildren(view); host.hidden = false;
   see(list.find((s) => s.id === last) ?? list[0]);
+  rows[list.indexOf(now!)].focus({ preventScroll: true }); // Else the keys would still belong to the bar.
 
   let key = '';
   return {

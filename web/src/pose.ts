@@ -83,8 +83,8 @@ export async function createPoseReader(model: 'full' | 'lite') {
   };
 }
 
-/** How long the model may take to load and for its first picture. After that, one second without an answer looks broken. */
-const START_MS = 20_000, SILENT_MS = 1000;
+/** How long the model may take to load, and for its first picture. After that, one second without an answer looks broken. */
+const LOAD_MS = 12_000, FIRST_MS = 5000, SILENT_MS = 1000;
 
 /**
  * Like createPoseReader, but the model runs in a thread of its own, so the page keeps drawing while it works. The answer comes later, through `on`.
@@ -109,14 +109,14 @@ export async function createPoseWatcher(model: 'full' | 'lite', on: (f: PoseFram
   const wait = (p: Picture) => {
     clearTimeout(timer);
     // When the page itself stood still, the answer may be here and not read yet. So it gets one more moment.
-    timer = window.setTimeout(() => { timer = window.setTimeout(() => void alone('No answer.', p), 50); }, answered ? SILENT_MS : START_MS);
+    timer = window.setTimeout(() => { timer = window.setTimeout(() => void alone('No answer.', p), 50); }, answered ? SILENT_MS : FIRST_MS);
   };
   const send = (p: Picture) => { busy = p; wait(p); worker!.postMessage({ picture: p.picture, t: p.t } satisfies ToWorker, [p.picture]); };
   try {
     if (typeof VideoFrame === 'undefined' || typeof OffscreenCanvas === 'undefined') throw new Error('No VideoFrame or OffscreenCanvas.');
     const w = (worker = new Worker(new URL('./pose-worker.ts', import.meta.url), { type: 'module' }));
     await new Promise<void>((ready, failed) => {
-      timer = window.setTimeout(() => failed('It did not start.'), START_MS);
+      timer = window.setTimeout(() => failed('It did not start.'), LOAD_MS);
       w.onerror = (e) => failed(e.message || 'The worker did not load.');
       w.onmessage = ({ data }) => (data === 'ready' ? ready() : failed(data.error));
       w.postMessage({ base: new URL('./', document.baseURI).href, model } satisfies ToWorker);
