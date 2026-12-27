@@ -10,8 +10,12 @@ function worth(v: number, [a, b]: Stat['good']) {
 }
 const tipFor = (s: Stat, v: number): Tip => (v < s.good[0] ? s.low ?? s.high : s.high ?? s.low) ?? { cue: s.label, title: s.label, how: [] };
 
+/** A grade needs this share of its checks in view. From behind, an arm alone would otherwise score 100. */
+const ENOUGH = 0.6;
+
 export function gradeOne(attempt: Attempt, stats: Stat[]): Graded & { won: number; seen: number } {
   let won = 0, total = 0, worst = 0, cue: string | null = null;
+  const all = stats.reduce((sum, s) => sum + s.points, 0);
   const checks = stats.map((stat) => {
     const value = attempt.values[stat.id];
     if (!seen(value)) return { stat, value: null, ok: null };
@@ -20,13 +24,14 @@ export function gradeOne(attempt: Attempt, stats: Stat[]): Graded & { won: numbe
     if (lost > worst) { worst = lost; cue = tipFor(stat, value).cue; }
     return { stat, value, ok: value >= stat.good[0] && value <= stat.good[1] };
   });
-  return { attempt, checks, cue, won, seen: total, score: total > 0 ? Math.round((won / total) * 100) : null };
+  const enough = total > 0 && total >= all * ENOUGH;
+  return { attempt, checks, cue, won: enough ? won : 0, seen: enough ? total : 0, score: enough ? Math.round((won / total) * 100) : null };
 }
 
 /** A number as it is shown and said. */
 export function say(v: number, unit: Stat['unit']): string {
-  const n = unit === 's' ? v.toFixed(v < 10 ? 1 : 0) : unit === '×' ? v.toFixed(1) : String(Math.round(v));
-  return unit === '°' ? `${n}°` : unit === '×' ? `${n} body lengths` : `${n} ${unit}`;
+  const n = unit === 's' ? v.toFixed(v < 10 ? 1 : 0) : unit === '×' || unit === 'g' ? v.toFixed(1) : String(Math.round(v));
+  return unit === '°' ? `${n}°` : unit === '×' ? `${n} body lengths` : unit === '°/s' ? `${n}° a second` : unit === '/min' ? `${n} a minute` : `${n} ${unit}`;
 }
 export function sayRange(s: Stat): string {
   const [a, b] = s.good;
@@ -37,7 +42,8 @@ export function sayRange(s: Stat): string {
 export function gradeSet(attempts: Attempt[], stats: Stat[], all: Stat[]) {
   const graded = attempts.map((a) => gradeOne(a, stats));
   const extra = all.filter((s) => !stats.some((x) => x.id === s.id)).map((s) => ({ ...s, points: 0 }));
-  const rows: StatRow[] = [...stats, ...extra].map((stat) => {
+  // An AirPod that was not worn leaves no empty line in the table.
+  const rows: StatRow[] = [...stats, ...extra].filter((s) => s.from !== 'airpods' || attempts.some((a) => seen(a.values[s.id]))).map((stat) => {
     const v = attempts.map((a) => a.values[stat.id]).filter(seen);
     if (!v.length) return { stat, you: null, ok: null, spread: null };
     const you = middle(v), mean = v.reduce((a, b) => a + b, 0) / v.length;

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Somatic: follow the coach</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: dark; --cream: #f4f1ec; --soft: #c9c3b9; --hot: #ff8a34; --panel: rgb(17 18 21 / .78); font: 18px/1.35 -apple-system, "SF Pro Text", system-ui, sans-serif; color: var(--cream); background: #0d0e10; }
+  * { box-sizing: border-box; margin: 0; }
+  body { height: 100dvh; overflow: hidden; }
+  #view, #view canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  [hidden] { display: none !important; }
+  h1 { font-size: clamp(40px, 5.4vw, 92px); line-height: .98; letter-spacing: -.035em; font-weight: 750; }
+  h2 { font-size: 20px; font-weight: 650; }
+  button { font: inherit; font-weight: 650; color: var(--cream); background: #26282d; border: 0; border-radius: 12px; padding: 13px 20px; cursor: pointer; }
+  button:hover { background: #32353b; } button:active { transform: scale(.97); } button[aria-pressed=true] { background: var(--cream); color: #121315; }
+  button.go { background: var(--hot); color: #1b0f05; font-size: 24px; padding: 17px 30px; } button.go:hover { background: #ff9d55; } button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 3px solid var(--hot); outline-offset: 3px; }
+
+  #start { position: fixed; inset: 0 auto 0 0; width: min(660px, 100vw); padding: clamp(20px, 4vh, 52px) clamp(20px, 3vw, 52px); display: flex; flex-direction: column; gap: clamp(14px, 2.4vh, 26px); overflow: auto; background: linear-gradient(90deg, rgb(10 11 13 / .93) 62%, transparent); }
+  #start h1 { font-size: clamp(40px, 4.6vw, 76px); }
+  #start p { max-width: 52ch; color: var(--soft); }
+  #start > :first-child { margin-top: auto; } #start > :last-child { margin-bottom: auto; }
+  #start section:not(.row) { display: grid; gap: 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .faces { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+  .faces button { padding: 0 0 5px; border-radius: 10px; overflow: hidden; font-size: 14px; } .faces img { width: 100%; aspect-ratio: .84; object-fit: cover; display: block; background: #34363c; }
+  .note { font-size: 15px; color: var(--soft); }
+
+  #play { position: fixed; inset: 0; pointer-events: none; background: linear-gradient(rgb(8 9 11 / .72), transparent 27%); }
+  #score { position: absolute; left: 36px; top: 26px; }
+  #points { font-size: clamp(52px, 6.4vw, 108px); line-height: .95; font-weight: 750; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+  #bar { position: relative; width: min(24vw, 360px); height: 12px; margin-top: 12px; border-radius: 6px; background: rgb(255 255 255 / .16); }
+  #bar i { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: var(--hot); transition: width .35s cubic-bezier(.2,.8,.2,1); } #bar b { position: absolute; top: -5px; width: 3px; height: 22px; background: var(--soft); } #bar b.on { background: var(--hot); }
+  #run { margin-top: 12px; font-size: 24px; font-weight: 650; min-height: 1.4em; }
+  #now { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); text-align: center; white-space: nowrap; }
+  #name { font-size: clamp(36px, 4.4vw, 76px); line-height: 1; font-weight: 750; letter-spacing: -.03em; } #cue { font-size: clamp(20px, 2vw, 32px); color: var(--soft); margin-top: 6px; }
+  #count { position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); font-size: min(26vh, 300px); font-weight: 780; letter-spacing: -.05em; line-height: 1; }
+  .tag { position: absolute; bottom: max(calc(21vh + 8px), 148px); transform: translate(-50%, 0); font-size: clamp(17px, 1.5vw, 24px); font-weight: 650; padding: 5px 14px; border-radius: 9px; background: var(--panel); white-space: nowrap; }
+  #verdict { position: absolute; transform: translate(-50%, -50%); text-align: center; white-space: nowrap; text-shadow: 0 2px 22px rgb(0 0 0 / .8); }
+  #verdict b { display: block; font-size: clamp(44px, 5vw, 86px); line-height: 1; font-weight: 780; letter-spacing: -.03em; } #verdict span { font-size: clamp(22px, 2.2vw, 36px); font-weight: 650; }
+  #verdict.pop b { animation: pop .34s cubic-bezier(.2, 1.5, .4, 1); } @keyframes pop { from { transform: scale(.6); opacity: 0; } }
+  .great { color: #ffb066; } .good { color: var(--cream); } .almost { color: #b9c4d6; } .missed { color: #8f96a3; }
+  #lane { position: absolute; left: 0; right: 0; bottom: 0; height: 21vh; min-height: 140px; background: linear-gradient(transparent, rgb(8 9 11 / .9) 42%); overflow: hidden; }
+  #line { position: absolute; left: 21%; top: 10%; bottom: 7%; width: 5px; border-radius: 3px; background: var(--hot); box-shadow: 0 0 26px rgb(255 138 52 / .7); }
+  .card { position: absolute; top: 12%; bottom: 9%; left: 0; border-radius: 14px; background: var(--panel); display: flex; align-items: end; overflow: hidden; will-change: transform; } .card.past { opacity: .28; } .card.last { background: rgb(122 58 12 / .82); }
+  .card img { height: 100%; aspect-ratio: .8; object-fit: contain; } .card b { align-self: center; font-size: clamp(18px, 1.7vw, 28px); line-height: 1.1; padding-right: 14px; }
+  #eye { position: absolute; right: 28px; top: 26px; width: clamp(150px, 15vw, 250px); text-align: right; } #eye video { width: 100%; border-radius: 12px; transform: scaleX(-1); display: block; background: #000; } #eye p { margin-top: 8px; text-wrap: balance; font-size: 17px; color: var(--soft); } #eye p.bad { color: #ffb066; font-weight: 650; }
+
+  #end { position: fixed; inset: 0 auto 0 0; width: min(610px, 100vw); padding: 5vh 52px; display: flex; flex-direction: column; justify-content: center; gap: 2.6vh; background: linear-gradient(90deg, rgb(10 11 13 / .93) 64%, transparent); overflow: auto; }
+  .stars { display: flex; gap: 12px; } .stars svg { width: 78px; fill: #33363c; } .stars svg.on { fill: var(--hot); }
+  .big { display: flex; gap: 40px; } .big div { display: grid; } .big b { font-size: 52px; line-height: 1; font-weight: 750; letter-spacing: -.03em; font-variant-numeric: tabular-nums; } .big span { color: var(--soft); font-size: 17px; margin-top: 6px; }
+  #moves { display: grid; gap: 9px; } #moves div { display: grid; grid-template-columns: 150px 1fr 44px; gap: 14px; align-items: center; } #moves i { height: 10px; border-radius: 5px; background: rgb(255 255 255 / .13); overflow: hidden; } #moves i::before { content: ""; display: block; height: 100%; width: var(--w); border-radius: 5px; background: var(--hot); } #moves em { font-style: normal; text-align: right; font-variant-numeric: tabular-nums; color: var(--soft); }
+  @media (max-width: 860px) { .faces { grid-template-columns: repeat(4, 1fr); } #start, #end { width: 100%; padding: 22px; background: rgb(10 11 13 / .86); } #now { top: 108px; } #eye { width: 110px; right: 14px; top: 14px; } #score { left: 16px; top: 12px; } }
+  @media (prefers-reduced-motion: reduce) { #verdict.pop b { animation: none; } #bar i { transition: none; } }
+</style>
+</head>
+<body>
+<div id="view"></div>
+<main id="start">
+  <h1>Follow the coach</h1>
+  <p id="intro">Copy each move on the beat, like looking into a mirror. The last one is your highest jump, and it gets measured.</p>
+  <section><h2>Your coach</h2><div class="faces" id="coach"></div></section>
+  <section><h2>You on the court</h2><div class="faces" id="you"></div></section>
+  <section class="row" id="songs"></section>
+  <section class="row"><button class="go" id="camera" disabled>Loading</button><button id="practice" disabled>Watch a practice player</button></section>
+  <p class="note" id="setup">Stand 3 metres back so your whole body is in the picture. Holding one AirPod in your right hand makes the score more exact. The camera picture stays on this computer.</p>
+</main>
+<div id="play" hidden>
+  <div id="score"><div id="points">0</div><div id="bar"><i></i></div><div id="run" role="status"></div></div>
+  <div id="now"><div id="name"></div><div id="cue"></div></div>
+  <div id="count"></div>
+  <div class="tag" id="tagCoach"></div><div class="tag" id="tagYou"></div>
+  <div id="verdict" role="status"><b></b><span></span></div>
+  <div id="eye"><video muted playsinline></video><p></p></div>
+  <div id="lane"><div id="line"></div></div>
+</div>
+<section id="end" hidden>
+  <div class="stars" id="stars"></div>
+  <h1 id="title"></h1>
+  <div class="big" id="numbers"></div>
+  <div id="moves"></div>
+  <p id="tip"></p>
+  <div class="row"><button class="go" id="again">Go again</button><button id="home">Change coach</button></div>
+  <p class="note" id="honest"></p>
+</section>
+<script type="module" src="/src/follow/page.ts"></script>
+</body>
+</html>

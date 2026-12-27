@@ -2,7 +2,7 @@
 export interface PoseFrame {
   t: number;
   joints: number[];
-  /** Height of the lowest foot above the floor, in metres, estimated from the camera. */
+  /** Height of the lowest part of the body above the floor, in metres, estimated from the camera. Standing or jumping, that is a foot. */
   footHeight: number;
   /** The same 33 points in the picture, as x, y, visibility. x runs right and y down, both in picture heights. Visibility goes from 0 to 1. */
   picture?: number[];

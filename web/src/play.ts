@@ -1,6 +1,6 @@
 import type { FromStage, ToStage } from '../../mobile/src/link';
 import { Session, type SessionState } from './app';
-import { type GameSpec, isJump, type JumpClip } from './contract';
+import { type GameSpec, isJump, type JumpClip, type Rep } from './contract';
 import type { Feel } from './feel';
 import type { AirSample } from './head';
 import { JumpWatcher, SIDE_ON } from './jump';
@@ -10,7 +10,7 @@ import { assess, bestJump, jumpCm } from './screens/stats';
 import type { PoseFrame } from './types';
 
 /** How long the measured jump stays up after its replay, and when a replay that never ends is given up. */
-const HOLD_MS = 1200, STUCK_MS = 15_000;
+const HOLD_MS = 700, STUCK_MS = 15_000;
 /** Nobody in the picture for this long, and the coach says so. */
 const GONE_MS = 2500;
 /** The session gives up on a player after 600 ms without a body. A busy Mac can stall for longer than that, so a jump game waits this long. */
@@ -27,6 +27,7 @@ interface Parts {
   /** Something on screen may have to change. */
   draw(): void;
   /** A jump that counted, the moment it is measured. */
+  onRep?(rep: Rep): void;
   onJump?(clip: JumpClip): void;
 }
 
@@ -110,11 +111,11 @@ export class Play {
   }
 
   /** What the 3D court says back while it plays a jump. */
-  moment(at: Extract<FromStage, { k: 'moment' }>['at']) {
+  moment(at: Extract<FromStage, { k: 'moment' }>['at'] | 'number') {
     const { replay } = this, s = this.session.state;
     if (!replay) return;
-    if (at !== 'end') return this.o.sound.moment(at);
-    this.until = this.now + HOLD_MS;
+    if (at === 'end') { this.until = this.now + HOLD_MS; return; }
+    if (at !== 'number') return this.o.sound.moment(at);
     const cm = jumpCm(replay.exercise, replay.rep), reps = 'reps' in s ? s.reps : [];
     if (cm !== null) this.o.sound.measured(Math.round(cm), reps.length > 1 && cm >= (bestJump(replay.exercise, reps) ?? Infinity));
   }
@@ -167,7 +168,7 @@ export class Play {
         if (s.lastJump) {
           this.show(s.lastJump);
           this.o.onJump?.(s.lastJump);
-        }
+        } else this.o.onRep?.(rep);
       }
       if (s.phase !== was?.phase) {
         if (s.phase === 'playing') sound.ready();

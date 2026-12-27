@@ -1,4 +1,3 @@
-import type { PoseLandmarker } from '@mediapipe/tasks-vision';
 import { J, type PoseFrame } from '../types';
 import { MIN_CONFIDENCE, type Framing } from './sensors';
 
@@ -22,13 +21,15 @@ export class BodyVisibility {
 
   reset() { this.recent.length = 0; }
 
-  read(t: number, world: readonly { visibility: number }[]) {
+  /** Joints outside of the picture can be left out, as long as shoulders and hips are in it. */
+  read(t: number, world: readonly { visibility: number }[], outside: readonly number[] = []) {
     let total = 0;
-    for (const i of body) {
+    const inside = body.filter(i => !outside.includes(i));
+    for (const i of inside) {
       const v = world[i]?.visibility;
       if (Number.isFinite(v)) total += Math.min(1, Math.max(0, v));
     }
-    const value = total / body.length;
+    const value = inside.length < 4 ? 0 : total / inside.length;
     while (this.recent.length && this.recent[0].t < t - 500) this.recent.shift();
     this.recent.push({ t, value });
     const confidence = this.recent.reduce((sum, s) => sum + s.value, 0) / this.recent.length;
@@ -56,62 +57,84 @@ export function followVideo(video: VideoClock, read: (t: number) => void, fail: 
   return () => { stopped = true; video.cancelVideoFrameCallback(handle); };
 }
 
-/**
- * Attach to an already playing camera video. The caller owns its MediaStream.
- * Stop on disconnect, camera change, page hide or lesson end, even during setup.
- * Import from './app/track' directly to keep MediaPipe out of Session.
- */
-export function trackCamera(video: HTMLVideoElement, onFrame: (frame: PoseFrame | null, framing: Framing) => void,
-  onError: (error: unknown) => void, model: 'full' | 'lite' = 'full'): () => void {
-  let stopped = false, cancel: (() => void) | undefined, detector: PoseLandmarker | undefined;
-  const stop = () => {
-    if (stopped) return;
-    stopped = true;
-    cancel?.();
-    detector?.close();
-  };
-  const fail = (error: unknown) => {
-    if (!stopped) { stop(); onError(error); }
-  };
-  async function attach() {
-    const [{ FilesetResolver, PoseLandmarker }, { FloorTracker }] = await Promise.all([
-      import('@mediapipe/tasks-vision'), import('../pose'),
-    ]);
-    if (stopped) return;
-    const files = await FilesetResolver.forVisionTasks('./wasm');
-    if (stopped) return;
-    const create = (delegate: 'CPU' | 'GPU') => PoseLandmarker.createFromOptions(files, {
-      baseOptions: { modelAssetPath: `./models/pose_landmarker_${model}.task`, delegate },
-      runningMode: 'VIDEO', numPoses: 1,
-    });
-    const delegate = delegateFor(navigator.userAgent);
-    try { detector = await create(delegate); }
-    catch (error) {
-      if (stopped || delegate === 'CPU') throw error;
-      detector = await create('CPU');
-    }
-    if (stopped) { detector.close(); return; }
-    const floor = new FloorTracker();
-    const visibility = new BodyVisibility();
-    cancel = followVideo(video, t => {
-      if (!video.videoWidth || !video.videoHeight || video.readyState < 2) return onFrame(null, {});
-      const result = detector!.detectForVideo(video, t);
+export interface Seen {
+  /** null: nobody there. Missing: one uncertain picture between good ones, leave it out. */
+  frame?: PoseFrame | null;
+  framing: Framing;
+  /** Joints that lie outside of the picture. The tracker only guesses those. */
+  hidden: number[];
+}
+/** Turns pictures into bodies: the tracker, the floor, and the check that somebody is really there. */
+export interface Body {
+  /** `t` has to grow with every picture. With `whole` false a picture that cuts off the legs still counts. */
+  read(picture: HTMLVideoElement, t: number, whole?: boolean): Seen;
+  /** Another camera or film: forget where the floor was. */
+  reset(): void;
+  close(): void;
+}
+
+/** Loads the tracker. Import from './app/track' directly to keep MediaPipe out of Session. */
+export async function openBody(model: 'full' | 'lite' = 'full'): Promise<Body> {
+  const [{ FilesetResolver, PoseLandmarker }, { FloorTracker }] = await Promise.all([
+    import('@mediapipe/tasks-vision'), import('../pose'),
+  ]);
+  const files = await FilesetResolver.forVisionTasks('./wasm');
+  const create = (delegate: 'CPU' | 'GPU') => PoseLandmarker.createFromOptions(files, {
+    baseOptions: { modelAssetPath: `./models/pose_landmarker_${model}.task`, delegate },
+    runningMode: 'VIDEO', numPoses: 1,
+  });
+  const delegate = delegateFor(navigator.userAgent);
+  const detector = await create(delegate).catch((error: unknown) => { if (delegate === 'CPU') throw error; return create('CPU'); });
+  const visibility = new BodyVisibility();
+  let floor = new FloorTracker(), closed = false;
+  return {
+    read(video, t, whole = true) {
+      if (closed || !video.videoWidth || !video.videoHeight || video.readyState < 2) return { frame: null, framing: {}, hidden: [] };
+      const result = detector.detectForVideo(video, t);
       try {
         const world = result.worldLandmarks[0], image = result.landmarks[0];
         if (world?.length !== 33 || image?.length !== 33) {
           visibility.reset();
-          return onFrame(null, { confidence: 0 });
+          return { frame: null, framing: { confidence: 0 }, hidden: [] };
         }
-        const { confidence, skip } = visibility.read(t, world);
-        if (skip) return;
-        const bounds = { confidence, tooClose: tooClose(image) };
-        if (bounds.tooClose || confidence < MIN_CONFIDENCE
+        const hidden = whole ? [] : image.flatMap((p, i) => p.x < -.02 || p.x > 1.02 || p.y < -.02 || p.y > 1.02 ? [i] : []);
+        const { confidence, skip } = visibility.read(t, world, hidden);
+        if (skip) return { framing: { confidence }, hidden };
+        const framing = { confidence, tooClose: tooClose(image) };
+        if ((whole && framing.tooClose) || confidence < MIN_CONFIDENCE
             || world.some(p => !Number.isFinite(p.x + p.y + p.z))
-            || image.some(p => !Number.isFinite(p.x + p.y))) return onFrame(null, bounds);
-        onFrame(floor.place(t, world, image, video.videoWidth / video.videoHeight), bounds);
+            || image.some(p => !Number.isFinite(p.x + p.y))) return { frame: null, framing, hidden };
+        return { frame: floor.place(t, world, image, video.videoWidth / video.videoHeight), framing, hidden };
       } finally { result.close(); }
+    },
+    reset() { floor = new FloorTracker(); visibility.reset(); },
+    close() { if (!closed) { closed = true; detector.close(); } },
+  };
+}
+
+/**
+ * Attach to an already playing camera video. The caller owns its MediaStream.
+ * Stop on disconnect, camera change, page hide or lesson end, even during setup.
+ */
+export function trackCamera(video: HTMLVideoElement, onFrame: (frame: PoseFrame | null, framing: Framing) => void,
+  onError: (error: unknown) => void, model: 'full' | 'lite' = 'full'): () => void {
+  let stopped = false, cancel: (() => void) | undefined, body: Body | undefined;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    cancel?.();
+    body?.close();
+  };
+  const fail = (error: unknown) => {
+    if (!stopped) { stop(); onError(error); }
+  };
+  void openBody(model).then(opened => {
+    if (stopped) return opened.close();
+    body = opened;
+    cancel = followVideo(video, t => {
+      const { frame, framing } = opened.read(video, t);
+      if (frame !== undefined) onFrame(frame, framing);
     }, fail);
-  }
-  void attach().catch(fail);
+  }).catch(fail);
   return stop;
 }

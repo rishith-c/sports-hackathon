@@ -37,7 +37,7 @@ const klay = await Shooter.load('klay');    // the finished jump shot
 scene.add(klay.group); const { ball } = klay.pose(seconds, heat);
 ```
 
-`hall.ts` builds the arena, the ball and the basket. `look.ts` holds each player's colours and number.
+`athlete.ts` is the same player under the name the app page already uses. `hall.ts` builds the arena, the ball and the basket (`hall.*`, `basket.glb`, `maple.webp`). `look.ts` holds each player's colours and number. The older `arena.*` and `props.glb` belong to the dark gym in `web/src/arena/gym.ts`.
 
 ## How the models are made
 
@@ -45,6 +45,7 @@ Everything is built in Blender 5.3 by the scripts in `blender/`, from code writt
 
 | Script | Makes |
 |---|---|
+| `athlete.py` | The first athlete, and the base file the next three scripts start from |
 | `body.py` | The body, hands, face and hair, from Blender's CC0 human base meshes |
 | `kit.py`, `bake-kit.sh` | Jersey and shorts sewn from flat patterns, then simulated as cloth on each shot |
 | `shoes.py` | Shoes and socks |

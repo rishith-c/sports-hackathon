@@ -3,6 +3,9 @@ import type { GameState, Rep } from '../src/contract';
 import { FAKE_REPS, PUSHUP_GAME, SQUAT_GAME } from '../src/fixtures';
 import { assess, bestStreak, feedback, formatMetric, measurements, progress } from '../src/screens/stats';
 
+import type { SkillInfo, Stat } from '../src/form/types';
+import { bestAttempt, matchingSkills, measured, quantity, target, timeLabel } from '../src/screens/formStats';
+
 const good = FAKE_REPS[0];
 const unseen: Rep = { ...FAKE_REPS[4], downMs: null };
 const playing: GameState = {
@@ -125,5 +128,50 @@ describe('learning screens', () => {
       expect(air.joints.every(Number.isFinite)).toBe(true);
       expect(sampleMove(exercise, 1800).footHeight).toBe(0);
     }
+  });
+});
+
+
+describe('Somatic review controls', () => {
+  const angle: Stat = {
+    id: 'knee', label: 'Knee', unit: '°', good: [90, 132], points: 100,
+    low: { title: 'Low', cue: 'Less', how: [] }, high: { title: 'High', cue: 'More', how: [] },
+  };
+  it('uses the same first highest measured attempt as the court, even for a zero', () => {
+    const which = (...scores: (number | null)[]) => bestAttempt(scores.map(score => ({score})));
+    expect(which()).toBe(-1);
+    expect(which(null, null)).toBe(0);
+    expect(which(null, 0, null)).toBe(1);
+    expect(which(10, 94, null, 94)).toBe(1);
+  });
+  it('keeps missing values distinct from zero and hides ungraded thresholds', () => {
+    for (const x of [null, undefined, NaN, Infinity]) expect(measured(x,angle)).toBe('Not seen');
+    expect(measured(0,angle)).toBe('0°');
+    expect(measured(.91,{...angle,unit:'s'})).toBe('0.9 s');
+    expect(target(angle)).toBe('90° to 132°');
+    expect(target({...angle,low:undefined})).toBe('132° or less');
+    expect(target({...angle,high:undefined})).toBe('90° or more');
+    expect(target({...angle,low:undefined,high:undefined,points:0})).toBe('—');
+  });
+  it('labels actual attempts and elapsed time', () => {
+    const skill: Pick<SkillInfo,'noun'> = {noun:['jump','jumps']};
+    expect(quantity(1,skill)).toBe('1 jump');
+    expect(quantity(2,skill)).toBe('2 jumps');
+    expect(quantity(0,{noun:['shot','shots']})).toBe('0 shots');
+    expect(timeLabel(0)).toBe('0:00');
+    expect(timeLabel(9.9)).toBe('0:09');
+    expect(timeLabel(60)).toBe('1:00');
+  });
+  it('matches names, plurals, groups and IDs, keeping the supplied order', () => {
+    const list: SkillInfo[] = [
+      {id:'pushup', name:'Push-up', group:'Strength', noun:['rep','reps'], setup:'', done:0,total:4,best:null},
+      {id:'pullup', name:'Pull-up', group:'Strength', noun:['rep','reps'], setup:'', done:0,total:4,best:null},
+      {id:'highjump', name:'Vertical jump', group:'Jumps', noun:['jump','jumps'],setup:'', done:0,total:5,best:null},
+    ];
+    for (const term of ['push ups', 'Push-up', 'PUSHUPS', 'improve my push-ups']) expect(matchingSkills(list,term)).toEqual([list[0]]);
+    expect(matchingSkills(list,'strength')).toEqual(list.slice(0,2));
+    expect(matchingSkills(list,'high jump')).toEqual([list[2]]);
+    expect(matchingSkills(list,'unlisted')).toEqual([]);
+    expect(matchingSkills(list,'')).toEqual(list);
   });
 });

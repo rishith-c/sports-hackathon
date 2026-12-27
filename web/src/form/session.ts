@@ -1,9 +1,10 @@
 import { currentLesson, finishGraded, newProgress, starsFor, statusOf, type Progress } from '../learn';
+import type { AirSample, HeadStatus } from '../head';
 import type { PoseFrame } from '../types';
 import { COURSES, fullCheck } from './courses';
 import { gradeSet } from './grade';
 import { SKILLS, skillOf } from './skills';
-import type { FormActions, FormLesson, FormState, Skill, SkillInfo } from './types';
+import type { AirPlace, CameraChoice, Extra, FormActions, FormLesson, FormState, Skill, SkillInfo } from './types';
 
 /** An open camera that can record. Made by film.ts, or by a test. Frame times start at 0 with the recording. */
 export interface Camera {
@@ -11,17 +12,42 @@ export interface Camera {
   /** Every tracked picture, or null when no whole body is in view. */
   onFrame(tell: (frame: PoseFrame | null) => void): void;
   record(): void;
-  /** Ends the recording: the tracked frames, and the film as a link for this page. */
-  stop(): Promise<{ frames: PoseFrame[]; film: string | null }>;
+  /**
+   * Ends the recording: the tracked frames, and the film as a link for this page. Never fails: with a lost camera it gives what there is.
+   * `start` is the moment on performance.now() that is 0 in the frames, so AirPod readings can join them.
+   */
+  stop(): Promise<{ frames: PoseFrame[]; film: string | null; start?: number }>;
   close(): void;
+  /** Tells at once and after every change. `hint` is one plain line for the player, or null when all is well. */
+  onChange?(tell: (c: { cameras: CameraChoice[]; cameraId: string | null; hint: string | null }) => void): void;
+  use?(id: string): Promise<void>;
+  /** True while it still looks for the best picture. The countdown waits for it. */
+  busy?(): boolean;
 }
 export interface FilmTools {
+  /** Loads the body tracker ahead of time. */
+  warm?(): void;
   open(): Promise<Camera>;
   read(file: File, tell: (done: number, soFar: PoseFrame[]) => void, stopped: () => boolean): Promise<{ frames: PoseFrame[]; film: string | null }>;
 }
-export interface FormOptions { progress?: Progress; save(p: Progress): boolean | void; tools: FilmTools; skill?: string; today?: () => Date }
+/** AirPods motion from the Mac bridge. Made by airpods.ts. Times are on performance.now(). */
+export interface AirTools {
+  onStatus(tell: (s: HeadStatus) => void): () => void;
+  between(from: number, to: number): AirSample[];
+  connect(): void;
+  close(): void;
+}
+export interface FormOptions {
+  progress?: Progress; save(p: Progress): boolean | void; tools: FilmTools; skill?: string; today?: () => Date;
+  height?: number | null; saveHeight?(cm: number | null): void;
+  air?: AirTools;
+}
 
 const COUNT = 3, MOST_SECONDS = 60;
+/** While it records, look for finished attempts this often, in milliseconds. */
+const LOOK_EVERY = 1200;
+export const HEIGHTS = [90, 220] as const;
+const goodHeight = (cm: number | null | undefined) => (cm != null && Number.isFinite(cm) && cm >= HEIGHTS[0] && cm <= HEIGHTS[1] ? Math.round(cm) : null);
 type Of<P extends FormState['phase']> = Extract<FormState, { phase: P }>;
 
 /** Runs the app: pick a movement, a lesson, record or pick a clip, and the grade. Screens draw `state` and call the actions. */
@@ -33,15 +59,23 @@ export class FormSession implements FormActions {
   private live = new Set<(f: PoseFrame | null) => void>();
   /** Grows with every new step, so an answer that comes late from an earlier step is thrown away. */
   private step = 0;
+  private height: number | null;
+  private airpods: { status: HeadStatus; place: AirPlace | null } = { status: 'off', place: null };
+  /** Tracked pictures of the recording so far, to count along. */
+  private soFar: PoseFrame[] | null = null;
 
-  constructor(private o: FormOptions) { this.now = this.home(o.progress ?? newProgress(), skillOf(o.skill ?? '') ?? SKILLS[0]); }
+  constructor(private o: FormOptions) {
+    this.height = goodHeight(o.height);
+    this.now = this.home(o.progress ?? newProgress(), skillOf(o.skill ?? '') ?? SKILLS[0]);
+    o.air?.onStatus((status) => { this.airpods = { ...this.airpods, status }; if (this.airpods.place) this.set(this.now); });
+  }
 
   get state() { return this.now; }
   subscribe(tell: (s: FormState) => void) { this.listeners.add(tell); tell(this.now); return () => { this.listeners.delete(tell); }; }
   /** The body in the camera right now, for the 3D athlete. */
   onLive(tell: (f: PoseFrame | null) => void) { this.live.add(tell); return () => { this.live.delete(tell); }; }
 
-  private set(next: FormState) { this.now = next; for (const tell of this.listeners) { if (this.now !== next) break; tell(next); } }
+  private set(state: FormState) { const next = { ...state, height: this.height, airpods: this.airpods } as FormState; this.now = next; for (const tell of this.listeners) { if (this.now !== next) break; tell(next); } }
   private patch<P extends FormState['phase']>(phase: P, part: Partial<Of<P>>) { if (this.now.phase === phase) this.set({ ...this.now, ...part } as FormState); }
 
   private info(p: Progress, s: Skill): SkillInfo {
@@ -51,13 +85,13 @@ export class FormSession implements FormActions {
   private home(progress: Progress, skill: Skill, message: string | null = null): FormState {
     const path = COURSES[skill.id];
     return {
-      phase: 'home', progress, message, skills: SKILLS.map((s) => this.info(progress, s)), skill: this.info(progress, skill),
+      phase: 'home', progress, message, height: this.height, airpods: this.airpods, skills: SKILLS.map((s) => this.info(progress, s)), skill: this.info(progress, skill),
       path: path.map((lesson) => ({ lesson, status: statusOf(progress, lesson.id, path), stars: starsFor(progress, lesson.id) })),
       current: currentLesson(progress, path)?.id ?? null,
     };
   }
-  private leave() { this.step++; clearInterval(this.timer); this.camera?.close(); this.camera = null; if (this.now.phase === 'result' && this.now.film) URL.revokeObjectURL(this.now.film); }
-  private open(lesson: FormLesson, message: string | null = null) { const p = this.now.progress; this.set({ phase: 'lesson', progress: p, message, skill: this.info(p, skillOf(lesson.skill)!), lesson }); }
+  private leave() { this.step++; clearInterval(this.timer); this.camera?.close(); this.camera = null; this.soFar = null; if (this.now.phase === 'result' && this.now.film) URL.revokeObjectURL(this.now.film); }
+  private open(lesson: FormLesson, message: string | null = null) { this.o.tools.warm?.(); const p = this.now.progress; this.set({ phase: 'lesson', progress: p, message, skill: this.info(p, skillOf(lesson.skill)!), lesson }); }
 
   pick(id: string) { const s = skillOf(id); if (s) { this.leave(); this.set(this.home(this.now.progress, s)); } }
   choose(id: string) {
@@ -70,6 +104,13 @@ export class FormSession implements FormActions {
   again() { if ('lesson' in this.now) { const { lesson } = this.now; this.leave(); this.open(lesson); } }
   next() { if (this.now.phase !== 'result') return; const { next } = this.now; this.leave(); if (next) this.open(next); else this.pick(this.now.skill.id); }
   back() { this.pick(this.now.skill.id); }
+  setHeight(cm: number | null) { this.height = goodHeight(cm); this.o.saveHeight?.(this.height); this.set(this.now); }
+  wear(place: AirPlace | null) {
+    this.airpods = { ...this.airpods, place };
+    if (place) this.o.air?.connect(); else this.o.air?.close();
+    this.set(this.now);
+  }
+  useCamera(id: string) { void this.camera?.use?.(id).catch(() => this.patch('record', { hint: 'This camera did not start. Try another one.' })); }
 
   async openCamera() {
     if (!('lesson' in this.now)) return;
@@ -80,7 +121,12 @@ export class FormSession implements FormActions {
       const camera = await this.o.tools.open();
       if (step !== this.step) return camera.close();
       this.camera = camera;
-      camera.onFrame((f) => { for (const tell of this.live) tell(f); if (this.now.phase === 'record' && this.now.inView !== !!f) this.patch('record', { inView: !!f }); });
+      camera.onFrame((f) => {
+        for (const tell of this.live) tell(f);
+        if (f) this.soFar?.push(f);
+        if (this.now.phase === 'record' && this.now.inView !== !!f) this.patch('record', { inView: !!f });
+      });
+      camera.onChange?.((c) => { if (step === this.step) this.patch('record', c); });
       this.patch('record', { camera: 'on', video: camera.video });
     } catch {
       if (step === this.step) this.patch('record', { camera: 'blocked', message: 'The camera did not open. Allow it in the browser, or pick a clip.' });
@@ -88,14 +134,21 @@ export class FormSession implements FormActions {
   }
   record() {
     if (this.now.phase !== 'record' || this.now.camera !== 'on' || this.now.countdown !== null || this.now.seconds !== null) return;
-    let left = COUNT;
+    const { find } = skillOf(this.now.lesson.skill)!;
+    let left = COUNT, looked = 0;
     this.patch('record', { countdown: left });
     clearInterval(this.timer);
     this.timer = setInterval(() => {
       if (this.now.phase !== 'record') return;
-      if (this.now.seconds !== null) { if (this.now.seconds + 1 >= MOST_SECONDS) return void this.stop(); return this.patch('record', { seconds: this.now.seconds + 1 }); }
-      left--;
+      if (this.now.seconds !== null) {
+        const seconds = this.now.seconds + 1;
+        if (seconds >= MOST_SECONDS) return void this.stop();
+        if (++looked * 1000 >= LOOK_EVERY) { looked = 0; return this.patch('record', { seconds, found: find(this.soFar ?? []).length }); }
+        return this.patch('record', { seconds });
+      }
+      if (left > 1 || !this.camera?.busy?.()) left--;
       if (left > 0) return this.patch('record', { countdown: left });
+      this.soFar = [];
       this.camera!.record(); this.patch('record', { countdown: null, seconds: 0 });
     }, 1000);
   }
@@ -104,10 +157,13 @@ export class FormSession implements FormActions {
     const { progress, skill, lesson } = this.now, { camera } = this;
     clearInterval(this.timer);
     this.set({ phase: 'reading', progress, skill, lesson, message: null, done: 0, found: 0 });
-    const step = this.step, got = await camera.stop();
-    if (step !== this.step) return;
-    camera.close(); this.camera = null;
-    this.grade(got.frames, got.film);
+    // A camera that drops out at the end still leaves the pictures that were tracked.
+    const step = this.step, seen = this.soFar ?? [], got = await camera.stop().catch(() => ({ frames: seen, film: null, start: undefined }));
+    if (step !== this.step) { if (got.film) URL.revokeObjectURL(got.film); return; }
+    camera.close(); this.camera = null; this.soFar = null;
+    const { start, frames } = got, worn = this.airpods.place;
+    const air = start !== undefined && worn && frames.length ? (this.o.air?.between(start, start + frames[frames.length - 1].t + 500) ?? []).map((s) => ({ ...s, t: s.t - start })) : [];
+    this.grade(frames, got.film, { air, place: worn });
   }
   async clip(file: File) {
     if (!('lesson' in this.now)) return;
@@ -123,21 +179,23 @@ export class FormSession implements FormActions {
         if (found !== null) looked = done;
         this.patch('reading', found === null ? { done } : { done, found });
       }, () => step !== this.step);
-      if (step === this.step) this.grade(got.frames, got.film);
+      if (step === this.step) this.grade(got.frames, got.film); else if (got.film) URL.revokeObjectURL(got.film);
     } catch { if (step === this.step) this.open(lesson, 'This film could not be read. Try an MP4 or MOV from your phone.'); }
   }
 
   /** Grades tracked frames. Also used for made-up films in tests and in the demo. */
-  grade(frames: PoseFrame[], film: string | null) {
+  grade(frames: PoseFrame[], film: string | null, more: Extra = {}) {
     if (!('lesson' in this.now)) return;
     const { lesson } = this.now, skill = skillOf(lesson.skill)!, path = COURSES[skill.id], onPath = path.some((l) => l.id === lesson.id);
-    const attempts = skill.find(frames), g = gradeSet(attempts, lesson.stats, skill.stats);
+    const attempts = skill.find(frames, { height: this.height, ...more }), g = gradeSet(attempts, lesson.stats, skill.stats);
     const { progress, earned } = finishGraded(this.now.progress, lesson, g.points, lesson.attempts, this.o.today?.() ?? new Date(), onPath ? path : null);
     const saved = earned.measured ? this.o.save(progress) : true, at = path.findIndex((l) => l.id === lesson.id);
     const next = onPath && earned.stars > 0 ? path[at + 1] ?? null : null;
     this.set({
       phase: 'result', progress, skill: this.info(progress, skill), lesson, attempts: g.graded, score: g.score, earned, rows: g.rows, fix: g.fix, good: g.good, next, film,
-      message: !attempts.length ? `No ${skill.noun[1]} found in this film. ${skill.setup}` : saved === false ? 'Your progress could not be saved. The result is still here.' : null,
+      message: !attempts.length ? `No ${skill.noun[1]} found in this film. ${skill.setup}`
+        : g.score === null ? `Only ${g.rows.filter((r) => r.stat.points && r.you !== null).length} of ${lesson.stats.length} checks could be seen from there. ${skill.setup}`
+        : saved === false ? 'Your progress could not be saved. The result is still here.' : null,
     });
   }
 }

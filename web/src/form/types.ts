@@ -1,4 +1,5 @@
 import type { Earned, Lesson, LessonStatus, Progress, Stars } from '../learn';
+import type { AirSample, HeadStatus } from '../head';
 import type { PoseFrame, Side } from '../types';
 
 /**
@@ -20,7 +21,7 @@ export interface Stat {
   id: string;
   /** For the table, such as "Elbow at the set point". */
   label: string;
-  unit: '°' | 's' | 'cm' | 'm/s' | '×';
+  unit: '°' | 's' | 'cm' | 'm/s' | '×' | '°/s' | 'g' | '/min';
   /** From and to, both good. */
   good: [from: number, to: number];
   /** Share of the score. All stats of a lesson add up to 100. 0 is shown but not graded. */
@@ -30,7 +31,12 @@ export interface Stat {
   high?: Tip;
   /** The same number measured on Klay Thompson's and Ray Allen's rebuilt shots. Jump shot only. */
   pros?: { klay: number; ray: number };
+  /** Felt by an AirPod and not seen by the camera. Left out of the table when no AirPod was worn. */
+  from?: 'airpods';
 }
+
+/** A tracked picture. `hidden` lists joints that lie outside of the picture: the tracker only guesses those. */
+export interface Picture extends PoseFrame { hidden?: number[] }
 
 /** One shot, throw, jump or repetition, cut out of a film. The 3D athlete replays `frames`. */
 export interface Attempt {
@@ -44,6 +50,17 @@ export interface Attempt {
   values: Record<string, number | null>;
 }
 
+/** What else is known about a film. */
+export interface Extra {
+  /** The player's height in centimetres. Without it there is no broad jump distance. */
+  height?: number | null;
+  /** AirPod readings on the film's own clock. */
+  air?: AirSample[];
+  place?: AirPlace | null;
+}
+/** Where one AirPod is worn. In the shooting or throwing hand it feels the wrist, in the ears the head. */
+export type AirPlace = 'ears' | 'hand';
+
 /** What the app can record and grade. */
 export interface Skill {
   id: string;
@@ -55,7 +72,7 @@ export interface Skill {
   /** How to stand for the camera, in one short line. */
   setup: string;
   /** Finds every finished attempt in a film, oldest first. */
-  find(frames: PoseFrame[]): Attempt[];
+  find(frames: PoseFrame[], more?: Extra): Attempt[];
   /** Everything it can grade. A lesson picks one or two of these, the last lesson all of them. */
   stats: Stat[];
 }
@@ -93,13 +110,26 @@ export interface StatRow {
 /** The one thing to change next. */
 export interface Fix extends Tip { stat: Stat; /** What was measured against what was asked, one true sentence. */ fact: string }
 
-interface Common { progress: Progress; /** Something to tell the player, such as a camera problem. */ message: string | null }
+interface Common {
+  progress: Progress;
+  /** Something to tell the player, such as a camera problem. */
+  message: string | null;
+  /** The player's height in centimetres, when it was typed in. */
+  height?: number | null;
+  /** AirPods through the Mac bridge. status is 'streaming' when readings arrive. */
+  airpods?: { status: HeadStatus; place: AirPlace | null };
+}
+export interface CameraChoice { id: string; label: string }
 export type FormState =
   /** The player picks a movement at the top, and its path of lessons shows below. */
   | Common & { phase: 'home'; skills: SkillInfo[]; skill: SkillInfo; path: PathStep[]; current: string | null }
   | Common & { phase: 'lesson'; skill: SkillInfo; lesson: FormLesson }
   /** The camera is open in `video`. countdown runs 3, 2, 1. seconds counts while it records. Both are null before the player presses Record. */
-  | Common & { phase: 'record'; skill: SkillInfo; lesson: FormLesson; video: HTMLVideoElement | null; camera: 'starting' | 'on' | 'blocked'; countdown: number | null; seconds: number | null; /** A whole body is in the picture. */ inView: boolean; found: number }
+  | Common & { phase: 'record'; skill: SkillInfo; lesson: FormLesson; video: HTMLVideoElement | null; camera: 'starting' | 'on' | 'blocked'; countdown: number | null; seconds: number | null; /** A whole body is in the picture. */ inView: boolean; found: number;
+    /** Cameras to choose from, the iPhone first, and the one in use. */
+    cameras?: CameraChoice[]; cameraId?: string | null;
+    /** One line that helps to stand right, such as "Step back, your feet are cut off". */
+    hint?: string | null }
   /** The film is being read. `done` runs from 0 to 1. */
   | Common & { phase: 'reading'; skill: SkillInfo; lesson: FormLesson; done: number; found: number }
   | Common & {
@@ -125,6 +155,12 @@ export interface FormActions {
   /** Grades everything about this movement at once, outside the path. */
   check(): void;
   openCamera(): void;
+  /** Switches to another camera, by its id. */
+  useCamera(id: string): void;
+  /** The player's height in centimetres, kept for next time. */
+  setHeight(cm: number | null): void;
+  /** Where the AirPod is worn. Null turns AirPods off. */
+  wear(place: AirPlace | null): void;
   /** Starts the countdown, then records. */
   record(): void;
   /** Ends the recording and grades it. */
