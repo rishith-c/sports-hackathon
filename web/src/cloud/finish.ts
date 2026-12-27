@@ -21,7 +21,7 @@ export function cuttable(s: { uniforms: Record<string, THREE.IUniform>; vertexSh
 const rgb = (c: string) => new THREE.Color(c);
 /** The shells the player can choose. `edge` is the colour it turns to at a slant, `grain` how coarse it feels, `etch` the number cut into it. */
 const SHELL: Record<Avatar['shell'], { color: string; rough: number; metal: number; grain: number; edge: string; etch: string }> = {
-  titanium: { color: '#cfbca4', rough: 0.43, metal: 1, grain: 1, edge: '#d6d4d8', etch: '#2b2723' },
+  titanium: { color: '#d6d9dc', rough: 0.4, metal: 1, grain: 1, edge: '#e6e9ee', etch: '#26282b' },
   graphite: { color: '#7c7f89', rough: 0.36, metal: 1, grain: 0.8, edge: '#b4bac8', etch: '#e9e6df' },
   pearl: { color: '#d3cdc3', rough: 0.27, metal: 0.22, grain: 0.12, edge: '#e6dcec', etch: '#3a3a3f' },
   cobalt: { color: '#2350c4', rough: 0.35, metal: 1, grain: 0.9, edge: '#86a6ff', etch: '#dfe6fb' },
