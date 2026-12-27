@@ -15,7 +15,7 @@ it('study', { timeout: 200000 }, async () => {
   const began = Date.now();
   await p.setInputFiles('.study input[type=file]', FILM);
   for (let i = 0; i < 400 && (await at()) === 'read'; i++) { await p.waitForTimeout(250); if (i === 24) await shot('b-read'); if ((await p.locator('.study-strip b').count()) >= 3 && i % 4 === 0) await shot('c-read'); }
-  log(`film read in ${((Date.now() - began) / 1000).toFixed(1)} s`, await p.evaluate(() => JSON.stringify([{ ...(document.querySelector('.study') as HTMLElement).dataset }, (window as any).__read])), await p.locator('.study h1').innerText());
+  log(`film read in ${((Date.now() - began) / 1000).toFixed(1)} s`, await p.evaluate(() => JSON.stringify([{ ...(document.querySelector('.study') as HTMLElement).dataset }])), await p.locator('.study h1').innerText());
   if ((await at()) !== 'all') { await shot('x-failed'); await b.close(); return; }
   await p.waitForFunction(() => !(window as any).view.waits, null, { timeout: 20000 });
   const show = fps(); await p.waitForTimeout(1300); log('all at once:', await show);

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { chooseWithCodex, warmCodex } from './goal/codex';
 import { buildPath, careFor, type GoalPath, hintFor, type RawPath, without } from './goal/path';
+import { readSaw, type Saw } from './goal/saw';
 import { movementHint, newId, NOTES, savedPath, tidyGoal, type Why } from './goal/saved';
 
 /**
@@ -61,8 +62,8 @@ export function warmPath(): void {
 const LIMIT_MS = 12_000;
 
 /** Never throws. onPart gets the path so far each time a lesson is finished. */
-export async function planPath(goal: string, onPart: (soFar: GoalPath) => void, signal?: AbortSignal, open = take, limitMs = LIMIT_MS): Promise<GoalPath> {
-  const id = newId(), words = tidyGoal(goal), saved = (why: Why) => savedPath(words, NOTES[why], id);
+export async function planPath(goal: string, onPart: (soFar: GoalPath) => void, signal?: AbortSignal, open = take, limitMs = LIMIT_MS, saw: Saw | null = null): Promise<GoalPath> {
+  const id = newId(), words = tidyGoal(goal), saved = (why: Why) => savedPath(words, NOTES[why], id, saw);
   if (!words) return saved('empty');
 
   let child: ChildProcess | null = null, last: RawPath | null = null, shown = 0, over = false;
@@ -101,7 +102,7 @@ export async function planPath(goal: string, onPart: (soFar: GoalPath) => void, 
   try {
     // Too late, but the skills were already chosen: finish the path the player has been watching.
     const raw = answer.done ?? ((draft?.skills?.length ?? 0) >= 3 ? draft : null);
-    const path = raw && buildPath(raw, words, id, true)?.path;
+    const path = raw && buildPath(raw, words, id, true, 'on-device-ai', undefined, saw)?.path;
     if (path) return path;
   } catch { /* It did not pass the checks. */ }
   return saved(answer.error && answer.error in NOTES ? answer.error : 'failed');
@@ -112,7 +113,8 @@ export async function writePath(ask: unknown, onPart: (soFar: unknown) => void, 
   const goal = (ask as { goal?: unknown } | null)?.goal;
   if (typeof goal !== 'string') throw new Error('bad-request');
   // Both start at once. Apple's answer waits in case Astra has none, so nobody waits longer than before.
-  const words = tidyGoal(goal), local = planPath(goal, () => {}, signal), raw = words ? await chooseWithCodex(words, 9000, signal) : null;
-  try { const path = raw && buildPath(raw, words, newId(), true, 'codex')?.path; if (path) return path; } catch { /* It did not pass the checks. */ }
+  const saw = readSaw((ask as { saw?: unknown }).saw);
+  const words = tidyGoal(goal), local = planPath(goal, () => {}, signal, undefined, undefined, saw), raw = words ? await chooseWithCodex(words, 9000, signal, saw) : null;
+  try { const path = raw && buildPath(raw, words, newId(), true, 'codex', undefined, saw)?.path; if (path) return path; } catch { /* It did not pass the checks. */ }
   const path = await local; onPart(path); return path;
 }

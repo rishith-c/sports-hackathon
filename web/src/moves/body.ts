@@ -114,7 +114,5 @@ const ASK: Record<Position, string> = {
 export function notReady(f: PoseFrame, move: Move): string | null {
   const placed = inPosition(f, move.position), sides = ['left', 'right'] as const;
   if (placed === null || sides.every((s) => jointAngle(f, move.joint, s) === null)) return 'Step back until the camera sees your whole body.';
-  // A set starts from standing straight, not from a crouch.
-  const straight = move.position !== 'standing' || (posture(f)?.upright ?? 0) > 0.5;
-  return placed && straight ? null : ASK[move.position];
+  return placed ? null : ASK[move.position];
 }

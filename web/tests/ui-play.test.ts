@@ -93,7 +93,7 @@ describe('the result', () => {
     const v = finish([jump(1), jump(2, { distanceCm: 203 }), jump(3)]);
     expect(v).toMatchObject({ big: { name: `${spec.title}, best of 3`, value: '203', unit: 'cm' }, stars: 3, fix: null });
     expect(finish([jump(1), jump(2, { distanceCm: null }), jump(3)]).big.name).toBe(`${spec.title}, best of 2`);
-    expect(v.facts).toEqual([['+20', 'XP'], ['100%', 'good form'], ['1', 'day streak']]);
+    expect(v.facts).toEqual([['+20', 'XP'], ['3 of 3', 'clean'], ['1', 'day streak']]);
   });
 
   it('gives one thing to fix: the one missed most, with what was measured', () => {
@@ -134,7 +134,7 @@ describe('the result', () => {
 
   it('shows the score when no lesson paid XP, and form for a movement that is not a jump', () => {
     const state = after([FAKE_REPS[0]], PUSHUP_GAME), v = resultView(PUSHUP_GAME, state, [FAKE_REPS[0]]);
-    expect(v).toMatchObject({ big: { name: `${PUSHUP_GAME.title}, good form`, value: '100', unit: '%' }, facts: [['100', 'points']] });
+    expect(v).toMatchObject({ big: { name: PUSHUP_GAME.title, value: '1', unit: 'done, 1 clean' }, facts: [['100', 'points']] });
   });
 });
 
@@ -180,8 +180,8 @@ describe('a player who is stuck', () => {
     const hit = (n: number, over: Partial<Rep>) => jump(n, { distanceCm: null, heightCm: null, seenBy: 'airpods', elbowAngle: null, handSpeed: 600 + n * 40, ...over });
     const view = (over: Partial<Rep>) => { const reps = [1, 2, 3].map((n) => hit(n, over)); return resultView(spec, after(reps, spec), reps); };
     expect(view({}).big).toEqual({ name: 'Straight jab, hand speed', value: '720', unit: '°/s' });
-    expect(JSON.stringify(view({}).facts)).not.toContain('good form');
-    expect(view({ seenBy: 'both', elbowAngle: 170 }).big).toMatchObject({ name: 'Straight jab, good form', unit: '%' });
+    expect(JSON.stringify(view({}))).not.toContain('clean');
+    expect(view({ seenBy: 'both', elbowAngle: 170 }).big).toMatchObject({ name: 'Straight jab', value: '3', unit: 'done, 3 clean' });
   });
   it('says better in the learning loop only for a change that is big enough', () => {
     const round = (knees: [number, number], cm: [number, number]) => {

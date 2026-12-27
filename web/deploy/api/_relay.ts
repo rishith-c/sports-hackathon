@@ -2,8 +2,8 @@
 // The address and the secret come from the settings on Vercel. Neither is ever written down or sent to the page.
 import { createHmac } from 'node:crypto';
 
-/** What the relay takes, and what the page may send: a long talk is cut to fit, pictures are not. */
-const MAX = 4 * 1024, FROM_PAGE = { path: 32 * 1024, talk: 32 * 1024, look: 1.2 * 1024 * 1024 }, size = (s: string) => new TextEncoder().encode(s).length;
+/** What the page may send. The relay takes as much, but only 4 KB of a talk, so a long one is cut to fit. */
+const FROM_PAGE = { path: 12 * 1024, talk: 32 * 1024, look: 1.2 * 1024 * 1024 }, MAX_TALK = 4 * 1024, size = (s: string) => new TextEncoder().encode(s).length;
 const WHY = {
   'not-ours': [403, 'Only the Somatic page can ask this.'], 'bad-request': [400, 'That could not be read.'], 'too-big': [413, 'That is too long.'],
   'astra-off': [503, 'Astra is not there right now.'],
@@ -23,13 +23,13 @@ function ours(req: Request): boolean {
 
 /** A long talk loses its oldest words first, because the relay takes only so much. */
 function fit(text: string): string | null {
-  if (size(text) <= MAX) return text;
+  if (size(text) <= MAX_TALK) return text;
   try {
     const body = JSON.parse(text) as { messages?: unknown[] };
     while (Array.isArray(body.messages) && body.messages.length > 1) {
       body.messages.shift();
       const shorter = JSON.stringify(body);
-      if (size(shorter) <= MAX) return shorter;
+      if (size(shorter) <= MAX_TALK) return shorter;
     }
   } catch { /* It is not a talk. */ }
   return null;
@@ -40,7 +40,7 @@ export async function pass(req: Request, kind: keyof typeof FROM_PAGE): Promise<
   if (Number(req.headers.get('content-length')) > FROM_PAGE[kind]) return no('too-big');
   const relay = there();
   if (!relay) return no('astra-off');
-  const text = await req.text(), body = size(text) > FROM_PAGE[kind] ? null : kind === 'look' ? text : fit(text);
+  const text = await req.text(), body = size(text) > FROM_PAGE[kind] ? null : kind === 'talk' ? fit(text) : text;
   if (!body) return no('too-big');
   // Vercel writes this header itself. Only a hash of it goes on, and nobody can turn that back without the secret.
   const from = req.headers.get('x-real-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0] ?? '';

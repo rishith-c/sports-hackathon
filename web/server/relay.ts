@@ -19,7 +19,8 @@ import type { Codex } from './talk/codex';
 import { warmTalk, writeTalk } from './talk';
 
 const PORT = Number(process.env.SOMATIC_RELAY_PORT) || 5199;
-const MAX_BODY = 4 * 1024, MAX_GOAL = 200;
+/** A goal can bring the first jumps with it: numbers, and what Astra said about them. */
+const MAX_BODY: Record<string, number> = { path: 12 * 1024, talk: 4 * 1024, look: MAX_LOOK }, MAX_GOAL = 200;
 /** Questions waiting behind the one that is being answered, both kinds in one line. */
 const WAITING = 4;
 const HOUR = 60, MINUTE = 6;
@@ -123,13 +124,13 @@ export function relay(secret: string, { path: write = writePath, talk = writeTal
     try {
       const visitor = req.headers['x-somatic-visitor'];
       if (typeof visitor !== 'string' || !/^[0-9a-f]{16,64}$/.test(visitor)) throw new No('bad-request');
-      const { work, allowed } = kind === 'look' ? looks : questions, text = await readBody(req, kind === 'look' ? MAX_LOOK : MAX_BODY);
+      const { work, allowed } = kind === 'look' ? looks : questions, text = await readBody(req, MAX_BODY[kind]);
       let ask: unknown;
       try {
         const body = JSON.parse(text);
         if (kind === 'talk') ask = readAsk(body);
         else if (kind === 'look') ask = { job: readJob(JSON.stringify(body.job)), sheets: readSheets(body.sheets) };
-        else if (typeof body?.goal === 'string') ask = { goal: body.goal.slice(0, MAX_GOAL) };
+        else if (typeof body?.goal === 'string') ask = { goal: body.goal.slice(0, MAX_GOAL), saw: body.saw }; // writePath reads both as from a stranger.
       } catch (e) { if ((e as Error).message === 'too-big') throw new No('too-big'); }
       if (!ask) throw new No('bad-request');
       if (work.full() || !allowed(visitor)) throw new No('busy');

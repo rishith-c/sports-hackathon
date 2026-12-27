@@ -145,6 +145,8 @@ export interface JumpClip {
   heightError: number | null;
   /** How many centimetres distanceCm can be off, either way. */
   distanceErrorCm?: number | null;
+  /** A foot moved on right after the landing: a step back, forwards or to the side. The jump counts, and the screen says so. */
+  stepped?: boolean;
   /** The film on the phone. null for practice jumps. */
   video: string | null;
   /** True for a sample by the made-up player. The screen must say so, and it never enters the best numbers. */

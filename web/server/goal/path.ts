@@ -5,7 +5,9 @@ import { studyFor } from '../know/find';
 import { findMove, type MoveId, MOVES, rulesFor } from '../../src/moves/library';
 import type { Move } from '../../src/moves/move';
 import { FACTS, type Fact, type FactId } from './questions';
+import { bestCm, goalLine, inOrder, look, type Saw, show } from './saw';
 import { cueText, GENTLE, skillOf, SKILLS, TAUGHT, type SkillId } from './skills';
+import { WORDS } from './words';
 
 /**
  * Makes the lessons of a path from the few things the AI chose. Used for the AI's paths and for the saved ones, so every
@@ -26,6 +28,18 @@ const PathLesson = z.object({
   study: z.object({ id: z.string(), why: z.string(), year: z.number(), link: z.string() }).optional(),
   /** A lesson for one of the other movements the camera can count. The page looks it up: GameSpec cannot carry it. */
   move: z.enum(Object.keys(MOVES) as [MoveId, ...MoveId[]]).optional(),
+  // Missing on paths from before 14:40 on 2026-12-27.
+  /** One sentence that points at the player's own jump. Without a first look it gives the reason of the lesson, and never pretends to have seen one. */
+  because: z.string().optional(),
+  /** What counts as passed, in plain words. The same as one star. Missing on lessons for another movement. */
+  pass: z.string().optional(),
+  tries: z.number().optional(),
+  /** One drill without jumping, to do first. */
+  warmUp: z.string().optional(),
+  /** About how long it takes. Our own estimate. */
+  minutes: z.number().optional(),
+  /** How often it was made easier after a miss. */
+  easier: z.number().optional(),
 });
 export type PathLesson = z.infer<typeof PathLesson>;
 
@@ -40,6 +54,17 @@ export const GoalPath = z.object({
   note: z.string().optional(),
   /** The studies the AI named, as ids in know/evidence.ts. Only ids that are really there. */
   evidence: z.array(z.string()).optional(),
+  // Missing on paths from before 14:40 on 2026-12-27.
+  /** "From 2.03 m to 2.13 m". The first number is measured, the second one is the player's own words. */
+  goalLine: z.string().optional(),
+  /** What the plan was written from: Astra saw the first jumps, only our numbers, or the goal alone. */
+  basis: z.enum(['seen', 'measured', 'goal']).optional(),
+  /** The best of the first look, in cm. Null when it was not measured. */
+  firstCm: z.number().nullable().optional(),
+  /** Lessons that were passed, by id. Written by next() in plan.ts. */
+  done: z.array(z.string()).optional(),
+  /** The one thing to do now. `lesson` is an id in lessons. Null when the plan is finished. */
+  next: z.object({ lesson: z.string(), because: z.string(), minutes: z.number() }).nullable().optional(),
 });
 export type GoalPath = z.infer<typeof GoalPath>;
 
@@ -66,10 +91,10 @@ const ROAD: Record<Player | 'gentle', [number, number]> = {
 };
 
 const TEST: Record<string, { title: string; teaches: string; how: string[]; fact: FactId; name: string }> = {
-  broadjump: { title: 'Your longest jump', teaches: 'Everything so far, in one jump', how: ['Swing, push, land.', 'Give it all you have.'], fact: 'broad-heels', name: 'Jump further' },
-  highjump: { title: 'Your highest jump', teaches: 'Everything so far, in one jump', how: ['Dip, push, reach.', 'Give it all you have.'], fact: 'flight-time', name: 'Jump higher' },
-  squat: { title: 'The full set', teaches: 'Everything so far, in one set', how: ['Same squat, every time.', 'Every good one scores.'], fact: 'squat-muscles', name: 'Stronger legs' },
-  pushup: { title: 'The full set', teaches: 'Everything so far, in one set', how: ['Same push-up, every time.', 'Every good one scores.'], fact: 'pushup-muscles', name: 'Better push-ups' },
+  broadjump: { title: 'Best jump', teaches: 'Everything so far, in one jump', how: ['Swing, push, land.', 'Give it all you have.'], fact: 'broad-heels', name: 'Jump further' },
+  highjump: { title: 'Best jump', teaches: 'Everything so far, in one jump', how: ['Dip, push, reach.', 'Give it all you have.'], fact: 'flight-time', name: 'Jump higher' },
+  squat: { title: 'Best set', teaches: 'Everything so far, in one set', how: ['Same squat, every time.', 'Every good one scores.'], fact: 'squat-muscles', name: 'Stronger legs' },
+  pushup: { title: 'Best set', teaches: 'Everything so far, in one set', how: ['Same push-up, every time.', 'Every good one scores.'], fact: 'pushup-muscles', name: 'Better push-ups' },
 };
 const GENTLE_TEST = { title: 'All of it, still easy', teaches: 'Everything so far, no rush', how: ['Small and slow.', 'If anything hurts, stop.'] };
 
@@ -201,7 +226,7 @@ function habit(named: string[]): string {
 const round = (v: number, metric: Rule['metric']) =>
   metric === 'shake' ? Math.round(v * 100) / 100 : metric === 'downMs' || metric === 'upMs' ? Math.round(v / 100) * 100 : Math.round(v);
 
-function ruleFor(id: SkillId, road: number, points: number, second = false): Rule {
+export function ruleFor(id: SkillId, road: number, points: number, second = false): Rule {
   const s = skillOf(id);
   const cue = (second && s.cues[1]) || s.cues[0];
   return { metric: s.metric, is: s.is, value: round(s.easy + (s.hard - s.easy) * road, s.metric), cue: cueText(cue), points };
@@ -221,6 +246,12 @@ const opposite = (a: SkillId, b: SkillId) => {
   const x = skillOf(a), y = skillOf(b);
   return x.metric === y.metric && x.is !== y.is && x.metric !== 'upMs' && x.exercise === y.exercise;
 };
+/** One star needs half of the points, and a try that nobody saw does not count against the player. */
+export const passFor = (skill: SkillId, exercise: Exercise, tries: number) => `${Math.ceil(tries / 2)} of ${tries} ${exercise === 'pushup' ? 'push-ups' : exercise === 'squat' ? 'squats' : 'jumps'} with ${WORDS[skill].good}`;
+/** Our own estimate: half a minute to read, the warm-up, and 20 s for a jump or 6 s for a rep. */
+export const minutesFor = (spec: GameSpec, warmUp?: string) =>
+  Math.max(1, Math.round((30 + (warmUp ? 40 : 0) + spec.sets * spec.repsPerSet * (isJump(spec.exercise) ? 20 : 6) + (spec.sets - 1) * spec.restSeconds) / 60));
+
 const isSkill = (id: string): id is SkillId => Object.hasOwn(SKILLS, id);
 
 export interface Built { path: GoalPath; /** What had to be put right, for the test. */ fixes: string[] }
@@ -230,12 +261,15 @@ export interface Built { path: GoalPath; /** What had to be put right, for the t
  * Null until there is something to show, or when the AI ignored that the player is in pain.
  * With `includeLead` false, a movement in the goal gets no lessons of its own.
  */
-export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean, source: GoalPath['source'] = 'on-device-ai', note?: string, includeLead = true): Built | null {
+export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean, source: GoalPath['source'] = 'on-device-ai', note?: string, looked: Saw | null = null, includeLead = true): Built | null {
   const fixes: string[] = [];
   const exercise = raw.exercise as Exercise;
   if (!EXERCISES.includes(exercise) || !TAUGHT[exercise].length) return null;
   const care = careFor(goal);
   if (care.exercise && exercise !== care.exercise) return null;
+  // The first look can only speak for its own movement. It can still change the order, so nothing is shown before the end.
+  const saw = looked?.exercise === exercise && !care.hurts ? looked : null;
+  if (saw && !whole) return null;
 
   const allowed: SkillId[] = care.hurts ? GENTLE[exercise]! : TAUGHT[exercise];
   const player: Player = playerIn(goal) ?? (raw.player === 'beginner' ? 'beginner' : 'regular');
@@ -245,7 +279,7 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
   const others = mixed ? movesFrom(raw, goal, [exercise, lead, first], Math.min(5, Math.ceil(room)), whole, fixes) : [];
   const most = mixed ? Math.min(5, Math.floor(room)) : 5;
 
-  const taught: SkillId[] = [];
+  let taught: SkillId[] = [];
   for (const s of raw.skills ?? []) {
     if (!isSkill(s) || !allowed.includes(s)) fixes.push(`dropped ${s}`);
     else if (taught.includes(s)) fixes.push(`dropped second ${s}`);
@@ -263,7 +297,8 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
   }
 
   const [start, end] = ROAD[care.hurts ? 'gentle' : player];
-  const jump = isJump(exercise);
+  const jump = isJump(exercise), firstCm = bestCm(saw);
+  taught = inOrder(saw, exercise, taught, allowed.filter((s) => !skillOf(s).needsAirpods && !taught.some((t) => t !== s && opposite(t, s) && !look(saw, exercise, s, skillOf(s).easy).order)), (s) => ruleFor(s, start, 100).value);
   // Nobody in these studies was in pain, so a gentle path does not lean on them.
   const named = care.hurts ? [] : [...new Set(raw.evidence ?? [])].filter((e) => {
     const ok = isEvidence(e) && evidenceOf(e).movement.includes(exercise);
@@ -275,47 +310,51 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
   const lessons: PathLesson[] = [];
   // No question comes up twice in a path. The one for the test is kept for the test.
   const asked = new Set<FactId>([TEST[exercise].fact]);
-  const add = (l: { skill: SkillId; title: string; teaches: string; how: string[]; why: string; rules: Rule[]; facts: (FactId | undefined)[]; sets: number; reps: number; xp: number; optional: boolean; exercise: Exercise }) => {
+  const add = (l: { skill: SkillId; title: string; teaches: string; how: string[]; why: string; rules: Rule[]; facts: (FactId | undefined)[]; sets: number; reps: number; xp: number; optional: boolean; exercise: Exercise; because: string; pass: string; warmUp?: string }) => {
     const n = lessons.length + 1;
     const { airpods } = skillOf(l.skill);
     const fact = l.facts.find((f) => f && !asked.has(f)), study = care.hurts ? null : studyFor(l.exercise, l.skill, named);
     if (fact) asked.add(fact);
+    const spec: GameSpec = {
+      title: l.title, goal, exercise: l.exercise, sets: l.sets, repsPerSet: l.reps,
+      restSeconds: care.hurts ? 60 : within(raw.restSeconds, 30, 90, isJump(l.exercise) ? 45 : 30), rules: l.rules, why: l.why, airpods: airpods.place,
+    };
     lessons.push({
       id: `${id}-${n}`, title: l.title, teaches: l.teaches, how: l.how, needs: l.optional ? 'airpods' : 'camera', optional: l.optional, xp: l.xp,
-      spec: {
-        title: l.title, goal, exercise: l.exercise, sets: l.sets, repsPerSet: l.reps,
-        restSeconds: care.hurts ? 60 : within(raw.restSeconds, 30, 90, isJump(l.exercise) ? 45 : 30), rules: l.rules, why: l.why, airpods: airpods.place,
-      },
+      spec, because: l.because, pass: l.pass, tries: l.sets * l.reps, ...(l.warmUp ? { warmUp: l.warmUp } : {}), minutes: minutesFor(spec, l.warmUp),
       place: airpods.place, placeWhy: airpods.why, card: fact ? cardFor(fact, n) : null, skill: l.skill, ...(study ? { study } : {}),
     });
   };
 
-  const addMove = (move: MoveId, reps: number, more: { title?: string; teaches?: string; xp?: number } = {}) => {
+  const addMove = (move: MoveId, reps: number, more: { title?: string; teaches?: string; xp?: number; because?: string } = {}) => {
     const m: Move = MOVES[move], title = more.title ?? m.name, seconds = m.kind === 'hold' ? `${reps * HOLD_SECONDS} seconds` : '';
     // The screen counts reps, so a hold says here how long it is.
     const teaches = more.teaches ?? (title !== m.name ? m.name : seconds ? 'Hold it still' : 'Learn it slowly first');
+    const because = more.because ?? `Your ${{ legs: 'legs', arms: 'arms', middle: 'back and stomach' }[part(move)]} get their turn too.`;
+    const spec: GameSpec = {
+      title, goal, exercise: m.position === 'faceDown' || m.joint === 'elbow' || m.straight ? 'pushup' : 'squat', sets: 1, repsPerSet: reps,
+      restSeconds: 30, rules: rulesFor(m), why: because, airpods: 'ears',
+    };
     lessons.push({
       id: `${id}-${lessons.length + 1}`, title, teaches: seconds ? `${teaches}, ${seconds}` : teaches, how: m.how.slice(0, 3), needs: 'camera', optional: false, xp: more.xp ?? 20,
-      spec: {
-        title, goal, exercise: m.position === 'faceDown' || m.joint === 'elbow' || m.straight ? 'pushup' : 'squat', sets: 1, repsPerSet: reps,
-        restSeconds: 30, rules: rulesFor(m), why: m.how[0]!, airpods: 'ears',
-      },
+      spec, because, tries: reps, minutes: minutesFor(spec),
       place: 'ears', placeWhy: 'Keep both in, so you hear the coach. The camera measures this one.', card: null, skill: move, move,
     });
   };
 
-  if (first) addMove(first, repsFor(first, undefined, player));
+  if (first) addMove(first, repsFor(first, undefined, player), { because: first === lead ? 'This is the one you asked for.' : `This comes before your first ${MOVES[lead!].name.toLowerCase()}.` });
   // Every skill once, then the most important ones again, a bit harder. The other movements come in between, and then there is enough.
-  const again = whole && !mixed ? taught.filter(own).slice(0, player === 'athlete' && !care.hurts ? 2 : taught.length === 3 ? 2 : 1) : [];
+  const again = whole && !mixed ? taught.filter(own).slice(0, taught.length < 5 && player === 'athlete' && !care.hurts ? 2 : taught.length === 3 ? 2 : 1) : [];
   const teach = (skill: SkillId, i: number) => {
     const s = skillOf(skill);
     const second = i >= taught.length;
-    const on = s.exercise ?? exercise;
+    const on = s.exercise ?? exercise, rule = ruleFor(skill, start + ((end - start) * Math.min(i, 7)) / 8, 100, second);
+    const reps = isJump(on) ? within(raw.reps, 3, 5, 3) : player === 'beginner' || care.hurts ? 3 : within(raw.reps, 3, 8, 5);
     add({
-      skill, exercise: on, title: s.titles[second ? 1 : 0], teaches: s.teaches, how: s.how, why: s.why,
-      rules: [ruleFor(skill, start + ((end - start) * Math.min(i, 7)) / 8, 100, second)],
-      facts: s.facts, sets: 1,
-      reps: isJump(on) ? within(raw.reps, 3, 5, 3) : player === 'beginner' || care.hurts ? 3 : within(raw.reps, 3, 8, 5), xp: 20, optional: !!s.needsAirpods,
+      skill, exercise: on, title: WORDS[skill].names[second ? 1 : 0], teaches: s.teaches, how: s.how, why: s.why,
+      rules: [rule], facts: s.facts, sets: 1, reps, xp: 20, optional: !!s.needsAirpods,
+      because: second ? 'You know this one by now, so the bar is a little higher.' : look(saw, exercise, skill, rule.value).because ?? s.why,
+      pass: passFor(skill, on, reps), ...(second ? {} : { warmUp: WORDS[skill].warmUp }),
     });
   };
   const steps = [...taught, ...again], titles = new Set<string>();
@@ -343,16 +382,21 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
     if (lead) {
       const m: Move = MOVES[lead], hold = m.kind === 'hold';
       addMove(lead, repsFor(lead, hold ? secondsIn(goal) ?? (player === 'beginner' ? 20 : 30) : numberIn(goal) ?? (player === 'beginner' ? 1 : raw.testReps), player, true), {
-        title: hold ? `Your longest ${m.name.toLowerCase()}` : 'The full set', teaches: hold ? 'One long hold' : 'Everything so far, in one set', xp: 40,
+        title: hold ? `Your longest ${m.name.toLowerCase()}` : 'The full set', teaches: hold ? 'One long hold' : 'Everything so far, in one set', xp: 40, because: 'Everything you learned, in one set.',
       });
     } else add({
       skill: a, exercise, title: test.title, teaches: test.teaches, how: test.how, why: `${skillOf(a).teaches}, and ${skillOf(b).teaches.toLowerCase()}.`,
       rules: [ruleFor(a, end, 60), ruleFor(b, end, 40)], facts: [TEST[exercise].fact],
+      because: firstCm ? `You started at ${show(firstCm, exercise)}. Now all of it, in one jump.` : `Everything you learned, in one ${jump ? 'jump' : 'set'}.`,
+      pass: firstCm ? `${exercise === 'broadjump' ? 'Further' : 'Higher'} than ${show(firstCm, exercise)}, your best in the first look` : `Half of them or more with ${WORDS[a].good}, and with ${WORDS[b].good}`,
       sets: care.hurts || player === 'beginner' || (jump && player !== 'athlete') ? 1 : 2, reps, xp: 40, optional: false,
     });
     for (const l of lessons) GameSpec.parse(l.spec);
   }
 
+  // Seen: Astra named something in the first look. Measured: only our numbers.
+  const basis = !saw ? 'goal' : saw.jumps.some((j) => j.note?.clear) ? 'seen' : firstCm || saw.jumps.some((j) => Object.values(j.numbers).some((v) => v !== null)) ? 'measured' : 'goal';
+  const now = lessons.find((l) => !l.optional), alone = basis === 'goal' && !care.hurts ? `This comes from your goal alone, because nobody has seen you ${jump ? 'jump' : 'move'} yet.` : '';
   const title = cleanTitle(raw.title);
   if (whole && !title) fixes.push(`title "${raw.title ?? ''}"`);
   return {
@@ -362,7 +406,12 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
       // The AI called a path of squats "Hold a plank steady", so its title only counts when the goal is one we can train.
       title: care.hurts ? 'Small and easy' : lead ? (title && !/push-up|squat|jump/i.test(title) ? title : MOVES[lead].name)
         : !noPathFor(goal, exercise) ? title ?? TEST[exercise].name : others.length ? title ?? 'Whole body routine' : TEST[exercise].name,
-      why: [whyFor(goal, exercise, taught, care, others.map((o) => o.id), first && lead ? { first, last: lead } : null), habit(named)].filter(Boolean).join(' '),
+      why: [whyFor(goal, exercise, taught, care, others.map((o) => o.id), first && lead ? { first, last: lead } : null), habit(named), whole ? alone : ''].filter(Boolean).join(' '),
+      ...(whole ? {
+        basis, firstCm, done: [],
+        goalLine: care.hurts ? 'Small, slow and easy' : lead ? `${lessons.at(-1)!.title}: ${MOVES[lead].kind === 'hold' ? `${lessons.at(-1)!.spec.repsPerSet * HOLD_SECONDS} seconds` : `${lessons.at(-1)!.spec.repsPerSet} good ones`}` : goalLine(goal, exercise, firstCm, lessons.at(-1)!.spec.repsPerSet),
+        next: now ? { lesson: now.id, because: now.because!, minutes: now.minutes! } : null,
+      } : {}),
     },
   };
 }

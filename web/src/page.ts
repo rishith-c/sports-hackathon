@@ -29,7 +29,7 @@ import { AirLink, type Spot } from './head';
 import { newProgress, UNITS, type Unit } from './learn';
 import { loadProgress, saveProgress } from './learn/storage';
 import { step } from './levels';
-import { type Exercise, type GameSpec, isJump, type JumpClip, type Rule } from './contract';
+import { type Exercise, type GameSpec, isHit, isJump, type JumpClip, type Rule } from './contract';
 import { MadeUp } from './madeup';
 import { Hitter } from './madeup-hits';
 import { MOVES } from './moves';
@@ -460,6 +460,7 @@ const places: Record<Place, Shown> = {
     draw() {
       study = studyScreen(host, {
         height: () => (practice ? MADE_UP_HEIGHT : Number(tall()) || null), onHeight: setHeight, stream: () => camera.stream,
+        open: practice ? undefined : async () => { await camera.start(undefined, true); return camera.stream; },
         astra: () => auto.state.on === true, onAstra: (on) => auto.set(on),
         onInset: frame, onPractise: practise, onBack: () => go('sports'),
       });
@@ -564,12 +565,13 @@ function draw() {
       if (next) {
         const start = (short = false) => { lead = null; stage.show(next.view); next.start(document.body, short); };
         // The best jump: once around it in the air, and then its marks.
-        if (next.full && (madeUp() || filming)) lead = sweepFirst(stage, next.clip, madeUp() ? null : filming, () => start(true), { madeUp: madeUp(), long: true });
+        if (next.full && (madeUp() || filming)) lead = sweepFirst(stage, next.clip, madeUp() ? null : filming, () => start(true), { madeUp: madeUp(), long: s.phase === 'result' });
         else start();
       }
       onStage = next;
     }
     if (lens) {
+      if ('lesson' in s && s.lesson) lens.need = isHit(s.lesson.spec.exercise) ? 'arms' : 'body';
       const game = !sample() && !play.handOnly && (isActive(s) || to === 'replay');
       if (!game || camera.state.phase !== 'live') lens.state = 'off';
       else if (lens.state === 'off') lens.state = 'looking';

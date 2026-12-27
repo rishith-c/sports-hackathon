@@ -81,7 +81,7 @@ export class Auto {
   private counted = 0;
   /** The last try, for once(). */
   private held: Ask | null = null;
-  /** The last two pieces of advice in this lesson, so that Astra can say if they worked. */
+  /** The last two pieces of advice in this lesson, so that Astra can say if they worked. A try gets the ones that were there when it was made: nobody can follow advice that comes later. */
   private before: { fix: string; cue: string }[] = [];
   private lesson: string | null = null;
   private job: Omit<Try, 'times' | 'numbers'> | null = null;
@@ -95,7 +95,7 @@ export class Auto {
   /** What the player answered. It can be changed at any time. Off drops what waits and stops what is on its way. */
   set(on: boolean) {
     try { sessionStorage.setItem(KEY, on ? 'yes' : 'no'); } catch { /* Then it is only for now. */ }
-    if (!on) { this.stop(); this.before = []; }
+    if (!on) { this.stop(); this.before = []; if (this.held) this.held = { ...this.held, one: { ...this.held.one, before: [] } }; }
     this.state = { ...(on ? this.state : NOTHING), on, asked: true };
     this.draw();
   }
@@ -121,7 +121,7 @@ export class Auto {
     this.from = clip.land + COUNTED_MS;
     this.held = null;
     if (clip.madeUp) return;
-    this.held = { cut: this.keeper.cut(clip.rep.start - BEFORE, clip.land + AFTER, shotsOf(clip)), one: ofJump(clip, goal, teaches), clip };
+    this.held = { cut: this.keeper.cut(clip.rep.start - BEFORE, clip.land + AFTER, shotsOf(clip)), one: { ...ofJump(clip, goal, teaches), before: this.before }, clip };
     if (this.state.on) this.ask(this.held);
   }
 
@@ -175,7 +175,7 @@ export class Auto {
   }
 
   private blind(seen: { from: number; to: number }): Ask | null {
-    return this.job && { cut: this.keeper.cut(seen.from, seen.to), one: { ...this.job, times: {}, numbers: {} }, clip: null };
+    return this.job && { cut: this.keeper.cut(seen.from, seen.to), one: { ...this.job, times: {}, numbers: {}, before: this.before }, clip: null };
   }
 
   /** One at a time. Of the jumps that counted the newest waits, and one of them is worth more than any that may have been a jump. */
@@ -194,7 +194,7 @@ export class Auto {
     const cut = await ask.cut.catch(() => null);
     if (this.running !== ask) return;
     if (!cut) return this.over(ask, { k: 'no', why: 'no-film', text: 'There are no pictures of this one.', again: false });
-    this.cancel = this.send(cut, { ...ask.one, before: [...this.before] }, (s) => {
+    this.cancel = this.send(cut, ask.one, (s) => {
       if (this.running !== ask) return;
       if (s.k === 'watching' && s.fix) this.become({ ...NOTHING, k: 'fix', fix: s.fix, clip: ask.clip, uncounted: !ask.clip });
       if (s.k === 'answered' || s.k === 'no') this.over(ask, s);

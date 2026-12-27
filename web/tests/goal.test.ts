@@ -238,7 +238,7 @@ describe('lessons for other movements', () => {
     expect(unitsOf({ ...path, lessons: path.lessons.slice(0, 6) })).toHaveLength(1);
   });
   it('leave the made-up player alone, who only knows the four main movements', () => {
-    expect(used(pagePath('planks', undefined, undefined, false)).filter((m) => m !== '-')).toEqual([]);
+    expect(used(pagePath('planks', undefined, undefined, null, false)).filter((m) => m !== '-')).toEqual([]);
     expect(pagePath('planks').lessons[0]!.spec).toMatchObject({ move: MOVES.plank });
   });
 });
