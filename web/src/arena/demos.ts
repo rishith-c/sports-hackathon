@@ -110,13 +110,23 @@ const T = {
 const G = 9.81;
 function leap(o: { deep: number; vy: number; vz: number; tilt: number; land: { knee: number; lean: number; feet: number }; deepest: number }): Demo {
   const DIP = 0.95, OFF = 1.22, lift = o.vz ? 64 : 58, first = foot(z, 0.12, 0, 5, lift), leg = legHeight(z, 173);
+  // Land heel first on a broad jump and on the forefoot on a vertical.
+  // A raised toe pivots about the heel. Use that very same contact for
+  // the last instant of flight and the first frame carrying weight.
+  const pitch = o.vz ? -9 : 26;
+  const contact = (side: number, at: number, angle: number) => {
+    const lift = Math.max(0, -0.216 * Math.sin(rad(angle)) - 0.01 * Math.cos(rad(angle))) * z.S;
+    return foot(z, side * 0.13, at, side * 6, angle, lift);
+  };
+  const landingY = (ankle: V, knee: number, offset: number) =>
+    ankle[1] + legHeight(z, knee, Math.min(0.8, Math.hypot(offset, 0.13 - z.hip)));
   // Pushed off: the leg is straight and points where the jump goes.
-  const off: V = [0, first.ankle[1] + leg * Math.cos(rad(o.tilt)), first.ankle[2] + leg * Math.sin(rad(o.tilt))], h1 = z.ankle + legHeight(z, o.land.knee, o.land.feet) + (o.vz ? 0 : 0.05), T = (o.vy + Math.sqrt(o.vy ** 2 + 2 * G * (off[1] - h1))) / G;
+  const off: V = [0, first.ankle[1] + leg * Math.cos(rad(o.tilt)), first.ankle[2] + leg * Math.sin(rad(o.tilt))], h1 = landingY(contact(1, 0, pitch).ankle, o.land.knee, o.land.feet), T = (o.vy + Math.sqrt(o.vy ** 2 + 2 * G * (off[1] - h1))) / G;
   const land = OFF + T, hip1: V = [0, h1, off[2] + o.vz * T], at = hip1[2] + o.land.feet, low = land + 0.2, up = low + 0.75;
   const knee = curve([0, 171], [0.3, 171], [DIP, o.deep], [OFF, 173]), after = curve([land, o.land.knee], [low, o.deepest], [low + 0.12, o.deepest + 2], [up, 171]);
   const lean = curve([0, 3], [0.3, 4], [DIP, 40], [OFF, 4 + o.tilt * 0.55], [OFF + T * 0.5, o.vz ? 14 : 0], [land, o.land.lean], [low, o.land.lean + 6], [up, 3]), back = curve([0, 0], [0.3, 0], [DIP, -0.23], [OFF, off[2]]), over = curve([land, -o.land.feet], [low, -0.2], [up, 0]);
   const raise = curve([0, 8], [0.3, 24], [0.82, -64], [0.98, -48], [OFF, 128], [OFF + T * 0.45, 168], [land, o.vz ? 66 : 96], [low + 0.05, 42], [up, 8]), elbow = curve([0, 164], [0.82, 168], [1.06, 138], [OFF, 158], [OFF + T * 0.45, 170], [land, 156], [low, 138], [up, 164]), heel = curve([0, 0], [DIP, 2], [1.08, 16], [OFF, lift]);
-  const heel2 = curve([land, o.vz ? -9 : 26], [land + 0.09, 0], [up, 0]);
+  const heel2 = curve([land, pitch], [land + 0.09, 0], [up, 0]);
   // The eyes lead the swing and settle before the feet touch. Easing the neck
   // avoids a single-frame snap at take-off or landing during slow replays.
   const gaze = curve([0, 0], [DIP, -0.06], [OFF, 0.13], [land - 0.12, 0.04], [low, -0.1], [up, 0]);
@@ -129,13 +139,13 @@ function leap(o: { deep: number; vy: number; vz: number; tilt: number; land: { k
         return shape(t < OFF ? [0, a[1] + legHeight(z, knee(t), Math.min(0.8, Math.hypot(dz, 0.12 - z.hip))), back(t)] : off, legs);
       }
       if (t >= land) {
-        const legs = both((s) => foot(z, s * 0.13, at, s * 6, heel2(t))), hz = at + over(t);
-        return shape([0, legs[0].ankle[1] + legHeight(z, after(t), Math.min(0.8, Math.hypot(over(t), 0.13 - z.hip))), hz], legs);
+        const legs = both((s) => contact(s, at, heel2(t))), hz = at + over(t);
+        return shape([0, landingY(legs[0].ankle, after(t), over(t)), hz], legs);
       }
       const s0 = t - OFF, w = s0 / T, hips: V = [0, off[1] + o.vy * s0 - (G / 2) * s0 * s0, off[2] + o.vz * s0];
       // The feet hang behind at first and come through for the landing.
       const legs = both((s): Leg => {
-        const a = foot(z, s * 0.12, 0, s * 5, lift), b = foot(z, s * 0.13, at, s * 6, heel2(land)), from = add(a.ankle, off, -1), to = add(b.ankle, hip1, -1), hang: V = [s * 0.12, -(z.thigh + z.shin) * (o.vz ? 0.8 : 0.965), o.vz ? -0.12 : 0.04];
+        const a = foot(z, s * 0.12, 0, s * 5, lift), b = contact(s, at, pitch), from = add(a.ankle, off, -1), to = add(b.ankle, hip1, -1), hang: V = [s * 0.12, -(z.thigh + z.shin) * (o.vz ? 0.8 : 0.965), o.vz ? -0.12 : 0.04];
         const p = w < 0.45 ? mix(from, hang, soft(w / 0.45)) : mix(hang, to, soft((w - 0.45) / 0.55)), k = soft(w);
         return { ankle: add(hips, p), toes: unit(mix(a.toes, b.toes, k)), top: unit(mix(a.top, b.top, k)), knee: AHEAD };
       });

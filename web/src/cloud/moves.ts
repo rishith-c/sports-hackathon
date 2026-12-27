@@ -133,25 +133,36 @@ const HIGH: Jump = {
 
 function squat(down: number, t: number) {
   const lerp = (a: number, b: number) => a + (b - a) * down;
-  return toFrame(t, { hip: [lerp(-0.19, -0.42), lerp(0.895, 0.47)], lean: lerp(3, 40), arm: lerp(-86, 4), elbow: lerp(14, 6), toe: [0, 0], heel: 0, look: lerp(5, 2) });
+  return toFrame(t, { hip: [lerp(-0.19, -0.42), lerp(0.895, 0.58)], lean: lerp(3, 40), arm: lerp(-86, 4), elbow: lerp(14, 6), toe: [0, 0], heel: 0, look: lerp(5, 2) });
 }
 
 function pushup(down: number, t: number): PoseFrame {
   const f = toFrame(t, { hip: [0, 0.9], lean: 0, arm: 0, elbow: 0, toe: [0, 0], heel: 0, look: 0 }), j = f.joints;
   const put = (l: number, r: number, [x, y]: P, z: number) => { for (const [i, s] of [[l, -1], [r, 1]]) { j[i * 3] = x; j[i * 3 + 1] = y; j[i * 3 + 2] = z * s; } };
-  const toe: P = [-0.98, 0.02], ankle: P = [-1.01, 0.2], wrist: P = [0.37, 0.05];
-  const top = 0.545, low = 0.2, y = top + (low - top) * down, L = THIGH + SHIN + TRUNK, x = ankle[0] + Math.sqrt(L * L - (y - ankle[1]) ** 2);
-  const line = (r: number): P => [ankle[0] + ((x - ankle[0]) * r) / L, ankle[1] + ((y - ankle[1]) * r) / L];
+  // A straight plank pivots at the ankles. Put the palms below the
+  // shoulders at the top and keep them there for the entire descent.
+  const toe: P = [-0.98, 0.02], ankle: P = [-1.01, 0.2], L = THIGH + SHIN + TRUNK;
+  const top = 0.549, low = 0.385, y = top + (low - top) * down;
+  const run = (h: number) => Math.sqrt(L * L - (h - ankle[1]) ** 2);
+  const wrist: P = [ankle[0] + run(top), 0.05];
+  const line = (r: number): P => [ankle[0] + run(y) * r / L, ankle[1] + (y - ankle[1]) * r / L];
   const shoulder = line(L);
-  // The elbows fold back and a little out.
-  const dx = wrist[0] - shoulder[0], dy = wrist[1] - shoulder[1], half = Math.hypot(dx, dy) / 2, out = Math.sqrt(Math.max(0.0004, 0.251 ** 2 - half ** 2));
-  const back = out * 0.8, wide = out * 0.6;
-  put(J.leftShoulder, J.rightShoulder, shoulder, 0.2); put(J.leftElbow, J.rightElbow, [(shoulder[0] + wrist[0]) / 2 - back, (shoulder[1] + wrist[1]) / 2], 0.24 + wide);
+  // Solve the elbow on the circle between the shoulder and wrist.
+  // Project the back/out direction onto that circle so neither bone stretches.
+  const dx = wrist[0] - shoulder[0], dy = wrist[1] - shoulder[1], dz = 0.05;
+  const d = Math.hypot(dx, dy, dz), along = (UPPER ** 2 - FORE ** 2 + d * d) / (2 * d);
+  const projection = (-0.8 * dx + 0.6 * dz) / (d * d);
+  const px = -0.8 - projection * dx, py = -projection * dy, pz = 0.6 - projection * dz;
+  const r = Math.sqrt(Math.max(0, UPPER ** 2 - along ** 2)) / Math.hypot(px, py, pz);
+  put(J.leftShoulder, J.rightShoulder, shoulder, 0.2);
+  put(J.leftElbow, J.rightElbow, [shoulder[0] + dx * along / d + px * r, shoulder[1] + dy * along / d + py * r], 0.2 + dz * along / d + pz * r);
   put(J.leftWrist, J.rightWrist, wrist, 0.25); put(J.leftIndex, J.rightIndex, [wrist[0] + 0.1, 0.045], 0.225); put(LEFT_PINKY, RIGHT_PINKY, [wrist[0] + 0.08, 0.045], 0.295);
   put(J.leftHip, J.rightHip, line(SHIN + THIGH), 0.095); put(J.leftKnee, J.rightKnee, line(SHIN), 0.1); put(J.leftAnkle, J.rightAnkle, ankle, 0.1);
   put(J.leftHeel, J.rightHeel, [toe[0] - 0.09, 0.25], 0.1); put(J.leftFoot, J.rightFoot, toe, 0.1);
-  put(J.leftEar, J.rightEar, [shoulder[0] + 0.2, shoulder[1] + 0.05], 0.075);
-  j[J.nose * 3] = shoulder[0] + 0.27; j[J.nose * 3 + 1] = shoulder[1] + 0.005; j[J.nose * 3 + 2] = 0;
+  const ear = line(L + 0.2);
+  put(J.leftEar, J.rightEar, ear, 0.075);
+  j[J.nose * 3] = ear[0] + (y - ankle[1]) / L * 0.12;
+  j[J.nose * 3 + 1] = ear[1] - run(y) / L * 0.12; j[J.nose * 3 + 2] = 0;
   f.footHeight = 0;
   return f;
 }
@@ -167,9 +178,9 @@ export function move(exercise: Exercise, t: number): PoseFrame {
   if (exercise === 'broadjump') return at(BROAD, Math.min(s, BROAD.end));
   if (exercise === 'highjump') return at(HIGH, Math.min(s, HIGH.end));
   // The paddle and the gloves have their own movements. Here he only stands.
-  if (isHit(exercise)) return squat(0, t);
+  if (isHit(exercise)) return squat(0, t / 1000);
   const u = s / (LENGTH[exercise] / 1000), down = u < 0.45 ? ease(u / 0.45) : u < 0.52 ? 1 : u < 0.86 ? 1 - ease((u - 0.52) / 0.34) : 0;
-  return exercise === 'squat' ? squat(down, t) : pushup(down, t);
+  return exercise === 'squat' ? squat(down, t / 1000) : pushup(down, t / 1000);
 }
 
 /** A made-up jump in the shape of a real measured one, for trying the replay without a person. */
