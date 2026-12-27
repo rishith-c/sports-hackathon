@@ -16,10 +16,10 @@ const SAID: Record<Command, string[]> = {
   louder: ['louder', 'speak up', 'turn it up', 'volume up'],
   quieter: ['quieter', 'turn it down', 'volume down', 'not so loud'],
   repeat: ['repeat', 'repeat that', 'say that again', 'say it again', 'what did you say'],
-  how: ['how was that', 'how was it', 'how did i do', 'how was that one', 'how was my jump', 'was that good'],
+  how: ['how was that', 'how was it', 'how did i do', 'how was that one', 'how was my jump', 'was that good', 'uh was that', 'oh was that'],
   far: ['how far', 'how far was that', 'how far was it', 'how far did i jump', 'how high', 'how high was that', 'how high was it', 'how high did i jump'],
   show: ['show me', 'show me that', 'show it', 'show me again', 'show me the jump', 'replay'],
-  slower: ['slower', 'slow motion', 'slow it down', 'show me slower', 'slower please'],
+  slower: ['slower', 'slow', 'slow motion', 'slow it down', 'show me slower', 'slower please'],
 };
 const KNOWN = new Map(Object.entries(SAID).flatMap(([command, all]) => all.map((words) => [words, command as Command])));
 
@@ -54,7 +54,13 @@ export class Commands {
   private timer: ReturnType<typeof setTimeout> | undefined;
   constructor(private o: CommandsOptions) {}
 
-  heard(text: string, final: boolean): void {
+  /** `over`: our own voice was speaking too. Its words must not start anything, so then only stop and pause count. */
+  heard(text: string, final: boolean, over = false): void {
+    if (over) {
+      const command = final ? commandIn(text) : null;
+      if (command === 'stop' || command === 'pause') this.o.do(command);
+      return;
+    }
     if (!final) { if (this.begun) this.rest(); return; }
     if (!plain(text)) return;
     // Right after the start of a sentence, a command is only the rest of that sentence.

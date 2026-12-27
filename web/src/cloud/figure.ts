@@ -7,9 +7,7 @@ import rest from '../game/assets/athlete.json';
 import type { Avatar } from './avatar';
 import farBin from './assets/figure-far.bin?url';
 import farMap from './assets/figure-far.json';
-import nearBin from './assets/figure.bin?url';
-import nearMap from './assets/figure.json';
-import { dress, finish, signal, type Part } from './finish';
+import { cut, dress, finish, signal, type Part } from './finish';
 import { loadGear, type Gear } from './gear';
 import { Human } from './human';
 
@@ -17,7 +15,7 @@ import { Human } from './human';
 type Made = { look: Part; only: string; geometry: THREE.BufferGeometry }[];
 const files = new Map<string, Promise<Made>>();
 
-async function read(url: string, map: typeof nearMap): Promise<Made> {
+async function read(url: string, map: typeof farMap): Promise<Made> {
   const bin = await (await fetch(url)).arrayBuffer();
   return map.parts.map((p) => {
     const n = p.vertices, a = new Int16Array(bin, p.pos, n * 4), b = new Int16Array(bin, p.nor, n * 4), at = new Float32Array(n * 3), out = new Float32Array(n * 3), ao = new Float32Array(n);
@@ -84,6 +82,9 @@ function shape(parts: Made, build: Avatar['build']) {
   }
 }
 
+/** Switches a material to the shader that can be cut, and back. Both are kept. */
+export function cutting(m: THREE.Material, on: boolean) { const d = { ...m.defines }; if (on) d.CUT = ''; else delete d.CUT; m.defines = d; m.needsUpdate = true; }
+
 /** The Somatic athlete: metal shells over black joints, made by scripts/figure.py and moved by Mario's rig. */
 export class Figure implements BodyView {
   readonly group = new THREE.Group();
@@ -92,8 +93,9 @@ export class Figure implements BodyView {
 
   /** `still` is undefined for the player, and 0 to 1 for the copies a replay leaves behind. */
   static async load(still?: number) {
-    const near = still === undefined, url = near ? nearBin : farBin;
-    if (!files.has(url)) files.set(url, read(url, near ? nearMap : farMap));
+    // The light file for everybody: 2 MB for the web instead of 10, and at this size nobody can tell them apart.
+    const url = farBin;
+    if (!files.has(url)) files.set(url, read(url, farMap));
     const [parts, gear, rig] = await Promise.all([files.get(url)!, loadGear(), Athlete.load({ shirt: '#fff', shorts: '#fff', trim: '#fff', shoe: '#fff', sole: '#fff', lace: '#fff', skin: '#fff', hair: '#fff' })]);
     return new Figure(rig, parts, gear, still);
   }
@@ -119,7 +121,19 @@ export class Figure implements BodyView {
   wear(a: Avatar) {
     dress(a); shape(this.parts, a.build); this.gear.wear(a);
     for (const m of this.group.children) if (m.userData.only) m.visible = m.userData.only === a.visor || m.userData.only === a.shoes;
+    if (a.body !== this.now) { this.now = a.body; this.turned = true; }
     this.human.wear(a);
+  }
+  private now: Avatar['body'] = 'machine'; private turned = false; private lined = false;
+  /**
+   * A line of light on the body at `y`, a height in the world. When wear() has just given it the other body, the new one is
+   * below the line and the old one above. Null ends it. `glow` is how bright the line is. Wait for human.prepare() first.
+   */
+  change(y: number | null, glow = 1) {
+    const on = y !== null, both = this.human.share(on && this.turned), side = !both ? 0 : this.human.on ? 1 : -1;
+    if (on !== this.lined) this.group.traverse((o) => { if (o instanceof THREE.SkinnedMesh) cutting(o.material as THREE.Material, on); });
+    this.lined = on;
+    if (on) { cut.human.value.set(y, side, glow); cut.machine.value.set(y, -side, glow); } else this.turned = false;
   }
   setForm() {}
   dispose() { this.rig.dispose(); this.human.dispose(); for (const m of this.group.children) if (m instanceof THREE.SkinnedMesh) (m.material as THREE.Material).dispose(); }

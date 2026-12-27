@@ -191,7 +191,7 @@ export class Marks implements View {
       const off = this.error;
       this.small = off === null ? null : numeral(`±${Math.ceil(off - 0.05)}`, tall * 0.36, this.keep(machined(0.5)));
       const w = this.number.wide + (this.small ? 0.07 + this.small.wide : 0);
-      if (this.high) this.number.group.position.set(0.78, 0, -0.4); else this.number.group.position.set(D / 2 - w / 2 - (this.small ? 0.12 : 0.06), 0, -0.55);
+      if (this.high) this.number.group.position.set(0.78, 0, -0.4); else this.number.group.position.set(D / 2 - w / 2 - (this.small ? 0.16 : 0.06), 0, -0.55);
       if (this.small) { this.add(this.small.group); this.small.group.position.copy(this.number.group.position).add(new V(this.number.wide + 0.07, 0, 0.04)); }
     }
   }
@@ -332,7 +332,9 @@ export class Marks implements View {
     // The angle is written past its arc, clear of the body. At the landing the number stands there, so it goes over the upper line.
     const now = from + turn * go, tip = (a: number, r: number, up: number) => new V(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r + up, z), over = this.fix.metric === 'landAngle' && !!this.number;
     const side = tip(from + (turn * go) / 2, R + 0.05, 0); if (this.fix.metric === 'extendAngle') side.x = Math.min(...[J.leftHip, J.rightHip, J.leftShoulder, J.rightShoulder].map((i) => joint(f, i)[0])) - 0.24;
-    this.spots.angle = { at: over ? tip(Math.sin(from) > Math.sin(now) ? from : now, R - 0.03, 0.075) : side, on: Math.min(1, go * 2), value: Math.round(Math.abs(this.fix.want - this.fix.is) * go) };
+    // Over the digits too, so the words never touch them.
+    const above = tip(Math.sin(from) > Math.sin(now) ? from : now, R - 0.03, 0.075); if (this.number) above.y = Math.max(above.y, this.number.digits[0].scale.y + 0.13);
+    this.spots.angle = { at: over ? above : side, on: Math.min(1, go * 2), value: Math.round(Math.abs(this.fix.want - this.fix.is) * go) };
     // "Example" stands by the part that is glass only: the head when the whole body moves, the hand when the arms do.
     const nose = joint(better(f, this.fix, go), J.nose);
     this.spots.example = { at: arm ? tip(now, R - 0.05, 0.1) : this.fix.metric === 'extendAngle' ? new V(nose[0] + 0.3, nose[1] - 0.16, nose[2]) : new V(nose[0] + 0.08, nose[1] + 0.03, nose[2]), on: ramp(s, b.fix ?? Infinity, 0.6) };
