@@ -10,7 +10,7 @@
 
 The local planner runs alongside Astra. On a Mac with Apple Intelligence, Apple's own model writes the path. On any other computer, or with
 `SOMATIC_MODEL=<name>`, a model in [Ollama](https://ollama.com) does (`goal/local.mjs`): install Ollama, then `ollama pull qwen3-vl:4b-instruct` (3.3 GB).
-Without any planner, the page shows a saved path and says so.
+When neither planner responds, the page labels the fallback as a saved path. The Ollama model can also choose movements such as lunges and planks from `src/moves/library.ts`. The builder starts and ends a named movement path with that movement, or starts with an easier variation for a beginner. It checks model choices against the movement library and applies the limits in `goal/`.
 
 From the page, use `ask()` for a jump, `askTry()` with `ofRep()` for everything else, and `astraReady()`, all in `src/coach.ts`, and `src/goal.ts` for paths.
 

@@ -89,7 +89,7 @@ export const SHOOTERS: Record<ShooterId, Shooter> = {
     lean: [[-0.9, 16], [-0.1, 24], [0.05, 25], [0.2, 11], [0.3, 1], [0.45, -7], [0.7, -4], [0.85, 10], [1.4, 4]], headTilt: 7,
     lift: [[-0.9, 14], [-0.1, 14], [0, 11], [0.045, 8], [0.12, 52], [0.19, 97], [0.3, 102], [0.36, 114], [0.435, 143], [0.54, 151], [1.35, 149], [1.95, 40], [2.4, 14]],
     elbow: [[-0.9, 104], [-0.1, 112], [0, 116], [0.045, 118], [0.12, 92], [0.19, 90], [0.3, 95], [0.36, 110], [0.435, 163], [0.48, 175], [1.35, 172], [1.95, 110], [2.4, 104]],
-    cock: [[-0.9, 40], [0.045, 40], [0.12, 66], [0.19, 88], [0.34, 91], [0.39, 72], [0.435, 14], [0.49, -56], [0.56, -78], [1.35, -72], [1.95, 0], [2.4, 40]],
+    cock: [[-0.9, 40], [0.045, 40], [0.12, 60], [0.19, 73], [0.34, 75], [0.39, 64], [0.435, 14], [0.49, -56], [0.56, -78], [1.35, -72], [1.95, 0], [2.4, 40]],
     aim: [[-0.9, 0], [0.045, 0], [0.19, 17], [0.33, 15], [0.435, 2], [1.35, 1]],
     tilt: [[-0.9, 26], [0.045, 26], [0.19, 24], [0.34, 22], [0.43, 2], [1.35, 0], [1.95, 26]],
     roll: [[-0.9, 58], [0.045, 58], [0.17, 6], [0.4, 0], [1.35, 0], [1.95, 58]],
@@ -103,7 +103,7 @@ export const SHOOTERS: Record<ShooterId, Shooter> = {
     lean: [[-0.9, 16], [0, 30], [0.17, 33], [0.3, 20], [0.44, 2], [0.62, -6], [0.95, -3], [1.12, 12], [1.7, 4]], headTilt: 0,
     lift: [[-0.9, 18], [-0.1, 20], [0, 18], [0.16, 12], [0.26, 30], [0.33, 64], [0.4, 98], [0.47, 116], [0.61, 120], [0.65, 127], [0.7, 145], [0.8, 153], [1.6, 151], [2.2, 40], [2.6, 18]],
     elbow: [[-0.9, 108], [-0.1, 120], [0, 128], [0.16, 158], [0.26, 140], [0.33, 126], [0.4, 113], [0.47, 110], [0.61, 112], [0.65, 126], [0.7, 164], [0.745, 176], [1.6, 173], [2.2, 112], [2.6, 108]],
-    cock: [[-0.9, 40], [0, 30], [0.16, 22], [0.33, 44], [0.4, 68], [0.47, 90], [0.62, 92], [0.66, 68], [0.7, 14], [0.75, -56], [0.82, -76], [1.6, -70], [2.2, 0], [2.6, 40]],
+    cock: [[-0.9, 40], [0, 30], [0.16, 22], [0.33, 44], [0.4, 60], [0.47, 74], [0.62, 75], [0.66, 60], [0.7, 14], [0.75, -56], [0.82, -76], [1.6, -70], [2.2, 0], [2.6, 40]],
     aim: [[-0.9, 0], [0.16, -4], [0.26, -10], [0.47, 0], [1.6, 0]],
     tilt: [[-0.9, 26], [0.16, 24], [0.33, 18], [0.47, 22], [0.62, 21], [0.69, 2], [1.6, 0], [2.2, 26]],
     roll: [[-0.9, 58], [0.16, 58], [0.42, 6], [0.6, 0], [1.6, 0], [2.2, 58]],
@@ -126,7 +126,7 @@ function build(s: Shooter) {
   const land = at.takeoff + (v0 + v1) / G, rate = s.drift / (land - at.takeoff);
 
   // Heel lift, in radians: up on the toes to leave the floor, toes pointed in the air, toes first on landing.
-  const pitch = track([START, 0], [at.low, 0.06], [at.low + 0.55 * (at.takeoff - at.low), 0.3], [at.takeoff, 0.9], [at.takeoff + 0.12, 0.76], [land - 0.06, 0.4], [land, 0.32], [land + 0.09, 0]);
+  const pitch = track([START, 0], [at.low, 0.06], [at.low + 0.75 * (at.takeoff - at.low), 0.12], [at.takeoff, 0.9], [at.takeoff + 0.12, 0.76], [land - 0.06, 0.4], [land, 0.32], [land + 0.09, 0]);
   /** Ankle of a foot whose toes stand at `toe`, with the heel lifted by `lift`. */
   const stand = (toe: V, lift: number, yaw: number): Ankle => {
     const f = facing(yaw), dir = add(mul(f, Math.cos(lift)), UP, -Math.sin(lift)), up = add(mul(UP, Math.cos(lift)), f, Math.sin(lift));
@@ -192,17 +192,23 @@ function bend(from: V, end: V, a: number, b: number, pole: V, soft = 0): [mid: V
 
 type Built = ReturnType<typeof build>;
 const built = new Map<ShooterId, Built & { flight: Flight }>();
-interface Flight { from: V; v: V; hoop: number; turn: V }
+interface Flight { from: V; v: V; hoop: number; turn: V; held: V; push: V }
+/** The last part of the push, in seconds: the ball rolls up the fingers and gains its launch speed evenly. */
+const ROLL = 0.05;
 
 function get(id: ShooterId) {
   let b = built.get(id);
   if (!b) {
-    const r = build(SHOOTERS[id]), from = body(r, r.s.at.release).ball;
-    // The one speed that reaches the middle of the rim at this launch angle.
-    const flat: V = [RIM[0] - from[0], 0, RIM[2] - from[2]], d = Math.hypot(...flat), a = rad(r.s.launch);
-    const speed = Math.sqrt((G * d * d) / (2 * Math.cos(a) ** 2 * (d * Math.tan(a) - (RIM[1] - from[1]))));
-    const v = add(mul(unit(flat), speed * Math.cos(a)), UP, speed * Math.sin(a));
-    b = { ...r, flight: { from, v, hoop: r.s.at.release + d / (speed * Math.cos(a)), turn: unit(cross(flat, UP)) } };
+    const r = build(SHOOTERS[id]), t0 = r.s.at.release - ROLL, held = body(r, t0).ball, push = mul(sub(held, body(r, t0 - 0.002).ball), 500);
+    let from = held, v = push, flat: V = UP, d = 0, speed = 0; const a = rad(r.s.launch);
+    // The one speed that reaches the middle of the rim at this launch angle. It also moves the point where the ball leaves, so go round a few times.
+    for (let i = 0; i < 8; i++) {
+      from = add(held, add(push, v), ROLL / 2); flat = [RIM[0] - from[0], 0, RIM[2] - from[2]]; d = Math.hypot(...flat);
+      speed = Math.sqrt((G * d * d) / (2 * Math.cos(a) ** 2 * (d * Math.tan(a) - (RIM[1] - from[1]))));
+      v = add(mul(unit(flat), speed * Math.cos(a)), UP, speed * Math.sin(a));
+    }
+    from = add(held, add(push, v), ROLL / 2);
+    b = { ...r, flight: { from, v, hoop: r.s.at.release + d / (speed * Math.cos(a)), turn: unit(cross(flat, UP)), held, push } };
     built.set(id, b);
   }
   return b;
@@ -251,7 +257,7 @@ function body(b: Built, t: number) {
   hand('right', wrist, fingers, palm);
 
   // Guide hand: on the side of the ball, then off it just before release.
-  const up = step(t, s.at.low, s.at.set), free = step(t, s.at.release - 0.035, s.at.release + 0.16) * (1 - step(t, b.land + 0.45, b.land + 1.05));
+  const up = step(t, s.at.low, s.at.set) * (1 - step(t, b.land + 0.45, b.land + 1.05)), free = step(t, s.at.release - 0.1, s.at.release + 0.03) * (1 - step(t, b.land + 0.45, b.land + 1.05));
   // The shooting wrist snaps down after the release. The guide hand must not be dragged along, so for it the wrist stays as it was.
   const calm = trk.cock(Math.min(t, s.at.release)) * (1 - step(t, b.land, b.land + 0.45)) + cock * step(t, b.land, b.land + 0.45);
   const there = add(add(wrist, add(mul(f, Math.cos(calm)), back, Math.sin(calm)), 0.105 * S), add(mul(f, Math.sin(calm)), back, -Math.cos(calm)), BALL + 0.018 * S);
@@ -296,21 +302,22 @@ export function shotFrame(id: ShooterId, t: number): ShotFrame {
   const b = get(id), { at } = b.s, { from, v, hoop, turn } = b.flight, now = body(b, t);
   const pose: PoseFrame = { t: t * 1000, joints: now.joints, footHeight: now.footHeight };
   if (t < at.catch) { // the pass on its way to him
-    const u = Math.min(1, (at.catch - t) / 0.6), hands = body(b, at.catch).ball;
+    const u = (at.catch - t) / (at.catch - START), hands = body(b, at.catch).ball;
     return { pose, ball: add(mix(hands, PASS, u), UP, 1.1 * u * (1 - u)), spin: -9 * u, axis: turn, scored: null };
   }
-  if (t <= at.release) return { pose, ball: now.ball, spin: 0, axis: turn, scored: null };
-  const spin = (Math.min(t, hoop) - at.release) * 2 * Math.PI * 2; // two backward turns a second
+  if (t <= at.release - ROLL) return { pose, ball: now.ball, spin: 0, axis: turn, scored: null };
+  if (t <= at.release) { const { held, push } = b.flight, d = t - at.release + ROLL; return { pose, ball: add(add(held, push, d), sub(v, push), (d * d) / (2 * ROLL)), spin: 0, axis: turn, scored: null }; }
+  const spin = (Math.min(t, hoop) - at.release + 0.35 * Math.max(0, t - hoop)) * 2 * Math.PI * 2; // two backward turns a second, slower after the net
   if (t <= hoop) { const d = t - at.release; return { pose, ball: add(add(from, v, d), UP, -0.5 * G * d * d), spin, axis: turn, scored: null }; }
   // Through the net, which takes most of its speed, then it bounces.
-  let d = t - hoop, y = RIM[1], vy = (v[1] - G * (hoop - at.release)) * 0.45;
-  const flat = mul([v[0], 0, v[2]], 0.1 * d);
+  let d = t - hoop, y = RIM[1] - 0.065, vy = (v[1] - G * (hoop - at.release)) * 0.45;
+  const slip = Math.exp(-d / 0.02), flat = mul([v[0], 0, v[2]], 0.04 * d + d * Math.exp(-d / 0.03));
   for (let i = 0; i < 6; i++) {
     const hit = (vy + Math.sqrt(vy * vy + 2 * G * (y - BALL))) / G;
     if (d < hit) break;
     d -= hit; vy = 0.72 * (G * hit - vy); y = BALL;
   }
-  return { pose, ball: add([RIM[0], y + vy * d - 0.5 * G * d * d, RIM[2]], flat), spin, axis: turn, scored: t - hoop };
+  return { pose, ball: add([RIM[0], y + vy * d - 0.5 * G * d * d + 0.065 * slip, RIM[2]], flat), spin, axis: turn, scored: t - hoop };
 }
 
 const at = (f: PoseFrame, i: number): V => [f.joints[i * 3], f.joints[i * 3 + 1], f.joints[i * 3 + 2]];

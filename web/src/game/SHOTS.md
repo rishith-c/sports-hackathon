@@ -1,6 +1,6 @@
 # Where the two jump shots come from
 
-`shot.ts` rebuilds Klay Thompson's and Ray Allen's jump shots from video breakdowns and published measurements. The athlete is a generic body at each player's height, not a likeness. No video or picture of a player is in this repository.
+`shot.ts` rebuilds Klay Thompson's and Ray Allen's jump shots from video breakdowns and published measurements. The two athletes are stand-ins, not likenesses: a generic body and face with each player's number, kit colours, hair and beard, at his listed height (Ray 1.96 m; Klay 1.98 m from older listings, NBA.com now says 1.96 m). Neither player had any part in this. No video or picture of a player is in this repository.
 
 ## Read from video
 
@@ -18,12 +18,12 @@ Times start when the ball starts to dip. They were read frame by frame, so expec
 
 ## From published studies
 
-- [PMC9590067](https://pmc.ncbi.nlm.nih.gov/articles/PMC9590067/), ten professional men shooting threes: knee 112.5 ± 7.4° at the start of the push, arm 56.9 ± 8.5° above level at release. `tests/shot.test.ts` checks both shots against these ranges.
-- Also read: [PMC12883162](https://pmc.ncbi.nlm.nih.gov/articles/PMC12883162/), [PMC7908352](https://pmc.ncbi.nlm.nih.gov/articles/PMC7908352/), [PMC10974731](https://pmc.ncbi.nlm.nih.gov/articles/PMC10974731/).
+- [PMC9590067](https://pmc.ncbi.nlm.nih.gov/articles/PMC9590067/), ten professional men shooting from the international line (6.75 m; the NBA's is 7.24 m): knee 112.5 ± 7.4° at the start of the push, arm 56.9 ± 8.5° above level and hand at 1.377 ± 0.093 of body height at release. `tests/shot.test.ts` checks both shots against these three ranges. Its other numbers do not all fit ours (Klay, Ray): elbow 63.6 ± 21.6° (118°, 151°) and hip 135.5 ± 8.4° (118°, 110°) at the start of the push, heel 31.2 ± 7.3 cm up at release (45 cm, 59 cm).
+- Read for background: [PMC12883162](https://pmc.ncbi.nlm.nih.gov/articles/PMC12883162/) (30 Chinese college players, joint forces and ball speed), [PMC7908352](https://pmc.ncbi.nlm.nih.gov/articles/PMC7908352/) (48 players under 16 and under 18), [PMC10974731](https://pmc.ncbi.nlm.nih.gov/articles/PMC10974731/) (38 Greek league players, release time and entry angle).
 
 ## Estimates
 
-These are not measurements of either player: the exact degrees of turn and lean, joint angles between the key moments, stance widths, forward drift, leg kick, Klay's jump height and launch angle. Ray's 48° launch angle and the two backward turns a second are second-hand. Ray's 38 cm jump is worked out from the time between take-off and release. The page says that some angles are estimates.
+These are not measurements of either player: the exact degrees of turn and lean, joint angles between the key moments, stance widths, forward drift, leg kick, Klay's jump height and launch angle. Ray's 48° launch angle and the two backward turns a second are second-hand. Ray's 38 cm jump is an estimate too: 0.26 s from take-off to the top gives 33 cm, and 0.03 s either way gives 26 to 41 cm. The page shows the gap under the shoe, which is larger than the rise of the hips: 42 cm for Ray, and 34 cm for Klay, whose hips rise 30 cm. How the ball rolls up the fingers in the last 0.05 s is made up as well. The page marks the elbow and the jump as estimates.
 
 ## Use the player in the app
 
@@ -37,7 +37,7 @@ const klay = await Shooter.load('klay');    // the finished jump shot
 scene.add(klay.group); const { ball } = klay.pose(seconds, heat);
 ```
 
-`athlete.ts` is the same player under the name the app page already uses. `hall.ts` builds the arena, the ball and the basket (`hall.*`, `basket.glb`, `maple.webp`). `look.ts` holds each player's colours and number. The older `arena.*` and `props.glb` belong to the dark gym in `web/src/arena/gym.ts`.
+`athlete.ts` is the same player under the name the app page already uses. `hall.ts` builds the arena, the ball and the basket (`hall.*`, `basket.glb`, `maple.webp`). `look.ts` holds each player's colours and number. `arena.*` is the dark gym behind the app's other pages: `web/src/arena/gym.ts` and `web/src/cloud/gym.ts` load it, with the basket from `props.glb`.
 
 ## How the models are made
 
@@ -51,5 +51,6 @@ Everything is built in Blender 5.3 by the scripts in `blender/`, from code writt
 | `shoes.py` | Shoes and socks |
 | `props.py` | Ball, rim, net and basket stand, at the NBA's sizes |
 | `arena.py` | The court and the stands, with 14,433 seated people posed from the same base meshes |
+| `gym/` | The dark gym behind the app: the room and its light (`gym.py`), rack and bench, weights and boxes, wall bars, jump tester and ball cart (`gear_*.py`). `pack.py` cleans the baked light and writes the pictures |
 
 The kits are plain colours with a number. There are no team names or logos. The sounds are made in the browser, so there are no recordings.

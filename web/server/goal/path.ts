@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { EXERCISES, type Exercise, GameSpec, isJump, PLACES, type Rule } from '../../src/contract';
 import { evidenceOf, isEvidence } from '../know/evidence';
 import { studyFor } from '../know/find';
+import { findMove, type MoveId, MOVES, rulesFor } from '../../src/moves/library';
+import type { Move } from '../../src/moves/move';
 import { FACTS, type Fact, type FactId } from './questions';
 import { cueText, GENTLE, skillOf, SKILLS, TAUGHT, type SkillId } from './skills';
 
@@ -18,10 +20,12 @@ export type Card = z.infer<typeof Card>;
 const PathLesson = z.object({
   id: z.string(), title: z.string(), teaches: z.string(), how: z.array(z.string()), needs: z.enum(['camera', 'airpods']), optional: z.boolean(), xp: z.number(), spec: GameSpec,
   place: z.enum(PLACES), placeWhy: z.string(), card: Card.nullable(),
-  /** What it teaches, as the id in skills.ts. */
+  /** What it teaches, as the id in skills.ts, or the id of its move. */
   skill: z.string(),
   /** The study behind it, for one quiet line: "Why: {why}, study from {year}", which opens link. Missing on paths from before, and when nobody studied it. */
   study: z.object({ id: z.string(), why: z.string(), year: z.number(), link: z.string() }).optional(),
+  /** A lesson for one of the other movements the camera can count. The page looks it up: GameSpec cannot carry it. */
+  move: z.enum(Object.keys(MOVES) as [MoveId, ...MoveId[]]).optional(),
 });
 export type PathLesson = z.infer<typeof PathLesson>;
 
@@ -46,10 +50,12 @@ export interface RawPath {
   skills?: string[];
   testReps?: number;
   title?: string;
-  /** From here on only Astra sends these. */
+  /** Astra can request a rep count, rest and studies. */
   reps?: number;
   restSeconds?: number;
   evidence?: string[];
+  /** Other movements for the same goal. Left out by the Mac program, which only knows the skills. Reps are seconds for a hold. */
+  moves?: { move?: string; reps?: number; title?: string }[];
 }
 
 type Player = 'beginner' | 'regular' | 'athlete';
@@ -102,16 +108,88 @@ const TRAINS: { goal: RegExp; exercise: Exercise; why: string }[] = [
 const trains = (goal: string, exercise: Exercise) => TRAINS.find((t) => t.exercise === exercise && t.goal.test(goal))?.why;
 /** True when the goal is about something else, and the path is only the closest thing. */
 const noPathFor = (goal: string, exercise: Exercise) => !!goal && !MEASURED.test(goal) && !trains(goal, exercise);
+/** About the body and not about a sport, so a whole routine of movements is just what was asked for. */
+const BODY = /\bcore\b|\babs\b|six.?pack|strong|strength|\bfit(ter|ness)?\b|in shape|muscle|toned?\b|posture|balance|stamina|endurance|flexib|mobil|work ?out|\bback\b|\bhips?\b/i;
+
+/** Words that name a sport, where one of them also names a move: "dunk a basketball" is about jumping, not shooting. */
+const SPORT = /\b(dunk|punch|box(er|ing)?\b)/i;
+/** The movement the goal asks for by name, when it is not one of the four with their own lessons. The path starts and ends with it. */
+export function leadFor(goal: string): MoveId | null {
+  const found = careFor(goal).hurts || SPORT.test(goal) ? null : findMove(goal);
+  return found?.as === 'move' && found.id !== 'pushup' && found.id !== 'squat' ? found.id : null;
+}
+const LEG_MOVES: readonly MoveId[] = ['squat', 'lunge', 'glutebridge', 'wallsit', 'hinge', 'running', 'jumpingjack'];
+/** The movement with its own lessons that fits best around the one that was asked for. */
+export const besides = (lead: MoveId): 'squat' | 'pushup' => (LEG_MOVES.includes(lead) ? 'squat' : 'pushup');
+
+/** Not everyone has a bar at home, and a basketball shot only helps basketball. */
+const BAR = /\b(bars?|pull.?ups?|chin.?ups?|gym|hang(s|ing)?|dips?|calisthenics)\b/i;
+const ONLY_FOR: Partial<Record<MoveId, RegExp>> = { pullup: BAR, deadhang: BAR, hangingraise: BAR, dip: /\bdips?\b|\bgym\b|calisthenics|parallel bars/i, shot: /basket|hoop|\bshots?\b|shoot|free throw|layup|dunk/i };
+/** What a beginner does first when the movement they asked for is too hard for lesson one. */
+const EASIER: Partial<Record<MoveId, MoveId>> = { pullup: 'deadhang', hangingraise: 'deadhang', dip: 'pushup' };
+const ARM_MOVES: readonly MoveId[] = ['pushup', 'dip', 'pullup', 'deadhang', 'bicepscurl', 'shoulderpress', 'lateralraise', 'throw', 'shot'];
+const part = (id: MoveId) => (LEG_MOVES.includes(id) ? 'legs' : ARM_MOVES.includes(id) ? 'arms' : 'middle');
+/** For when the AI left a part of the body out, or too few of its choices can be used. */
+const MORE: MoveId[] = ['plank', 'lunge', 'shoulderpress', 'sideplank', 'glutebridge', 'jumpingjack'];
+/** As many lessons as fit next to each other on the path screen. The first and the test of a named movement are part of it. */
+const MOST = 12;
+const MIN_MOVES = 3;
+
+/** One rep of a hold is five seconds, and one of a cycle is a left and a right step. */
+const HOLD_SECONDS = 5;
+const quick = (m: Move) => m.kind === 'cycle' || m === MOVES.jumpingjack;
+function repsFor(id: MoveId, wanted: number | undefined, player: Player, most = false): number {
+  const m: Move = MOVES[id], easy = player === 'beginner';
+  const [low, high] = m.kind === 'hold' ? [3, most ? 24 : easy ? 6 : 12] : quick(m) ? [10, most || !easy ? 30 : 20]
+    : m.position === 'hanging' ? [most && easy ? 1 : 2, most ? 20 : easy ? 3 : 8] : [easy ? 3 : 5, most ? 30 : easy ? 6 : 12];
+  const n = Number.isFinite(wanted) ? Math.round(wanted! / (m.kind === 'hold' ? HOLD_SECONDS : 1)) : low!;
+  return Math.min(high!, Math.max(low!, n));
+}
+/** The number of reps in "10 pull-ups", and not the one in "by 6 pm" or "in 3 weeks". */
+const numberIn = (goal: string) => Number(/\b(\d{1,2})\b(?! ?(kg|kilos?|lbs?|pounds?|cm|km|k\b|miles?|days?|weeks?|months?|years?|%|am\b|pm\b|min|sec))/i.exec(goal)?.[1]) || undefined;
+/** "Hold a plank for 2 minutes" is 120. */
+function secondsIn(goal: string): number | undefined {
+  const [, n, unit] = /\b(\d+|an?|one|two|three)[ -]*(min|sec)/i.exec(goal) ?? [];
+  if (!n) return undefined;
+  return (Number(n) || { two: 2, three: 3 }[n.toLowerCase()] || 1) * (/min/i.test(unit!) ? 60 : 1);
+}
+
+/** Movements this path cannot use: the player has no bar, or they are already in it. */
+export function without(goal: string, already: readonly unknown[] = [leadFor(goal)]): MoveId[] {
+  return (Object.keys(MOVES) as MoveId[]).filter((id) => already.includes(id) || !(ONLY_FOR[id]?.test(goal) ?? true));
+}
+
+/** The AI's other movements that can be used here, each one once, and something for the legs, the middle and the arms. */
+function movesFrom(raw: RawPath, goal: string, already: (Exercise | MoveId | null)[], most: number, whole: boolean, fixes: string[]) {
+  const out: { id: MoveId; reps?: number; title?: string }[] = [];
+  const not = without(goal, already), fits = (id: string): id is MoveId => Object.hasOwn(MOVES, id) && !not.includes(id as MoveId) && !out.some((o) => o.id === id);
+  for (const m of raw.moves ?? []) {
+    if (out.length >= most) break;
+    if (typeof m?.move === 'string' && fits(m.move)) out.push({ id: m.move, reps: m.reps, title: m.title });
+    else fixes.push(`dropped move ${m?.move}`);
+  }
+  // The skills of a squat or a jump are for the legs, those of a push-up for the arms.
+  const has = new Set([...out.map((o) => part(o.id)), ...already.filter((a) => a !== null).map((a) => (isJump(a as Exercise) ? 'legs' : part(a as MoveId)))]);
+  if (whole) for (const id of MORE) if (out.length < most && (out.length < MIN_MOVES || !has.has(part(id))) && fits(id)) { out.push({ id }); has.add(part(id)); fixes.push(`added move ${id}`); }
+  return out;
+}
+
+const listed = (ids: MoveId[]) => ids.map((id) => MOVES[id].name.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' and $1');
 
 /** How the path helps, in words written here, because it is also where the honest part is said. */
-function whyFor(goal: string, exercise: Exercise, taught: SkillId[], care: Care): string {
+function whyFor(goal: string, exercise: Exercise, taught: SkillId[], care: Care, moves: MoveId[], lead: { first: MoveId; last: MoveId } | null): string {
   if (care.hurts) return 'Ask a doctor or physio before you start, and stop if it hurts. This path is small and slow on purpose, so there are no jumps in it.';
-  const first = taught.slice(0, 2).map((id) => skillOf(id).teaches.toLowerCase());
-  const plan = `First you learn to ${first.join(', then to ')}. ${isJump(exercise) ? 'It ends with your best jump.' : 'It ends with one full set.'}`;
+  const learn = taught.slice(0, 2).map((id) => skillOf(id).teaches.toLowerCase()).join(', then to '), other = moves.length ? `, with lessons for the ${listed(moves)} in between` : '';
+  if (lead) return `${lead.first === lead.last ? `It starts and ends with the ${listed([lead.last])}` : `It starts with the ${listed([lead.first])} and ends with the ${listed([lead.last])}`}. On the way you learn to ${learn}${other}.`;
+  const plan = `${moves.length ? 'You' : 'First you'} learn to ${learn}${other}. ${isJump(exercise) ? 'It ends with your best jump.' : 'It ends with one full set.'}`;
   if (/long jump|triple jump/i.test(goal)) return `This trains a standing jump, without the run-up. ${plan}`;
   if (!MEASURED.test(goal) && trains(goal, exercise)) return `${trains(goal, exercise)} ${plan}`;
-  if (noPathFor(goal, exercise)) return `There is no path for that one, so this is the closest we have. ${plan}`;
-  return plan;
+  const found = moves.length ? findMove(goal) : null;
+  if (found?.as === 'no') return `${found.why} ${plan}`;
+  if (!noPathFor(goal, exercise)) return plan;
+  if (!moves.length) return `There is no path for that one, so this is the closest we have. ${plan}`;
+  if (/weight|\bfat\b|\bslim|calorie/i.test(goal)) return `The camera cannot weigh you, so this gets your whole body moving instead. ${plan}`;
+  return BODY.test(goal) ? plan : `The camera cannot judge that one itself, so this trains your body for it. ${plan}`;
 }
 
 /** How often and how much, from the first study about practice that the AI named. */
@@ -150,8 +228,9 @@ export interface Built { path: GoalPath; /** What had to be put right, for the t
 /**
  * Builds the path. While the AI is still writing (`whole` false) it returns only lessons that will not change any more.
  * Null until there is something to show, or when the AI ignored that the player is in pain.
+ * With `includeLead` false, a movement in the goal gets no lessons of its own.
  */
-export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean, source: GoalPath['source'] = 'on-device-ai', note?: string): Built | null {
+export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean, source: GoalPath['source'] = 'on-device-ai', note?: string, includeLead = true): Built | null {
   const fixes: string[] = [];
   const exercise = raw.exercise as Exercise;
   if (!EXERCISES.includes(exercise) || !TAUGHT[exercise].length) return null;
@@ -159,12 +238,19 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
   if (care.exercise && exercise !== care.exercise) return null;
 
   const allowed: SkillId[] = care.hurts ? GENTLE[exercise]! : TAUGHT[exercise];
+  const player: Player = playerIn(goal) ?? (raw.player === 'beginner' ? 'beginner' : 'regular');
+  const lead = includeLead ? leadFor(goal) : null, first = lead && ((player === 'beginner' && EASIER[lead]) || lead);
+  // Other movements share the path with the skills, half and half.
+  const mixed = !care.hurts && !!raw.moves?.length, room = (MOST - (lead ? 2 : 1)) / 2;
+  const others = mixed ? movesFrom(raw, goal, [exercise, lead, first], Math.min(5, Math.ceil(room)), whole, fixes) : [];
+  const most = mixed ? Math.min(5, Math.floor(room)) : 5;
+
   const taught: SkillId[] = [];
   for (const s of raw.skills ?? []) {
     if (!isSkill(s) || !allowed.includes(s)) fixes.push(`dropped ${s}`);
     else if (taught.includes(s)) fixes.push(`dropped second ${s}`);
     else if (taught.some((t) => opposite(t, s))) fixes.push(`dropped opposite ${s}`);
-    else if (taught.length < 5) taught.push(s);
+    else if (taught.length < most) taught.push(s);
   }
   if (!whole && !taught.length) return null;
   // The test needs two skills of the movement itself that the camera can see.
@@ -176,7 +262,6 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
     }
   }
 
-  const player: Player = playerIn(goal) ?? (raw.player === 'beginner' ? 'beginner' : 'regular');
   const [start, end] = ROAD[care.hurts ? 'gentle' : player];
   const jump = isJump(exercise);
   // Nobody in these studies was in pain, so a gentle path does not lean on them.
@@ -205,9 +290,24 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
     });
   };
 
-  // Every skill once, then the most important ones again, a bit harder.
-  const again = whole ? taught.filter(own).slice(0, player === 'athlete' && !care.hurts ? 2 : taught.length === 3 ? 2 : 1) : [];
-  [...taught, ...again].forEach((skill, i) => {
+  const addMove = (move: MoveId, reps: number, more: { title?: string; teaches?: string; xp?: number } = {}) => {
+    const m: Move = MOVES[move], title = more.title ?? m.name, seconds = m.kind === 'hold' ? `${reps * HOLD_SECONDS} seconds` : '';
+    // The screen counts reps, so a hold says here how long it is.
+    const teaches = more.teaches ?? (title !== m.name ? m.name : seconds ? 'Hold it still' : 'Learn it slowly first');
+    lessons.push({
+      id: `${id}-${lessons.length + 1}`, title, teaches: seconds ? `${teaches}, ${seconds}` : teaches, how: m.how.slice(0, 3), needs: 'camera', optional: false, xp: more.xp ?? 20,
+      spec: {
+        title, goal, exercise: m.position === 'faceDown' || m.joint === 'elbow' || m.straight ? 'pushup' : 'squat', sets: 1, repsPerSet: reps,
+        restSeconds: 30, rules: rulesFor(m), why: m.how[0]!, airpods: 'ears',
+      },
+      place: 'ears', placeWhy: 'Keep both in, so you hear the coach. The camera measures this one.', card: null, skill: move, move,
+    });
+  };
+
+  if (first) addMove(first, repsFor(first, undefined, player));
+  // Every skill once, then the most important ones again, a bit harder. The other movements come in between, and then there is enough.
+  const again = whole && !mixed ? taught.filter(own).slice(0, player === 'athlete' && !care.hurts ? 2 : taught.length === 3 ? 2 : 1) : [];
+  const teach = (skill: SkillId, i: number) => {
     const s = skillOf(skill);
     const second = i >= taught.length;
     const on = s.exercise ?? exercise;
@@ -217,7 +317,20 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
       facts: s.facts, sets: 1,
       reps: isJump(on) ? within(raw.reps, 3, 5, 3) : player === 'beginner' || care.hurts ? 3 : within(raw.reps, 3, 8, 5), xp: 20, optional: !!s.needsAirpods,
     });
-  });
+  };
+  const steps = [...taught, ...again], titles = new Set<string>();
+  // More skills may still be on their way. Then the path stops at the first gap, so that no lesson changes its place.
+  const waiting = !whole && mixed;
+  for (let i = 0; i < Math.max(steps.length, others.length); i++) {
+    if (steps[i]) teach(steps[i]!, i);
+    else if (waiting) break;
+    const other = others[i];
+    if (other) {
+      const own = cleanTitle(other.title), title = own && !titles.has(own) ? own : MOVES[other.id].name;
+      titles.add(title);
+      addMove(other.id, repsFor(other.id, other.reps, player), { title });
+    } else if (waiting) break;
+  }
 
   if (whole) {
     const test = { ...TEST[exercise], ...(care.hurts ? GENTLE_TEST : {}) };
@@ -227,7 +340,12 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
     const reps = Math.min(high, Math.max(low, wanted));
     if (reps !== wanted) fixes.push(`test reps ${wanted} to ${reps}`);
     asked.delete(TEST[exercise].fact);
-    add({
+    if (lead) {
+      const m: Move = MOVES[lead], hold = m.kind === 'hold';
+      addMove(lead, repsFor(lead, hold ? secondsIn(goal) ?? (player === 'beginner' ? 20 : 30) : numberIn(goal) ?? (player === 'beginner' ? 1 : raw.testReps), player, true), {
+        title: hold ? `Your longest ${m.name.toLowerCase()}` : 'The full set', teaches: hold ? 'One long hold' : 'Everything so far, in one set', xp: 40,
+      });
+    } else add({
       skill: a, exercise, title: test.title, teaches: test.teaches, how: test.how, why: `${skillOf(a).teaches}, and ${skillOf(b).teaches.toLowerCase()}.`,
       rules: [ruleFor(a, end, 60), ruleFor(b, end, 40)], facts: [TEST[exercise].fact],
       sets: care.hurts || player === 'beginner' || (jump && player !== 'athlete') ? 1 : 2, reps, xp: 40, optional: false,
@@ -242,8 +360,9 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
     path: {
       id, goal, exercise, lessons, source, ...(note ? { note } : {}), ...(named.length ? { evidence: named } : {}),
       // The AI called a path of squats "Hold a plank steady", so its title only counts when the goal is one we can train.
-      title: care.hurts ? 'Small and easy' : (noPathFor(goal, exercise) ? null : title) ?? TEST[exercise].name,
-      why: [whyFor(goal, exercise, taught, care), habit(named)].filter(Boolean).join(' '),
+      title: care.hurts ? 'Small and easy' : lead ? (title && !/push-up|squat|jump/i.test(title) ? title : MOVES[lead].name)
+        : !noPathFor(goal, exercise) ? title ?? TEST[exercise].name : others.length ? title ?? 'Whole body routine' : TEST[exercise].name,
+      why: [whyFor(goal, exercise, taught, care, others.map((o) => o.id), first && lead ? { first, last: lead } : null), habit(named)].filter(Boolean).join(' '),
     },
   };
 }
@@ -252,6 +371,6 @@ export function buildPath(raw: RawPath, goal: string, id: string, whole: boolean
 export function cleanTitle(title: string | undefined): string | null {
   const t = (title ?? '').replace(/[^\p{L}\p{N}' -]/gu, '').replace(/\bpush ?ups?\b/gi, (m) => (/s$/i.test(m) ? 'push-ups' : 'push-up')).trim();
   if (t.length < 3 || t.length > 32) return null;
-  if (/safe|heal|injur|pain|protect|prevent|cure|therap|doctor/i.test(t) || /[a-z][A-Z]/.test(t)) return null;
+  if (/safe|heal|injur|pain|protect|prevent|cure|therap|doctor|heart|burn|\bfat\b|weight|calorie/i.test(t) || /[a-z][A-Z]/.test(t)) return null;
   return t[0]!.toUpperCase() + t.slice(1).toLowerCase();
 }

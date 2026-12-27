@@ -14,6 +14,7 @@ import { Figure } from './figure';
 import { ready } from './gym-ready';
 import { gym, mood, type Mood, Strip } from './gym';
 import { madeUpJump, move } from './moves';
+import { LiveBody } from '../live';
 import { Pace } from './pace';
 
 /** The bright studio, or the dark gym with ?dark. index.html decides before anything is drawn. */
@@ -91,9 +92,8 @@ export class CourtStage {
   private standing: [PoseFrame, Figure][] = [];
   private name: SceneName = 'home';
   private sample: Exercise | null = null;
-  private live: { f: PoseFrame; at: number } | null = null;
-  /** The live body, eased between camera frames. */
-  private eased: number[] | null = null;
+  private live = new LiveBody();
+  private seenAt = -Infinity;
   private play: { r: Ready; t: number; said: Set<Moment>; done: number; shown: number } | null = null;
   private inset = { top: 0, bottom: 0, left: 0, right: 0 };
   /** The same, on its way there, so that a change of page does not push the picture sideways. */
@@ -155,9 +155,8 @@ export class CourtStage {
     this.stills = made;
   }
 
-  private cast(dt: number): Cast {
-    const live = this.live && performance.now() - this.live.at < 700 ? this.ease(this.live.f, dt) : null;
-    if (!live) this.eased = null;
+  private cast(): Cast {
+    const live = this.real();
     return { scene: this.scene, camera: this.camera, hero: this.hero, host: this.host, live, pose: (f) => this.pose(this.hero, f, COLD), renderer: this.renderer, composer: this.composer, lamp: this.lamp };
   }
 
@@ -167,11 +166,11 @@ export class CourtStage {
     // The athlete stands somewhere else on the next page, so the camera cuts, and the last picture melts into the new one.
     const old = this.view;
     if (this.pace.level < 3 && old && v && old.mood !== 'replay' && v.mood !== 'replay') this.melt();
-    old?.leave?.(this.cast(0));
+    old?.leave?.(this.cast());
     this.clear(); this.view = v; this.cut = true; this.strip.group.visible = !v;
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity(); this.hero.group.visible = true;
     mood(v ? v.mood ?? 'home' : LIGHT[this.name]);
-    v?.enter?.(this.cast(0));
+    v?.enter?.(this.cast());
     // Keep the same rig throughout editing. A second async model can replace
     // the one being dressed and leave clothing bound to the outgoing skeleton.
     if ((old?.mood === 'locker') !== (v?.mood === 'locker')) {
@@ -184,12 +183,12 @@ export class CourtStage {
   async warm(views: View[]) {
     const c = this.composer.renderTarget1, was = this.renderer.getRenderTarget(), built: Promise<unknown>[] = [], now = this.view;
     this.renderer.setRenderTarget(c);
-    now?.leave?.(this.cast(0));
+    now?.leave?.(this.cast());
     for (const v of views) {
-      try { v.enter?.(this.cast(0)); v.frame(0, this.cast(0)); built.push(this.renderer.compileAsync(this.scene, this.camera)); } catch (e) { console.warn('warm', e); }
-      v.leave?.(this.cast(0)); this.hero.group.visible = true;
+      try { v.enter?.(this.cast()); v.frame(0, this.cast()); built.push(this.renderer.compileAsync(this.scene, this.camera)); } catch (e) { console.warn('warm', e); }
+      v.leave?.(this.cast()); this.hero.group.visible = true;
     }
-    now?.enter?.(this.cast(0));
+    now?.enter?.(this.cast());
     this.renderer.setRenderTarget(was);
     await Promise.race([Promise.allSettled(built), new Promise((r) => setTimeout(r, 2500))]);
   }
@@ -217,7 +216,7 @@ export class CourtStage {
 
   take(m: ToStage) {
     if (m.k === 'scene') { if (m.name !== this.name) { this.name = m.name; if (!this.view) mood(LIGHT[m.name]); if (m.name === 'plan' || m.name === 'ready') this.clear(); } }
-    else if (m.k === 'pose') this.live = { f: m.f, at: performance.now() };
+    else if (m.k === 'pose') { this.seenAt = performance.now(); this.live.see(m.f, this.seenAt); }
     else if (m.k === 'move') { this.sample = m.name; this.clock = 0; this.clear(); }
     else if (m.k === 'replay') { void this.copies().catch(() => { this.preparingCopies = false; }); this.clear(); this.name = 'replay'; mood('replay'); this.play = { r: prepare(m.jump), t: m.jump.frames[0].t, said: new Set(), done: 0, shown: 0 }; this.cut = true; }
     else if (m.k === 'form') { const h = (1 - m.v) * 0.9; this.heat = { knee: h, hip: h, elbow: 0, hand: 0 }; }
@@ -254,7 +253,7 @@ export class CourtStage {
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now; this.clock += dt * 1000;
     this.grip(!this.view && this.sample === 'dink');
-    const want = this.view ? this.view.frame(dt, this.cast(dt)) : this.play ? this.replay(dt) : this.loop(dt);
+    const want = this.view ? this.view.frame(dt, this.cast()) : this.play ? this.replay(dt) : this.loop();
     this.aim({ ...want, ...this.fixed }, dt);
     this.contact.clear();
     for (const [f, a] of [...this.standing].reverse()) if (a.group.visible) this.contact.add(f, a.group);
@@ -288,11 +287,10 @@ export class CourtStage {
   private pickle: typeof import('./pickle') | null = null; private held: ReturnType<typeof import('./pickle').holdPaddle> | null = null; private fetching = false;
 
   /** The made-up movement, or the player as they are tracked. */
-  private loop(dt: number): Shot {
-    const real = this.live && performance.now() - this.live.at < 700 ? this.live.f : null;
+  private loop(): Shot {
+    const real = this.real();
     const name = this.sample, at = this.frozen !== null ? this.frozen * 1000 : this.clock, dink = name === 'dink' && this.pickle?.PICKLEBALL.dink;
-    const f = real ? this.ease(real, dt) : dink ? dink.pose(at) : name && move(name, at);
-    if (!real) this.eased = null;
+    const f = real ?? (dink ? dink.pose(at) : name && move(name, at));
     this.hero.group.visible = !!f;
     this.strip.group.visible = name !== 'squat' && name !== 'pushup';
     if (!f) return { at: new THREE.Vector3(1.1, 0.7, 0), yaw: 0.5, rise: 0.2, tall: 2.6, wide: 1.8 };
@@ -374,10 +372,14 @@ export class CourtStage {
   }
   private hips(f: PoseFrame) { return this.at(f, J.leftHip, J.rightHip); }
 
-  private ease(f: PoseFrame, dt: number): PoseFrame {
-    const k = 1 - Math.exp(-dt * 32);
-    this.eased = this.eased ? this.eased.map((v, i) => v + (f.joints[i] - v) * k) : [...f.joints];
-    return { ...f, joints: this.eased };
+  /** The player as they are tracked, at this very moment. null when nobody is in the picture. */
+  private real(): PoseFrame | null {
+    if (this.seenAt === -Infinity) return null;
+    const now = performance.now();
+    if (now - this.seenAt < 700) return this.live.at(now);
+    this.live.forget();
+    this.seenAt = -Infinity;
+    return null;
   }
 }
 

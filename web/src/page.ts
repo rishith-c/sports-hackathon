@@ -20,7 +20,7 @@ import { climb, type Course, loadCourse, newCourse, saveCourse, withJump } from 
 import { feel } from './feel';
 import { level, speak } from './feel/speak';
 import { FilmKeeper, type JumpFilm } from './film';
-import { plan, savedPath, type GoalPath } from './goal';
+import { plan, savedPath, playable, unitsOf, type GoalPath } from './goal';
 import { AirLink, type Spot } from './head';
 import { newProgress, UNITS, type Unit } from './learn';
 import { loadProgress, saveProgress } from './learn/storage';
@@ -28,7 +28,7 @@ import { step } from './levels';
 import { type Exercise, type GameSpec, isJump, type JumpClip, type Rule } from './contract';
 import { MadeUp } from './madeup';
 import { Hitter } from './madeup-hits';
-import { findMove, MOVES } from './moves';
+import { MOVES } from './moves';
 import { isActive, Play } from './play';
 import { createPoseWatcher } from './pose';
 import { Replay } from './replay';
@@ -161,6 +161,8 @@ const FIRST = 'somatic.first';
 interface First { course: Course; begun: Way | null; opened?: boolean }
 const first = practice ? safe('first path', () => JSON.parse(sessionStorage.getItem(FIRST) ?? 'null') as First | null) : null;
 let course: Course = first?.course ?? (practice ? newCourse() : loadCourse());
+// A saved path stores checked exercise IDs. Restore its movement definitions locally.
+if (course.path) course = { ...course, path: playable(course.path) };
 function keep(next: typeof course) { course = next; if (!practice) saveCourse(course); }
 const jumped = (kind: Exercise) => (kind === 'broadjump' || kind === 'highjump' ? climb(course, kind) : null);
 const best = (kind: Exercise) => jumped(kind)?.best;
@@ -196,23 +198,15 @@ function usePath(p: Way | null) { path = p; play.open(play.session.state.progres
 /** Pickleball and boxing are ready-made: nobody has to write a path for them. */
 const sportOf = (goal: string) => SPORTS.find((u) => u.id === (/pickle|\bdink/i.test(goal) ? 'pickleball' : /\b(box|punch|jab)/i.test(goal) ? 'boxing' : ''));
 
-/** Goals about a whole sport, where one word also names a move: "dunk a basketball" is about jumping, not shooting. */
-const SPORT = /\b(dunk|punch|box(er|ing)?\b)/i;
-
 async function onGoal(goal: string) {
   const door = formDoor(goal);
   if (door) return openForm(door);
   const sport = sportOf(goal);
   if (sport) { planning?.abort(); planning = null; return usePath(sport); }
-  const found = findMove(goal);
-  // A path is written for the four movements the game teaches, and for goals no camera can measure, such as a marathon: then it trains
-  // the legs or arms for it. The session handles every other move itself.
-  const taught = !found || SPORT.test(goal) || found.as === 'jump' || found.as === 'no' || (found.as === 'move' && (found.id === 'pushup' || found.id === 'squat'));
-  if (!taught) return play.session.goal(goal);
   planning?.abort();
   const mine = (planning = new AbortController());
   draw();
-  const answer = await plan(goal, undefined, mine.signal);
+  const answer = practice ? savedPath(goal, undefined, undefined, false) : await plan(goal, undefined, mine.signal);
   if (planning !== mine) return;
   planning = null;
   keep({ ...course, path: answer });
@@ -381,7 +375,7 @@ const places: Record<Place, Shown> = {
     draw() {
       const s = play.session.state;
       homeScreen(host, {
-        units: path ? [path] : HOME, progress: s.progress, now: new Date(), busy: !!planning || (s.phase === 'home' && s.busy), error: s.message ?? (path && [path.why, path.note].filter(Boolean).join(' ')),
+        units: path ? ('goal' in path ? unitsOf(path as GoalPath) : [path]) : HOME, progress: s.progress, now: new Date(), busy: !!planning || (s.phase === 'home' && s.busy), error: s.message ?? (path && [path.why, path.note].filter(Boolean).join(' ')),
         trail: court ? trail : null, onGoal: (g) => void onGoal(g), onLesson: choose, onTalk: () => go('talk'), climb: jumped(path?.exercise ?? 'broadjump'),
       });
     },
@@ -577,7 +571,8 @@ document.addEventListener('visibilitychange', () => {
   else play.session.resume();
 });
 let restoreCamera = false;
-addEventListener('pagehide', () => {
+addEventListener('pagehide', (event) => {
+  if (!event.persisted) read?.close();
   restoreCamera = !practice && ['starting', 'lost', 'live'].includes(camera.state.phase);
   play.session.pause();
   camera.stop();
