@@ -511,6 +511,8 @@ export class LiveCoach {
     if (drop < 0.03 && arm.v < this.hang + 15 && t - this.bodySince > 400) { this.becomes('still', t); return; }
     if (-knee.d > QUICK_KNEES) l.fastest = Infinity;
     if (l.fastest > OWN_RHYTHM) return;
+    // Only someone who stood still in the right place, and who does not walk, is in a dip.
+    if (!this.invited || this.walks(f, box)) return;
 
     const { hi, lo } = this.deep, swing = this.lesson.rules.find((r) => r.metric === 'armSwing' && r.is === 'atLeast')?.value ?? ARMS;
     const held = Math.abs(up) < 0.1 && Math.abs(arm.d) < 70;
@@ -529,6 +531,13 @@ export class LiveCoach {
       l.lowers++; l.lowerAt = t;
       this.talk(this.way('lower'), `stopped with the knees at ${Math.round(knee.v)}, wants ${hi}`, l.heldSince!);
     }
+  }
+
+  /** Faster across the picture than a third of the body's height in a second. In a dip the hips stay well under that until the push. */
+  private walks({ t, picture }: PoseFrame, box: Box | null): boolean {
+    const old = this.frames.find((x) => x.t > t - 260 && x.picture), mid = (p: ArrayLike<number>) => (p[J.leftHip * 3] + p[J.rightHip * 3]) / 2;
+    if (!picture || !old?.picture || !box || t - old.t < 100) return false;
+    return Math.abs(mid(picture) - mid(old.picture)) / (t - old.t) * 1000 > 0.35 * (box.bottom - box.top);
   }
 
   private standingStill(f: PoseFrame, box: Box | null) {
