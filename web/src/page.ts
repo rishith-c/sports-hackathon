@@ -67,7 +67,9 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const HEIGHT = 'somatic.height', MADE_UP_HEIGHT = 178;
 /** Astra looks at pictures up to 0.6 s after the landing, and a recording loses its last moments. */
 const FILM_BEFORE = 500, FILM_AFTER = 900;
-const TURN = 'Turn side on to the camera.';
+const TURN = 'Stand sideways, and I can measure how far you jump';
+/** What the camera has to see. Push-ups right in front of the laptop have no feet in the picture. */
+const needs = (e: Exercise) => (isHit(e) || e === 'pushup' ? 'arms' : 'body');
 /** The player's height, as typed. A browser that keeps nothing throws. */
 function setHeight(cm: number | null) { try { if (cm) localStorage.setItem(HEIGHT, String(cm)); else localStorage.removeItem(HEIGHT); } catch { /* Then it is only for now. */ } draw(); }
 const tall = () => { try { return localStorage.getItem(HEIGHT); } catch { return null; } };
@@ -550,13 +552,13 @@ function draw() {
       onStage = next;
     }
     if (lens) {
-      if ('lesson' in s && s.lesson) lens.need = isHit(s.lesson.spec.exercise) ? 'arms' : 'body';
+      if ('lesson' in s && s.lesson) lens.need = needs(s.lesson.spec.exercise);
       const game = !sample() && !play.handOnly && (isActive(s) || to === 'replay');
       if (!game || camera.state.phase !== 'live') lens.state = 'off';
       else if (lens.state === 'off') lens.state = 'looking';
       // The help for a player who is not seen stands where the big film would be, and says the same words.
       lens.size = !game ? 'hidden' : to === 'framing' && !play.stuck ? 'big' : 'small'; lens.say(play.stuck ? '' : null);
-      if ('lesson' in s) { lens.sideOn = !s.move || s.move.view === 'side'; if (s.lesson) lens.need = isHit(s.lesson.spec.exercise) ? 'arms' : 'body'; }
+      if ('lesson' in s && s.lesson) lens.need = needs(s.lesson.spec.exercise);
     }
   }
   if (at === 'result') safe('Astra on the result', () => resultAstra(host, auto.state));
@@ -581,8 +583,7 @@ function corner(s: typeof play.session.state) {
     lines: play.stuck ? [] : [
       play.missed, 'saveError' in s ? s.saveError : null,
       !practice && spec?.exercise === 'broadjump' && !cm ? 'No distance without your height. Open Camera and type it before you start.' : null,
-      play.facing && at === 'play' ? TURN : null,
-      clip?.exercise === 'broadjump' && cm && clip.rep.distanceCm === null && !play.facing ? 'No distance for that jump. Stand still side on for two seconds, then jump.' : null,
+      clip?.exercise === 'broadjump' && cm && clip.rep.distanceCm === null && !play.facing ? 'No distance for that one. Stand sideways to the laptop, and I can measure it.' : null,
       clip?.exercise === 'highjump' && clip.heightError ? `The height can be ${Math.ceil(clip.heightError)} cm off, because of the camera's frame rate.` : null,
     ],
     astra: !madeUp() && 'lesson' in s && s.lesson && isJump(s.lesson.spec.exercise) ? { ...astra, look: auto.state, can: auto.can, done: at === 'result' } : null,
