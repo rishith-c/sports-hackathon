@@ -121,7 +121,8 @@ export class Court implements CourtView {
     } else if ('attempt' in what) {
       const mine = what.attempt.moments.find((m) => m.label === 'Release')?.t;
       this.track = attemptTrack(what.attempt); this.you = 'attempt';
-      this.pro = what.beside && mine !== undefined ? { id: what.beside, late: SHOOTERS[what.beside].at.release * 1000 - mine } : null;
+      const who = what.beside === 'klay' || what.beside === 'ray' ? what.beside : null;
+      this.pro = who && mine !== undefined ? { id: who, late: SHOOTERS[who].at.release * 1000 - mine } : null;
     } else { this.track = { from: 0, to: 0, moments: [], pose: () => this.now! }; this.pro = null; this.you = 'live'; }
     this.toHoop = 'pro' in what || ('attempt' in what && ['shot', 'throw'].includes(what.attempt.skill));
     this.t = this.track.from; this.moments = this.track.moments;
@@ -192,6 +193,16 @@ export class Court implements CourtView {
       this.prop.swish(f.scored, f.ball[1]);
     }
     for (const tell of this.tell) tell(this.t, track.from, track.to);
+    const a = performance.now();
     this.aim(); this.controls.update(); this.composer.render();
+    if (import.meta.env.DEV && location.search.includes('stats')) this.meter(now, a);
+  }
+  private seen = { n: 0, from: 0, pose: 0, draw: 0, worst: 0, last: 0 };
+  private meter(now: number, a: number) {
+    const s = this.seen, end = performance.now();
+    s.n++; s.pose += a - now; s.draw += end - a; s.worst = Math.max(s.worst, now - s.last); s.last = now;
+    if (now - s.from < 3000) return;
+    console.log(`fps ${(s.n * 1000 / (now - s.from)).toFixed(0)} pose ${(s.pose / s.n).toFixed(1)} draw ${(s.draw / s.n).toFixed(1)} worst ${s.worst.toFixed(0)} calls ${this.renderer.info.render.calls} tri ${this.renderer.info.render.triangles} size ${this.renderer.domElement.width}x${this.renderer.domElement.height}`);
+    Object.assign(s, { n: 0, from: now, pose: 0, draw: 0, worst: 0 });
   }
 }

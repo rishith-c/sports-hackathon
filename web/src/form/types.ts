@@ -141,6 +141,8 @@ export type FormState =
     earned: Earned; rows: StatRow[]; fix: Fix | null;
     /** The best thing in this set, one true sentence. */
     good: string | null;
+    /** The player's best attempt of this movement before this set, to stand beside the new one. Null when there is none. */
+    best?: { attempt: Attempt; score: number } | null;
     next: FormLesson | null;
     /** The film as a link that only works on this page, to watch beside the athlete. */
     film: string | null;
@@ -172,8 +174,10 @@ export interface FormActions {
   back(): void;
 }
 
-/** What the 3D court shows. A pro stands beside the player with both releases at the same moment. */
-export type Showing = { pro: 'klay' | 'ray' } | { demo: string } | { attempt: Attempt; beside: 'klay' | 'ray' | null } | { live: true };
+/** Who stands beside an attempt: a pro (jump shot only), the app's own demonstration of that movement, or another attempt, such as the player's best one. */
+export type Beside = 'klay' | 'ray' | 'demo' | Attempt | null;
+/** What the 3D court shows. Two athletes move in step: both are at the same named moment at the same time. The court writes their names over their heads. */
+export type Showing = { pro: 'klay' | 'ray' } | { demo: string } | { attempt: Attempt; beside: Beside } | { live: true };
 export type View = 'follow' | 'side' | 'front' | 'back';
 export interface Inset { top: number; bottom: number; left: number; right: number }
 
