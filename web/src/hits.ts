@@ -75,6 +75,8 @@ const down = (f: PoseFrame, side: Side) => {
   return long > 0 ? [0, 1, 2].reduce((sum, k) => sum + (w[k] - a[k]) * (b[k] - a[k]), 0) / long : 0;
 };
 const TOO_LOW = 0.6;
+/** A punch starts with the hand up by the face or the chest: this near the nose, in metres, and no longer ago than this. The arms of a jump come from the hips. */
+const READY = 0.42, READY_MS = 600;
 
 /** A tracked point jumps about, so the turn is a straight line fitted through this much film. It rounds off the top of a quick hit: the camera reads lower than an AirPod. */
 const FILM_MS = { dink: 180, punch: 110 } as const;
@@ -84,6 +86,7 @@ const LEAST_SEEN = { dink: 140, punch: 330 } as const;
 /** How fast one forearm turns in the tracked body. For a punch only the way out counts: the camera can tell it from the way back. */
 class Arm {
   private was: { t: number; way: V3; out: number }[] = [];
+  private readyAt = -Infinity;
   readonly finder: HitFinder;
   constructor(private readonly kind: HitKind, readonly side: Side, now: (t: number, speed: number) => void) { this.finder = new HitFinder(kind, LEAST_SEEN[kind], now); }
 
@@ -93,12 +96,14 @@ class Arm {
     const e = at(f, s.elbow), w = at(f, s.wrist), l = far(e, w);
     if (l < 0.05) return null;
     this.was = [...this.was.filter((p) => f.t - p.t < FILM_MS[this.kind]), { t: f.t, way: [0, 1, 2].map((k) => (w[k] - e[k]) / l) as V3, out: far(w, at(f, J.nose)) }];
+    const low = down(f, this.side) > TOO_LOW;
+    if (!low && far(w, at(f, J.nose)) < READY) this.readyAt = f.t;
     const { was } = this, n = was.length;
     if (n < 3) return null;
     const mean = was.reduce((a, p) => a + p.t, 0) / n, spread = was.reduce((a, p) => a + (p.t - mean) ** 2, 0);
     const slope = (of: (p: (typeof was)[number]) => number) => (was.reduce((a, p) => a + (p.t - mean) * of(p), 0) / spread) * 1000;
     const speed = Math.hypot(...[0, 1, 2].map((k) => slope((p) => p.way[k]))) * (180 / Math.PI);
-    return this.finder.push({ t: mean, speed: this.kind === 'punch' && (slope((p) => p.out) <= 0 || down(f, this.side) > TOO_LOW) ? 0 : speed });
+    return this.finder.push({ t: mean, speed: this.kind === 'punch' && (slope((p) => p.out) <= 0 || low || f.t - this.readyAt > READY_MS) ? 0 : speed });
   }
 }
 
