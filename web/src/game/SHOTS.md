@@ -25,6 +25,30 @@ Times start when the ball starts to dip. They were read frame by frame, so expec
 
 These are not measurements of either player: the exact degrees of turn and lean, joint angles between the key moments, stance widths, forward drift, leg kick, Klay's jump height and launch angle. Ray's 48° launch angle and the two backward turns a second are second-hand. Ray's 38 cm jump is worked out from the time between take-off and release. The page says that some angles are estimates.
 
-## Models
+## Use the player in the app
 
-The body starts from Blender's CC0 human base meshes. The ball and hoop are built from the NBA's sizes in `blender/props.py`.
+`player.ts` has both:
+
+```ts
+const athlete = await Player.load();        // follows any 33-joint pose, live or recorded
+scene.add(athlete.group); athlete.pose(frame, heat);
+
+const klay = await Shooter.load('klay');    // the finished jump shot
+scene.add(klay.group); const { ball } = klay.pose(seconds, heat);
+```
+
+`hall.ts` builds the arena, the ball and the basket. `look.ts` holds each player's colours and number.
+
+## How the models are made
+
+Everything is built in Blender 5.3 by the scripts in `blender/`, from code written for this project.
+
+| Script | Makes |
+|---|---|
+| `body.py` | The body, hands, face and hair, from Blender's CC0 human base meshes |
+| `kit.py`, `bake-kit.sh` | Jersey and shorts sewn from flat patterns, then simulated as cloth on each shot |
+| `shoes.py` | Shoes and socks |
+| `props.py` | Ball, rim, net and basket stand, at the NBA's sizes |
+| `arena.py` | The court and the stands, with 14,433 seated people posed from the same base meshes |
+
+The kits are plain colours with a number. There are no team names or logos. The sounds are made in the browser, so there are no recordings.

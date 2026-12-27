@@ -1,6 +1,7 @@
-"""Builds the ball and the hoop at regulation size. blender -b --factory-startup -P props.py -- <work folder> <assets folder>
+"""Builds the ball and the basket at regulation size. blender -b --factory-startup -P props.py -- <work folder> <assets folder>
 
 Ball: size 7, 29.5 in around. Hoop: 72 x 42 in glass, 18 in rim whose inner edge is 6 in from the glass, 24 x 18 in target, 18 in net with 12 loops.
+The basket stands on a padded base behind the baseline, with a boom arm and a shot clock, as in an arena.
 Blender space: z is up. The rim's centre is the origin and the backboard is toward -y, which three.js reads as +z.
 """
 import bpy, math, os, sys
@@ -91,12 +92,28 @@ for s in (-1, 1):
     box('target side', white, (s * 11 * IN, face + .0008, 9 * IN), (2 * IN, .0016, 18 * IN), 0); box('target end', white, (0, face + .0008, 9 * IN + s * 8 * IN), (24 * IN, .0016, 2 * IN), 0)
     box('pad side', pad, (s * bw / 2, face - .014, low + .19), (.05, .075, .38), .012)
 box('pad', pad, (0, face - .014, low - .004), (bw + .05, .075, .05), .014)
-wall = -1.04  # the gym wall behind the hoop
+
+
+def beam(name, m, a, b, w, h, bevel=.012):
+    """A straight box from a to b."""
+    a, b = Vector(a), Vector(b); d = b - a
+    bpy.ops.mesh.primitive_cube_add(size=1, location=(a + b) / 2); o = bpy.context.object; o.scale = (w, d.length, h); o.rotation_euler = d.to_track_quat('Y', 'Z').to_euler(); return add(name, m, bevel)
+
+
+# The stand: a padded base 2 m behind the baseline, one thick boom with two rods above it, and a frame that carries the glass.
+cover = material('cover', (.010, .034, .16), .46); ground = -3.05; back = face - .46
+box('base', cover, (0, -4.02, ground + .56), (1.18, 1.75, 1.00), .07); box('base foot', steel, (0, -4.02, ground + .035), (1.26, 1.9, .07), .01)
+box('base top', steel, (0, -4.25, ground + 1.12), (.62, .95, .14), .02); box('motor', steel, (0, -4.52, ground + 1.32), (.40, .34, .30), .03)
+beam('boom', steel, (0, -3.86, ground + 1.05), (0, back, -.02), .17, .23, .02); beam('boom pad', cover, (0, -3.52, ground + 1.30), (0, back - .62, -.42), .24, .10, .035)
 for s in (-1, 1):
-    for z in (.10, .78): tube('arm tube', steel, [(s * .56, face - .03, z), (s * .56, wall, z + .10)], .03, 20)
-    tube('arm tube', steel, [(s * .56, face - .05, .12), (s * .56, wall + .02, .84)], .018, 16); box('plate', steel, (s * .56, wall + .008, .54), (.16, .016, 1.0), .003)
-    tube('back tube', steel, [(s * .56, face - .045, low + .05), (s * .56, face - .045, low + bh - .05)], .02, 16)
-tube('cross tube', steel, [(-.56, face - .05, .10), (.56, face - .05, .10)], .022, 16); tube('cross tube', steel, [(-.56, face - .05, .78), (.56, face - .05, .78)], .022, 16)
+    tube('rod tube', steel, [(s * .13, -4.45, ground + 1.36), (s * .13, back, .66)], .030, 16); box('fork', steel, (s * .13, -4.45, ground + 1.27), (.035, .16, .26), .008)
+    beam('arm', steel, (s * .05, back, .74), (s * .60, face - .06, .80), .05, .07, .008); beam('arm', steel, (s * .05, back, -.12), (s * .60, face - .06, -.04), .05, .07, .008)
+    tube('back tube', steel, [(s * .60, face - .055, low + .05), (s * .60, face - .055, low + bh - .05)], .022, 16)
+beam('mast', steel, (0, back, -.24), (0, back, .90), .15, .11, .015); beam('mount arm', steel, (0, back, -.02), (0, face - .03, -.02), .13, .15, .01)
+tube('cross tube', steel, [(-.60, face - .055, .80), (.60, face - .055, .80)], .022, 16); tube('cross tube', steel, [(-.60, face - .055, -.04), (.60, face - .055, -.04)], .022, 16)
+top_ = low + bh  # shot clock above the glass
+for s in (-1, 1): tube('post tube', steel, [(s * .26, back + .02, .84), (s * .26, face - .20, top_ + .14)], .016, 12)
+box('clock', pad, (0, face - .20, top_ + .36), (.86, .14, .50), .02)
 
 # Net: 24 cords that zigzag down and are knotted where they meet, narrowing from the rim to a slightly open end.
 rows, deep_ = 7, 18 * IN; radius = lambda k: (ring - .004) * (1 - .47 * math.sin(min(1, k / rows * 1.15) * math.pi / 2)) + .012 * max(0, k - rows + 1)
