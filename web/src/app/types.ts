@@ -1,0 +1,33 @@
+import type { GameSpec, GameState, JumpClip, Rep } from '../contract';
+import type { Earned, Lesson, Progress } from '../learn';
+import type { MoveId } from '../moves';
+import type { GameEngine } from './game';
+import type { Plan } from './plans';
+
+export interface SessionOptions {
+  progress?: Progress;
+  lessons?: Lesson[];
+  makeGame?(spec: GameSpec): GameEngine;
+  /** A validated game or a MoveAnswer. Treat the planner's output as untrusted. */
+  planGame?(goal: string): Promise<unknown>;
+  save(progress: Progress): boolean | void | Promise<boolean | void>;
+  /** Calendar clock for daily XP. Sensor timing uses frame.t and tick(now) instead. */
+  today?(): Date;
+}
+
+interface Common {
+  progress: Progress;
+  message: string | null;
+}
+export type Home = Common & { phase: 'home'; busy: boolean; closest: MoveId | null };
+export type Selected = Common & Plan & { phase: 'lesson' };
+interface Attempt extends Common, Plan {
+  game: GameState;
+  reps: Rep[];
+  heldMs: number;
+  paused: boolean;
+  lastJump: JumpClip | null;
+}
+export type Active = Attempt & { phase: 'getReady' | 'playing' | 'rest' };
+export type Result = Attempt & { phase: 'result'; earned: Earned; saveError: string | null };
+export type SessionState = Home | Selected | Active | Result;
