@@ -3,6 +3,7 @@ import { jumpFor, mistakeAt, repFor } from '../../mobile/src/flow/practice';
 import type { SessionState } from './app';
 import { type Demo, DEMOS } from './arena/demos';
 import { isHit, isJump, type Punch, PUNCHES } from './contract';
+import { DRILL_DEMOS } from './drill-demos';
 import { hitFor, Hitter } from './madeup-hits';
 import { MOVES } from './moves';
 import type { PoseFrame } from './types';
@@ -11,7 +12,7 @@ const STEP_MS = 1000 / 30, SLOW_MS = 2500;
 /** The example of an exercise that has no games of its own, such as pull-ups. Jumps, squats, push-ups and hits have a player who also makes mistakes. */
 function demoOf(s: SessionState): Demo | null {
   const move = 'move' in s ? s.move : null, id = move && move.name !== MOVES.squat.name && move.name !== MOVES.pushup.name && Object.entries(MOVES).find(([, m]) => m.name === move.name)?.[0];
-  return (id && DEMOS[id]) || null;
+  return (move && DRILL_DEMOS[move.name]) || (id && DEMOS[id]) || null;
 }
 
 /**
