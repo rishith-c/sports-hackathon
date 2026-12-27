@@ -13,3 +13,6 @@ Made at the Sports App Hackathon, December 27, 2026. Work in progress.
 - [airpods-lab](https://github.com/lahirumaramba/airpods-lab) (MIT): the AirPods bridge, copied without changes.
 - [three.js](https://threejs.org) (MIT): 3D.
 - [MediaPipe](https://github.com/google-ai-edge/mediapipe) (Apache 2.0): body tracking from the camera.
+- [Human Base Meshes](https://www.blender.org/download/demo-files/) by Blender Studio (CC0): the bodies of Klay Thompson, Ray Allen, your player and the crowd start from these. The scripts in `web/src/game/blender/` turn them into our players.
+- [Saira](https://fontsource.org/fonts/saira) (OFL 1.1): the font on some pages.
+- The eight athletes, their motions and the sounds have their own lists: [people](web/public/people/LICENSE.md) and [sounds](web/src/feel/CREDITS.md). The recorded voice clips are for non-commercial use only.
