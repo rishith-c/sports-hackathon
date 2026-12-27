@@ -70,21 +70,27 @@ This work runs on Rishith's Mac, so use other ports: `npx vite --port 5174 --str
 
 ## The iPhone app
 
-Rishith's agents build `mobile/`. Nobody else edits it yet. Your own job above does not change, because the phone runs your code:
+**New focus from 11:55: jumping.** You say "add 10 cm to my broad jump". The phone's own AI writes the session and says where to keep your AirPods (ears, waistband, sock, wrist or pocket). You film a jump. The phone measures it at once, an athlete made of fine grains does it again above a sea of cloud at sunset, and Astra watches the film and gives the one thing to fix. The sun goes down as you train. Push-ups and squats still work, but come second.
 
-- **Aadi:** `reps.ts` runs on the phone. Keep it plain TypeScript: no `document`, `window` or MediaPipe imports in it. Joints the tracker did not see can be off, so do not trust hands and feet. Push a first version as early as you can.
-- **Mario:** `game/engine.ts` runs on the phone, so the same rule applies. The phone writes its own games with Apple's on-device AI, so your server planner is only for the web app: do the engine first. You also have the Apple Developer account. Bring a cable, and be ready to put the app on phones.
-- **Suhas:** the web screens and body stay as planned. Your look is the reference for the phone screens. After your first push at 1:00 you move to polishing the phone screens.
+**The look** is Rishith's app Cursive: real skies melting into warm white, big calm type, a lot of detail. No sports balls and no cartoon style.
 
-| Part of `mobile/` | What it does |
+Rishith's agents build `mobile/` and `coach/`. Nobody else edits them yet.
+
+- **Aadi:** the most useful thing now is real jumps. Film 10 or more, side on, whole body in view, phone still, slow motion at 240 frames a second if the phone has it. Lay down a tape measure, and write down the real distance of each broad jump. We test our measuring against your list. Put the numbers in `docs/results.md`, and AirDrop the films to Rishith's Mac. Never put films of people in the repo. `reps.ts` for push-ups and squats comes after that.
+- **Mario:** `game/engine.ts` as plain TypeScript with no browser code, since the phone runs it. One jump counts as one rep. You also have the Apple Developer account: bring a cable, because we need the app on a real iPhone.
+- **Suhas:** a jump path in `web/src/learn/`, then a tough look at the phone screens.
+
+| Part | What it does |
 |---|---|
-| `modules/airpods-motion/` | AirPods readings, native Swift |
-| `modules/body-pose/` | Front camera and Apple's body tracking, as the same 33 joints as the web app |
-| `modules/goal-ai/` | Goal text to `GameSpec` with Apple's on-device AI, and a saved game when it is not available |
-| `src/screens/` | Goal, get ready, play, result |
-| `src/feel/` | Taps you can feel, recorded sounds, spoken cues in your AirPods |
-| `src/stage/` | The 3D view. It shows the page built from `web/src/cloud/` |
-| `src/link.ts` | The messages between all of these |
+| `mobile/modules/airpods-motion/` | AirPods readings, native Swift |
+| `mobile/modules/body-pose/` | Films the jump, finds it and tracks the body, native Swift |
+| `mobile/modules/goal-ai/` | Your words to a session with Apple's on-device AI |
+| `mobile/src/flow/`, `web/src/jump.ts` | The order of everything, and turning tracked frames into numbers |
+| `mobile/src/screens/` | Every screen, React Native |
+| `mobile/src/feel/` | Touch, recorded sounds, spoken cues |
+| `mobile/src/stage/`, `web/src/cloud/` | The 3D athlete and the sunset world |
+| `coach/`, `mobile/src/coach/` | Sends the film to Astra through Rishith's Mac |
+| `mobile/src/link.ts` | The messages between all of these |
 
 We work in rounds: v1 first, then critics look at it, then we fix what they found, and again.
 
