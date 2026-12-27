@@ -15,7 +15,7 @@ const WORDS: [RegExp, keyof typeof SAVED][] = [
   [/\bland/i, 'landing'],
   [/broad|long jump|triple jump|(jump|leap|\bhop).*(further|farther|distance|\bfar\b)|sprint|blocks/i, 'broad'],
   [/jump|dunk|vertical|leap|\bhop|basketball|volleyball|header|explosive/i, 'high'],
-  [/push.?up|press.?up|chest|\bpecs?\b|\barms?\b|triceps|shoulder|\bcore\b|\babs\b|swim|box|punch|throw|climb|bench|upper body/i, 'pushup'],
+  [/push.?up|press.?up|\bplank|chest|\bpecs?\b|\barms?\b|triceps|shoulder|\bcore\b|\babs\b|swim|box|punch|throw|climb|bench|upper body/i, 'pushup'],
   [/squat|\blegs?\b|thigh|quads|glute|butt|\bbum\b|\brun|marathon|\bski|cycl|bike|hik|walk|stairs/i, 'squat'],
 ];
 
