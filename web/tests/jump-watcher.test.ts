@@ -167,6 +167,24 @@ describe('JumpWatcher, on made-up jumps through the page\'s own tracking', () =>
     }
   }, 60_000);
 
+  it('counts a jump with a step after the landing too, and marks it', () => {
+    for (const [by, wait] of [[0, 0], [-0.35, 100], [-0.6, 250], [0.4, 100]]) for (let i = 0; i < 8; i++) {
+      const d = dice(900 + i), a = new Athlete('broadjump', 0).to(null, 2200).jump(randomPlan('broadjump', d)).to(null, 1200), t = a.jumps[0], cm = truthOf(a, t).distanceCm, real = a.body.bind(a);
+      // One foot goes first, then the other, and the rest of the body with them.
+      a.body = (at) => {
+        const b = real(at), joints = [...b.frame.joints], u = (at - t.landed - wait) / 280, ease = (x: number) => { const v = Math.min(1, Math.max(0, x)); return v * v * (3 - 2 * v); }, one = by * ease(u), two = by * ease(u - 1.1);
+        for (let j = 0; j < 33; j++) joints[j * 3] += j < 25 ? (one + two) / 2 : j % 2 ? one : two;
+        return { ...b, frame: { ...b.frame, joints } };
+      };
+      const w = new JumpWatcher({ exercise: 'broadjump', bodyHeightCm: HEIGHT });
+      w.begin(1200);
+      const clips = webFilm(a, a.end, camera(30), d).flatMap((f) => w.push(f) ?? []);
+      expect(clips).toHaveLength(1);
+      expect(clips[0].stepped).toBe(by !== 0);
+      expect(Math.abs(clips[0].rep.distanceCm! - cm)).toBeLessThanOrEqual(clips[0].distanceErrorCm!);
+    }
+  }, 60_000);
+
   it('uses the AirPod for the time in the air only', () => {
     const d = dice(3), a = new Athlete('highjump', 0).to(null, 2200).jump().to(null, 1200), w = new JumpWatcher({ exercise: 'highjump', bodyHeightCm: HEIGHT, place: 'waist' });
     listen(a, 0, a.end, 'waist', d).forEach((s) => w.air(s));

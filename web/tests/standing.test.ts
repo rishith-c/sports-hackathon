@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { Athlete } from '../../mobile/src/flow/athlete';
-import { inPosition, MOVES, notReady } from '../src/moves';
+import { issue } from '../src/app/sensors';
+import { inPosition } from '../src/moves';
 
 const frames = (a: Athlete, from = 0) => Array.from({ length: Math.floor((a.end - from) / 40) }, (_, i) => a.body(from + i * 40).frame);
 
@@ -12,10 +13,9 @@ it('on two feet counts as standing, however deep the crouch and however level th
   }
 });
 
-it('a push-up is not standing, and nothing starts from a crouch', () => {
-  const push = new Athlete('pushup', 0).intoPosition(), from = push.end;
-  expect(frames(push.rep().rep(), from).filter((f) => inPosition(f, 'standing'))).toHaveLength(0);
-  const bent = frames(new Athlete('squat', 0).to(null, 300).bendDown(1200)).map((f) => notReady(f, MOVES.squat));
-  expect(bent[0]).toBeNull();
-  expect(bent).toContain('Stand up straight.');
+it('nobody on two feet is told to stand up, and a push-up is not standing', () => {
+  const bent = frames(new Athlete('squat', 0).to(null, 300).bendDown(1200).bendDown(1800)), push = new Athlete('pushup', 0).intoPosition(), from = push.end, down = frames(push.rep().rep(), from);
+  expect(bent.map((f) => issue(f, null, true, {})).filter(Boolean)).toEqual([]);
+  expect(down.filter((f) => inPosition(f, 'standing'))).toHaveLength(0);
+  expect(new Set(down.map((f) => issue(f, null, true, {})))).toEqual(new Set(['Stand up straight.']));
 });
