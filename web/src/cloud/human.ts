@@ -4,6 +4,7 @@ import type { Look } from '../game/look';
 import type { Player } from '../game/player';
 import type { Heat } from '../stage';
 import { J, type PoseFrame } from '../types';
+import { WHITE } from './look';
 import { cut, cuttable } from './finish';
 import { ACCENTS, BASES, HAIR_COLORS, JERSEYS, SKINS, type Avatar } from './avatar';
 
@@ -25,8 +26,7 @@ const worn = { skin: new THREE.Color(), hair: { value: new THREE.Color() }, styl
  * In the dark gym, where ours ends in ACES, each pixel is worked out as his picture shows it, and turned into the light that
  * ACES shows as that. The curve of the white studio shows colours as they are, so there his only need more light.
  */
-const WHITE = globalThis.document?.documentElement.dataset.look !== 'dark';
-const PICTURE = /* glsl */ `
+export const PICTURE = /* glsl */ `
 uniform float hDim;
 vec3 hisPicture(vec3 c) {
   c = max(mat3(.54481, .14042, .08882, .37380, .75411, .17886, .08138, .10540, .73232) * c * 1.32, 1e-10);

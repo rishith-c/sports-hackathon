@@ -1,3 +1,4 @@
+import { HALL } from './look';
 import * as THREE from 'three';
 import type { Reflector } from 'three/addons/objects/Reflector.js';
 import { BIG, R, radius, TOP, type Mark, type Spot } from './trail-shot';
@@ -59,7 +60,7 @@ function floor(spots: { value: THREE.Vector3[] }, light: { value: THREE.Color[] 
           keep *= mix(.25, 1., smoothstep(0., .16, d));
           glow += light[i] * mix(.55, 1.7, smoothstep(.3, .9, (light[i].r - light[i].b) / max(light[i].r, .01))) * (.085 / (1. + d * d * 130.) + .034 / (1. + d * d * 9.)) * smoothstep(-.01, .05, d);
         }
-        gl_FragColor = vec4(glow * grain, 1. - keep);
+        gl_FragColor = vec4(glow * grain${HALL ? ' * .3' : ''}, 1. - keep);
       }`,
   }));
   m.position.set(1.4, 0.0072, 0); m.renderOrder = 1; // over the gym's mirror, under the line
@@ -194,7 +195,7 @@ export class Plates {
     const l = Math.hypot(eye.x - on.x, eye.z - on.z);
     // High enough that the rim does not throw it straight at the camera.
     this.lamp.position.set(on.x + ((eye.x - on.x) / l) * 0.32, 0.32, on.z + ((eye.z - on.z) / l) * 0.32);
-    this.lamp.intensity = most * 0.36;
+    this.lamp.intensity = most * (HALL ? 0.05 : 0.36); // the lamps of the hall outshine it, and it turned white shoes pink
   }
 
   dispose() { for (const d of this.made) d.dispose(); this.pockets.dispose(); this.stars.dispose(); this.group.removeFromParent(); }

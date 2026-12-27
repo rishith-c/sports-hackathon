@@ -26,7 +26,8 @@ body:has(.so) { background: var(--page); }
 /* With no weight of their own, because the built page may load this file after a screen's own styles. */
 :where(.so *), :where(.so *)::before { box-sizing: border-box; margin: 0; padding: 0; }
 .so [hidden] { display: none !important; }
-:where(.so) button, :where(.so) input { padding: 0; font: inherit; color: inherit; background: none; border: 0; }
+/* html: the built page loads style.css after this file, and its plain button rule put a white box around every button. */
+html :where(.so) button, html :where(.so) input { padding: 0; font: inherit; color: inherit; background: none; border: 0; }
 :where(.so) button { cursor: pointer; }
 .so :focus-visible { outline: 2.5px solid var(--titanium); outline-offset: 3px; }
 :where(.so-glass) { background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--edge-light); border-radius: var(--r-l); }

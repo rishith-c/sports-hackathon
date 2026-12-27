@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Reflector } from 'three/addons/objects/Reflector.js';
+import { WHITE } from './look';
 import type { Cast, Shot, View } from './scene';
 import { ease, hop, MID, mirror, part, REST, soft, standing, standsAt, times, turning } from './trail-body';
 import { dark, Plates, type Lit } from './trail-plate';
@@ -7,7 +8,7 @@ import { boardEnd, boardUnder, follow, Runway, runway } from './trail-runway';
 import { layout, lens, NAME, names, picture, radius, size, solve, TALL, TOP as HIGH, type Eye, type Spot } from './trail-shot';
 
 /** In the white studio the path is painted on the floor. In the dark gym it is made of plates, and he stands a little higher. */
-const WHITE = globalThis.document?.documentElement.dataset.look !== 'dark', TOP = WHITE ? 0 : HIGH;
+const TOP = WHITE ? 0 : HIGH;
 
 export interface TrailStep { id: string; status: 'locked' | 'open' | 'done'; stars: 0 | 1 | 2 | 3; current: boolean; test: boolean }
 

@@ -8,6 +8,7 @@ import type { Exercise, JumpClip } from '../contract';
 import { FAKE_JUMPS } from '../fixtures';
 import { COLD, type Heat } from '../stage';
 import { J, type PoseFrame } from '../types';
+import { HALL, WHITE } from './look';
 import { readAvatar, type Avatar } from './avatar';
 import { Contact, Ground } from './ground';
 import { Figure } from './figure';
@@ -18,8 +19,6 @@ import { LiveBody } from '../live';
 import { covered, Pace as TrackerPace } from '../pace';
 import { Pace } from './pace';
 
-/** The bright studio, or the dark gym with ?dark. index.html decides before anything is drawn. */
-const WHITE = globalThis.document?.documentElement.dataset.look !== 'dark';
 
 /** How far the camera can go in Mario's gym, in metres. His walls are at about 8.5 and 7.5. */
 const WALL = { x: 7.8, z: 7 };
@@ -141,7 +140,7 @@ export class CourtStage {
   }
 
   async load() {
-    [this.hero] = await Promise.all([Figure.load(), WHITE ? import('./studio').then((m) => m.studio(this.renderer, this.scene)) : gym(this.renderer, this.scene)]);
+    [this.hero] = await Promise.all([Figure.load(), HALL ? import('./hall').then((m) => m.hall(this.renderer, this.scene)) : WHITE ? import('./studio').then((m) => m.studio(this.renderer, this.scene)) : gym(this.renderer, this.scene)]);
     this.dress();
     this.feet.set(this.hero, new Ground(this.hero));
     this.strip = new Strip(this.renderer.capabilities.getMaxAnisotropy());
@@ -322,7 +321,7 @@ export class CourtStage {
     if (shadow.mapSize.x !== size) {
       shadow.mapSize.set(size, size); shadow.map?.dispose(); shadow.map = null;
     }
-    this.glow.enabled = !plain && !WHITE; document.documentElement.classList.toggle('so-light', !l.glass || plain);
+    this.glow.enabled = !plain && !WHITE && !HALL; document.documentElement.classList.toggle('so-light', !l.glass || plain);
     const ratio = Math.min(devicePixelRatio, l.ratio, this.tracking?.ratio ?? Infinity, this.view?.mood === 'locker' ? 1 : Infinity);
     if (ratio !== this.ratio) { this.ratio = ratio; this.resize(); }
   }

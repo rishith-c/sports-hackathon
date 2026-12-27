@@ -94,6 +94,8 @@ const lens = practice || only ? null : new Lens(glass, video);
 /** The part of the body that a broken rule is about. */
 const PART: Partial<Record<Rule['metric'], Part>> = { lowAngle: 'knee', extendAngle: 'knee', landAngle: 'knee', armSwing: 'arms', lineOff: 'hip', headTilt: 'head' };
 if (!only) $('camera').style.opacity = '0'; // Not display: none, or the browser may stop giving pictures.
+// The old page is gone, so this one can be seen. Before the first screen, because a hidden box cannot get the cursor.
+document.documentElement.classList.add('ready');
 
 // The 3D court. Until its body has loaded, only the last scene and movement matter.
 let court = false, fps = 0;

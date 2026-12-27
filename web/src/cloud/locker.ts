@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { COLD } from '../stage';
 import { J, type PoseFrame } from '../types';
+import { WHITE } from './look';
 import { LIGHTS, readAvatar, type Avatar } from './avatar';
 import { Figure } from './figure';
 import { finish, reflections, signal } from './finish';
@@ -202,7 +203,6 @@ const LINE = `uniform vec3 color; uniform float power; varying vec2 at;
   void main() { float r = length(at), d = abs(r - RING), w = max(.0021, fwidth(r)), core = exp(-d * d / (w * w)) * min(1., .0021 / w * 1.6);
     vec3 c = mix(color, vec3(1.), .55) * core * 2.7 + color * (FLAT); gl_FragColor = vec4(c * power, 1.); }`;
 
-const WHITE = globalThis.document?.documentElement.dataset.look !== 'dark';
 /** What he stands on: a low disc, white satin in the studio and dark in the gym. */
 function platform() {
   const g = new THREE.Group(), glow = { color: { value: new THREE.Color('#fff') }, power: { value: 1 } }, made: { dispose(): void }[] = [];

@@ -124,7 +124,7 @@ async function mirror(renderer: THREE.WebGLRenderer) {
   const home = new THREE.Scene(), all = await roomOf(8); home.add(all.group); put(MOODS.home);
   return flat(renderer, mirrorOf(renderer, all.group).texture);
 }
-async function flat(renderer: THREE.WebGLRenderer, map: THREE.Texture) {
+export async function flat(renderer: THREE.WebGLRenderer, map: THREE.Texture) {
   const w = SIDE * 6, h = SIDE * 2 - SOFTEST, to = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false });
   const sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { map: { value: map } }, depthTest: false, vertexShader: 'void main() { gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: `uniform samplerCube map; void main() {
     float size = ${SIDE}., y = gl_FragCoord.y, level = 0.; for (int i = 0; i < 8; i++) if (y > size) { y -= size; size *= .5; level += 1.; }

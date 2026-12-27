@@ -3,6 +3,7 @@ import type { BodyView } from '../contract';
 import type { Heat } from '../stage';
 import rig from '../game/assets/athlete.json';
 import { J, type PoseFrame } from '../types';
+import { HALL, WHITE } from './look';
 import type { Human, Touch } from './human';
 
 const names = rig.bones.map((b) => b.name);
@@ -130,7 +131,7 @@ export class Contact {
       vertexShader: 'varying vec3 at; void main() { at = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.); }',
       fragmentShader: `varying vec3 at; uniform vec4 balls[48]; uniform int n;
         void main() { float o = 0.; for (int i = 0; i < 48; i++) { if (i >= n) break; vec3 d = balls[i].xyz - at; float r = balls[i].w, l = max(length(d), r); o += r * r * max(d.y, r * .5) / (l * l * l); }
-          gl_FragColor = vec4(0., 0., 0., (1. - exp(-o * 1.25)) * ${globalThis.document?.documentElement.dataset.look === 'dark' ? '.86' : '.42'}); }`,
+          gl_FragColor = vec4(0., 0., 0., (1. - exp(-o * 1.25)) * ${WHITE ? '.42' : HALL ? '.62' : '.86'}); }`,
     }));
     this.mesh.position.set(1, 0.0034, 0);
   }
