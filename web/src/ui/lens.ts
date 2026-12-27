@@ -20,6 +20,8 @@ const FONT = '-apple-system, "SF Pro Display", system-ui, sans-serif';
 /** The picture is shown this much late, so the points can be evened out with what came after them. */
 const LOOK_MS = 25;
 const KEEP_MS = 12_000, LOST_MS = 500, FORGET_MS = 5000, RUN_MS = 590, LET_GO_MS = 320;
+/** The light of the lock runs once round the outline on the floor in this time, then up through the body. */
+const RING_MS = 480;
 const DEG = 180 / Math.PI;
 
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
@@ -32,12 +34,12 @@ const seat = (k: number) => { const x = clamp(k) - 1; return 1 + 2.7 * x ** 3 + 
 const L = { ear: J.leftEar, shoulder: J.leftShoulder, elbow: J.leftElbow, wrist: J.leftWrist, hip: J.leftHip, knee: J.leftKnee, ankle: J.leftAnkle, heel: J.leftHeel, toe: J.leftFoot };
 /** From, to, and when the line starts to run, in milliseconds after the body was found. From the feet up. */
 const LIMBS: [number, number, number][] = [
-  [L.toe, L.heel, 0], [L.heel, L.ankle, 60], [L.ankle, L.knee, 110], [L.knee, L.hip, 190], [L.hip, L.shoulder, 270], [L.shoulder, L.elbow, 350], [L.elbow, L.wrist, 420],
+  [L.toe, L.ankle, 0], [L.ankle, L.knee, 90], [L.knee, L.hip, 190], [L.hip, L.shoulder, 270], [L.shoulder, L.elbow, 350], [L.elbow, L.wrist, 420],
 ];
 const LIMB_MS = 170;
 /** Joint, its size, and when it settles. */
 const JOINTS: [number, number, number][] = [
-  [L.toe, 0.55, 0], [L.ankle, 0.85, 110], [L.knee, 1, 240], [L.hip, 1.1, 320], [L.shoulder, 1, 400], [L.elbow, 0.8, 470], [L.wrist, 0.7, 540],
+  [L.toe, 0.55, 0], [L.ankle, 0.85, 90], [L.knee, 1, 240], [L.hip, 1.1, 320], [L.shoulder, 1, 400], [L.elbow, 0.8, 470], [L.wrist, 0.7, 540],
 ];
 
 // Where a point is
@@ -343,7 +345,7 @@ export class Lens {
       g.drawImage(shot.c, cx * shot.c.width - sw / 2, cy * shot.c.height - sh / 2, sw, sh, 0, 0, w, h);
       g.restore();
       // A bright picture is turned down, like a darker lens: white lines have to read on a white wall.
-      this.dim += (clamp(((this.light ?? 0.4) - 0.3) * 0.72, 0.06, 0.42) - this.dim) * (1 - Math.exp(-dt * 3));
+      this.dim += (clamp(((this.light ?? 0.4) - 0.3) * 0.72, 0.06, 0.42) + (this.jumpDone && !this.jumpDone.gone ? 0.16 : 0) - this.dim) * (1 - Math.exp(-dt * 3));
       const shade = g.createLinearGradient(0, 0, 0, h), d = this.dim;
       shade.addColorStop(0, `rgb(${DARK} / ${(d + 0.2).toFixed(3)})`); shade.addColorStop(0.3, `rgb(${DARK} / ${d.toFixed(3)})`); shade.addColorStop(0.7, `rgb(${DARK} / ${d.toFixed(3)})`); shade.addColorStop(1, `rgb(${DARK} / ${(d + 0.2).toFixed(3)})`);
       g.fillStyle = shade;
@@ -463,53 +465,57 @@ export class Lens {
     const far = this.near.x > 0.5 ? 1 : 0, flip = Math.abs(this.near.x - 0.5) * 2;
     for (const s of [far, 1 - far]) {
       const a = s === far ? mix(0.42, 1, front) : mix(0.6, 1, flip), wide = s === far ? mix(0.7, 1, front) : 1;
-      const good = new Path2D(), poor = new Path2D();
+      const good = new Path2D(), poor = new Path2D(), bright = new Path2D(), sparks: [V, number][] = [], main = s !== far || front > 0.5;
       for (const [i, j, start] of LIMBS) {
         const k = out(this.reach(now, start));
         if (k <= 0) continue;
         const [ax, ay] = at(i + s), [bx, by] = at(j + s), long = Math.hypot(bx - ax, by - ay) || 1, gap = Math.min(long * 0.3, r * wide * 1.35), ux = (bx - ax) / long, uy = (by - ay) / long;
         const path = this.seen[i + s] && this.seen[j + s] ? good : poor, end = gap + (long - 2 * gap) * k;
         path.moveTo(ax + ux * gap, ay + uy * gap); path.lineTo(ax + ux * end, ay + uy * end);
+        const l = this.lit(now, start);
+        if (path === poor || !main || l <= 0) continue;
+        const upto = gap + (end - gap) * clamp(l);
+        bright.moveTo(ax + ux * gap, ay + uy * gap); bright.lineTo(ax + ux * upto, ay + uy * upto);
+        if (l < 1.3) sparks.push([[ax + ux * upto, ay + uy * upto], l < 1 ? 1 : 1 - (l - 1) / 0.3]);
       }
       if (s !== far) {
         // The neck: from the shoulders towards the ears. It stops there, so nothing is ever drawn on a face.
         const k = out(this.reach(now, 400)), [ax, ay] = at(L.shoulder + s), [cx, cy] = at(L.shoulder + far), x = mix(ax, cx, front / 2), y = mix(ay, cy, front / 2), [ex, ey] = at(L.ear), [fx, fy] = at(L.ear + 1);
         const from = mix(Math.min(0.4, (r * 1.35) / (Math.hypot((ex + fx) / 2 - x, (ey + fy) / 2 - y) || 1)), 0.12, front), end = from + (0.68 - from) * k;
-        if (k > 0) { good.moveTo(mix(x, (ex + fx) / 2, from), mix(y, (ey + fy) / 2, from)); good.lineTo(mix(x, (ex + fx) / 2, end), mix(y, (ey + fy) / 2, end)); }
+        for (const line of this.lit(now, 400) >= 1 ? [bright] : [good]) if (k > 0) { line.moveTo(mix(x, (ex + fx) / 2, from), mix(y, (ey + fy) / 2, from)); line.lineTo(mix(x, (ex + fx) / 2, end), mix(y, (ey + fy) / 2, end)); }
       }
       if (s !== far && front > 0.02) for (const i of [L.shoulder, L.hip]) {
         const k = out(this.reach(now, 300)), [ax, ay] = at(i), [bx, by] = at(i + 1), gap = Math.min(0.3, (r * 1.35) / (Math.hypot(bx - ax, by - ay) || 1));
-        if (k > 0) { good.moveTo(mix(ax, bx, gap), mix(ay, by, gap)); good.lineTo(mix(ax, bx, gap + (1 - 2 * gap) * k), mix(ay, by, gap + (1 - 2 * gap) * k)); }
+        const line = this.lit(now, 300) >= 1 ? bright : good;
+        if (k > 0) { line.moveTo(mix(ax, bx, gap), mix(ay, by, gap)); line.lineTo(mix(ax, bx, gap + (1 - 2 * gap) * k), mix(ay, by, gap + (1 - 2 * gap) * k)); }
       }
-      this.stroke(good, s === far && front < 0.5 ? TITANIUM : WHITE, thin * wide, a);
+      this.stroke(good, TITANIUM, thin * wide * (main ? 0.85 : 1), a);
+      this.stroke(bright, WHITE, thin * wide, a);
       g.setLineDash([thin * 0.1, thin * 2.6]);
       this.stroke(poor, TITANIUM, thin * wide, a * 0.6);
       g.setLineDash([]);
-      if (s !== far && this.s === 'locked' && !this.calm.matches) for (const [i, j, start] of LIMBS) if (this.seen[i + s] && this.seen[j + s]) {
-        const A = at(i + s), B = at(j + s);
-        this.glint((u) => [mix(A[0], B[0], u), mix(A[1], B[1], u)], (now - this.lockedAt - 420 - start * 1.15) / 210, 0.9, thin);
-      }
       for (const [i, big, start] of JOINTS) {
         const k = this.reach(now, start);
         if (k > 0) this.joint(at(i + s), r * big * wide * mix(1.7, 1, seat(k)), a * out(k), this.seen[i + s]);
       }
+      if (this.s === 'locked') for (const [q, k] of sparks) this.spark(q, this.tiny ? 16 : 44, k);
     }
   }
 
-  /** A short light on the way from A to B: k goes from 0 to 1 and the light fades at both ends of its own length. */
-  private glint(point: (k: number) => V, k: number, long: number, width: number) {
-    if (k <= 0 || k >= 1 + long) return;
-    const { g } = this, N = 12;
-    g.strokeStyle = '#fff'; g.lineCap = 'round';
-    for (let n = 0; n < N; n++) {
-      const a = k - long * (1 - n / N), b = a + long / N;
-      if (b <= 0 || a >= 1) continue;
-      const lit = ((n + 1) / N) ** 2;
-      g.beginPath(); g.moveTo(...point(clamp(a))); g.lineTo(...point(clamp(b)));
-      g.globalAlpha = 0.16 * lit; g.lineWidth = width * 4; g.stroke();
-      g.globalAlpha = lit; g.lineWidth = width * 1.35; g.stroke();
-    }
-    g.globalAlpha = 1;
+  /** One soft spot of light. */
+  private spark([x, y]: V, size: number, a: number) {
+    if (a < 0.01) return;
+    const { g } = this, glow = g.createRadialGradient(x, y, 0, x, y, size);
+    glow.addColorStop(0, 'rgb(255 250 240 / 1)'); glow.addColorStop(0.12, 'rgb(255 247 234 / .75)'); glow.addColorStop(0.4, 'rgb(255 240 220 / .2)'); glow.addColorStop(1, 'rgb(255 236 210 / 0)');
+    g.globalCompositeOperation = 'lighter'; g.globalAlpha = a; g.fillStyle = glow;
+    g.beginPath(); g.arc(x, y, size, 0, 7); g.fill();
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  }
+
+  /** How far the light of the lock has come along one limb. It runs round the outline on the floor first. */
+  private lit(now: number, start: number) {
+    if (this.s === 'found') return 0;
+    return this.calm.matches || !this.lockedAt ? 1 : (now - this.lockedAt - RING_MS * 0.8 - start * 1.1) / 190;
   }
 
   /** A small turned part: a bright rim, a dark recess and a pin. A joint that is not really seen is only an open, faint ring. */
@@ -532,19 +538,26 @@ export class Lens {
   private ground(now: number, w: number, h: number) {
     const { ring, map } = this, [x, y] = map(ring.x.x, ring.y.x), rx = ring.r.x * h * this.crop.zoom.x, ry = rx * 0.2, open = clamp(ring.open.x, 0, 1), a = clamp(ring.a.x);
     if (a > 0.01) {
-      const gap = open * 0.62, turn = open > 0.02 && !this.calm.matches && this.s === 'looking' ? Math.sin(now / 1400) * 0.35 : 0, path = new Path2D();
-      for (const half of [0, Math.PI]) path.ellipse(x, y, rx, ry, 0, half + gap + turn, half + Math.PI - gap + turn), half || path.moveTo(x + rx * Math.cos(Math.PI + gap + turn), y + ry * Math.sin(Math.PI + gap + turn));
-      this.stroke(path, open > 0.5 ? TITANIUM : WHITE, mix(2.6, 2, open), a * mix(0.95, 0.8, open));
+      const gap = open * 0.62, turn = this.s === 'looking' && !this.calm.matches ? Math.sin(now / 1400) * 0.35 : 0, path = new Path2D();
+      const at = (u: number): V => [x + rx * Math.cos(u), y + ry * Math.sin(u)], arc = (p: Path2D, from: number, to: number) => { p.moveTo(...at(from)); p.ellipse(x, y, rx, ry, 0, from, to); };
+      for (const half of [0, Math.PI]) arc(path, half + gap + turn, half + Math.PI - gap + turn);
+      this.stroke(path, TITANIUM, this.tiny ? 1.8 : 3, a);
+      // It closes, and one light runs all the way round. body() takes it on up through the limbs.
+      const l = this.s !== 'locked' ? 0 : this.calm.matches ? 1 : (now - this.lockedAt - 40) / RING_MS;
+      if (l > 0) {
+        const lit = new Path2D(), k = clamp(l), from = Math.PI;
+        arc(lit, from, from + 6.2832 * k);
+        this.stroke(lit, WHITE, this.tiny ? 2 : 3.6, a);
+        if (l < 1.25) this.spark(at(from + 6.2832 * k), 54, a * (l < 1 ? 1 : 1 - (l - 1) / 0.25));
+      }
     }
-    // It closes, and one light runs all the way round. body() takes it on up through the limbs.
-    if (this.s === 'locked' && a > 0.01 && !this.calm.matches) this.glint((u) => [x - rx * Math.cos(u * 6.2832), y - ry * Math.sin(u * 6.2832)], (now - this.lockedAt - 60) / 520, 0.45, 3);
     const k = this.floor ? out(this.reach(now, 0)) : 0;
     if (k <= 0 || !this.floor) return;
     const [fx, fy] = map(this.floor.x, this.floor.y), long = this.tall * h * this.crop.zoom.x * 0.75 * k, from = rx * a;
     const { g } = this, fade = g.createLinearGradient(fx - long, 0, fx + long, 0), dark = g.createLinearGradient(fx - long, 0, fx + long, 0);
     for (const [grad, c] of [[fade, '244 241 236'], [dark, DARK]] as const) { grad.addColorStop(0, `rgb(${c} / 0)`); grad.addColorStop(0.3, `rgb(${c} / .9)`); grad.addColorStop(0.7, `rgb(${c} / .9)`); grad.addColorStop(1, `rgb(${c} / 0)`); }
     g.lineCap = 'butt';
-    for (const [style, wide, al] of [[dark, 5, 0.3], [fade, 1.6, 1]] as const) {
+    for (const [style, wide, al] of [[dark, 8, 0.22], [dark, 5, 0.4], [fade, this.tiny ? 1.6 : 2.4, 1]] as const) {
       g.strokeStyle = style; g.lineWidth = wide; g.globalAlpha = al;
       g.beginPath(); g.moveTo(fx - long, fy); g.lineTo(fx - Math.min(long, from), fy); g.moveTo(fx + Math.min(long, from), fy); g.lineTo(fx + long, fy); g.stroke();
     }
@@ -579,16 +592,18 @@ export class Lens {
     for (const [part, from, mid, to, value] of [['knee', L.hip, L.knee, L.ankle, p[KNEE + s]], ['hip', L.shoulder, L.hip, L.knee, p[HIP + s]]] as const) {
       if (![from, mid, to].every((i) => this.seen[i + s])) continue;
       const at = (i: number) => map(p[(i + s) * 3], p[(i + s) * 3 + 1]), [x, y] = at(mid), one = at(from), two = at(to);
-      const bad = this.fix === part, r = Math.min(tiny ? 17 : 40 * Math.max(0.8, this.unit), Math.hypot(one[0] - x, one[1] - y) * 0.5, Math.hypot(two[0] - x, two[1] - y) * 0.5) * (bad ? 1.15 : 1);
+      const bad = this.fix === part, k = bad ? a : a * clamp((163 - value) / 12);
+      if (k < 0.02) continue;
+      const r = Math.min(tiny ? 17 : 40 * Math.max(0.8, this.unit), Math.hypot(one[0] - x, one[1] - y) * 0.5, Math.hypot(two[0] - x, two[1] - y) * 0.5) * (bad ? 1.15 : 1);
       // The knee closes behind the leg, the hip closes in front of the body.
       const a1 = Math.atan2(one[1] - y, one[0] - x), a2 = Math.atan2(two[1] - y, two[0] - x), back = part === 'knee' ? -way : way, anti = back > 0 ? false : true;
       const path = new Path2D();
       path.arc(x, y, r, a1, a2, anti);
-      this.stroke(path, bad ? ORANGE : WHITE, tiny ? 1.8 : bad ? 4 : 2.6, a);
+      this.stroke(path, bad ? ORANGE : WHITE, tiny ? 1.8 : bad ? 4 : 2.6, k);
       if (tiny && part === 'hip' && !bad) continue;
       let sweep = anti ? a1 - a2 : a2 - a1; sweep = ((sweep % 6.2832) + 6.2832) % 6.2832;
       const m = a1 + (anti ? -1 : 1) * sweep / 2, px = tiny ? 19 : 32, d = r + px * 1.05;
-      this.text(`${this.steady(part, value, now)}°`, x + Math.cos(m) * d + Math.sign(Math.cos(m)) * px * 0.45, y + Math.sin(m) * d, px, bad ? ORANGE : WHITE, a);
+      this.text(`${this.steady(part, value, now)}°`, x + Math.cos(m) * d + Math.sign(Math.cos(m)) * px * 0.45, y + Math.sin(m) * d, px, bad ? ORANGE : WHITE, k);
     }
   }
 
@@ -603,12 +618,12 @@ export class Lens {
   private text(s: string, x: number, y: number, px: number, color: string, a: number, weight = 600) {
     const { g } = this;
     g.font = `${weight} ${px}px ${FONT}`;
-    g.textBaseline = 'middle'; g.textAlign = 'center'; g.lineJoin = 'round';
+    g.textBaseline = 'middle'; g.textAlign = 'center';
     const zero = g.measureText('0').width, wide = [...s].map((c) => (/\d/.test(c) ? zero : g.measureText(c).width)), all = wide.reduce((p, q) => p + q, 0);
     for (const edge of [true, false]) {
       let at = x - all / 2;
       [...s].forEach((c, i) => {
-        if (edge) { g.strokeStyle = `rgb(${DARK})`; g.globalAlpha = a * 0.5; g.lineWidth = px * 0.2; g.strokeText(c, at + wide[i] / 2, y); }
+        if (edge) { g.fillStyle = g.shadowColor = `rgb(${DARK} / .9)`; g.shadowBlur = px * 0.34 * this.dpr; g.globalAlpha = a; g.fillText(c, at + wide[i] / 2, y); g.fillText(c, at + wide[i] / 2, y); g.shadowBlur = 0; g.shadowColor = 'transparent'; }
         else { g.fillStyle = color; g.globalAlpha = a; g.fillText(c, at + wide[i] / 2, y); }
         at += wide[i];
       });
@@ -623,9 +638,9 @@ export class Lens {
     if (!m) return;
     const gone = m.gone ? 1 - (now - m.gone) / 400 : 1, t = this.calm.matches ? 9999 : now - m.at;
     if (gone <= 0) { this.jumpDone = null; return; }
-    const { map, g } = this, path = new Path2D(), upto = Math.ceil(m.path.length * out((t - 120) / 620)), { tiny } = this, px = tiny ? 24 : 46;
+    const { map, g } = this, path = new Path2D(), upto = Math.ceil(m.path.length * out((t - 120) / 620)), { tiny } = this, px = tiny ? 26 : 68, line3 = tiny ? 2 : 3.4;
     m.path.slice(0, upto).forEach((q, i) => { const [x, y] = map(...q); if (i) path.lineTo(x, y); else path.moveTo(x, y); });
-    this.stroke(path, WHITE, 1.8, 0.9 * gone);
+    this.stroke(path, TITANIUM, tiny ? 1.8 : 3, gone);
     const A = map(...m.from), B = map(...m.to), far = m.exercise === 'broadjump';
     const number = (x: number, y: number, a: number) => {
       if (m.cm === null || a <= 0) return;
@@ -636,25 +651,25 @@ export class Lens {
       if (off) this.text(off, left + one + px * 0.35 + (two - px * 0.35) / 2, y + px * 0.09, px * 0.68, TITANIUM, a, 500);
     };
     if (far) {
-      const base = Math.min(h - (tiny ? 14 : 22), Math.max(A[1], B[1]) + (tiny ? 20 : 40)), line = out((t - 560) / 320);
+      const base = Math.min(h - (tiny ? 36 : 96), Math.max(A[1], B[1]) + (tiny ? 16 : 34)), line = out((t - 560) / 320);
       for (const [[x, y], start] of [[A, 0], [B, 300]] as [V, number][]) {
         const k = out((t - start) / 260);
         if (k <= 0) continue;
         const pin = new Path2D(), drop = (1 - k) * 46;
-        pin.moveTo(x, y - drop - (tiny ? 10 : 18)); pin.lineTo(x, Math.min(base + 6, y - drop + (base + 6 - y) * k));
-        this.stroke(pin, WHITE, 1.8, k * gone);
-        this.joint([x, y - drop], tiny ? 3.4 : 5.5, k * gone, true);
+        pin.moveTo(x, y - drop - (tiny ? 10 : 24)); pin.lineTo(x, y - drop + (base + 9 - y) * k);
+        this.stroke(pin, WHITE, line3, k * gone);
+        this.joint([x, y - drop], tiny ? 4 : 8, k * gone, true);
         const hit = (t - start - 200) / 420;
-        if (hit > 0 && hit < 1) { const o = new Path2D(); o.ellipse(x, y, 30 * out(hit), 7 * out(hit), 0, 0, 7); this.stroke(o, WHITE, 1.4, (1 - hit) * gone); }
+        if (hit > 0 && hit < 1) { const o = new Path2D(); o.ellipse(x, y, 44 * out(hit), 10 * out(hit), 0, 0, 7); this.stroke(o, WHITE, 1.4, (1 - hit) * gone); }
       }
-      if (line > 0) { const o = new Path2D(); o.moveTo(A[0], base); o.lineTo(mix(A[0], B[0], line), base); this.stroke(o, WHITE, 1.8, gone); }
-      number((A[0] + B[0]) / 2, base - px * 0.72, clamp((t - 760) / 200) * gone);
+      if (line > 0) { const o = new Path2D(); o.moveTo(A[0], base); o.lineTo(mix(A[0], B[0], line), base); this.stroke(o, WHITE, line3, gone); }
+      number((A[0] + B[0]) / 2, base + px * 0.72, clamp((t - 760) / 200) * gone);
     } else {
       // Straight up: how far the hips rose after the feet left the floor.
       const x = A[0] + (A[0] > w * 0.62 ? -1 : 1) * this.tall * h * this.crop.zoom.x * 0.42, k = out((t - 200) / 420), o = new Path2D();
       if (k > 0) {
         o.moveTo(x - 9, A[1]); o.lineTo(x + 9, A[1]); o.moveTo(x, A[1]); o.lineTo(x, mix(A[1], B[1], k)); o.moveTo(x - 9, mix(A[1], B[1], k)); o.lineTo(x + 9, mix(A[1], B[1], k));
-        this.stroke(o, WHITE, 1.8, gone);
+        this.stroke(o, WHITE, line3, gone);
       }
       number(x + (x > A[0] ? 1 : -1) * px * 2.4, (A[1] + B[1]) / 2, clamp((t - 620) / 200) * gone);
     }
