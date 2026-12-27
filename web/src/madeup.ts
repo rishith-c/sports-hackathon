@@ -1,7 +1,8 @@
 import { Athlete, KEY, shift } from '../../mobile/src/flow/athlete';
 import { jumpFor, mistakeAt, repFor } from '../../mobile/src/flow/practice';
 import type { SessionState } from './app';
-import { isJump } from './contract';
+import { isHit, isJump } from './contract';
+import { armsOf, hitFor, Hitter } from './madeup-hits';
 import type { PoseFrame } from './types';
 
 const STEP_MS = 1000 / 30, SLOW_MS = 2500;
@@ -14,6 +15,7 @@ export class MadeUp {
   private a: Athlete | null = null;
   private sent = 0;
   private asked = -1;
+  private hitter: Hitter | null = null;
 
   constructor(private readonly body: (f: PoseFrame) => void) {}
 
@@ -25,8 +27,17 @@ export class MadeUp {
       if (!isJump(spec.exercise)) this.a.intoPosition();
       this.sent = now;
       this.asked = -1;
+      this.hitter = isHit(spec.exercise) ? new Hitter(spec.exercise) : null;
     }
-    const a = this.a;
+    const a = this.a, { hitter } = this;
+    if (hitter) {
+      // A beat does not wait for the last hit to be measured.
+      if (s.phase === 'playing' && now > hitter.end) hitter.hit(Math.max(now, a.end), hitFor(spec, hitter.count));
+      if (now - this.sent > 1500) this.sent = now;
+      for (; this.sent <= now; this.sent += STEP_MS) this.body(armsOf(a.body(this.sent).frame, hitter.pose(this.sent)));
+      a.forget(now - 2000);
+      return;
+    }
     // The next one, once the last one has been measured. Again when it was not.
     if (s.phase === 'playing' && !replaying && now > a.end + (this.asked === done ? SLOW_MS : 0)) {
       const wrong = mistakeAt(spec, done, spec.sets * spec.repsPerSet);
