@@ -32,9 +32,9 @@ describe('the game screen', () => {
     expect(down.slots[0]).toBe('good');
   });
 
-  it('says not seen for a missing distance and never uses the height for it', () => {
+  it('shows the time in the air for a missing distance and never uses the height for it', () => {
     const reps = [jump(1, { distanceCm: null })], v = gameView(BROAD_GAME, after(reps), reps, true, true);
-    expect(v).toMatchObject({ number: 'No distance', unit: '', missing: true, tone: 'good' });
+    expect(v).toMatchObject({ number: '0.56', unit: 'seconds in the air', missing: true, tone: 'good' });
     expect(v.slots[0]).toBe('good');
     expect(gameView(HIGH_GAME, after(reps, HIGH_GAME), reps, true, true)).toMatchObject({ number: '38', unit: 'cm' });
   });
@@ -54,7 +54,7 @@ describe('the game screen', () => {
     expect(gameView(BROAD_GAME, after(reps), reps, true, true).slots).toEqual(['good', 'retry', 'unseen']);
     // The page was opened in the middle of a set: the first jump happened, but this screen did not see it.
     expect(gameView(BROAD_GAME, after(reps.slice(0, 2)), [reps[1]], true, false).slots).toEqual(['done', 'retry', 'now']);
-    expect(gameView(BROAD_GAME, after(reps), reps, true, true)).toMatchObject({ tone: 'unseen', text: 'Form not seen.' });
+    expect(gameView(BROAD_GAME, after(reps), reps, true, true)).toMatchObject({ tone: 'unseen', text: 'Counted.' });
   });
 
   it('puts the instruction first while it waits for the player, and the last jump away', () => {
