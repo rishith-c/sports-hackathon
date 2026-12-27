@@ -10,7 +10,7 @@ import { assess, bestJump, jumpCm } from './screens/stats';
 import type { PoseFrame } from './types';
 
 /** How long the measured jump stays up after its replay, and when a replay that never ends is given up. */
-const HOLD_MS = 1200, STUCK_MS = 15_000;
+const HOLD_MS = 700, STUCK_MS = 15_000;
 /** Nobody in the picture for this long, and the coach says so. */
 const GONE_MS = 2500;
 /** The session gives up on a player after 600 ms without a body. A busy Mac can stall for longer than that, so a jump game waits this long. */
@@ -111,11 +111,11 @@ export class Play {
   }
 
   /** What the 3D court says back while it plays a jump. */
-  moment(at: Extract<FromStage, { k: 'moment' }>['at']) {
+  moment(at: Extract<FromStage, { k: 'moment' }>['at'] | 'number') {
     const { replay } = this, s = this.session.state;
     if (!replay) return;
-    if (at !== 'end') return this.o.sound.moment(at);
-    this.until = this.now + HOLD_MS;
+    if (at === 'end') { this.until = this.now + HOLD_MS; return; }
+    if (at !== 'number') return this.o.sound.moment(at);
     const cm = jumpCm(replay.exercise, replay.rep), reps = 'reps' in s ? s.reps : [];
     if (cm !== null) this.o.sound.measured(Math.round(cm), reps.length > 1 && cm >= (bestJump(replay.exercise, reps) ?? Infinity));
   }

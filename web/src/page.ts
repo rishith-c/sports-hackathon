@@ -7,6 +7,7 @@ import { Camera } from './camera';
 import { signal } from './cloud/finish';
 import { loadAvatar, saveAvatar } from './cloud/avatar';
 import { Locker } from './cloud/locker';
+import { Marks } from './cloud/marks';
 import { CourtStage, type View } from './cloud/scene';
 import { Trail } from './cloud/trail';
 import { standing } from './cloud/trail-body';
@@ -26,6 +27,7 @@ import { MadeUp } from './madeup';
 import { findMove, MOVES } from './moves';
 import { isActive, Play } from './play';
 import { createPoseReader } from './pose';
+import { Replay } from './replay';
 import { assess, jumpCm } from './screens/stats';
 import { talkScreen } from './talkbox';
 import type { PoseFrame } from './types';
@@ -66,13 +68,22 @@ let court = false, fps = 0;
 const moments: string[] = [], upright = new Upright();
 const waiting = new Map<string, ToStage>();
 const stage = new CourtStage($('stage'), (m: FromStage) => {
-  if (m.k === 'moment') { moments.push(m.at); play.moment(m.at); if (m.at === 'end') numberLands(host); }
-  else if (m.k === 'fps') fps = m.v;
+  if (m.k === 'fps') fps = m.v;
   else if (m.k === 'error') console.error(m.text);
 });
 $('stage').querySelector('canvas')!.style.cssText += 'width:100%;height:100%';
-// A replay has the court for itself: another view that leaves later would clear it.
-const show = (m: ToStage) => { if (!practice) m = m.k === 'pose' ? { ...m, f: upright.fix(m.f) } : m.k === 'replay' ? { ...m, jump: { ...m.jump, frames: m.jump.frames.map(upright.fix) } } : m; if (court) { if (m.k === 'replay') stage.show(null); stage.take(m); } else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
+let replay: Replay | null = null, onStage: Replay | null = null, whole = false;
+/** The last jump of a set and the best one get the whole replay, and so does one that the player asks for. */
+function replayOf(clip: JumpClip): Replay {
+  const s = play.session.state, reps = 'reps' in s ? s.reps : [], rules = 'lesson' in s ? s.lesson.spec.rules : [], { cue } = assess(rules, clip.rep);
+  const cm = jumpCm(clip.exercise, clip.rep), before = bests[clip.exercise], last = s.phase === 'result' || s.phase === 'rest';
+  return new Replay(clip, {
+    bad: rules.find((r) => r.cue === cue), best: before === cm ? undefined : before, full: whole || last || (reps.length > 1 && cm !== null && cm > (before ?? 0)),
+    moment: heard,
+  });
+}
+function heard(m: Parameters<typeof play.moment>[0]) { moments.push(m); play.moment(m); if (m === 'number') numberLands(host); }
+const show = (m: ToStage) => { if (!practice) m = m.k === 'pose' ? { ...m, f: upright.fix(m.f) } : m.k === 'replay' ? { ...m, jump: { ...m.jump, frames: m.jump.frames.map(upright.fix) } } : m; if (court) { if (m.k === 'replay') replay = replayOf(m.jump); else stage.take(m); } else if (m.k === 'scene' || m.k === 'move' || m.k === 'inset') waiting.set(m.k, m); };
 /** The athlete stands there, or moves with the player. For a place with no movement to show, and for a game, where he follows the jump. */
 const athlete = (tall: number): View => ({
   frame(_dt, c) {
@@ -84,6 +95,7 @@ const athlete = (tall: number): View => ({
 const company = athlete(2.5), player = athlete(2.45);
 const trail = new Trail({ pick: (id) => choose(id) });
 let locker = new Locker();
+void Marks.warm();
 void stage.load().then(() => { court = true; stage.wear(loadAvatar()); waiting.forEach((m) => stage.take(m)); if (at) stage.show(places[at].view?.() ?? null); draw(); });
 
 // The film of the last jump. It stays in this page until the player asks Astra about it.
@@ -230,7 +242,7 @@ const places: Record<Place, Shown> = {
     view: () => { const s = play.session.state; return s.phase === 'lesson' && s.move && s.move !== MOVES.squat && s.move !== MOVES.pushup ? company : null; },
     draw() { const s = play.session.state; if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back() }); },
   },
-  framing: game, play: game, replay: { draw: game.draw, inset: () => ({ top: innerHeight * 0.15, bottom: innerHeight * 0.23 }) },
+  framing: game, play: game, replay: { ...game, view: () => replay!.view, inset: () => ({ top: innerHeight * 0.15, bottom: innerHeight * 0.23 }) },
   result: {
     once: () => play.session.state, inset: besideWords,
     draw() {
@@ -258,8 +270,15 @@ function draw() {
     if (moved) {
       at = to;
       frame();
-      if (court) stage.show(place.view?.() ?? null);
+      if (court && to !== 'replay') stage.show(place.view?.() ?? null);
       if (lens && to === 'play') lens.clear();
+    }
+    // A new jump can come while the last one still plays.
+    const next = to === 'replay' ? replay : null;
+    if (next !== onStage) {
+      onStage?.stop();
+      if (next) { stage.show(next.view); next.start(document.body); }
+      onStage = next;
     }
     if (lens) {
       const game = isActive(s) || to === 'replay';
@@ -323,7 +342,7 @@ addEventListener('keydown', (e) => {
   if (only || e.metaKey || e.ctrlKey || e.altKey || e.repeat || (e.target as Element).closest?.('input, select, textarea')) return;
   const key = e.key.toLowerCase();
   if (key === 'h') home();
-  else if (key === 'r') play.again();
+  else if (key === 'r') { whole = true; play.again(); whole = false; }
   else if (key === 'f') void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
 });
 
