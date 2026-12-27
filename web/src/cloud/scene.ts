@@ -14,6 +14,7 @@ import { Figure } from './figure';
 import { ready } from './gym-ready';
 import { gym, mood, type Mood, Strip } from './gym';
 import { madeUpJump, move } from './moves';
+import { Pace } from './pace';
 
 /** How far the camera can go in Mario's gym, in metres. His walls are at about 8.5 and 7.5. */
 const WALL = { x: 7.8, z: 7 };
@@ -60,7 +61,10 @@ function prepare(clip: JumpClip): Ready {
 }
 
 /** Dots of the picture for one dot of the page. Smoothed four times as well, so more is not seen, only slower. */
-const SHARPEST = 1.5;
+const PACE = 'somatic.pace';
+
+/** The look that was smooth here last time, but one step richer, so that it can also find its way up. */
+function kept(): number { try { return Math.max(0, Number(localStorage.getItem(PACE) ?? 0) - 1); } catch { return 0; } }
 
 export class CourtStage {
   private renderer: THREE.WebGLRenderer;
@@ -92,7 +96,8 @@ export class CourtStage {
   private cut = true;
   private heat: Heat = { ...COLD };
   private last = 0;
-  private drawn = 0; private since = 0; private ratio = Math.min(devicePixelRatio, SHARPEST); private good = 0; private drops = 0;
+  private drawn = 0; private since = 0; private pace = new Pace(kept()); private ratio = Math.min(devicePixelRatio, this.pace.look.ratio);
+  private glow: UnrealBloomPass; private floor: THREE.Object3D | null = null;
   private clock = 0;
   /** For looking at one instant: ?t= in the address stops time there. */
   private frozen: number | null = null;
@@ -116,7 +121,7 @@ export class CourtStage {
     this.scene.add(s, s.target, this.edge, this.edge.target, this.fill, this.fill.target, this.pole);
     const c = this.composer = new EffectComposer(r, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
     c.addPass(new RenderPass(this.scene, this.camera));
-    c.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.55, 3.2));
+    c.addPass(this.glow = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.55, 3.2));
     c.addPass(new OutputPass());
     if (location.search.includes('practice')) Object.assign(window, { stage: this });
     new ResizeObserver(() => this.resize()).observe(host);
@@ -125,6 +130,7 @@ export class CourtStage {
 
   async load() {
     [this.hero] = await Promise.all([Figure.load(), gym(this.renderer, this.scene)]);
+    this.dress();
     this.feet.set(this.hero, new Ground(this.hero));
     this.strip = new Strip(this.renderer.capabilities.getMaxAnisotropy());
     this.scene.add(this.contact.mesh, this.strip.group, this.hero.group);
@@ -224,17 +230,19 @@ export class CourtStage {
     this.drawn++;
     if (now - this.since > 1000) {
       const v = Math.round((this.drawn * 1000) / (now - this.since));
-      if (this.since) { this.say({ k: 'fps', v }); this.sharp(v); }
+      // A window that was covered draws nothing for a while. That says nothing about the computer.
+      if (this.since && now - this.since < 2500) { this.say({ k: 'fps', v }); if (this.pace.second(v)) { this.dress(); try { localStorage.setItem(PACE, String(this.pace.level)); } catch { /* It finds it again next time. */ } } }
       this.drawn = 0; this.since = now;
     }
   }
 
-  /** Softer when the Mac cannot keep up, sharp again after some good seconds: a covered window also looks slow. Every drop doubles the wait. */
-  private sharp(fps: number) {
-    const best = Math.min(devicePixelRatio, SHARPEST);
-    this.good = fps > 56 ? this.good + 1 : 0;
-    if (fps < 48 && this.ratio > 1.3) { this.drops++; this.ratio = Math.max(1.3, this.ratio * 0.85); this.resize(); }
-    else if (this.good > 2 ** this.drops && this.ratio < best) { this.good = 0; this.ratio = Math.min(best, this.ratio / 0.85); this.resize(); }
+  /** What this computer can draw smoothly, see pace.ts. */
+  private dress() {
+    const l = this.pace.look; this.floor ??= this.scene.children.find((o) => (o as { isReflector?: boolean }).isReflector) ?? null;
+    if (this.floor) this.floor.visible = l.mirror;
+    this.glow.enabled = l.glow; document.documentElement.classList.toggle('so-light', !l.glass);
+    const ratio = Math.min(devicePixelRatio, l.ratio);
+    if (ratio !== this.ratio) { this.ratio = ratio; this.resize(); }
   }
 
   /** The made-up movement, or the player as they are tracked. */

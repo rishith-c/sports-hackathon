@@ -222,7 +222,7 @@ export function startScreen(host: HTMLElement, on: StartOn): { draw(s: StartStat
     lessons(); ready();
     now.dataset.from = at < from ? 'left' : 'right';
     body.replaceChildren(now);
-    backwards.style.visibility = at ? '' : 'hidden'; over.style.visibility = at < PATH ? '' : 'hidden';
+    backwards.hidden = !at; over.hidden = at === PATH;
     line.style.transform = `scaleX(${at / PATH})`; bar.setAttribute('aria-valuenow', String(at));
     const first = at === 0 && !ideas.some((i) => i.input.checked) ? words : at === 1 ? (metric.input.checked ? cm : feet) : now.querySelector<HTMLElement>('input:checked, input') ?? now.firstElementChild as HTMLElement;
     first.focus({ preventScroll: true });

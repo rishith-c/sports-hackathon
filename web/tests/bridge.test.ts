@@ -1,6 +1,7 @@
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { WebSocketServer, WebSocket as Socket } from 'ws';
+// @ts-expect-error: ws comes without types.
+import { WebSocketServer } from 'ws';
 import { AirClock, AirLink, DoubleTap, HeadReader, type AirSample } from '../src/head';
 import { HandReader } from '../src/hand';
 
@@ -23,9 +24,9 @@ const ends: (() => void)[] = [];
 afterEach(() => { ends.splice(0).forEach((f) => f()); });
 async function bridge(port = 0) {
   const wss = new WebSocketServer({ host: '127.0.0.1', port }); await new Promise((r) => wss.once('listening', r));
-  const close = () => new Promise<void>((r) => { wss.clients.forEach((c) => c.terminate()); wss.close(() => r()); });
+  const close = () => new Promise<void>((r) => { wss.clients.forEach((c: { terminate(): void }) => c.terminate()); wss.close(() => r()); });
   ends.push(() => void close());
-  return { port: (wss.address() as AddressInfo).port, send: (t: string) => wss.clients.forEach((c: Socket) => c.send(t)), close, wss };
+  return { port: (wss.address() as AddressInfo).port, send: (t: string) => wss.clients.forEach((c: { send(t: string): void }) => c.send(t)), close, wss };
 }
 
 describe('AirLink, over a real socket', () => {

@@ -28,8 +28,12 @@ vi.mock('../src/feel/player', () => ({
   },
 }));
 
-/** New sentences are made by Kokoro, in a worker. Here it is not loaded, so the Mac's voice says them. */
-vi.mock('../src/feel/live', () => ({ make: () => null, warm() {} }));
+/** New sentences are made by Kokoro, in a worker. Without `kokoro.ms` it is not loaded, so the Mac's voice says them. */
+const kokoro = vi.hoisted(() => ({ ms: 0, fails: false }));
+vi.mock('../src/feel/live', () => ({
+  warm() {},
+  make: (text: string) => !kokoro.ms ? null : new Promise((done) => setTimeout(() => done(kokoro.fails ? null : { buffer: { clip: `new: ${text}` }, place: [0, 1000] }), kokoro.ms)),
+}));
 
 /** How long the Mac really takes, against the guess in speak.ts: 220 ms and 58 ms a letter. Like a browser, it says one line after the other. */
 interface Utterance { text: string; onend?(): void; onerror?(): void }
@@ -70,6 +74,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   heard.all.length = 0;
   pace = 58; lost = false; now = null; line = [];
+  kokoro.ms = 0; kokoro.fails = false;
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {} });
   vi.stubGlobal('addEventListener', () => {});
   vi.stubGlobal('speechSynthesis', mac);
@@ -159,6 +164,46 @@ describe('an answer that grows while it is said', () => {
   });
 });
 
+describe('sentences that Kokoro is still making', () => {
+  const NEW = ['Your knees bent well.', 'Swing both arms at once.', 'Then push.'];
+
+  it('says the recorded part at once and the new ones behind it, in order, however late they come', async () => {
+    const { speak } = await load();
+    kokoro.ms = 2500;
+    speak(`34. ${NEW[0]}`);
+    speak(NEW[1], { more: true });
+    expect(what()).toEqual(['n34']);
+    await wait(1000);
+    speak(NEW[2], { more: true });
+    await wait(12_000);
+    expect(what()).toEqual(['n34', ...NEW.map((t) => `new: ${t}`)]);
+    oneVoice();
+  });
+
+  it('throws them away when it is told to be quiet, when the player talks, and for an urgent line', async () => {
+    const { speak, hush, playerTalks } = await load();
+    kokoro.ms = 800;
+    for (const stop of [hush, () => speak(''), () => { playerTalks(true); playerTalks(false); }, () => speak('Go lower', { urgent: true })]) {
+      heard.all.length = 0;
+      speak(`${NEW[0]} ${NEW[1]}`);
+      speak(NEW[2], { more: true });
+      await wait(300);
+      stop();
+      await wait(5000);
+      expect(what().filter((w) => w !== 'go lower')).toEqual([]);
+    }
+  });
+
+  it('lets the Mac say the rest when Kokoro breaks', async () => {
+    const { speak } = await load();
+    kokoro.ms = 300; kokoro.fails = true;
+    speak(`34. ${NEW[0]} ${NEW[1]}`);
+    await wait(9000);
+    expect(what()).toEqual(['n34', `mac: ${NEW[0]} ${NEW[1]}`]);
+    oneVoice();
+  });
+});
+
 describe('one line, one voice', () => {
   it('keeps the number when only the cue is recorded', async () => {
     const { speak } = await load();
@@ -190,6 +235,7 @@ describe('one line, one voice', () => {
     ];
     for (let i = 0; i < 5000; i++) {
       pace = 40 + rnd(50);
+      kokoro.ms = rnd(3) ? 0 : 100 + rnd(900); kokoro.fails = !rnd(5);
       calls[rnd(calls.length)]();
       await wait(rnd(1200));
     }
