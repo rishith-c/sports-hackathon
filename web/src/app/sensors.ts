@@ -5,6 +5,7 @@ import type { PoseFrame } from '../types';
 
 export const NO_BODY = 'Move into view so the camera can see your whole body.';
 export const TOO_CLOSE = 'Step back so your whole body fits in the picture.';
+export const MIN_CONFIDENCE = .5;
 
 export interface Framing {
   /** Supplied by the image tracker. World joints alone have no image boundaries. */
@@ -14,7 +15,7 @@ export interface Framing {
 
 export function issue(frame: PoseFrame | null, move: Move | null, ready: boolean, framing: Framing) {
   if (framing.tooClose) return TOO_CLOSE;
-  if (!frame || frame.joints.length < 99 || (framing.confidence !== undefined && !(framing.confidence >= .3))) return NO_BODY;
+  if (!frame || frame.joints.length < 99 || (framing.confidence !== undefined && !(framing.confidence >= MIN_CONFIDENCE))) return NO_BODY;
   // A jump starts standing, with a visible knee, just like a squat.
   const movement = move ?? MOVES.squat;
   if (inPosition(frame, movement.position) === null) return NO_BODY;

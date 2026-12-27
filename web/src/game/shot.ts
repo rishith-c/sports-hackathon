@@ -14,8 +14,8 @@ export type ShooterId = 'klay' | 'ray';
 type Key = [t: number, value: number, slope?: number];
 
 export const BALL = 0.1195;
-/** NBA three-point line, straight on. */
-export const RIM: V = [0, 3.05, 7.24];
+/** Straight on, with the shooter's toes just behind the NBA three-point line (7.24 m). */
+export const RIM: V = [0, 3.05, 7.5];
 export const START = -0.9;
 export const END = 3.1;
 const G = 9.81;
@@ -270,6 +270,12 @@ export interface ShotFrame {
   axis: V;
   /** Seconds since the ball went through the rim, or null before that. */
   scored: number | null;
+}
+
+/** How firmly each hand is on the ball: 1 is holding it, 0 is off it. The guide hand leaves first. */
+export function grip(id: ShooterId, t: number) {
+  const { at } = SHOOTERS[id], on = step(t, at.catch - 0.12, at.catch + 0.02);
+  return { right: on * (1 - step(t, at.release - 0.01, at.release + 0.15)), left: on * (1 - step(t, at.release - 0.045, at.release + 0.05)) };
 }
 
 const PASS: V = [3.4, 1.5, 4.6];

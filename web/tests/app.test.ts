@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Game, Session, type SessionOptions, type SessionState } from '../src/app';
+import { BodyVisibility, delegateFor, followVideo, tooClose, trackCamera } from '../src/app/track';
 import type { GameSpec, HeadSample, JumpClip } from '../src/contract';
 import { BROAD_GAME, FAKE_JUMPS, FAKE_REPS, HIGH_GAME, PUSHUP_GAME, SQUAT_GAME } from '../src/fixtures';
 import { lessonById, newProgress, type Lesson } from '../src/learn';
 import { HOLD_PIECE, MOVES } from '../src/moves';
 import { sampleMove } from '../src/screens/sample';
+import { practiceFrame } from '../src/practice';
+import { J } from '../src/types';
 
 const line = lessonById('pushup-line')!, depth = lessonById('pushup-depth')!;
 const today = () => new Date(2026, 11, 27, 15);
@@ -399,3 +402,216 @@ describe('saving', () => {
   });
 });
 
+
+describe('camera reader', () => {
+  it('tracks a video once per frame, closes on failure, and permits a fresh start', async () => {
+    const onFrame = vi.fn(), onError = vi.fn();
+    const request = vi.fn((_callback: VideoFrameRequestCallback) => 1);
+    const video = {
+      requestVideoFrameCallback: request, cancelVideoFrameCallback: vi.fn(),
+      videoWidth: 640, videoHeight: 480, readyState: 4,
+    } as unknown as HTMLVideoElement;
+    const landmarks = Array.from({ length: 33 }, (_, i) => ({ x: .5, y: .1 + i / 50, z: 0, visibility: .8 }));
+    const result = { landmarks: [landmarks], worldLandmarks: [landmarks], close: vi.fn() };
+    const detect = vi.fn().mockReturnValueOnce(result).mockImplementationOnce(() => { throw Error('camera lost'); });
+    const detector = { detectForVideo: detect, close: vi.fn() };
+    const createFromOptions = vi.fn(async () => detector);
+    vi.stubGlobal('navigator', { userAgent: 'Safari/605' });
+    vi.doMock('@mediapipe/tasks-vision', () => ({
+      FilesetResolver: { forVisionTasks: async () => ({}) }, PoseLandmarker: { createFromOptions },
+    }));
+    try {
+      const cancel = trackCamera(video, onFrame, onError);
+      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
+      expect(createFromOptions).toHaveBeenCalledWith({}, expect.objectContaining({
+        runningMode: 'VIDEO', numPoses: 1, baseOptions: { delegate: 'CPU', modelAssetPath: './models/pose_landmarker_full.task' },
+      }));
+      request.mock.calls[0][0](120, { captureTime: 115 } as VideoFrameCallbackMetadata);
+      expect(onFrame.mock.calls[0][0].t).toBe(115);
+      expect(onFrame.mock.calls[0][0].joints).toHaveLength(99);
+      expect(onFrame.mock.calls[0][1].confidence).toBeCloseTo(.8);
+      expect(result.close).toHaveBeenCalledOnce();
+      request.mock.calls[1][0](160, {} as VideoFrameCallbackMetadata);
+      expect(onError).toHaveBeenCalledOnce();
+      cancel();
+      expect(detector.close).toHaveBeenCalledOnce();
+      const again = trackCamera(video, onFrame, onError);
+      await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+      again();
+      request.mock.calls[2][0](300, {} as VideoFrameCallbackMetadata);
+      expect(detect).toHaveBeenCalledTimes(2);
+      expect(detector.close).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.doUnmock('@mediapipe/tasks-vision');
+    }
+  });
+
+  it('keeps the GPU away from WebKit and checks the picture edges on both sides', () => {
+    expect(delegateFor('Mac AppleWebKit/605.1.15 Safari/605')).toBe('CPU');
+    expect(delegateFor('Chrome/138.0.0.0 Safari/537')).toBe('GPU');
+    const points = Array.from({ length: 33 }, () => ({ x: .02, y: .98 }));
+    expect(tooClose(points)).toBe(false);
+    for (const i of [J.leftHip, J.rightHip, J.leftShoulder, J.rightShoulder, J.leftAnkle, J.rightAnkle]) {
+      points[i].x = .019;
+      expect(tooClose(points)).toBe(true);
+      points[i].x = .3;
+    }
+  });
+
+  it('uses eight world landmarks, skips an isolated dip, and rejects sustained low confidence', () => {
+    const filter = new BodyVisibility();
+    const world = (visibility: number) => Array.from({ length: 33 }, () => ({ visibility }));
+    const clear = world(1);
+    clear[J.nose].visibility = 0;
+    clear[J.leftKnee].visibility = 0;
+    expect(filter.read(0, clear).confidence).toBe(7 / 8);
+    const s = app();
+    s.choose(line.id); s.start();
+    for (let t = 50; t <= 1200; t += 50) {
+      const quality = filter.read(t, world(t === 1150 ? .32 : .81));
+      expect(quality.skip).toBe(t === 1150);
+      if (!quality.skip) s.frame(frame(t), quality);
+    }
+    expect(s.state.phase).toBe('playing');
+    for (let t = 1250; t <= 1850; t += 50) {
+      const quality = filter.read(t, world(.41));
+      if (!quality.skip) s.frame(frame(t), quality);
+    }
+    expect(s.state).toMatchObject({ phase: 'getReady', reps: [], message: expect.stringMatching(/view/) });
+    expect(filter.read(2500, world(.9)).confidence).toBeCloseTo(.9);
+    filter.reset();
+    expect(filter.read(2510, world(.36)).confidence).toBeCloseTo(.36);
+  });
+
+  it('reads once per new capture time, skips duplicates, and cancels pending callbacks', () => {
+    const pending = new Map<number, VideoFrameRequestCallback>();
+    let id = 0;
+    const video = {
+      requestVideoFrameCallback(fn: VideoFrameRequestCallback) { pending.set(++id, fn); return id; },
+      cancelVideoFrameCallback(n: number) { pending.delete(n); },
+    };
+    const deliver = (t?: number) => {
+      const fn = pending.get(id)!;
+      pending.delete(id);
+      fn(110, { captureTime: t } as VideoFrameCallbackMetadata);
+    };
+    const read = vi.fn(() => { expect(pending.size).toBe(0); });
+    const fail = vi.fn();
+    const stop = followVideo(video, read, fail);
+    deliver(100); deliver(100); deliver(95); deliver();
+    expect(read.mock.calls).toEqual([[100], [110]]);
+    const late = pending.get(id)!;
+    stop();
+    late(300, {} as VideoFrameCallbackMetadata);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(fail).not.toHaveBeenCalled();
+    expect(pending.size).toBe(0);
+    followVideo(video, () => { throw Error('lost camera'); }, fail);
+    deliver(400);
+    expect(fail).toHaveBeenCalledOnce();
+    expect(pending.size).toBe(0);
+  });
+});
+
+it.each(['left', 'right'] as const)('plays a %s-handed jump shot as a normal exercise and saves once', async side => {
+  const save = vi.fn(() => true), planGame = vi.fn();
+  const s = app({ save, planGame });
+  await s.goal('fix my jump shot');
+  expect(s.state).toMatchObject({ phase: 'lesson', move: MOVES.shot, source: 'goal' });
+  expect(planGame).not.toHaveBeenCalled();
+  s.start();
+  for (let t = 0; t < 22_000; t += 40) {
+    s.frame(practiceFrame(t, side));
+    s.tick(t);
+  }
+  expect(s.state).toMatchObject({ phase: 'result', game: { rep: 5, score: 500 }, earned: { stars: 3 } });
+  expect(save).toHaveBeenCalledOnce();
+});
+
+describe('goal paths', () => {
+  const unit = (count = 5) => ({
+    id: 'high-jump', title: 'Jump higher',
+    lessons: Array.from({ length: count }, (_, i) => ({ ...jumpLesson(), id: `step-${count - i}`, optional: i === 1 })),
+  });
+
+  it('validates before publishing, preserves order, enforces path locks and restores the same progress', () => {
+    const reply = unit();
+    const s = app(), path = s.setPath(reply, 'jump higher')!;
+    expect(s.state.phase).toBe('home');
+    expect(path.saved).toBe(false);
+    const [first, optional, next] = path.unit.lessons;
+    expect(first.id).not.toBe(reply.lessons[0].id);
+    expect(s.currentLesson).toEqual(first);
+    s.choose(next.id);
+    expect(s.state.phase).toBe('home');
+    s.choose(first.id);
+    expect(s.setPath(null)).toBeNull();
+    s.start(); ready(s, 0, 'squat'); s.jump(clip(1200));
+    expect(s.state).toMatchObject({ phase: 'result', earned: { unlocked: next.id } });
+    expect(s.currentLesson).toBe(next);
+    const restored = app({ progress: s.state.progress });
+    restored.setPath(JSON.parse(JSON.stringify(path)));
+    expect(restored.currentLesson?.id).toBe(next.id);
+    restored.choose(optional.id);
+    expect(restored.state.phase).toBe('lesson');
+    restored.back();
+    restored.setPath({ ...reply, id: 'other-path' });
+    expect(restored.currentLesson?.id).not.toBe(next.id);
+    expect(restored.state.progress.xp).toBe(s.state.progress.xp);
+  });
+
+  it('accepts 5–8 lessons and keeps a server-supplied saved flag through lesson and result', () => {
+    const s = app();
+    const path = s.setPath({ unit: unit(8), saved: true })!;
+    expect(path.unit.lessons).toHaveLength(8);
+    expect(s.state.message).toMatch(/Saved path/);
+    s.choose(s.currentLesson!.id);
+    expect(s.state).toMatchObject({ phase: 'lesson', saved: true });
+    s.start(); ready(s, 0, 'squat'); s.jump(clip(1200));
+    expect(s.state).toMatchObject({ phase: 'result', saved: true });
+  });
+
+  it('rejects the entire response on invalid lengths, ids, games, rewards or impossible rules', () => {
+    const bad = (override: object) => {
+      const u = unit();
+      return { ...u, lessons: [...u.lessons.slice(0, 4), { ...u.lessons[4], ...override }] };
+    };
+    for (const input of [null, unit(4), unit(9), bad({ id: 'step-5' }), bad({ xp: 5000 }), bad({ teaches: '' }),
+      bad({ spec: { ...HIGH_GAME, rules: [] } }), bad({ spec: { ...HIGH_GAME, sets: 1.5 } }),
+      bad({ spec: { ...HIGH_GAME, repsPerSet: Infinity } }), bad({ spec: { ...PUSHUP_GAME, rules: HIGH_GAME.rules } }),
+      bad({ spec: { ...PUSHUP_GAME, move: { ...MOVES.shot, turn: 999 } } })]) {
+      const s = app();
+      expect(s.setPath(input, 'improve push-ups')).toMatchObject({ saved: true });
+      expect(s.currentLesson?.spec.exercise).toBe('pushup');
+      s.choose(s.currentLesson!.id);
+      expect(s.state).toMatchObject({ phase: 'lesson', saved: true });
+    }
+  });
+
+  it('makes the newest path request win and labels a timed-out or failed answer as saved', async () => {
+    vi.useFakeTimers();
+    let resolve!: (value: unknown) => void;
+    const planPath = vi.fn().mockImplementationOnce(() => new Promise(r => { resolve = r; }))
+      .mockResolvedValueOnce(unit()).mockRejectedValueOnce(Error('unavailable')).mockImplementation(() => new Promise(() => {}));
+    const s = app({ planPath });
+    const previous = s.goal('push-ups');
+    await s.goal('jump higher');
+    resolve(null); await previous;
+    expect(s.path).toMatchObject({ saved: false, unit: { id: 'high-jump' } });
+    await s.goal('squats');
+    expect(s.path?.saved).toBe(true);
+    expect(s.currentLesson?.spec.exercise).toBe('squat');
+    const timeout = s.goal('jump further');
+    await vi.advanceTimersByTimeAsync(15000); await timeout;
+    expect(s.path?.saved).toBe(true);
+    expect(s.currentLesson?.spec.exercise).toBe('broadjump');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('offers the move list instead of making up a game for an unknown goal when offline', async () => {
+    const s = app();
+    await s.goal('improve my technique');
+    expect(s.state).toMatchObject({ phase: 'home', showMoves: true, busy: false, message: expect.stringMatching(/offline/) });
+  });
+});
