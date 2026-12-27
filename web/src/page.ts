@@ -65,10 +65,14 @@ const play: Play = new Play({
 let path: GoalPath | null = null, planning: AbortController | null = null;
 function usePath(p: GoalPath | null) { path = p; play.open(play.session.state.progress, p?.lessons); }
 
+/** Goals about a whole sport, where one word also names a move: "dunk a basketball" is about jumping, not shooting. */
+const SPORT = /\b(dunk|punch|box(er|ing)?\b)/i;
+
 async function onGoal(goal: string) {
   const found = findMove(goal);
-  // A path is written for the four movements the game teaches. The session handles every other goal itself.
-  const taught = !found || found.as === 'jump' || (found.as === 'move' && (found.id === 'pushup' || found.id === 'squat'));
+  // A path is written for the four movements the game teaches, and for goals no camera can measure, such as a marathon: then it trains
+  // the legs or arms for it. The session handles every other move itself.
+  const taught = !found || SPORT.test(goal) || found.as === 'jump' || found.as === 'no' || (found.as === 'move' && (found.id === 'pushup' || found.id === 'squat'));
   if (!taught) return play.session.goal(goal);
   if (practice) return usePath(savedPath(goal));
   planning?.abort();
