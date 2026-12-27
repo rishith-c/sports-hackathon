@@ -22,8 +22,10 @@ const worn = { skin: new THREE.Color(), hair: { value: new THREE.Color() }, styl
 
 /**
  * His skin and cloth were made for the picture of his arena: another film curve (AgX), then more contrast and colour.
- * Ours ends in ACES. So each pixel is worked out as his picture shows it, and turned into the light that ACES shows as that.
+ * In the dark gym, where ours ends in ACES, each pixel is worked out as his picture shows it, and turned into the light that
+ * ACES shows as that. The curve of the white studio shows colours as they are, so there his only need more light.
  */
+const WHITE = globalThis.document?.documentElement.dataset.look !== 'dark';
 const PICTURE = /* glsl */ `
 uniform float hDim;
 vec3 hisPicture(vec3 c) {
@@ -50,10 +52,12 @@ type Shade = Pick<THREE.Material, 'onBeforeCompile'> & { key: () => string };
 const his = new WeakMap<THREE.Material, Shade>();
 /** 'far' is the skin of a copy: pores and spots are smaller than a pixel there and cost the most, so it goes without. */
 type Kind = 'skin' | 'far' | 'cloth' | 'plain';
-/** Fits one of his materials to our gym. `dim` is 1 for the player and less for the copies. */
+/** Fits one of his materials to our room. `dim` is 1 for the player and less for the copies. */
 function fit(m: THREE.MeshPhysicalMaterial, kind: Kind, dim: number, press: { value: THREE.Vector2 }, from: THREE.Material = m) {
   if (from === m) his.set(m, { onBeforeCompile: m.onBeforeCompile, key: kind === 'plain' ? () => 'shoe' : m.customProgramCacheKey.bind(m) });
   const first = his.get(from)!; his.set(m, first);
+  // Hairs are cut out by their alpha, which must not reach the picture, or a white page shines through them.
+  if (m.alphaToCoverage) { m.blending = THREE.CustomBlending; m.blendSrc = m.blendSrcAlpha = m.blendDstAlpha = THREE.OneFactor; m.blendDst = THREE.ZeroFactor; m.blendEquationAlpha = THREE.MaxEquation; }
   m.onBeforeCompile = (s, r) => {
     first.onBeforeCompile.call(m, s, r);
     Object.assign(s.uniforms, { hDim: { value: dim }, ...(kind === 'skin' || kind === 'far' ? { hair: worn.hair, style: worn.style, press } : kind === 'cloth' ? { hInk: worn.ink } : {}) });
@@ -65,7 +69,7 @@ function fit(m: THREE.MeshPhysicalMaterial, kind: Kind, dim: number, press: { va
     // White digits do not read on pale cloth.
     if (kind === 'cloth') s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, hInk.rgb, hInk.a * smoothstep(.3, .7, kitMask.b) * smoothstep(.5, .7, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))));');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${kind === 'cloth' ? 'uniform vec4 hInk;' : ''}${PICTURE}`)
-      .replace('#include <opaque_fragment>', 'outgoingLight = forAces(hisPicture(outgoingLight)) * hDim;\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', `outgoingLight = ${WHITE ? `mix(vec3(.92), outgoingLight * ${kind === 'skin' || kind === 'far' ? 1.45 : 1.15}, hDim)` : 'forAces(hisPicture(outgoingLight)) * hDim'};\n#include <opaque_fragment>`);
     cuttable(s, cut.human);
   };
   m.customProgramCacheKey = () => first.key() + (kind === 'far' ? '+far' : '+gym');
@@ -186,8 +190,8 @@ export class Human {
 
   /** `still` is undefined for the player, and 0 to 1 for the copies a replay leaves behind. */
   constructor(private into: THREE.Group, private still?: number) { if (still !== undefined) { copies.push(this); if (early) void this.prepare(early); } }
-  /** The copies are all a little darker than the player, and equally, so they stay one person. */
-  private get dim() { return this.still === undefined ? 1 : 0.8; }
+  /** The copies all fade a little toward the room, the white paper or the dark, and equally, so they stay one person. */
+  private get dim() { return this.still === undefined ? 1 : WHITE ? 0.72 : 0.8; }
 
   wear(a: Avatar) {
     this.wants = a;
@@ -196,13 +200,13 @@ export class Human {
   }
 
   /**
-   * Loads him and builds his shaders while nothing of him shows, so that he can appear at once: for the gym, for the locker,
-   * which brings a lamp of its own, and there also cut, for the change from one body to the other. Calling it again is cheap.
+   * Loads him and builds his shaders while nothing of him shows, so that he can appear at once: whole, and also cut, for the
+   * change from one body to the other. Calling it again is cheap.
    */
   async prepare(a: Avatar): Promise<void> {
     await this.load(a);
     if (this.still !== undefined) return;
-    await this.warm(false, false); await this.warm(false, true); await this.warm(true, true);
+    await this.warm(false); await this.warm(true);
     early = a; for (const c of copies) await c.prepare(a);
   }
   private load(a: Avatar) { return (this.ready ??= this.build(a).catch((e) => { this.ready = null; console.error('The human could not be loaded', e); })); }
@@ -287,7 +291,7 @@ export class Human {
       return { at: parts.map((b) => v3(b.from)), bend: parts.map((b) => v3(b.to).sub(v3(b.from)).cross(v3(pad)).normalize()), palm: v3(rig.hands[s].palm).normalize() };
     });
     this.key = cloth!.key; this.feel(body, names);
-    await this.warm(false, false, 3000); this.body = body; this.into.add(this.group); this.show();
+    await this.warm(false, 3000); this.body = body; this.into.add(this.group); this.show();
   }
 
   /**
@@ -295,7 +299,7 @@ export class Human {
    * each drawn once into a picture of a few pixels. Without this he stops the page for a second or more when he first appears.
    * With `cuts` it does the same for the shaders of both bodies that can be cut, for the change from one to the other.
    */
-  private warm(cuts: boolean, lamp: boolean, patience?: number) { return (queue = queue.then(() => this.heat(cuts, lamp, patience)).catch((e) => console.error('The human could not be made ready', e))); }
+  private warm(cuts: boolean, patience?: number) { return (queue = queue.then(() => this.heat(cuts, patience)).catch((e) => console.error('The human could not be made ready', e))); }
 
   /** The machine's own pieces. */
   private get theirs() { return this.into.children.filter((o): o is THREE.SkinnedMesh => o instanceof THREE.SkinnedMesh); }
@@ -313,19 +317,14 @@ export class Human {
     probe.onBeforeRender = (gl, scene, camera) => { const to = gl.getRenderTarget(); if (!to) return; probe.onBeforeRender = old; host = { gl, scene, camera, to }; for (const w of waiting.splice(0)) w(host); };
   }
 
-  private async heat(cuts: boolean, lamp: boolean, patience?: number) {
+  private async heat(cuts: boolean, patience?: number) {
     const at = await this.seek(patience); if (!at) return;
     const { gl, scene, camera, to } = at, him: THREE.SkinnedMesh[] = [], rest = (ms = 16) => new Promise((z) => setTimeout(z, ms));
-    // The other lamps. A player's body has pieces of its own, the copies share theirs.
-    const key = () => { const l: string[] = []; scene.traverseVisible((o) => { if ((o as THREE.Light).isLight && !(o instanceof THREE.PointLight)) l.push(o.type + o.castShadow); }); return [this.still === undefined ? this.group.uuid : 'far', cuts, lamp, ...l.sort()].join(); };
+    // A player's body has pieces of its own, the copies share theirs.
+    const key = () => { const l: string[] = []; scene.traverseVisible((o) => { if ((o as THREE.Light).isLight) l.push(o.type + o.castShadow); }); return [this.still === undefined ? this.group.uuid : 'far', cuts, ...l.sort()].join(); };
     this.group.traverse((o) => { if (o instanceof THREE.SkinnedMesh) him.push(o); });
     const all = cuts ? [...him, ...this.theirs] : him, small = to.clone(); small.setSize(8, 8);
-    /** Draws into the small picture, with the locker's lamp or without, wherever the player is now. */
-    const inside = (run: () => void) => {
-      const was = gl.getRenderTarget(), on: THREE.Object3D[] = [], own = new THREE.PointLight('#fff', 0); scene.traverseVisible((o) => { if (o instanceof THREE.PointLight) on.push(o); });
-      const off = lamp ? on.slice(1) : on; for (const o of off) o.visible = false; if (lamp && !on.length) scene.add(own);
-      gl.setRenderTarget(small); try { run(); } finally { gl.setRenderTarget(was); scene.remove(own); for (const o of off) o.visible = true; }
-    };
+    const inside = (run: () => void) => { const was = gl.getRenderTarget(); gl.setRenderTarget(small); try { run(); } finally { gl.setRenderTarget(was); } };
     /** Does something with the material as it is during a change. */
     const as = (m: THREE.SkinnedMesh, run: () => void) => { const mat = m.material as THREE.Material, was = mat.defines; if (cuts) { mat.defines = { ...was, CUT: '' }; mat.needsUpdate = true; } run(); if (cuts) { mat.defines = was; mat.needsUpdate = true; } };
     // Again from the start when the lamps change meanwhile.
