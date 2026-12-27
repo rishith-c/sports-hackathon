@@ -2,7 +2,7 @@ import type { EvidenceId } from '../../server/know/evidence';
 import { down, type AirSample } from '../head';
 
 /**
- * A broad jump from one AirPod on the foot, under the laces or in the sock at the outer ankle, with no camera. The foot stands still
+ * A broad jump from one AirPod on the foot, best under the laces, or in the sock at the outer ankle, with no camera. The foot stands still
  * before and after, and in between it travels exactly as far as the jump. It is not weightless in the air, because the leg swings it
  * forward: so take-off and landing come from how it tips and from the hit, not from free fall as in jump.ts.
  */
@@ -14,7 +14,7 @@ export interface FootJump {
   n: number;
   /** Milliseconds on the page clock. `still` is when the foot had come to rest, and that is when the jump comes out. */
   heelUp: number; takeoff: number; land: number; still: number;
-  /** Heel up to take-off. */
+  /** Heel up to take-off. Null when it looks longer than PUSH: at the ankle the AirPod leans with the shin, and the crouch gets in. */
   pushMs: Reading | null;
   airMs: Reading | null;
   /** Furthest the foot tipped in the air, in degrees from standing. More means the legs were pulled up more. */
@@ -37,7 +37,7 @@ const G = 9.81, DEG = 180 / Math.PI;
 const REST = { turn: 30, force: 0.1 }, CALM = { turn: 90, force: 0.25 };
 const READY_MS = 300, CALM_MS = 450, KEEP_MS = 7000;
 /** A jump: the heel is up by this many degrees, the foot is in the air this long, and it comes down this hard, in g. A walking step is softer and shorter. */
-const HEEL = 20, AIR = [220, 900], HIT = 2.2, FAR = 1;
+const HEEL = 20, AIR = [220, 900], HIT = 2.2, FAR = 1, PUSH = 350;
 /** Heel to toe. The foot travels this much further than a tape measure says. */
 const SHOE_CM = 28;
 
@@ -164,7 +164,7 @@ export class FootJumps {
     const { factor, madeUp = false, shoeCm = SHOE_CM } = this.set;
     return {
       n: this.n + 1, heelUp, takeoff, land, still: this.quiet!,
-      pushMs: { value: Math.round(takeoff - heelUp), off: 100 }, airMs: { value: Math.round(land - takeoff), off: 70 },
+      pushMs: takeoff - heelUp > PUSH ? null : { value: Math.round(takeoff - heelUp), off: 100 }, airMs: { value: Math.round(land - takeoff), off: 70 },
       tucked: { value: Math.round(Math.max(...tip.slice(off, hit))), off: 15 },
       toesUp: gap < 90 ? { value: Math.round(-(tip[hit] + tip[hit - 1]) / 2), off: 10 } : null,
       clean, wobble: clean && second.length >= 12 ? { value: Math.round(mean(second)), off: 40 } : null,
