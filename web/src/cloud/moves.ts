@@ -147,7 +147,7 @@ function pushup(down: number, t: number): PoseFrame {
   put(J.leftHip, J.rightHip, line(SHIN + THIGH), 0.095); put(J.leftKnee, J.rightKnee, line(SHIN), 0.1); put(J.leftAnkle, J.rightAnkle, ankle, 0.1);
   put(J.leftHeel, J.rightHeel, [toe[0] - 0.09, 0.25], 0.1); put(J.leftFoot, J.rightFoot, toe, 0.1);
   put(J.leftEar, J.rightEar, [shoulder[0] + 0.2, shoulder[1] + 0.05], 0.075);
-  j[J.nose * 3] = shoulder[0] + 0.24; j[J.nose * 3 + 1] = shoulder[1] - 0.045; j[J.nose * 3 + 2] = 0;
+  j[J.nose * 3] = shoulder[0] + 0.27; j[J.nose * 3 + 1] = shoulder[1] + 0.005; j[J.nose * 3 + 2] = 0;
   f.footHeight = 0;
   return f;
 }
