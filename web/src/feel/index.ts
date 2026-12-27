@@ -65,7 +65,9 @@ export const feel = {
     prepared = true;
     void player.load().catch((e) => console.warn('Somatic runs without sound:', e));
     // Kept for the whole visit: the browser can put the sound to sleep again.
-    for (const type of ['pointerdown', 'pointerup', 'keydown'] as const) addEventListener(type, () => quietly(() => player.open()), { capture: true, passive: true });
+    quietly(() => {
+      for (const type of ['pointerdown', 'pointerup', 'keydown'] as const) addEventListener(type, () => quietly(() => player.open()), { capture: true, passive: true });
+    });
   },
   get on() {
     return on;
