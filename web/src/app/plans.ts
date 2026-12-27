@@ -21,7 +21,7 @@ export function lessonPlan(lesson: Lesson, source: Plan['source'] = 'lesson', sa
  * Never use that family to identify, display, persist or count the actual movement. */
 function specFor(move: Move, goal: string): GameSpec & { move: Move } {
   const base = {
-    title: move.name, goal, move, sets: 1, repsPerSet: move.kind === 'hold' ? 3 : 5,
+    title: move.name, goal, move, sets: 1, repsPerSet: move.kind === 'hold' ? 3 : move === MOVES.pushup && /^10 push[- ]?ups?$/i.test(goal) ? 10 : 5,
     restSeconds: 20, rules: rulesFor(move), why: move.how[0] || move.cue,
   };
   if (move !== MOVES.pushup && move !== MOVES.squat) {

@@ -99,6 +99,7 @@ export interface GameOptions {
   /** What stands on the court just now, over the number: "Your film", "Your athlete". While it is there the words are white, on the dark film. */
   says?: string | null;
   lastJump?: JumpClip | null;
+  attempts?: readonly Rep[];
   stuck?: Stuck | null; onSample?(): void; onSkip?(): void; onRetryCamera?(): void; onClip?(): void;
   /** In a drill of the learning loop, the answer to the last try stands in the place of the number. */
   drill?: { verdict: Verdict | null; value: number | null } | null;
@@ -296,7 +297,11 @@ function createGame() {
     }
     gone ||= !!opts.back;
     over([opts.says ?? (opts.stepped && v.number && !gone ? 'Counted, with a step after the landing' : '')], !begun);
-    counted(gone ? ['', ''] : opts.drill && v.number ? drillWords(opts.drill) : [v.number, v.unit], !begun);
+    const attempts = opts.attempts;
+    const unit = spec.exercise === 'pushup' && attempts?.length && v.unit
+      ? v.unit + ' · ' + attempts.slice(-state.rep).filter(r => assess(spec.rules, r).outcome === 'good').length + ' clean'
+      : v.unit;
+    counted(gone ? ['', ''] : opts.drill && v.number ? drillWords(opts.drill) : [v.number, unit], !begun);
     // How to stand goes at once when the game begins: from then on the page says it, and it must not be there twice.
     told(gameWords(v, opts.astra, { back: opts.back, gone, helps, last, left }), !begun || (phase === 'ready' && state.phase !== 'ready'));
     begun = true; phase = state.phase;

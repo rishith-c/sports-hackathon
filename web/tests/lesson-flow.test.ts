@@ -74,3 +74,19 @@ describe('feedback from observed attempts in a lesson', () => {
     expect(state).toMatchObject({ phase: 'result', game: { rep: 1, score: 0 }, earned: { quality: 0 } });
   });
 });
+
+it('opens a ten-rep push-up set and counts attempts separately from form', async () => {
+  const session = new Session({ save: () => true });
+  await session.goal('10 push-ups');
+  const s = session.state;
+  if (s.phase !== 'lesson') throw Error('Missing push-up lesson');
+  expect(s.lesson.spec).toMatchObject({ exercise: 'pushup', sets: 1, repsPerSet: 10 });
+  const game = new Game(s.lesson.spec);
+  for (let i = 1; i <= 10; i++) {
+    const state = game.onRep({ ...FAKE_REPS[0], n: i, lowAngle: i <= 3 ? 148 : 75, lineOff: 1, downMs: 1200, upMs: 900, flaw: i <= 3 ? 'Go lower' : null });
+    expect(state.rep).toBe(i);
+    expect(state.phase).toBe(i === 10 ? 'done' : 'playing');
+    expect(!!state.cue).toBe(i <= 3);
+  }
+  expect(game.state.streak).toBe(7);
+});

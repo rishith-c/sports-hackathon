@@ -518,6 +518,7 @@ const game: Shown = {
     // The help card says it all by itself.
     gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck && { ...play.stuck, trouble: camera.state.why ?? (trackerFailed ? 'tracker' : null) }, onSample: () => play.sample(), onSkip: () => play.skip(),
       lastJump: s.lastJump,
+      attempts: s.reps,
       onRetryCamera: openCamera, onClip: clip ? () => openForm(clip) : undefined,
       astra: astraNow(spec), back: play.back, stepped: play.lastClip()?.stepped, says: over3d, jumping: coach['body'] === 'push', drill: play.loop?.step === 'drill' ? play.loop.tries.at(-1) ?? null : null });
   },
@@ -866,7 +867,7 @@ const trainNow = params.get('train');
 const direct = trainNow === 'broadjump' || trainNow === 'pushup';
 if (!direct && (params.has('start') || (!practice && !only && !course.path && !course.marks.length && !tall() && !loadProgress().xp))) over = 'start';
 usePath(path, practice ? someone?.progress ?? newProgress() : loadProgress());
-if (direct) void play.session.goal(trainNow === 'pushup' ? 'push-ups' : 'broad jump');
+if (direct) void play.session.goal(trainNow === 'pushup' ? '10 push-ups' : 'broad jump');
 else if (first && !first.opened) {
   safe('first path', () => sessionStorage.setItem(FIRST, JSON.stringify({ ...first, opened: true } satisfies First)));
   arrive(path);
