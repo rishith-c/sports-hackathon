@@ -130,6 +130,30 @@ describe('one camera per recording', () => {
     }
     return { cam, stream, bus, request, list, video };
   }
+  it('asks on the gesture before enumeration and keeps the approved stream', async () => {
+    const { cam, stream, request, list } = setup(), first = stream(mac);
+    request.mockResolvedValue(first.stream);
+    const opened = cam.start(undefined, true);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(list).not.toHaveBeenCalled();
+    await opened;
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(cam.stream).toBe(first.stream);
+    cam.stop();
+  });
+
+  it('leaves permission denial to a deliberate retry, with no second prompt', async () => {
+    const { cam, stream, request } = setup(), next = stream(mac);
+    request.mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError')).mockResolvedValue(next.stream);
+    await cam.start(undefined, true);
+    expect(cam.state.phase).toBe('blocked');
+    expect(request).toHaveBeenCalledTimes(1);
+    await cam.start(undefined, true);
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(cam.stream).toBe(next.stream);
+    cam.stop();
+  });
+
   it('keeps the permission stream and drops listeners and pending callbacks on stop', async () => {
     const { cam, stream, bus, request, list, video } = setup(), first = stream(mac);
     await cam.start(first.stream);

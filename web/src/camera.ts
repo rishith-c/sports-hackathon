@@ -305,7 +305,7 @@ export class Camera {
   private mine = saved();
 
   /** Reuse a stream opened by the player's click, including during a permission prompt. */
-  async start(initial?: MediaStream) {
+  async start(initial?: MediaStream, fromClick = false) {
     this.run++;
     this.close();
     this.listen();
@@ -320,6 +320,25 @@ export class Camera {
     this.timer = window.setInterval(() => this.watch(), 250);
     const mine = this.timer, draw = () => { if (mine !== this.timer) return; this.at.drawn = performance.now(); requestAnimationFrame(draw); };
     draw();
+    if (fromClick && !initial) {
+      // WebKit can lose user activation during enumerateDevices(). Ask on the
+      // actual button press, then hand that stream to the normal chooser.
+      const run = this.run;
+      this.working = true;
+      try {
+        const got = await within(ask(null, this.mine?.id), 30_000);
+        if (run !== this.run) { end(got); return; }
+        this.stream = initial = got;
+      } catch (e) {
+        if (run !== this.run) return;
+        const why = trouble(e);
+        if (why === 'refused' || why === 'dismissed' || why === 'system') {
+          this.set({ phase: 'blocked', why });
+          return;
+        }
+        // A selected phone may have gone away. Let find try the laptop.
+      } finally { if (run === this.run) this.working = false; }
+    }
     await this.find(initial);
   }
 

@@ -124,7 +124,7 @@ export function controls(on: On) {
       if (sound.ariaPressed !== String(v.sound)) { sound.ariaPressed = String(v.sound); sound.querySelector('svg')!.innerHTML = ICONS[v.sound ? 'on' : 'off']; }
       stop.hidden = !v.active;
       write(open.querySelector('span')!, c.phase === 'live' || c.phase === 'starting' ? 'Camera' : 'Camera is off');
-      write(warn, [...v.lines, !on.practice && c.phase !== 'live' && c.phase !== 'starting' ? c.text : null, v.away && !on.practice ? 'Nobody in the picture. Come closer, until you fill more than half of its height, and stand side on.' : null].filter(Boolean).join('\n'));
+      write(warn, [...v.lines, !on.practice && c.phase !== 'off' && c.phase !== 'live' && c.phase !== 'starting' ? c.text : null, v.away && !on.practice ? 'Nobody in the picture. Come closer, until you fill more than half of its height, and stand side on.' : null].filter(Boolean).join('\n'));
       all.hidden = !v.path;
 
       const a = v.astra, s = a?.asked;

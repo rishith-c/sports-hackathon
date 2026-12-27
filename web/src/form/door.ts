@@ -23,6 +23,14 @@ const NAMES: [RegExp, string][] = [
 
 /** Where this goal is taught, or null when the home page teaches it itself. */
 export function formDoor(goal: string): string | null {
+  // A sport is context. Explicit movement words take priority over “basketball”.
+  const jumpGoal = /\bdunk(?:s|ed|ing)?\b|\bvertical\b|\b(?:broad|high|long)\s*-?\s*jump|\bjump (?:farther|further|higher)/i.test(goal);
+  if (jumpGoal && !/\bjump[ -]?shot\b/i.test(goal)) {
+    if (/\b(check|grade|rate|film|analy[sz]e)\b|\bmy form\b/i.test(goal)) {
+      return 'app.html?skill=' + (/broad|long|farther|further/i.test(goal) ? 'broadjump' : 'highjump') + '&check';
+    }
+    return null;
+  }
   const free = goal.replace(/free ?-?throw/gi, 'free shot'), door = DOORS.find(([words]) => words.test(free));
   // A request to grade a named exercise must not silently open the default shot.
   const check = /\b(check|grade|rate|film|analy[sz]e)\b|\bmy form\b/i.test(goal);

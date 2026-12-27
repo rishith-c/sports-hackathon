@@ -217,7 +217,11 @@ async function onGoal(goal: string) {
 
 const panel = controls({
   practice, height: tall,
-  onCamera: () => pick?.open(),
+  onCamera: () => {
+    if (camera.state.phase === 'off' || camera.state.phase === 'blocked' || camera.state.phase === 'none') {
+      void camera.start(undefined, true).then(() => { if (camera.state.current) pick?.open(); });
+    } else pick?.open();
+  },
   onHeight: setHeight,
   onSound() { feel.setOn(!feel.on); draw(); },
   onStop: () => play.session.stop(),
@@ -230,7 +234,11 @@ const panel = controls({
 });
 
 function choose(id: string) { planning?.abort(); planning = null; play.session.choose(id); }
-function begin() { follow(); play.session.start(); }
+function begin() {
+  if (!practice && ['off', 'blocked', 'none'].includes(camera.state.phase)) void camera.start(undefined, true);
+  follow();
+  play.session.start();
+}
 /** Boxing needs the head, shoulders and arms only, so it works at a desk. */
 function sitting() { usePath(SPORTS.find((u) => u.id === 'boxing')!); play.sitting(); follow(); draw(); }
 /** The coach and the small film follow the movement that comes now. */
@@ -351,7 +359,7 @@ function started(a: Answers) {
     return;
   }
   keep(course);
-  if (!practice) void camera.start().then(() => {
+  if (!practice) void camera.start(undefined, true).then(() => {
     // The iPhone comes first by itself. Who picked the laptop's own camera gets that one.
     const own = a.camera === 'mac' && camera.state.cameras.find((c) => !/iphone|continuity/i.test(c.label));
     if (own && camera.state.current?.id !== own.id) void camera.choose(own.id);
@@ -608,7 +616,7 @@ addEventListener('keydown', (e) => {
 
 // The choice of cameras, the line that says which one is used now, and help when there is none.
 const pick = practice || only ? null : safe('camera choice', () => cameraPick(document.body, {
-  preview: (id) => camera.preview(id), endPreviews: () => camera.endPreviews(), choose: (id) => void camera.choose(id), again: () => void camera.start(),
+  preview: (id) => camera.preview(id), endPreviews: () => camera.endPreviews(), choose: (id) => void camera.choose(id), again: () => void camera.start(undefined, true),
   practice: () => { location.search = '?practice'; },
 }));
 
@@ -629,8 +637,9 @@ if (practice) {
   setInterval(() => { if (!document.hidden) player.step(performance.now(), play.session.state, !!play.replay); }, 33);
 } else {
   const from = params.get('video');
-  // The first visit asks for the camera only when the player starts.
-  if (from) void camera.film(from); else if (over !== 'start') void camera.start();
+  // The studio and avatar editor can open without a camera prompt or model download.
+  if (from) void camera.film(from);
+  else if (only) void camera.start();
   const look = () => void astraReady().then((a) => { astra = a; });
   if (!staticSite) { look(); setInterval(look, 30_000); }
 }
