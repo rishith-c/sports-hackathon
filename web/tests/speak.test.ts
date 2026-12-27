@@ -58,8 +58,11 @@ const load = async () => {
 };
 const what = () => heard.all.map((h) => h.what);
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
-/** Nobody starts before the last one is done. */
-const oneVoice = () => heard.all.slice(1).forEach((h, i) => expect(h.from, `"${h.what}" over "${heard.all[i].what}"`).toBeGreaterThanOrEqual(heard.all[i].to));
+/** Nobody starts before the last one is done. A sentence that was stopped before its turn has no length: nobody heard it. */
+const oneVoice = () => {
+  const real = heard.all.filter((h) => h.to > h.from);
+  real.slice(1).forEach((h, i) => expect(h.from, `"${h.what}" over "${real[i].what}"`).toBeGreaterThanOrEqual(real[i].to));
+};
 
 const FIRST = 'Your knees were at 152 degrees, and we want 125 or less.', SECOND = 'Let them bend as your heels touch, like sitting down on a low chair.';
 
