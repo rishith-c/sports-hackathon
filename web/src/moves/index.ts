@@ -4,3 +4,4 @@ export { HOLD_PIECE, MoveCounter, type CycleNumbers } from './counter';
 export { findMove, MOVES, rulesFor, type Found, type MoveId } from './library';
 export { checkMove, Move, MoveAnswer, type Checked, type JointName, type Position } from './move';
 export { inPosition, notReady } from './body';
+export { frontOn, GET_DOWN, isPushup, NO_ARMS, NO_PLAYER, onHands, PushupCounter, pushupMissing, pushupSeen } from './pushup';

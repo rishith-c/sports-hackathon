@@ -100,9 +100,11 @@ export function planScreen(host: HTMLElement, first: DayPlan, options: PlanOptio
   /** The words stay beside their boards while the camera moves. */
   function follow() {
     if (!live) return;
-    if (!host.hidden && opts.world) for (const l of opts.world.labels()) {
+    // Far down the runway the lines come close together: the goal, today and the day that is looked at go first.
+    const all = host.hidden || !opts.world ? [] : opts.world.labels(), first = all.filter((l) => [0, now(), seen].includes(l.n));
+    for (const l of all) {
       const e = l.n ? spots.get(l.n)?.parentElement : end; if (!e) continue;
-      e.style.transform = `translate(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px) translateY(-50%)`; e.style.opacity = l.front ? '1' : '0';
+      e.style.transform = `translate(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px) translateY(-50%)`; e.style.opacity = l.front && (first.includes(l) || !first.some((f) => Math.abs(f.y - l.y) < 18)) ? '1' : '0';
     }
     requestAnimationFrame(follow);
   }

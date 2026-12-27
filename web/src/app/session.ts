@@ -1,7 +1,7 @@
 import { isHit, METRICS, type GameState, type HeadSample, type JumpClip, type Rep } from '../contract';
 import { currentLesson, finishLesson, finishOwnGoal, type Lesson, LESSONS, levelOf, newProgress, passOver, statusOf, streakOn, type Progress } from '../learn';
 import { HitCounter } from '../hits';
-import { findMove, MoveCounter, type MoveId } from '../moves';
+import { findMove, frontOn, GET_DOWN, isPushup, MoveCounter, NO_PLAYER, onHands, PushupCounter, pushupMissing, type Move, type MoveId } from '../moves';
 import type { PoseFrame } from '../types';
 import { Game, type GameEngine } from './game';
 import { readPath, type LessonPath } from './path';
@@ -9,11 +9,13 @@ import { fallback, jumpPlan, lessonPlan, movePlan, plannedGoal, type Plan } from
 import { HeadReadings, issue, NO_BODY, type Framing } from './sensors';
 import type { Active, Home, Result, SessionOptions, SessionState } from './types';
 
+/** At the bottom of a push-up in front of the laptop the head and shoulders can be under the picture. That long is one slow repetition, not a player who left. */
+const UNDER_MS = 2500;
 const READY_MS = 1000, LOST_MS = 600, AIR_MS = 1000, PLAN_MS = 15_000;
 const SAVE_FAILED = 'Progress could not be saved. Your result is still here.';
 /** A punch or a shot needs no legs, and with an AirPod in the hand not even a camera. */
-const words = (lesson: Lesson, message: string) =>
-  message === NO_BODY && isHit(lesson.spec.exercise) ? 'Show the camera your shoulders, or hit with an AirPod in your hand.' : message;
+const words = (lesson: Lesson, message: string, move?: Move | null) =>
+  message === NO_BODY && isHit(lesson.spec.exercise) ? 'Show the camera your shoulders, or hit with an AirPod in your hand.' : message === NO_BODY && isPushup(move) ? NO_PLAYER : message;
 
 const home = (progress: Progress, message: string | null = null, closest: MoveId | null = null): Home =>
   ({ phase: 'home', progress, message, closest, busy: false });
@@ -30,7 +32,7 @@ export class Session {
   private selectedPath: LessonPath | null = null;
   private current: SessionState;
   private engine: GameEngine | null = null;
-  private counter: MoveCounter | HitCounter | null = null;
+  private counter: MoveCounter | PushupCounter | HitCounter | null = null;
   private readings = new HeadReadings();
   private readySince: number | null = null;
   private lastFrame = -Infinity;
@@ -170,7 +172,7 @@ export class Session {
     this.lastFrame = -Infinity;
     this.resetTracking();
     this.publish({
-      phase: 'getReady', lesson, move, source, saved, progress, message: words(lesson, NO_BODY),
+      phase: 'getReady', lesson, move, source, saved, progress, message: words(lesson, NO_BODY, move),
       game: { ...this.engine.state }, reps: [], lastJump: null, heldMs: 0, paused: false, ...(madeUp && { madeUp }),
     });
   }
@@ -183,7 +185,7 @@ export class Session {
 
   private interrupt(s: Active, why: string, paused = false) {
     this.resetTracking();
-    const message = words(s.lesson, why);
+    const message = words(s.lesson, why, s.move);
     const phase = s.phase === 'rest' ? 'rest' : 'getReady';
     if (s.phase !== phase || s.message !== message || s.paused !== paused) {
       const game = phase === 'rest' ? s.game : { ...s.game, phase: 'ready' as const };
@@ -216,7 +218,7 @@ export class Session {
     const reason = this.wrong(s, frame, s.phase === 'getReady', framing);
     if ((!frame || reason) && s.phase === 'playing' && this.heard(s, frame?.t ?? this.lastAir)) return;
     if (!frame || reason) return this.interrupt(s, reason ?? NO_BODY);
-    if (gap > LOST_MS && !(s.phase === 'playing' && this.heard(s, frame.t))) {
+    if (gap > this.patience && !(s.phase === 'playing' && this.heard(s, frame.t))) {
       this.resetTracking();
       if (s.phase === 'playing') {
         this.interrupt(s, NO_BODY);
@@ -228,6 +230,8 @@ export class Session {
     }
     if (s.phase === 'getReady') {
       this.readySince ??= frame.t;
+      // It also sees the second before the start. There it learns where this player's top is.
+      if (isPushup(s.move)) (this.counter ??= new PushupCounter(s.move)).push(frame);
       if (frame.t - this.readySince < READY_MS) {
         const message = 'Hold this position for one second.';
         if (s.message !== message) this.publish({ ...s, message });
@@ -251,13 +255,21 @@ export class Session {
 
   /** Hits are counted from the arms, so they need no legs and no stance: a player can sit at a desk. */
   private wrong(s: Active, frame: PoseFrame | null, ready: boolean, framing: Framing) {
+    // Push-ups also work right in front of the laptop, where nobody sees hips and feet. A set under way goes on as long as there is a body.
+    if (isPushup(s.move) && frame?.picture && frame.joints.length >= 99) {
+      const front = frontOn(frame), missing = ready ? pushupMissing(frame) : null;
+      if (missing) return missing;
+      if (front) return ready && !onHands(frame) ? GET_DOWN : null;
+    }
     return isHit(s.lesson.spec.exercise) && frame && frame.joints.length >= 99 && !framing.tooClose ? null : issue(frame, s.move, ready, framing);
   }
+
+  private get patience() { return this.counter instanceof PushupCounter && this.counter.under ? UNDER_MS : LOST_MS; }
 
   private begin(s: Active, t: number) {
     this.segmentStart = t;
     const { exercise, rules, calls } = s.lesson.spec;
-    this.counter = s.move ? new MoveCounter(s.move) : isHit(exercise) ? new HitCounter(exercise, {
+    this.counter = isPushup(s.move) ? this.counter ?? new PushupCounter(s.move) : s.move ? new MoveCounter(s.move) : isHit(exercise) ? new HitCounter(exercise, {
       calls, guard: rules.some(r => r.metric === 'guardMs'), onHit: this.options.onHit,
       onCall: call => {
         const now = this.current;
@@ -327,7 +339,7 @@ export class Session {
   tick(now: number) {
     const s = this.current;
     if (!active(s) || s.paused || !Number.isFinite(now)) return;
-    if (s.phase !== 'rest' && now - this.lastFrame > LOST_MS && !this.heard(s, now)) {
+    if (s.phase !== 'rest' && now - this.lastFrame > this.patience && !this.heard(s, now)) {
       if (s.phase === 'playing' || this.readySince !== null) this.interrupt(s, NO_BODY);
       return;
     }
@@ -343,7 +355,7 @@ export class Session {
       this.resetTracking();
       const rest = game.phase === 'rest';
       if (!rest) next.game.phase = 'ready';
-      this.publish({ ...next, phase: rest ? 'rest' : 'getReady', message: rest ? 'Rest between sets.' : words(s.lesson, NO_BODY), heldMs: 0 });
+      this.publish({ ...next, phase: rest ? 'rest' : 'getReady', message: rest ? 'Rest between sets.' : words(s.lesson, NO_BODY, s.move), heldMs: 0 });
     } else this.publish({ ...next, message: game.cue });
   }
 

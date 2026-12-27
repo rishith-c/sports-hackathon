@@ -127,6 +127,7 @@ function details(spec: GameSpec, reps: Rep[], foot?: FootJump[]) {
 
 const NOTHING: Record<Why, string> = {
   feet: 'Your feet were outside the picture. Put the laptop 3 metres away, side on.',
+  arms: 'Your arms were outside the picture. Close the screen a little, then try again.',
   nobody: 'Nobody was in the picture. Stand 3 metres from the laptop, side on.',
   camera: 'The camera gave no picture. Check it, then try again.',
 };

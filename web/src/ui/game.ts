@@ -72,10 +72,10 @@ export function replayTimes(exercise: Exercise, rep: Rep) {
 
 /** What the camera is sure of. `picture` is PoseFrame.picture: x, y and how well it was seen, for 33 points. */
 const PARTS = { head: [0, 7, 8], arms: [15, 16], trunk: [11, 12, 23, 24], legs: [25, 26], feet: [27, 28, 31, 32] };
-export type Why = 'nobody' | 'feet' | 'camera';
+export type Why = 'nobody' | 'feet' | 'arms' | 'camera';
 export type Part = keyof typeof PARTS;
 export function partsSeen(why: Why, picture?: ArrayLike<number> | null): Part[] {
-  if (why !== 'feet') return [];
+  if (why !== 'feet' && why !== 'arms') return [];
   // Without the points only this is known: there was a body.
   if (!picture) return ['head', 'trunk'];
   return (Object.keys(PARTS) as Part[]).filter((k) => PARTS[k].some((i) => picture[i * 3 + 2] > 0.5 && picture[i * 3] > 0 && picture[i * 3 + 1] > 0 && picture[i * 3 + 1] < 1));
@@ -108,7 +108,7 @@ const CAMERA: Record<CameraTrouble, string> = {
   none: 'Connect a camera', busy: 'Close the app that uses the camera', black: 'Uncover the camera', frozen: 'Connect the camera again',
 };
 /** What to do now, in one line that can be read from three metres. */
-export const doNow = ({ why, trouble }: Stuck) => (why === 'nobody' ? 'Stand in front of the camera' : why === 'feet' ? 'Step back until I see your feet' : trouble ? CAMERA[trouble] : 'I need the camera');
+export const doNow = ({ why, trouble }: Stuck) => (why === 'nobody' ? 'Stand in front of the camera' : why === 'feet' ? 'Step back until I see your feet' : why === 'arms' ? "Close the screen a little, I can't see your arms" : trouble ? CAMERA[trouble] : 'I need the camera');
 
 /** What to do now, what the camera sees, and two ways on. It goes by itself when the body is good. */
 function helpLine(press: (way: 'onSample' | 'onSkip') => void, has: GameOptions) {

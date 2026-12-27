@@ -102,6 +102,8 @@ export interface Rep extends RepMetrics {
   /** Hits only, from the camera: which hand, and which punch. Null when it could not tell. */
   hand?: 'left' | 'right' | null;
   punch?: Punch | null;
+  /** Push-ups only: the one thing that kept this repetition from being clean, null when it was clean. Left out where nobody judged it. */
+  flaw?: string | null;
 }
 
 const Rule = z.object({
