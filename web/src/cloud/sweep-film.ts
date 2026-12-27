@@ -6,12 +6,12 @@ import { filmed, Sweep, type Picture, type SweepClip, type SweepMoment } from '.
 const WIDE = 1280;
 
 /** The sweep for a jump, ready for stage.show(). Null when there is nothing to show: then go on without it. Never throws. */
-export async function sweepFor(clip: JumpClip, film: JumpFilm | null, cb: { moment?(m: SweepMoment): void } = {}, o: { long?: boolean; late?: number | null } = {}): Promise<Sweep | null> {
+export async function sweepFor(clip: JumpClip, film: JumpFilm | null, cb: { moment?(m: SweepMoment): void; words?(text: string | null): void } = {}, o: { long?: boolean; late?: number | null } = {}): Promise<Sweep | null> {
   try { const c = await sweepClip(clip, film, o); return c && new Sweep(c, cb, { long: o.long, once: true }); } catch (e) { console.error('No sweep for this jump', e); return null; }
 }
 
-/** The same for a made-up jump, which has no film: it starts as points of light. */
-export function sweepMadeUp({ exercise, takeoff, top, land, frames, rep }: JumpClip, cb: { moment?(m: SweepMoment): void } = {}, long = false): Sweep {
+/** The same for a made-up jump, which has no film: it starts as its points. */
+export function sweepMadeUp({ exercise, takeoff, top, land, frames, rep }: JumpClip, cb: { moment?(m: SweepMoment): void; words?(text: string | null): void } = {}, long = false): Sweep {
   return new Sweep({ exercise, takeoff, top, land, frames, pictures: [], aspect: 16 / 9, cm: (exercise === 'broadjump' ? rep.distanceCm : rep.heightCm) ?? null, madeUp: true }, cb, { long });
 }
 
@@ -21,7 +21,7 @@ export async function sweepClip(clip: JumpClip, film: JumpFilm | null, o: { long
   const [from, to] = filmed(clip, !!o.long), shots = await pictures(film, clip.frames.map((f) => f.t), from, to, o.late ?? 0), far = clip.exercise === 'broadjump';
   if (shots.length < 5) return null;
   const { width, height } = shots[0].image, { exercise, takeoff, top, land, frames, rep } = clip;
-  return { exercise, takeoff, top, land, frames, pictures: shots, aspect: width / height, cm: (far ? rep.distanceCm : rep.heightCm) ?? null, off: far ? clip.distanceErrorCm : clip.heightError };
+  return { exercise, takeoff, top, land, frames, pictures: shots, aspect: width / height, cm: (far ? rep.distanceCm : rep.heightCm) ?? null };
 }
 
 /**
