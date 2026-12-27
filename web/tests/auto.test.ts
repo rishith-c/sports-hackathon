@@ -3,6 +3,7 @@ import type { SessionState } from '../src/app';
 import { Auto, busiest, shotsOf } from '../src/auto';
 import type { AskState, AstraNote } from '../src/coach';
 import type { JumpClip } from '../src/contract';
+import type { PoseFrame } from '../src/types';
 
 const NOTE: AstraNote = { good: 'g', fix: 'f', why: 'w', drill: 'd', cue: 'c', say: 's', better: 'first', moments: [], clear: true };
 const clip = (over: Partial<JumpClip> = {}) => ({ exercise: 'broadjump', rep: { n: 1, start: 1000, bottom: 1500, end: 2900 }, takeoff: 1800, top: 2050, land: 2300, frames: [], ...over }) as unknown as JumpClip;
@@ -20,6 +21,27 @@ function make() {
 }
 /** Calm, then a jump of 1.2 s in the middle of the picture, then calm. */
 const jumpAt = (t: number) => { for (let x = t - 3500; x <= t + 2500; x += 33) moved.push({ t: x, v: x > t - 600 && x < t + 600 ? 0.06 : 0.004 }); };
+/** A body side on: how far each knee is bent, where the hips are, in picture heights. */
+const frame = (t: number, left: number, right: number, x = 1): PoseFrame => {
+  const joints = new Array(99).fill(0), picture = new Array(99).fill(0.9), put = (i: number, a: number, b: number) => { joints[i * 3] = a; joints[i * 3 + 1] = b; };
+  for (const [hip, knee, ankle, deg] of [[23, 25, 27, left], [24, 26, 28, right]]) { const a = (180 - deg) * Math.PI / 180; put(hip, 0, 0.9); put(knee, 0, 0.45); put(ankle, -0.45 * Math.sin(a), 0.45 - 0.45 * Math.cos(a)); picture[hip * 3] = x; }
+  picture[1] = 0.4;
+  return { t, joints, picture, footHeight: 0 };
+};
+/** The body and the pictures, from `from` to `to`, about 30 a second. The page asks for the state every 100 ms. */
+async function film(auto: Auto, from: number, to: number, at: (t: number) => [number, number, number?] | null, state = PLAYING) {
+  for (let t = from; t <= to; t += 33) {
+    now = t;
+    const b = at(t);
+    moved.push({ t, v: !b || Math.min(b[0], b[1]) < 150 ? 0.05 : 0.004 });
+    if (b) auto.body(frame(t, ...b));
+    if (Math.round((t - from) / 33) % 3 === 0) { auto.phase(state, false); await wait(); }
+  }
+}
+/** Standing, a dip of 0.4 s that ends at `t`, the flight, and a landing with bent knees. */
+const jumping = (t: number) => (x: number): [number, number] => (x > t - 400 && x < t || x > t + 450 && x < t + 1000 ? [105, 108] : [176, 174]);
+/** One leg is always nearly straight, and the hips move. */
+const walking = (x: number): [number, number, number] => (x % 1000 < 500 ? [125, 172, x / 5000] : [172, 125, x / 5000]);
 const store = new Map<string, string>();
 vi.stubGlobal('sessionStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) });
 beforeEach(() => { store.clear(); now = 0; vi.spyOn(performance, 'now').mockImplementation(() => now); });
@@ -31,8 +53,7 @@ it('sends nothing before the player said yes, and nothing after a no', async () 
     expect([auto.state.on, auto.state.asked]).toEqual([answer, answer !== null]);
     auto.phase(PLAYING, false);
     auto.jump(clip(), 'jump further');
-    jumpAt(6000); now = 8000;
-    auto.phase(PLAYING, false);
+    await film(auto, 4000, 9000, jumping(6000));
     auto.phase(RESULT, false);
     await wait();
     expect(sent).toEqual([]);
@@ -109,12 +130,9 @@ it('shows Astra a jump that nobody counted, once it is over, and says so', async
   const { auto } = make();
   auto.set(true);
   now = 1; auto.phase(PLAYING, false);
-  jumpAt(5000);
-  now = 5100; moved.splice(0, moved.length, ...moved.filter((m) => m.t <= now));
-  auto.phase(PLAYING, false); await wait();
+  await film(auto, 1000, 5100, jumping(5000));
   expect(sent.length).toBe(0); // still in the air
-  jumpAt(5000); moved.sort((a, b) => a.t - b.t);
-  now = 7400; auto.phase(PLAYING, false); await wait();
+  await film(auto, 5133, 7400, jumping(5000));
   expect(sent.length).toBe(1);
   expect(sent[0].one).toMatchObject({ exercise: 'broadjump', goal: 'jump further', times: {}, numbers: {} });
   expect(auto.state.k).toBe('idle'); // nothing on screen while the player may only be walking
@@ -128,7 +146,7 @@ it('asks at the end about the last movement when nothing was measured', async ()
   const { auto } = make();
   auto.set(true);
   now = 1; auto.phase(PLAYING, false);
-  jumpAt(5000); now = 5700;
+  await film(auto, 1000, 5700, jumping(5000));
   auto.phase(RESULT, false); await wait();
   expect([sent.length, auto.state.k]).toEqual([1, 'looking']);
   auto.phase(HOME, false);
@@ -162,17 +180,54 @@ it('tells Astra its last two pieces of advice, and forgets them with a new lesso
   expect(await jump('seven')).toEqual([]);
 });
 
-it('finds the missed jump also when the player walked in before it and to the laptop after it', async () => {
+it('finds the missed jump between the walk before it and the walk to the laptop after it, and sends that alone', async () => {
+  const { auto, keeper } = make();
+  auto.set(true);
+  await film(auto, 1, 4000, walking);
+  await film(auto, 4033, 10000, jumping(7000));
+  await film(auto, 10033, 16000, walking);
+  expect(sent.length).toBe(1);
+  const [from, to] = keeper.cut.mock.calls[0] as unknown as [number, number];
+  expect([from < 6500, from > 5000, to > 7900, to < 9000]).toEqual([true, true, true, true]);
+  auto.phase(RESULT, false);
+  sent[0].on({ k: 'answered', note: NOTE }); await wait();
+  expect([sent.length, auto.state.k, auto.state.note?.clear, auto.state.uncounted]).toEqual([1, 'note', true, true]);
+});
+
+it('never takes a walk for a try, not while playing and not at the end', async () => {
   const { auto } = make();
   auto.set(true);
-  now = 1; auto.phase(PLAYING, false);
-  for (const t of [4000, 9000, 14000]) { moved.splice(0); jumpAt(t); now = t + 2400; auto.phase(PLAYING, false); await wait(); }
-  expect(sent.length).toBe(1); // one at a time
-  now = 16500; auto.phase(RESULT, false);
-  sent[0].on({ k: 'answered', note: { ...NOTE, clear: false } }); await wait();
-  expect([sent.length, auto.state.k]).toEqual([2, 'looking']);
-  sent[1].on({ k: 'answered', note: NOTE }); await wait();
-  expect([sent.length, auto.state.k, auto.state.note?.clear, auto.state.uncounted]).toEqual([2, 'note', true, true]);
+  await film(auto, 1, 12000, walking);
+  auto.phase(RESULT, false); await wait();
+  expect([sent.length, auto.state.k]).toEqual([0, 'idle']);
+  expect(auto.can).toBe(true); // the player can still ask for it
+});
+
+it('sends nothing by itself before the game has seen the whole player ready once', async () => {
+  const { auto } = make();
+  auto.set(true);
+  await film(auto, 1, 8000, jumping(4000), game('getReady'));
+  auto.phase(RESULT, false); await wait();
+  expect([sent.length, auto.state.k]).toEqual([0, 'idle']);
+});
+
+it('leaves out standing up from the laptop, which ends when the game begins', async () => {
+  const { auto } = make();
+  auto.set(true);
+  await film(auto, 1, 3000, (t) => (t < 2700 ? [45, 40] : [176, 175]), game('getReady'));
+  await film(auto, 3033, 9000, walking);
+  await film(auto, 9033, 12000, (t) => (t < 9500 ? [176, 175] : [50, 45])); // and kneeling down there again
+  auto.phase(RESULT, false); await wait();
+  expect(sent.length).toBe(0);
+});
+
+it('takes a jump in which the tracker lost him, but only when he stood there just before', async () => {
+  for (const [before, asked] of [[() => [176, 174], 1], [walking, 0]] as [(t: number) => [number, number, number?], number][]) {
+    const { auto } = make();
+    auto.set(true);
+    await film(auto, 1, 9000, (t) => (t > 5000 && t < 6200 ? null : t < 5000 ? before(t) : [176, 174]));
+    expect(sent.length).toBe(asked);
+  }
 });
 
 it('keeps a real note when a later movement was no jump, and does not ask without end', async () => {
@@ -181,7 +236,7 @@ it('keeps a real note when a later movement was no jump, and does not ask withou
   now = 1; auto.phase(PLAYING, false);
   auto.jump(clip({ land: 900 }), 'x'); await wait();
   sent[0].on({ k: 'answered', note: NOTE });
-  for (let t = 6000; t < 100_000; t += 5000) { moved.splice(0); jumpAt(t); now = t + 2400; auto.phase(PLAYING, false); await wait(); sent.at(-1)!.on({ k: 'answered', note: { ...NOTE, clear: false } }); await wait(); }
+  for (let t = 6000; t < 100_000; t += 5000) { await film(auto, t - 2400, t + 2400, jumping(t)); sent.at(-1)!.on({ k: 'answered', note: { ...NOTE, clear: false } }); await wait(); }
   expect([sent.length, auto.state.note?.clear]).toEqual([9, true]);
 });
 
@@ -202,15 +257,16 @@ it('lets a counted jump take the place of a guess, also when the old answer stil
   const { auto } = make();
   auto.set(true);
   now = 1; auto.phase(PLAYING, false);
-  jumpAt(4000); now = 6400; auto.phase(PLAYING, false); await wait();
+  await film(auto, 1, 6400, jumping(4000));
+  await film(auto, 6433, 11000, jumping(8500)); // and a second one waits
   expect(sent.length).toBe(1);
-  const mine = clip({ land: 9000 });
+  const mine = clip({ land: 13000 });
   auto.jump(mine, 'x'); await wait();
   expect(sent.length).toBe(2);
   sent[0].on({ k: 'answered', note: { ...NOTE, fix: 'old' } }); await wait();
   expect([auto.state.k, auto.state.clip]).toEqual(['looking', mine]);
   sent[1].on({ k: 'answered', note: { ...NOTE, fix: 'new' } }); await wait();
-  expect([auto.state.k, auto.state.clip, auto.state.note?.fix, auto.state.uncounted]).toEqual(['note', mine, 'new', false]);
+  expect([auto.state.k, auto.state.clip, auto.state.note?.fix, auto.state.uncounted, sent.length, sent[0].stopped]).toEqual(['note', mine, 'new', false, 2, true]);
 });
 
 it('does not take a counted jump for a missed one', async () => {
