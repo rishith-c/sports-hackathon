@@ -1,6 +1,7 @@
 import type { FromStage, ToStage } from '../../mobile/src/link';
+import { type FootCue, footCue, type FootJump, FootJumps } from './air/foot';
 import { Session, type SessionState, type Unseen } from './app';
-import { type GameSpec, isHit, isJump, type JumpClip, type Rep } from './contract';
+import { type GameSpec, isHit, isJump, type JumpClip, type Place, type Rep } from './contract';
 import type { Feel } from './feel';
 import type { AirSample } from './head';
 import type { HitOptions } from './hits';
@@ -28,6 +29,9 @@ const WAIT_MS = 3000;
 const CLOSE_MS = 400;
 /** Without a new picture or a new body for this long, it is not there. */
 const FRESH_MS = 1000;
+/** The camera and the foot saw the same landing when they are this close. */
+const SAME_JUMP_MS = 600;
+const STEPPED = 'Stand still after you land. That one did not count.';
 /** A sample that does not come to its end by itself is ended. */
 const SAMPLE_MS = 25_000, SAMPLE_HEIGHT = 178;
 
@@ -74,6 +78,11 @@ export class Play {
   session!: Session;
   /** The jump being shown again. The result waits for it. */
   replay: JumpClip | null = null;
+  /** Where the player wears the AirPod, as picked on its page. */
+  wearing: Place = 'ears';
+  /** The jumps of this game that the AirPod on the foot felt, also those the camera measured. */
+  foot: FootJump[] = [];
+  private feet = new FootJumps();
   /** Why the last jump did not count. */
   missed: string | null = null;
   private watcher: JumpWatcher | null = null;
@@ -105,7 +114,7 @@ export class Play {
     this.was = null;
     this.session = new Session({ progress, lessons, save: this.o.save, planGame: async () => this.wanted,
       // A hit is answered the moment it lands. Whether it was a good one follows with the count.
-      onHit: (h) => { this.o.sound.tap(); this.o.onHit?.(h); }, onCall: (c) => this.o.onCall?.(c), unseen: () => this.unseen });
+      onHit: (h) => { this.o.sound.tap(); this.o.onHit?.(h); }, onCall: (c) => this.o.onCall?.(c), unseen: () => this.unseen, foot: () => this.wearing === 'foot' });
     this.off = this.session.subscribe((s) => this.changed(s));
   }
 
@@ -147,8 +156,42 @@ export class Play {
   /** The game runs on the AirPod in the hand alone, so nothing has to be said about the camera. */
   get handOnly(): boolean { const s = this.session.state; return 'game' in s && this.byHand(s.lesson.spec) && this.now - this.seenAt > FRESH_MS; }
 
-  /** The AirPod counts hits alone, with nobody in the picture. */
-  private byHand(spec: GameSpec) { return isHit(spec.exercise) && this.now - this.airAt < FRESH_MS; }
+  /** The AirPod counts alone, with nobody in the picture: hits in the hand, broad jumps on the foot. */
+  private byHand(spec: GameSpec) { return (isHit(spec.exercise) || (spec.exercise === 'broadjump' && this.wearing === 'foot')) && this.now - this.airAt < FRESH_MS; }
+
+  /** The one thing to work on after a jump that the foot felt, with what was measured. Null without one. */
+  get footCue(): FootCue | null { return footCue(this.foot); }
+
+  /** Three broad jumps for the AirPod on the foot alone: no camera is needed, so it can start at once. */
+  footJumps() {
+    this.learning = null;
+    this.was = null;
+    const how = ['Put one AirPod on your foot.', 'Stand still, then jump as far as you can.', 'Hold the landing until you hear the number.'];
+    const spec: GameSpec = { title: 'Jump with your AirPod', goal: 'Jump further', exercise: 'broadjump', sets: 1, repsPerSet: 3, restSeconds: 0, airpods: 'foot', why: how[1],
+      rules: [{ metric: 'distanceCm', is: 'atLeast', value: 1, cue: 'Jump', points: 100 }] };
+    this.session.begins({ id: 'foot-jumps', title: spec.title, teaches: spec.goal, how, needs: 'camera', optional: false, xp: 0, spec }, 'goal');
+  }
+
+  /**
+   * The AirPod on the foot. With the camera a jump is one try: the camera gives the distance, the foot take-off, landing and legs. A jump
+   * the camera did not measure counts by the foot alone.
+   */
+  private onFoot(s: AirSample) {
+    const was = this.feet.state, jump = this.feet.push(s), { state } = this.session;
+    // The foot's news of the last jump comes when the game is over already.
+    if (!('game' in state) || state.lesson.spec.exercise !== 'broadjump') return;
+    if (jump) {
+      this.foot = [...this.foot, jump];
+      this.missed = null;
+      const { heelUp, takeoff, land, still, airMs, distanceCm } = jump, clip = this.lastClip();
+      if (!clip || Math.abs(clip.land - land) > SAME_JUMP_MS) this.session.felt({
+        n: 1, start: heelUp, bottom: Math.min(heelUp, takeoff), end: still, seenBy: 'airpods', flightMs: airMs?.value ?? null, distanceCm: distanceCm?.value ?? null,
+        lowAngle: null, lineOff: null, downMs: null, upMs: null, shake: null, headTilt: null,
+      });
+    } else if (was === 'landed' && this.feet.state === 'stand still' && state.phase === 'playing' && !this.replay) this.missed = STEPPED;
+    else return;
+    this.o.draw();
+  }
 
   /**
    * One try by the made-up player, through the same count, replay and result. The state and the jump say `madeUp`. It earns
@@ -244,7 +287,7 @@ export class Play {
     this.airAt = s.t;
     if (this.player) return;
     this.session.head(s);
-    this.watcher?.air(s);
+    if (this.wearing === 'foot') this.onFoot(s); else this.watcher?.air(s);
   }
 
   /** A jump game is on, where a short stall costs nothing. A push-up in the middle of a stall could be counted wrong. */
@@ -314,13 +357,14 @@ export class Play {
       if (s.phase === 'getReady' && !played) {
         this.replay = null;
         this.missed = null;
+        this.foot = [];
         this.watcher = isJump(spec.exercise) ? new JumpWatcher({ exercise: spec.exercise as JumpClip['exercise'], bodyHeightCm: s.madeUp ? SAMPLE_HEIGHT : this.o.height(), place: spec.airpods }) : null;
       }
       const before = was && 'reps' in was ? was.reps.length : 0, rep = s.reps.at(-1);
       if (rep && s.reps.length > before) {
         const { outcome, cue } = assess(spec.rules, rep), good = outcome === 'good';
         this.missed = null;
-        const loop = s.madeUp ? null : this.learning, answer = loop?.add(rep, s.lastJump ? (rep.distanceCm != null && spec.exercise === 'broadjump' ? s.lastJump.distanceErrorCm : s.lastJump.heightError) ?? null : null);
+        const loop = s.madeUp ? null : this.learning, answer = loop?.add(rep, s.lastJump ? (rep.distanceCm != null && spec.exercise === 'broadjump' ? s.lastJump.distanceErrorCm : s.lastJump.heightError) ?? null : this.foot.at(-1)?.distanceCm?.off ?? null);
         // The first and the last two jumps are only measured, so nothing is said about them.
         sound.rep(s.game.rep || spec.repsPerSet, good || (!!loop && !answer), answer || !loop ? cue : null);
         if (loop && answer) this.o.onTry?.(answer, loop.state);

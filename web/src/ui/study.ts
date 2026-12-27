@@ -1,7 +1,7 @@
 import { loadAvatar } from '../cloud/avatar';
 import type { View } from '../cloud/scene';
 import { StudyView } from '../cloud/study-view';
-import { askStudy, equal, furthest, type Found, MOST, type Part, PARTS, readFilm, type Skill, type Study } from '../study';
+import { askStudy, equal, furthest, type Found, type Part, PARTS, readFilm, readLive, type Skill, type Study } from '../study';
 import { J, type PoseFrame } from '../types';
 import { arrive, still } from './motion';
 import './tokens.css';
@@ -76,18 +76,35 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
   function start(trouble = '') {
     stop(); go('start'); jumps = []; study = null; view.set([], loadAvatar());
     put(el('h1', '', 'Drop in a film of your jumps'), el('p', 'study-say', trouble || 'Filmed from the side, with your feet in the picture. Somatic finds every jump, and you see them all at once.'),
-      row(press('study-main', 'Choose a film', () => pick.click()), o.stream() ? press('study-more', 'Record', record) : null), note('The film stays on this Mac.'));
+      row(press('study-main', 'Choose a film', () => pick.click()), o.stream() ? press('study-more', 'Record', () => void record()) : null), note('The film stays on this Mac.'));
   }
-  function record() {
+  /** The jumps are measured while they happen, so nobody waits when the recording stops. */
+  async function record() {
     const stream = o.stream();
     if (!stream) return start('The camera is not open. Choose a film.');
-    stop(); go('record');
+    stop(); const { signal } = work; jumps = []; study = null; landed = false; view.set([], loadAvatar()); go('record'); strip.replaceChildren(el('i'));
     const type = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/mp4'].find((t) => MediaRecorder.isTypeSupported(t)), parts: Blob[] = [], mine = (tape = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 12e6 }));
-    mine.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
-    mine.onstop = () => { if (tape !== mine) return; tape = null; video.srcObject = null; void read(new Blob(parts, { type: mine.mimeType })); };
-    video.srcObject = stream; void video.play(); size(); video.onloadedmetadata = size; mine.start(1000);
-    put(el('h1', '', 'Recording'), el('p', 'study-say', 'Jump two to six times, always the same way across the picture. Stand still for a second after each landing.'), row(press('study-main', 'Stop', () => mine.stop())));
+    const head = el('h1', '', 'Getting ready'), end = press('study-main', 'Stop', () => { end.disabled = true; setTimeout(() => { if (tape === mine) mine.stop(); }, 800); });
+    end.disabled = true;
+    put(head, el('p', 'study-say', 'Jump two to six times, always the same way across the picture. Stand still for a second after each landing.'), row(end));
+    video.onloadedmetadata = size; video.srcObject = stream;
+    try {
+      await video.play(); size();
+      const live = await readLive(video, h(), { frame(f) { seen = f; paint(); }, at() {}, jump: (j) => found(j, head) }, signal);
+      mine.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
+      mine.onstop = () => {
+        if (tape !== mine) return;
+        tape = null; work.abort(); work = new AbortController(); seen = null; video.srcObject = null;
+        if (!jumps.length) return start('No jump was found. Stand side on, with your whole body in the picture.');
+        done(URL.createObjectURL(new Blob(parts, { type: mine.mimeType })));
+      };
+      mine.onstart = () => { live.begin(); end.disabled = false; if (!jumps.length) head.textContent = 'Recording. Jump'; };
+      mine.start(500);
+    } catch (e) { if (!signal.aborted) { console.warn('study:', e); start('The camera could not be recorded. Choose a film.'); } }
   }
+  function found(j: Found, head: HTMLElement) { jumps.push(j); head.textContent = `${COUNT[jumps.length]} jump${jumps.length > 1 ? 's' : ''} found`; fall(j, jumps.length); StudyView.warm(jumps.length); }
+  /** Every jump is known. Astra starts looking, and nobody waits for that. */
+  function done(film: string) { url = film; if (video.src !== film) video.src = film; if (yes) ask(); together(); }
 
   // ---- 2. The film is read. Every number here is counted, nothing is pretended.
   async function read(blob: Blob) {
@@ -97,17 +114,15 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
     video.onloadedmetadata = size;
     try {
       const got = await readFilm(video, blob, h(), {
-        frame(f) { seen = f; paint(); },
+        frame(f, picture) { seen = f; paint(picture); },
         at(part, now, whole) { bar.style.transform = `scaleX(${part})`; line.textContent = `${Math.floor(now)} of ${Math.round(whole)} seconds of film`; },
-        jump(j) { jumps.push(j); head.textContent = `${COUNT[jumps.length]} jump${jumps.length > 1 ? 's' : ''} found`; fall(j, jumps.length); StudyView.warm(jumps.length); },
+        jump: (j) => found(j, head),
       }, signal);
-      Object.assign(root.dataset, { ms: Math.round(got.ms), pictures: got.pictures });
+      Object.assign(root.dataset, { ms: Math.round(got.ms), pictures: got.pictures, missed: got.missed, way: got.way });
     } catch (e) { if (!signal.aborted) { console.warn('study:', e); start('This film could not be read. Try another one.'); } return; }
     if (signal.aborted) return;
     if (!jumps.length) return start('No jump was found. Film from the side, with your whole body in the picture.');
-    url = video.src;
-    if (yes) ask();
-    together();
+    done(video.src);
   }
   /** A found jump falls onto the line, where it landed. */
   function fall(j: Found, n: number) {
@@ -120,10 +135,10 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
 
   // ---- The film and the points on it.
   function size() { root.style.setProperty('--film', `${(video.videoWidth || 16) / (video.videoHeight || 9)}`); }
-  function paint() {
+  function paint(picture?: CanvasImageSource) {
     const w = over.clientWidth * devicePixelRatio, hh = over.clientHeight * devicePixelRatio, g = over.getContext('2d')!;
     if (over.width !== Math.round(w) || over.height !== Math.round(hh)) { over.width = Math.round(w); over.height = Math.round(hh); }
-    g.clearRect(0, 0, over.width, over.height);
+    if (picture) g.drawImage(picture, 0, 0, over.width, over.height); else g.clearRect(0, 0, over.width, over.height);
     const p = seen?.picture; if (!p) return;
     const k = over.height, sure = (i: number) => p[i * 3 + 2] > 0.4;
     g.lineCap = 'round'; g.lineWidth = Math.max(2, k * 0.0045); g.strokeStyle = 'rgb(255 255 255 / .92)'; g.fillStyle = '#fff';
@@ -213,4 +228,3 @@ export function studyScreen(host: HTMLElement, o: StudyOptions): { view: View; i
     leave() { drop.abort(); stop(); work.abort(); },
   };
 }
-export { MOST };

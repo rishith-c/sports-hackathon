@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { type GameSpec, type GameState, isHit, isJump, type Rep, type Rule } from '../contract';
 import { LESSONS, type Lesson } from './lessons';
+import { dayOf, daysBetween, DaysLog, type Entry, FIXED_STARS, nextTraining, plusDays, testOf, withEntry } from './schedule';
+
+export { dayOf };
 
 /** XP to earn in a day. */
 export const DAILY_GOAL = 30;
@@ -8,6 +11,8 @@ export const DAILY_GOAL = 30;
 export const PRACTICE_XP = 5;
 /** Most XP a game made from the player's own goal can give in a day. */
 export const OWN_GOAL_XP = 20;
+/** On a plan of days, on top: for every measured try, the first time that lesson is played on a day, and once for each thing that got fixed. */
+export const TRY_XP = 2, FIXED_XP = 25;
 const OWN_GOAL = 'own-goal';
 
 const count = z.number().int().nonnegative();
@@ -26,6 +31,8 @@ const Saved = z.object({
   lessons: z.record(z.string(), Record_),
   /** Lessons the player left without a star. The next one is open all the same. */
   skipped: z.array(z.string()).optional(),
+  /** The 14 days, see days.ts. When only this part is broken, the rest still opens. */
+  days: DaysLog.optional().catch(undefined),
 });
 export type Progress = z.infer<typeof Saved>;
 export type LessonRecord = z.infer<typeof Record_>;
@@ -55,27 +62,23 @@ export interface Earned {
 
 export const newProgress = (): Progress => ({ version: 1, xp: 0, streak: 0, bestStreak: 0, lastDay: null, xpDay: null, todayXp: 0, lessons: {} });
 
-/** The calendar day where the player is, such as 2026-12-27. */
-export function dayOf(d: Date): string {
-  const two = (n: number) => String(n).padStart(2, '0');
-  return `${String(d.getFullYear()).padStart(4, '0')}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
-}
-
-/** Whole days from one day to another. Counted in UTC, so a 23 or 25 hour day is still one day. */
-function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
-}
-
 export function levelOf(xp: number): { level: number; into: number; needed: number } {
   let level = 1, into = Math.max(0, xp), needed = 40;
   while (into >= needed) { into -= needed; level++; needed += 20; }
   return { level, into, needed };
 }
 
-/** The streak to show now. It is 0 once a whole day was missed. */
+/** The last day on which training still keeps the streak: tomorrow, or the next training day of the plan. One day later is still fine once in 7 days. */
+function due(p: Progress): { day: string; free: boolean } | null {
+  if (p.lastDay === null) return null;
+  const plain = plusDays(p.lastDay, 1), planned = p.days && nextTraining(p.days, p.lastDay), day = planned && planned > plain ? planned : plain;
+  return { day, free: !!p.days && (p.days.free === null || daysBetween(p.days.free, day) >= 7) };
+}
+
+/** The streak to show now. It is 0 once a whole day was missed. Planned rest days are not missed. */
 export function streakOn(p: Progress, now: Date): { days: number; doneToday: boolean } {
-  const gap = p.lastDay === null ? Infinity : daysBetween(p.lastDay, dayOf(now));
-  return { days: gap <= 1 ? p.streak : 0, doneToday: gap <= 0 };
+  const today = dayOf(now), by = due(p), late = by ? daysBetween(by.day, today) : Infinity;
+  return { days: late <= (by?.free ? 1 : 0) ? p.streak : 0, doneToday: p.lastDay !== null && p.lastDay >= today };
 }
 
 export function todayOn(p: Progress, now: Date): { xp: number; goal: number; reached: boolean } {
@@ -88,13 +91,27 @@ export const starsFor = (p: Progress, id: string): Stars => (p.lessons[id]?.star
 const passed = (p: Progress, id: string) => starsFor(p, id) > 0 || !!p.skipped?.includes(id);
 
 /** Leaves this lesson behind: nothing is earned, and the next one opens. */
-export const passOver = (p: Progress, id: string): Progress => (passed(p, id) ? p : { ...p, skipped: [...(p.skipped ?? []), id] });
+export function passOver(p: Progress, id: string, now = new Date()): Progress {
+  const next = logged(p, id, { good: 0, tries: 0, cm: null }, 0, now);
+  return passed(p, id) ? next : { ...next, skipped: [...(p.skipped ?? []), id] };
+}
+
+interface Tried { good: number; tries: number; cm: number | null }
+/** Writes a finished lesson into the plan of days. The same progress when there is no plan, or the lesson is not on it. */
+function logged(p: Progress, id: string, t: Tried, stars: Stars, now: Date): Progress {
+  const { days } = p, lesson = days?.lessons.find((l) => l.id === id);
+  if (!days || !lesson) return p;
+  const entry: Entry = { day: dayOf(now), key: lesson === testOf(days) ? 'test' : lesson.key, stars, ...t };
+  return { ...p, days: withEntry(days, entry) };
+}
 
 /** A lesson opens when every required lesson before it has at least one star, or was skipped. */
 export function statusOf(p: Progress, id: string, lessons: Lesson[] = LESSONS): LessonStatus {
   const at = lessons.findIndex((l) => l.id === id);
   if (at < 0) return 'locked';
   if (starsFor(p, id) > 0) return 'done';
+  // On a plan of days the plan says what comes next, not the order of the list.
+  if (p.days?.lessons.some((l) => l.id === id)) return 'open';
   return lessons.slice(0, at).every((l) => l.optional || passed(p, l.id)) ? 'open' : 'locked';
 }
 
@@ -132,7 +149,14 @@ function score(won: number, seen: number, planned: number): Judged {
 }
 
 export function finishLesson(p: Progress, lesson: Lesson, state: GameState, reps: Rep[], now: Date): { progress: Progress; earned: Earned } {
-  return settle(p, lesson.id, lesson.xp, judge(lesson.spec, reps), state.phase === 'done', state.score, now, lesson, LESSONS);
+  return settle(p, lesson.id, lesson.xp, judge(lesson.spec, reps), state.phase === 'done', state.score, now, lesson, LESSONS, triedIn(lesson.spec, reps));
+}
+
+/** Tries with at least one measured rule, how many of them met every rule that was measured, and the best jump. */
+function triedIn(spec: GameSpec, reps: Rep[]): Tried {
+  const seen = reps.slice(0, spec.sets * spec.repsPerSet).map((rep) => spec.rules.flatMap((r) => { const v = rep[r.metric]; return v == null || !Number.isFinite(v) ? [] : [met(r, v)]; })).filter((x) => x.length);
+  const cm = Math.max(0, ...reps.map((r) => (spec.exercise === 'broadjump' ? r.distanceCm : spec.exercise === 'highjump' ? r.heightCm : 0) ?? 0));
+  return { good: seen.filter((x) => x.every(Boolean)).length, tries: seen.length, cm: cm > 0 ? Math.round(cm) : null };
 }
 
 /**
@@ -142,7 +166,7 @@ export function finishLesson(p: Progress, lesson: Lesson, state: GameState, reps
 export function finishGraded(p: Progress, lesson: Pick<Lesson, 'id' | 'xp' | 'optional'>, points: { won: number; seen: number }[], planned: number, now: Date, path: Lesson[] | null): { progress: Progress; earned: Earned } {
   const best = [...points].sort((a, b) => b.won - a.won).slice(0, planned), sum = (k: 'won' | 'seen') => best.reduce((a, x) => a + x[k], 0);
   const judged = score(sum('won'), sum('seen'), planned * 100);
-  return settle(p, lesson.id, lesson.xp, judged, points.length > 0, Math.round((judged.quality ?? 0) * 100), now, path ? lesson : null, path ?? []);
+  return settle(p, lesson.id, lesson.xp, judged, points.length > 0, Math.round((judged.quality ?? 0) * 100), now, path ? lesson : null, path ?? [], { good: best.filter((x) => x.seen > 0 && x.won >= x.seen).length, tries: best.filter((x) => x.seen > 0).length, cm: null });
 }
 
 /** The same for a game the AI made from the player's own goal. It gives XP and keeps the streak, but unlocks nothing. */
@@ -150,7 +174,7 @@ export function finishOwnGoal(p: Progress, spec: GameSpec, state: GameState, rep
   return settle(p, OWN_GOAL, OWN_GOAL_XP, judge(spec, reps), state.phase === 'done', state.score, now, null, []);
 }
 
-function settle(p: Progress, id: string, most: number, { quality, stars, share }: Judged, finished: boolean, points: number, now: Date, lesson: Pick<Lesson, 'optional'> | null, path: Lesson[]): { progress: Progress; earned: Earned } {
+function settle(p: Progress, id: string, most: number, { quality, stars, share }: Judged, finished: boolean, points: number, now: Date, lesson: Pick<Lesson, 'optional'> | null, path: Lesson[], tried: Tried = { good: 0, tries: 0, cm: null }): { progress: Progress; earned: Earned } {
   const today = dayOf(now), before = levelOf(p.xp).level, measured = quality !== null;
   if (!finished || !measured) {
     return {
@@ -166,16 +190,25 @@ function settle(p: Progress, id: string, most: number, { quality, stars, share }
   let xp = Math.max(0, worth - paid);
   if (lesson && xp < PRACTICE_XP && old.stars > 0 && stars > 0 && old.lastDay !== today) xp = PRACTICE_XP;
 
-  const gap = p.lastDay === null ? Infinity : daysBetween(p.lastDay, today);
-  // A clock that was set back must not break or grow the streak.
-  const streakGrew = gap > 0, streak = !streakGrew ? p.streak : gap === 1 ? p.streak + 1 : 1;
+  const inPlan = logged(p, id, tried, stars, now), onPlan = inPlan !== p;
+  if (onPlan) {
+    if (old.lastDay !== today) xp += TRY_XP * tried.tries;
+    // Paid once for each thing, however often it comes and goes.
+    const key = inPlan.days!.log.at(-1)!.key;
+    if (key !== 'test' && stars >= FIXED_STARS && !p.days!.log.some((e) => e.key === key && e.stars >= FIXED_STARS)) xp += FIXED_XP;
+  }
+
+  const gap = p.lastDay === null ? Infinity : daysBetween(p.lastDay, today), by = due(p), late = by ? daysBetween(by.day, today) : Infinity;
+  const alive = late <= (by?.free ? 1 : 0);
+  // A clock that was set back must not break or grow the streak. Nor does practice on a day the plan left free.
+  const streakGrew = gap > 0 && late >= 0, streak = !streakGrew ? p.streak : alive ? p.streak + 1 : 1;
   const result = Number.isFinite(points) ? Math.max(0, points) : 0;
   const had = todayOn(p, now), after = p.xp + xp;
 
   const progress: Progress = {
-    ...p,
+    ...inPlan, ...(inPlan.days && alive && late === 1 ? { days: { ...inPlan.days, free: by!.day } } : {}),
     xp: after,
-    streak, bestStreak: Math.max(p.bestStreak, streak), lastDay: streakGrew ? today : p.lastDay,
+    streak, bestStreak: Math.max(p.bestStreak, streak), lastDay: gap > 0 ? today : p.lastDay,
     xpDay: today, todayXp: had.xp + xp,
     lessons: {
       ...p.lessons,

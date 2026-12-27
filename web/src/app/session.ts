@@ -269,14 +269,21 @@ export class Session {
     this.publish({ ...s, phase: 'playing', game: { ...game }, message: null });
   }
 
-  /** Hits can be counted by the AirPod alone, with nobody in the picture. */
-  private heard(s: Active, t: number) { return isHit(s.lesson.spec.exercise) && t - this.lastAir < AIR_MS; }
+  /** Hits, and broad jumps with it on the foot, can be counted by the AirPod alone, with nobody in the picture. */
+  private byAir(s: Active) { const { exercise } = s.lesson.spec; return isHit(exercise) || (exercise === 'broadjump' && !s.move && !!this.options.foot?.()); }
+  private heard(s: Active, t: number) { return this.byAir(s) && t - this.lastAir < AIR_MS; }
+
+  /** A jump that only the AirPod on the foot felt. */
+  felt(rep: Rep) {
+    const s = this.current;
+    if (s.phase === 'playing' && rep.seenBy === 'airpods' && !isHit(s.lesson.spec.exercise) && this.byAir(s)) this.accept(s, rep, null);
+  }
 
   head(sample: HeadSample) {
     const s = this.current;
     if (!active(s) || s.paused || !Number.isFinite(sample.t)) return;
     this.lastAir = Math.max(this.lastAir, sample.t);
-    if (s.phase === 'getReady' && isHit(s.lesson.spec.exercise) && sample.t - this.lastFrame > LOST_MS) {
+    if (s.phase === 'getReady' && this.byAir(s) && sample.t - this.lastFrame > LOST_MS) {
       this.readySince ??= sample.t;
       if (sample.t - this.readySince >= READY_MS) this.begin(s, sample.t);
       return;
