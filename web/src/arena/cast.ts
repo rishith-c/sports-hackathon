@@ -52,7 +52,7 @@ async function make(key: string): Promise<Actor> {
   const [who, skill] = key.split(':');
   if ((who === 'klay' || who === 'ray') && skill === 'shot') {
     const s = await Shooter.load(who);
-    return { group: s.group, pose: (_f, _h, at) => { s.pose(at ?? 0, COLD); }, dispose: () => { s.group.removeFromParent(); } };
+    return { group: s.group, pose: (_f, _h, at) => { s.pose(at ?? 0, COLD); }, dispose: () => s.dispose() };
   }
   if (BODY[who]) { const p = playerOf(who)!; return person(BODY[who], p.heightCm, p.look); }
   const p = await Player.load(who.startsWith('you') ? (who === 'you2' ? { ...YOU, jersey: '#6f7278', shorts: '#2b2d31', trim: '#cebfad', accent: '#cebfad', sole: '#cebfad' } : YOU) : who === 'demo' ? (DEMO_LOOKS[skill] ?? DEMO_LOOKS.Strength).look : playerOf(who)?.look ?? LOOKS.klay);

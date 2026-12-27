@@ -1,4 +1,3 @@
-import '@fontsource-variable/saira/wdth.css';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -46,12 +45,19 @@ const grade = new ShaderPass({
       c *= 1. - .34 * pow(length((vUv - .5) * vec2(1.05, .9)) * 1.35, 2.6); float n = fract(sin(dot(gl_FragCoord.xy + time * 61., vec2(12.9898, 78.233))) * 43758.5453); gl_FragColor = vec4(c + (n - .5) * .018, 1.); }`,
 });
 composer.addPass(grade);
-let wide = 1;
-new ResizeObserver(() => {
+// lift: how far the picture moves up, as a share of the page, to sit in the space the words leave free.
+let wide = 1, lift = 0.06;
+const head = document.querySelector('header')!, panel = document.querySelector('footer')!, nums = document.querySelector<HTMLElement>('.nums')!;
+const fit = new ResizeObserver(() => {
   const { clientWidth: w, clientHeight: h } = host; if (!w || !h) return;
-  camera.aspect = w / h; wide = clamp(1.35 / camera.aspect, 1, 1.9);
+  const phone = w <= 720, floor = panel.offsetTop, words = head.offsetTop + (phone ? head : head.firstElementChild as HTMLElement).offsetHeight;
+  document.body.style.setProperty('--panel', `${panel.offsetHeight}px`); document.body.style.setProperty('--mid', `${(words + floor) / 2}px`);
+  const top = phone ? words : 0, low = phone ? nums.offsetTop : floor;
+  lift = phone ? 0.5 - (top + low) / 2 / h : 0.06 + 0.35 * Math.max(0, 0.8 - low / h);
+  camera.aspect = w / h; wide = clamp(1.35 / camera.aspect, 1, 1.9) * 1.1 * (phone ? clamp(0.46 * h / (low - top), 1, 1.25) : Math.max(1, 0.8 * h / low));
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2, Math.sqrt(4.2e6 / (w * h)))); renderer.setSize(w, h, false); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h);
-}).observe(host);
+});
+for (const el of [host, head, panel]) fit.observe(el);
 
 const q = new URLSearchParams(location.search);
 const state = { who: (q.get('who') === 'ray' ? 'ray' : 'klay') as ShooterId, t: q.has('t') ? Number(q.get('t')) : START, playing: !q.has('t'), speed: q.get('speed') ?? 'slow', cam: q.get('cam') ?? 'auto' };
@@ -77,17 +83,17 @@ const FIXED: Record<string, View> = {
 function director(who: ShooterId, t: number): { shot: number; view: View } {
   const { at } = SHOOTERS[who], hoop = through(who), u = (a: number, b: number) => ease(clamp((t - a) / (b - a), 0, 1), 0, 1);
   const rise = at.set - 0.03, flight = at.release + 0.26, net = hoop - 0.24, home = hoop + 0.78;
-  if (t < rise) return { shot: 0, view: blend([v(-3.5, 0.72, 3.5), v(0, 1.12, 0), 29, 1.1], [v(-3.05, 0.62, 3.05), v(0, 1.05, 0.05), 27, 1.3], u(START, rise)) };
+  if (t < rise) return { shot: 0, view: blend([v(-3.5, 0.72, 3.5), v(0, 1.0, 0), 30.5, 1.1], [v(-3.05, 0.62, 3.05), v(0, 0.94, 0.05), 28.5, 1.3], u(START, rise)) };
   if (t < flight) return { shot: 1, view: blend([v(-3.5, 0.95, 1.25), v(0, 1.62, 0.15), 30, 2.2], [v(-3.45, 1.0, 0.85), v(0, 2.02 + 0.6 * SHOOTERS[who].jump, 0.32), 32, 2.2], u(rise, at.release)) };
   if (t < net) return { shot: 2, view: blend([v(0.95, 1.55, -2.75), v(-0.1, 2.35, 2.4), 38, 0.5], [v(0.9, 1.7, -2.45), v(-0.02, 2.75, 5), 34, 0.2], u(flight, net)) };
   if (t < home) return { shot: 3, view: blend([v(-1.45, 2.42, 6.0), v(0, 3.0, 7.5), 41, 3], [v(-1.35, 2.34, 6.1), v(0, 2.78, 7.5), 41, 3], u(hoop, home)) };
   return { shot: 4, view: blend([v(-1.7, 0.9, 3.9), v(0, 1.25, 0.2), 29, 1.4], [v(-1.35, 0.98, 3.5), v(0, 1.3, 0.2), 27, 1.4], u(home, END)) };
 }
 
-/** Slides the picture up and to the right, so the player stands clear of the numbers in the bottom left corner. */
+/** Slides the picture up and to the right, so the player stands clear of the numbers on the left and the panel below. */
 function frame() {
   const { clientWidth: w, clientHeight: h } = host, wideEnough = clamp((w / h - 0.9) / 0.7, 0, 1);
-  camera.setViewOffset(w, h, -w * 0.08 * wideEnough, h * (0.025 + 0.07 * (1 - wideEnough)), w, h);
+  camera.setViewOffset(w, h, -w * 0.09 * wideEnough, h * lift, w, h);
 }
 
 let mine = false, shot = -1; // mine: the viewer took the camera
@@ -156,7 +162,8 @@ function draw() {
   $('knee').textContent = `${m.knee.toFixed(0)}°`; $('elbow').textContent = `${m.elbow.toFixed(0)}°`; $('air').textContent = `${(f.pose.footHeight * 100).toFixed(0)} cm`;
   $('play').textContent = state.playing ? 'Pause' : 'Play';
   time.value = String(state.t); time.style.setProperty('--at', `calc(9px + (100% - 18px) * ${share(state.t)})`);
-  for (const k of marks) k.el.classList.toggle('on', state.t >= k.t);
+  const passed = marks.filter((k) => state.t >= k.t);
+  for (const k of marks) { k.el.classList.toggle('on', state.t >= k.t); k.el.classList.toggle('now', k === passed.at(-1)); }
 }
 
 choose(); aim(0, true);
