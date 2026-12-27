@@ -9,17 +9,15 @@ import { move } from '../cloud/moves';
 import { EXERCISES, type Exercise } from '../contract';
 import type { Attempt, CourtView, Inset, Showing, View } from '../form/types';
 import { Athlete, type Look } from '../game/athlete';
+import { Shooter } from '../game/player';
 import { END, SHOOTERS, shotFrame, START, through, type ShooterId } from '../game/shot';
 import { COLD } from '../stage';
 import { J, type PoseFrame } from '../types';
 import { gym, hoop } from './gym';
 
 const V3 = THREE.Vector3;
-const LOOKS: Record<'klay' | 'ray' | 'you', Look> = {
-  klay: { shirt: '#1d4fa8', shorts: '#1d4fa8', trim: '#f2b632', shoe: '#a9a8a4', sole: '#b9b7b0', lace: '#e9e6df', skin: '#b98a66', hair: '#1a120d' },
-  ray: { shirt: '#0e6b43', shorts: '#0e6b43', trim: '#f1efe8', shoe: '#17181a', sole: '#a9a7a0', lace: '#e9e6df', skin: '#7b4d33', hair: '#120c09' },
-  you: { shirt: '#e9e6df', shorts: '#1c1d21', trim: '#ff8a34', shoe: '#e9e6df', sole: '#ff8a34', lace: '#1c1d21', skin: '#a67552', hair: '#1a120d' },
-};
+/** The player's own kit. Klay's and Ray's numbers, hair and colours are in game/look.ts, shared with the shot page. */
+const YOU: Look = { shirt: '#e9e6df', shorts: '#1c1d21', trim: '#ff8a34', shoe: '#e9e6df', sole: '#ff8a34', lace: '#1c1d21', skin: '#a67552', hair: '#1a120d' };
 /** Where the camera stands and what it looks at. The shooter stands at 0 and faces the hoop along +z. */
 const VIEWS: Record<View | 'score' | 'film', [THREE.Vector3, THREE.Vector3]> = {
   follow: [new V3(-3.5, 1.35, 2.7), new V3(0, 1.2, 0.1)], side: [new V3(-4.6, 1.45, 0.4), new V3(0, 1.3, 0.2)],
@@ -58,7 +56,7 @@ export class Court implements CourtView {
   private camera = new THREE.PerspectiveCamera(38, 1, 0.05, 60);
   private controls: OrbitControls;
   private composer: EffectComposer;
-  private cast!: Record<'klay' | 'ray' | 'you', Athlete>;
+  private cast!: Record<ShooterId, Shooter> & { you: Athlete };
   private prop!: Awaited<ReturnType<typeof hoop>>;
   private track: Track = proTrack('klay');
   /** The pro on the court, and how much later his clock is than the one on the bar. */
@@ -99,7 +97,7 @@ export class Court implements CourtView {
   }
 
   async load() {
-    const [klay, ray, you, prop] = await Promise.all([Athlete.load(LOOKS.klay), Athlete.load(LOOKS.ray), Athlete.load(LOOKS.you), hoop(this.scene), gym(this.renderer, this.scene)]);
+    const [klay, ray, you, prop] = await Promise.all([Shooter.load('klay'), Shooter.load('ray'), Athlete.load(YOU), hoop(this.scene), gym(this.renderer, this.scene)]);
     this.cast = { klay, ray, you }; this.prop = prop;
     for (const a of [klay, ray, you]) this.scene.add(a.group);
     this.place(); this.aim(true);
@@ -186,8 +184,7 @@ export class Court implements CourtView {
     }
     if (this.you && (this.you !== 'live' || this.now)) this.cast.you.pose(track.pose(this.t), COLD);
     if (this.pro) {
-      const s = THREE.MathUtils.clamp((this.t + this.pro.late) / 1000, START, END), f = shotFrame(this.pro.id, s);
-      this.cast[this.pro.id].pose(f.pose, COLD);
+      const s = THREE.MathUtils.clamp((this.t + this.pro.late) / 1000, START, END), f = this.cast[this.pro.id].pose(s, COLD);
       this.prop.ball.position.set(...f.ball); this.prop.ball.quaternion.setFromAxisAngle(new V3(...f.axis), f.spin);
       this.prop.swish(f.scored, f.ball[1]);
     }

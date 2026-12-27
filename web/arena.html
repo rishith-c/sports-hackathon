@@ -5,57 +5,66 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
 <title>Shot form: Klay Thompson and Ray Allen</title>
+<link rel="stylesheet" href="/src/ui/tokens.css">
 <style>
-  :root { color-scheme: dark; --ink: #f6f7fa; --soft: #b9c0cd; --blue: #4d8bff; font: 500 17px/1.4 "Saira Variable", system-ui, sans-serif; color: var(--ink); background: #05070b; }
-  * { box-sizing: border-box; }
+  :root { color-scheme: dark; background: #0d0e10; }
   body { margin: 0; height: 100dvh; overflow: hidden; }
   #view, #view canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   #view { opacity: 0; transition: opacity .7s ease; } #view.on { opacity: 1; }
-  body::before, body::after { content: ""; position: fixed; z-index: 1; inset: 0 0 auto; height: 210px; background: linear-gradient(rgb(4 6 10 / .62), transparent); pointer-events: none; }
-  body::after { inset: auto 0 0; height: 320px; background: linear-gradient(transparent, rgb(4 6 10 / .86)); }
-  header, footer { position: fixed; z-index: 2; left: 40px; right: 40px; pointer-events: none; }
-  header { top: 32px; display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; } footer { bottom: 30px; display: grid; gap: 20px; }
+  /* Shade behind the words only, so the player stays in full light. */
+  body::before { content: ""; position: fixed; z-index: 1; inset: 0 auto 0 0; width: min(560px, 60vw); background: linear-gradient(90deg, rgb(8 9 11 / .8), rgb(8 9 11 / .5) 45%, transparent); pointer-events: none; }
+  header, footer { position: fixed; z-index: 2; left: var(--edge); right: var(--edge); pointer-events: none; }
+  header { top: 32px; display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
   header button, footer button, footer input { pointer-events: auto; }
-  h1 { margin: 0; font-size: clamp(34px, 4.6vw, 68px); line-height: .98; font-weight: 750; font-stretch: 88%; letter-spacing: -.015em; }
-  h1 + p { margin: 12px 0 0; max-width: 36ch; font-size: clamp(16px, 1.35vw, 20px); color: #dde1e9; }
-  .seg { display: inline-flex; padding: 4px; gap: 2px; border-radius: 12px; background: rgb(12 16 24 / .66); backdrop-filter: blur(14px); }
-  button { font: inherit; font-weight: 600; color: var(--soft); background: none; border: 0; border-radius: 9px; padding: 9px 16px; min-height: 42px; cursor: pointer; white-space: nowrap; transition: color .15s, background-color .15s, transform .1s; }
-  button:hover { color: #fff; } button:active { transform: scale(.97); } button[aria-pressed=true] { background: var(--ink); color: #0a0d13; }
-  #play { background: var(--blue); color: #04102b; min-width: 92px; border-radius: 12px; min-height: 50px; } #play:hover { background: #75a5ff; }
-  #sound { background: rgb(12 16 24 / .66); min-height: 50px; border-radius: 12px; } #sound[aria-pressed=true] { background: var(--ink); }
-  :focus-visible { outline: 3px solid #9cc0ff; outline-offset: 2px; }
-  .nums { display: flex; gap: clamp(22px, 4vw, 60px); align-items: flex-end; font-variant-numeric: tabular-nums; }
-  .nums div { display: grid; min-width: 3.2ch; } .nums b { font-size: clamp(34px, 4.4vw, 64px); line-height: 1; font-weight: 700; font-stretch: 86%; letter-spacing: -.01em; } .nums span { color: var(--soft); font-size: 17px; margin-top: 4px; }
-  .bar { position: relative; padding-top: 28px; }
-  .bar input { appearance: none; width: 100%; height: 18px; margin: 0; background: none; display: block; cursor: pointer; }
-  .bar input::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(90deg, #fff var(--at), rgb(255 255 255 / .24) var(--at)); }
-  .bar input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6.5px; border-radius: 50%; background: #fff; box-shadow: 0 1px 6px rgb(0 0 0 / .5); }
-  .bar input::-moz-range-track { height: 5px; border-radius: 3px; background: rgb(255 255 255 / .24); } .bar input::-moz-range-progress { height: 5px; border-radius: 3px; background: #fff; }
-  .bar i { position: absolute; top: 0; transform: translateX(-50%); font-style: normal; font-size: 16px; color: #98a1b1; white-space: nowrap; transition: color .15s; } .bar i.on { color: #fff; }
+  h1 { font-size: clamp(34px, 4.2vw, 62px); line-height: 1; font-weight: 750; letter-spacing: -.03em; }
+  .so h1 + p { margin-top: 12px; max-width: 25ch; font-size: clamp(16px, 1.35vw, 20px); color: #dcd8d0; text-wrap: pretty; }
+  .so .nums { position: fixed; z-index: 2; left: var(--edge); top: var(--mid, 52%); transform: translateY(-50%); display: grid; gap: clamp(14px, 2.6vh, 26px); pointer-events: none; }
+  .nums div { display: grid; } .nums b { font-size: clamp(36px, 4vw, 58px); line-height: 1; font-weight: 700; letter-spacing: -.03em; } .nums span { margin-top: 4px; color: #c9c5bd; font-size: 17px; }
+  .so footer { bottom: 28px; padding: 14px 20px 16px; border-radius: 22px; background: var(--glass-deep); display: grid; gap: 10px; }
+  .so .bar { position: relative; padding-top: 28px; }
+  .bar input { appearance: none; width: 100%; height: 22px; display: block; cursor: pointer; }
+  .bar input::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(90deg, var(--orange) var(--at), rgb(244 241 236 / .22) var(--at)); }
+  .bar input::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -6.5px; border-radius: 50%; background: var(--orange); box-shadow: 0 1px 6px rgb(0 0 0 / .5); }
+  .bar input::-moz-range-track { height: 5px; border-radius: 3px; background: rgb(244 241 236 / .22); } .bar input::-moz-range-progress { height: 5px; border-radius: 3px; background: var(--orange); }
+  .bar input::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--orange); }
+  .bar i { position: absolute; top: 0; transform: translateX(-50%); font-style: normal; font-size: 16px; color: var(--soft); white-space: nowrap; transition: color .15s; } .bar i.on { color: var(--text); } .bar i.now { color: var(--orange); }
   .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-  .note { margin: 0 0 0 auto; max-width: 48ch; text-align: right; font-size: 14px; line-height: 1.35; color: #a7afbd; }
-  @media (max-width: 1080px) { .note { margin: 0; text-align: left; flex-basis: 100%; max-width: none; } }
+  .so .seg { display: inline-flex; padding: 4px; gap: 2px; border-radius: 14px; background: var(--lift); } header .seg { background: var(--glass); backdrop-filter: blur(26px) saturate(1.25); }
+  .so .seg button, .so #sound { min-height: 44px; padding: 0 16px; border-radius: 10px; font-size: 17px; font-weight: 550; color: #d3cfc7; white-space: nowrap; transition: color .15s, background .15s, transform .16s var(--out); }
+  .so #sound { min-height: 52px; border-radius: 14px; background: var(--lift); }
+  .so .seg button:active, .so #sound:active, .so #play:active { transform: scale(.97); }
+  .so button[aria-pressed=true] { background: var(--text) !important; color: #17150f !important; }
+  .so #play { min-width: 96px; height: 52px; border-radius: 26px; background: var(--orange); color: var(--on-orange); font-size: 18px; font-weight: 650; transition: background .2s, transform .16s var(--out); }
+  @media (hover: hover) and (pointer: fine) { .so .seg button:hover, .so #sound:hover { color: var(--text); background: var(--lift); } .so #play:hover { background: #ff8c3d; } }
+  .so .note { margin-left: auto; max-width: 34ch; text-align: right; font-size: 14px; line-height: 1.35; color: #b9b5ad; }
+  @media (max-width: 1320px) { .so .note { margin: 0; text-align: left; flex-basis: 100%; max-width: none; } }
+  @media (max-height: 800px) and (min-width: 721px) { .so .nums { grid-template-columns: auto auto; gap: 20px 30px; } .nums b { font-size: clamp(32px, 3.2vw, 44px); } }
   @media (max-width: 720px) {
-    body::after { height: 56dvh; background: linear-gradient(transparent, rgb(4 6 10 / .72) 45%, rgb(4 6 10 / .92)); }
-    header, footer { left: 18px; right: 18px; } header { top: 20px; flex-direction: column; gap: 14px; } footer { bottom: 18px; gap: 14px; grid-template-columns: minmax(0, 1fr); }
-    .nums { justify-content: space-between; gap: 8px; } .nums div { min-width: 0; } .nums b { font-size: 30px; } .nums span { font-size: 14px; }
+    body::before { inset: auto 0 0; width: auto; height: 62dvh; background: linear-gradient(transparent, rgb(8 9 11 / .8) 55%); }
+    body::after { content: ""; position: fixed; z-index: 1; inset: 0 0 auto; height: 240px; background: linear-gradient(rgb(8 9 11 / .75), transparent); pointer-events: none; }
+    header, footer { left: 14px; right: 14px; } header { top: 20px; flex-direction: column; gap: 14px; } .so h1 + p { max-width: 36ch; }
+    .so .nums { left: 24px; right: 24px; top: auto; bottom: calc(var(--panel, 250px) + 30px); transform: none; display: flex; justify-content: space-between; gap: 8px; } .nums b { font-size: 29px; } .nums span { font-size: 14px; }
+    .so footer { bottom: 14px; padding: 10px 14px 14px; } .row { gap: 8px; } .so #play { min-width: 78px; } #cam { order: 1; } #sound { order: 2; } .so .note { order: 3; flex: 1; font-size: 13px; }
     .bar i { font-size: 14px; } .bar i:nth-of-type(2) { display: none; }
-    button { padding: 8px 12px; } .seg { overflow-x: auto; max-width: 100%; } #cam button { padding: 8px 10px; }
+    .seg { overflow-x: auto; max-width: 100%; } .so .seg button { padding: 0 11px; font-size: 16px; } .so #cam button { padding: 0 9px; }
   }
-  @media (prefers-reduced-motion: reduce) { #view, button, .bar i { transition: none; } }
+  /* Small phones: the player needs the room more than the line about him. */
+  @media (max-width: 720px) and (max-height: 740px) { .so h1 + p { display: none; } }
+  @media (max-width: 380px) { .so #cam button { padding: 0 7px; } }
+  @media (prefers-reduced-motion: reduce) { #view { transition: none; } }
 </style>
 </head>
-<body>
+<body class="so">
 <div id="view"></div>
 <header>
   <div><h1 id="name"></h1><p id="about"></p></div>
   <div class="seg" id="who" role="group" aria-label="Player"><button data-v="klay">Klay Thompson</button><button data-v="ray">Ray Allen</button></div>
 </header>
-<footer>
-  <div class="nums">
-    <div><b id="clock"></b><span>since the dip</span></div><div><b id="knee"></b><span>knee</span></div>
-    <div><b id="elbow"></b><span>elbow</span></div><div><b id="air"></b><span>off the floor</span></div>
-  </div>
+<div class="nums">
+  <div><b id="clock"></b><span>since the dip</span></div><div><b id="knee"></b><span>knee</span></div>
+  <div><b id="elbow"></b><span>elbow</span></div><div><b id="air"></b><span>off the floor</span></div>
+</div>
+<footer class="so-glass">
   <div class="bar" id="bar"><input id="time" type="range" step="0.001" aria-label="Time in the shot"></div>
   <div class="row">
     <button id="play"></button>

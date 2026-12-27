@@ -48,4 +48,10 @@ export class Shooter {
     this.kit.pose(t);
     return f;
   }
+
+  /** Frees what belongs to this shooter alone. Shapes and pictures are shared with the others. */
+  dispose() {
+    this.body.dispose(); this.kit.dispose();
+    this.group.traverse((o) => { if (o instanceof THREE.Mesh) for (const m of [o.material].flat() as THREE.Material[]) m.dispose(); });
+  }
 }
