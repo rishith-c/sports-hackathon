@@ -66,7 +66,12 @@ export function gradeSet(attempts: Attempt[], stats: Stat[], all: Stat[]) {
       if (shown === edge) shown = `${below ? 'under' : 'over'} ${edge}`;
       fix = { stat, ...tipFor(stat, value), fact: `${stat.label}: ${shown}${off.length < measured.length ? ` in ${off.length} of ${measured.length}` : ''}. Good is ${sayRange(stat)}.` };
     }
-    if (measured.every(v => v >= low && v <= high) && stat.points > best) { best = stat.points; good = `${stat.label}: ${say(you, stat.unit)}, right where it should be${measured.length > 1 ? ' every time' : ''}.`; }
+    // A cropped landing says nothing about consistency. Praise only a
+    // check that was visible and in range across the whole set.
+    if (scored.length && measured.length === attempts.length && measured.every(v => v >= low && v <= high) && stat.points > best) {
+      best = stat.points;
+      good = `${stat.label}: ${say(you, stat.unit)}, right where it should be${measured.length > 1 ? ' every time' : ''}.`;
+    }
   }
   const points = graded.map((g) => ({ won: g.won, seen: g.seen })), won = points.reduce((a, x) => a + x.won, 0), of = points.reduce((a, x) => a + x.seen, 0);
   return { graded: graded as Graded[], points, score: of ? Math.round((won / of) * 100) : null, rows, fix, good };

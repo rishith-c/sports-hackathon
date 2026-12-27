@@ -57,8 +57,12 @@ const jumpStats = (broad: boolean): Stat[] => [
     low: tip('Push until your legs are straight', 'Push the floor away', 'Push hard against the floor.', 'Your toes leave last.') },
   { id: 'landing', label: 'Knee bend as you land', unit: '°', good: [60, 132], points: 25,
     high: tip('Land softer, bend your knees', 'Land like a cat', 'Land on both feet and let your knees sink.', 'Hold still for a second.') },
-  ...(broad ? [{ id: 'distance', label: 'Distance', unit: 'cm', good: [0, 400], points: 0 }] satisfies Stat[] : []),
-  { id: 'height', label: 'Height', unit: 'cm', good: [0, 150], points: 0 },
+  ...(broad ? [
+    { id: 'distance', label: 'Distance (est.)', unit: 'cm', good: [0, 400], points: 0 },
+    { id: 'distanceErrorCm', label: 'Distance error (±)', unit: 'cm', good: [0, Infinity], points: 0 },
+  ] satisfies Stat[] : []),
+  { id: 'height', label: 'Height (est.)', unit: 'cm', good: [0, 150], points: 0 },
+  { id: 'heightError', label: 'Height error (±)', unit: 'cm', good: [0, Infinity], points: 0 },
 ];
 
 const side = 'Stand side on, 3 to 4 metres from the camera, whole body in the picture.';

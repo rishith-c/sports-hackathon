@@ -1,6 +1,6 @@
 import { JumpWatcher, viewOf } from '../jump';
-import { MoveCounter, PushupCounter, type Move } from '../moves';
-import { jointAngle, lineOff, nearness } from '../moves/body';
+import { countsAttempts, MoveCounter, PushupCounter, type Move } from '../moves';
+import { lineOff, nearness } from '../moves/body';
 import { J, sideJoints, type PoseFrame, type Side } from '../types';
 import { feetSeen, Film, half, hips, lean, middle, minus, place, raised, seenAngle, SIDES, stature, type Path } from './path';
 import type { Attempt, Extra, Picture } from './types';
@@ -193,6 +193,12 @@ export function findThrows(frames: PoseFrame[]): Attempt[] {
 
 // Jumps
 
+// Jump distance uses both take-off toes and landing heels. A guessed toe
+// can sit on the floor even after the real one has left the frame.
+function jumpFeet(f: Picture) {
+  return feetInView(f) && visible(f, J.leftFoot, J.rightFoot, J.leftHeel, J.rightHeel);
+}
+
 export function findJumps(frames: PoseFrame[], kind: 'broadjump' | 'highjump', { height = null, air = [], place: worn }: Extra = {}): Attempt[] {
   if (frames.length < 8) return [];
   const watcher = new JumpWatcher({ exercise: kind, bodyHeightCm: height, place: worn === 'ears' ? 'ears' : undefined }), out: Attempt[] = [], end = frames[frames.length - 1].t;
@@ -202,8 +208,14 @@ export function findJumps(frames: PoseFrame[], kind: 'broadjump' | 'highjump', {
     const clip = watcher.push(f);
     if (!clip) continue;
     const { rep, takeoff, top, land } = clip, { side } = viewOf(clip.frames.length ? clip.frames : frames);
-    const before = covered(frames, takeoff - 100, takeoff + 90, feetInView);
-    const after = covered(frames, land - 90, land + 100, feetInView);
+    const before = covered(frames, takeoff - 100, takeoff + 90, jumpFeet);
+    // A watcher can still return a useful dip and take-off when the landing
+    // was outside the picture. Still frames appended below cannot fill it in.
+    const after = !('cut' in clip && clip.cut) && end >= land && covered(frames, land - 90, land + 100, jumpFeet);
+    const up = before && after ? rep.heightCm ?? null : null;
+    const far = kind === 'broadjump' && height != null && before && after
+      && covered(frames, takeoff - 700, takeoff - 100, jumpFeet)
+      && covered(frames, land + 70, land + 420, jumpFeet) ? rep.distanceCm ?? null : null;
     const dip = covered(frames, rep.bottom - 160, Math.min(rep.bottom + 160, takeoff - 40), fullLegs);
     const swing = covered(frames, Math.max(frames[0].t, rep.start - 150), takeoff - 40, f => {
       const j = sideJoints(side);
@@ -219,9 +231,8 @@ export function findJumps(frames: PoseFrame[], kind: 'broadjump' | 'highjump', {
       values: {
         dip: dip ? rep.lowAngle : null, arms: swing ? rep.armSwing ?? null : null,
         legs: covered(frames, takeoff - 100, takeoff + 90, fullLegs) ? rep.extendAngle ?? null : null,
-        height: before && after ? rep.heightCm ?? null : null,
-        distance: before && after && covered(frames, takeoff - 700, takeoff - 130, feetInView)
-          && covered(frames, land + 70, land + 420, feetInView) ? rep.distanceCm ?? null : null,
+        height: up, heightError: up === null ? null : clip.heightError,
+        distance: far, distanceErrorCm: far === null ? null : clip.distanceErrorCm ?? null,
         // The knees go on sinking after the feet touch down. A film that ends there did not show it.
         landing: after && end > land + 350 && covered(frames, land, Math.min(end, land + 650), fullLegs) ? rep.landAngle ?? null : null,
       },
@@ -241,27 +252,30 @@ function still(frames: PoseFrame[], ms: number): PoseFrame[] {
 /** A hold shorter than this is getting into place. */
 const SHORTEST_HOLD = 3000;
 
-// These drills have a distinct excursion and return. Keep their short
-// attempts for coaching. The limits in the lesson still decide the grade.
-const countAttempts = new Set(['pushup', 'squat', 'pullup', 'situp', 'dip', 'curlup', 'glutebridge']);
+// Preserve the original pose for replay. Mask only the counter's input:
+// otherwise a knee or elbow guessed beyond a cropped frame can earn points.
+function observed(f: Picture, move: Move): Picture {
+  if (!f.hidden?.length) return f;
+  const joints = f.joints.slice();
+  for (const side of SIDES) {
+    const j = sideJoints(side);
+    if (seenAngle(f, move.joint, side) === null) {
+      // Invalidate the measured limb without breaking posture on the other side.
+      const limb = move.joint === 'knee' || move.joint === 'hip' ? j.knee : j.elbow;
+      joints[limb * 3] = NaN;
+    }
+    if (move.straight && (f.hidden.includes(j.ankle) || f.hidden.includes(j.hip) || f.hidden.includes(j.shoulder))) joints[j.ankle * 3] = NaN;
+  }
+  return { ...f, joints };
+}
 
 /** Feed the same movement counter for both live coaching and film review.
  * Only flush at the real end of a film: a pause mid-rep is not a return. */
 export function repReader(move: Move, skill: string) {
-  const counter = skill === 'pushup' ? new PushupCounter(move) : new MoveCounter(move, countAttempts.has(skill));
+  const counter = skill === 'pushup' ? new PushupCounter(move) : new MoveCounter(move, countsAttempts(skill));
   const frames: PoseFrame[] = [];
   const read = (f: Picture): Attempt | null => {
-    // Do not count the tracker's extrapolation of an arm outside the picture.
-    if (f.hidden?.length && move.joint === 'elbow') {
-      const joints = f.joints.slice();
-      for (const side of SIDES) {
-        const j = sideJoints(side);
-        if (seenAngle(f, 'elbow', side) === null) joints[j.elbow * 3] = NaN;
-        if (f.hidden.includes(j.ankle) || f.hidden.includes(j.hip)) joints[j.ankle * 3] = NaN;
-      }
-      f = { ...f, joints };
-    }
-    const r = counter.push(f), end = frames.at(-1)!.t;
+    const r = counter.push(observed(f, move)), end = frames.at(-1)!.t;
     if (!r || r.bottom > end || frames.length < 8) return null;
     const part = frames.filter(x => x.t >= r.start - 150 && x.t <= r.end + 150);
     if (part.length < 2) return null;
@@ -300,7 +314,7 @@ export function findReps(frames: PoseFrame[], move: Move, skill: string): Attemp
   }
   reps.push(...reader.finish());
   // An unusually fast, shallow first or last rep still needs its cue.
-  return countAttempts.has(skill) ? reps : withoutSetup(reps);
+  return countsAttempts(skill) ? reps : withoutSetup(reps);
 }
 
 /** Getting into place can look like a repetition: picking up a weight, lying down. It is the first or last one and unlike all others. */
@@ -319,17 +333,17 @@ function withoutSetup(reps: Attempt[]): Attempt[] {
 function findHolds(frames: PoseFrame[], move: Move, skill: string): Attempt[] {
   const counter = new MoveCounter(move), film = new Film(frames), end = frames[frames.length - 1].t, spans: { from: number; to: number }[] = [];
   for (const f of [...frames, ...still(frames, 150)]) {
-    counter.push(f);
+    counter.push(observed(f, move));
     if (!counter.held) continue;
     const to = Math.min(f.t, end), from = f.t - counter.held, last = spans.at(-1);
     if (last && from <= last.to + 60) last.to = to; else spans.push({ from, to });
   }
   return spans.filter((s) => s.to - s.from >= SHORTEST_HOLD).map(({ from, to }): Attempt => {
     const part = film.cut(from, to), near = mean(part.map((f) => nearness(f, 'left') - nearness(f, 'right'))), side: Side = near >= 0 ? 'left' : 'right', unseen = move.view === 'side' && fromFront(part);
-    const seen = (read: (f: PoseFrame) => number | null) => part.map(read).filter((v) => v !== null).sort((a, b) => a - b), lines = seen((f) => lineOff(f, side));
+    const seen = (read: (f: PoseFrame) => number | null) => part.map(read).filter((v) => v !== null).sort((a, b) => a - b), lines = seen((f) => lineOff(observed(f, move), side));
     return {
       skill, side, frames: part, moments: [{ label: 'Start', t: part[0].t }, { label: 'End', t: part[part.length - 1].t }],
-      values: { range: unseen ? null : known(middle(seen((f) => jointAngle(f, move.joint, side)))), line: unseen || !move.straight || !lines.length ? null : lines[Math.floor(lines.length * 0.9)], held: (to - from) / 1000 },
+      values: { range: unseen ? null : known(middle(seen((f) => seenAngle(f, move.joint, side)))), line: unseen || !move.straight || !lines.length ? null : lines[Math.floor(lines.length * 0.9)], held: (to - from) / 1000 },
     };
   });
 }

@@ -39,7 +39,9 @@ export function coachUpdates(say: (cue: string, options?: { urgent: boolean }) =
         const cue = recording ? state.corrections?.at(-1) : state.fix?.cue ?? state.corrections?.find(Boolean);
         if (cue) say(cue);
       }
-    } else if (state.phase !== 'reading') {
+    } else if (state.phase !== 'reading' || resultShown) {
+      // The result screen can upload the next clip directly. Its reading
+      // phase starts a new review, while Stop still belongs to this recording.
       if (recording || resultShown) silence();
       count = clean = 0; resultShown = recording = false;
     }

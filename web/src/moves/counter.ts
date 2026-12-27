@@ -280,7 +280,7 @@ export class MoveCounter {
   /** The arm or leg that did the last repetition, when only one side counts. */
   side: Side | null = null;
 
-  /** `all` counts every real repetition, also a sloppy one, and says in `flaw` what was wrong with it. */
+  /** `all` includes partial attempts. Only push-ups also have a separate form verdict. */
   constructor(readonly move: Move, private readonly all = false) {
     this.sides = { left: new Follower(move, all), right: new Follower(move, all) };
     this.both = new Follower(move, all);
@@ -351,7 +351,9 @@ export class MoveCounter {
     this.counted = { peak: s.peak, length: s.end - s.start };
     const down = this.move.first === 'down';
     const rep = this.rep(s.start, s.peak, s.end, angle, s.line, down ? s.awayMs : s.backMs, down ? s.backMs : s.awayMs);
-    if (!this.all) return rep;
+    // A squat, pull-up or other partial gets the cue from its own rule. A
+    // push-up verdict would give a squat an arm cue or credit a missing sensor.
+    if (!this.all || this.move.position !== 'faceDown' || this.move.joint !== 'elbow') return rep;
     const far = (angle - this.move.rest) / (this.move.turn - this.move.rest || 1);
     return { ...rep, flaw: far < SHALLOW ? (far < 0.45 ? 'Only a little way down' : 'Half way down') : s.rest > BENT ? 'Arms not straight at the top' : null };
   }

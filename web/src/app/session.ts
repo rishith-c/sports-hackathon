@@ -2,7 +2,7 @@ import { footCounts } from '../air/foot';
 import { isHit, METRICS, type GameState, type HeadSample, type JumpClip, type Rep } from '../contract';
 import { currentLesson, finishLesson, finishOwnGoal, type Lesson, LESSONS, levelOf, newProgress, passOver, statusOf, streakOn, type Progress } from '../learn';
 import { HitCounter } from '../hits';
-import { findMove, frontOn, GET_DOWN, isPushup, MoveCounter, NO_PLAYER, onHands, PushupCounter, pushupMissing, type Move, type MoveId } from '../moves';
+import { countsAttempts, findMove, frontOn, GET_DOWN, isPushup, MoveCounter, NO_PLAYER, onHands, PushupCounter, pushupMissing, type Move, type MoveId } from '../moves';
 import type { PoseFrame } from '../types';
 import { Game, type GameEngine } from './game';
 import { readPath, type LessonPath } from './path';
@@ -275,7 +275,7 @@ export class Session {
   private begin(s: Active, t: number) {
     this.segmentStart = t;
     const { exercise, rules, calls } = s.lesson.spec;
-    this.counter = isPushup(s.move) ? this.counter ?? new PushupCounter(s.move) : s.move ? new MoveCounter(s.move) : isHit(exercise) ? new HitCounter(exercise, {
+    this.counter = isPushup(s.move) ? this.counter ?? new PushupCounter(s.move) : s.move ? new MoveCounter(s.move, countsAttempts(s.move)) : isHit(exercise) ? new HitCounter(exercise, {
       calls, guard: rules.some(r => r.metric === 'guardMs'), onHit: this.options.onHit,
       onCall: call => {
         const now = this.current;

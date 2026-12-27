@@ -70,6 +70,9 @@ export class PushupCounter {
     this.last = rep.end;
     const during = this.legs.filter((l) => l.t >= rep.start && l.t <= rep.end), legs = during.filter((l) => l.seen).length * 2 >= during.length;
     // Without the feet the line of the body is a guess.
-    return { ...rep, n: ++this.n, lineOff: legs ? rep.lineOff : null };
+    // A dip below the camera is still an attempt, but its unseen depth
+    // cannot by itself pass a lesson.
+    const hidden = rep === front && front.front.depth === null;
+    return { ...rep, n: ++this.n, lineOff: legs ? rep.lineOff : null, flaw: hidden && rep.flaw === null ? undefined : rep.flaw };
   }
 }

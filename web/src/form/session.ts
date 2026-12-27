@@ -8,6 +8,7 @@ import { distanceStat, distanceValue } from './distance';
 import { AIR_STATS, airValues } from './airpods';
 import type { BestStore } from './best';
 import { COURSES, fullCheck } from './courses';
+import { pathId, realOf } from './build';
 import { gradeOne, gradeSet } from './grade';
 import { playerOf } from './players';
 import { SKILLS, skillOf } from './skills';
@@ -55,7 +56,13 @@ export interface FormOptions {
 /** A camera problem that the player can solve. Its message is shown as it is. */
 export class CameraProblem extends Error {}
 
-const COUNT = 3, MOST_SECONDS = 60;
+const COUNT = 3, MOST_SECONDS = 60, MAX_CAMERA_WAIT = 12;
+// A custom course has its own progress key. The camera and counter must
+// receive the underlying movement, including on the full-course check.
+const requested = (id: string) => skillOf(id.startsWith('go:') ? pathId(id.slice(3)) : id);
+const movement = (id: string) => realOf(id.startsWith('go:') && !id.includes('#') ? COURSES[id].at(-1)?.skill ?? id : id);
+const pathKey = (id: string) => id.startsWith('go:') ? id.split('#')[0] : id;
+
 /** While it records, look for finished attempts this often, in milliseconds. */
 const LOOK_EVERY = 1200;
 export const HEIGHTS = [90, 220] as const;
@@ -80,7 +87,7 @@ export class FormSession implements FormActions {
 
   constructor(private o: FormOptions) {
     this.height = goodHeight(o.height); this.player = playerOf(o.player ?? '')?.id ?? null;
-    this.now = this.home(o.progress ?? newProgress(), skillOf(o.skill ?? '') ?? SKILLS[0]);
+    this.now = this.home(o.progress ?? newProgress(), requested(o.skill ?? '') ?? SKILLS[0]);
     o.air?.onStatus((status) => { this.airpods = { ...this.airpods, status }; if (this.airpods.place) this.set(this.now); });
   }
 
@@ -104,16 +111,28 @@ export class FormSession implements FormActions {
       current: currentLesson(progress, path)?.id ?? null,
     };
   }
-  private leave() { this.step++; clearInterval(this.timer); this.camera?.close(); this.camera = null; this.soFar = null; this.reader = null; if (this.now.phase === 'result' && this.now.film) URL.revokeObjectURL(this.now.film); }
+  private closeCamera() {
+    const camera = this.camera;
+    this.camera = null; this.soFar = null; this.reader = null;
+    try { camera?.close(); } catch { /* A disconnected device can already be gone. */ }
+  }
+  private leave() {
+    this.step++; clearInterval(this.timer); this.closeCamera();
+    if (this.now.phase === 'result' && this.now.film) URL.revokeObjectURL(this.now.film);
+  }
+  private blocked(message: string) {
+    this.leave();
+    this.patch('record', { camera: 'blocked', message, countdown: null, seconds: null, inView: false, video: null, hint: null });
+  }
   private open(lesson: FormLesson, message: string | null = null) {
     this.o.tools.warm?.();
     const p = this.now.progress, own = COURSES[lesson.skill].find((l) => l.id === lesson.id) ?? fullCheck(skillOf(lesson.skill)!);
     // "Quick like Klay" stays with Klay. Every other lesson of this movement shows the player that is being copied.
-    const pro = this.player && playerOf(this.player)!.skills.includes(lesson.skill) && !own.title.includes(' like ') ? this.player : own.pro;
+    const pro = this.player && playerOf(this.player)!.skills.includes(movement(lesson.skill)) && !own.title.includes(' like ') ? this.player : own.pro;
     this.set({ phase: 'lesson', progress: p, message, skill: this.info(p, skillOf(lesson.skill)!), lesson: { ...lesson, pro } });
   }
 
-  pick(id: string) { const s = skillOf(id); if (s) { this.leave(); this.set(this.home(this.now.progress, s)); } }
+  pick(id: string) { const s = requested(id); if (s) { this.leave(); this.set(this.home(this.now.progress, s)); } }
   choose(id: string) {
     const path = COURSES[this.now.skill.id], lesson = path.find((l) => l.id === id);
     if (!lesson) return;
@@ -123,8 +142,8 @@ export class FormSession implements FormActions {
   /** Opens the camera right away. A clip can still be picked from there. */
   check(camera = true) { this.leave(); this.open(fullCheck(skillOf(this.now.skill.id)!)); if (camera) void this.openCamera(); }
   again() { if ('lesson' in this.now) { const { lesson } = this.now; this.leave(); this.open(lesson); } }
-  next() { if (this.now.phase !== 'result') return; const { next } = this.now; this.leave(); if (next) this.open(next); else this.pick(this.now.skill.id); }
-  back() { this.pick(this.now.skill.id); }
+  next() { if (this.now.phase !== 'result') return; const { next } = this.now; this.leave(); if (next) this.open(next); else this.back(); }
+  back() { this.pick(pathKey(this.now.skill.id)); }
   copy(id: string | null) {
     this.player = playerOf(id ?? '')?.id ?? null; this.o.savePlayer?.(this.player);
     if (this.now.phase === 'lesson') this.open(this.now.lesson); else this.set(this.now);
@@ -135,7 +154,12 @@ export class FormSession implements FormActions {
     if (place) this.o.air?.connect(); else this.o.air?.close();
     this.set(this.now);
   }
-  useCamera(id: string) { void this.camera?.use?.(id).catch(() => this.patch('record', { hint: 'This camera did not start. Try another one.' })); }
+  useCamera(id: string) {
+    const step = this.step;
+    void this.camera?.use?.(id).catch(() => {
+      if (step === this.step) this.patch('record', { hint: 'This camera did not start. Try another one.' });
+    });
+  }
 
   async openCamera() {
     if (!('lesson' in this.now)) return;
@@ -143,7 +167,7 @@ export class FormSession implements FormActions {
     const { progress, skill, lesson } = this.now, step = this.step;
     this.set({ phase: 'record', progress, skill, lesson, message: null, video: null, camera: 'starting', countdown: null, seconds: null, inView: false, found: 0 });
     try {
-      const camera = await this.o.tools.open(lesson.skill);
+      const camera = await this.o.tools.open(movement(lesson.skill));
       if (step !== this.step) return camera.close();
       this.camera = camera;
       const stats = skillOf(skill.id)!.stats;
@@ -167,14 +191,14 @@ export class FormSession implements FormActions {
       camera.onChange?.((c) => { if (step === this.step) this.patch('record', c); });
       this.patch('record', { camera: 'on', video: camera.video });
     } catch (e) {
-      if (step === this.step) this.patch('record', { camera: 'blocked', message: e instanceof CameraProblem ? e.message : 'The camera did not open. Try again, or upload a clip.' });
+      if (step === this.step) this.blocked(e instanceof CameraProblem ? e.message : 'The camera did not open. Try again, or upload a clip.');
     }
   }
   record() {
     if (this.now.phase !== 'record' || this.now.camera !== 'on' || this.now.countdown !== null || this.now.seconds !== null) return;
     const skill = skillOf(this.now.lesson.skill)!;
-    const move = skill.group === 'Strength' ? MOVES[skill.id as MoveId] : undefined;
-    let left = COUNT, looked = 0;
+    const id = movement(skill.id), move = skill.group === 'Strength' ? MOVES[id as MoveId] : undefined;
+    let left = COUNT, looked = 0, waiting = 0;
     this.patch('record', { countdown: left });
     clearInterval(this.timer);
     this.timer = setInterval(() => {
@@ -194,10 +218,12 @@ export class FormSession implements FormActions {
         return this.patch('record', { seconds });
       }
       if (left > 1 || !this.camera?.busy?.()) left--;
+      else if (++waiting >= MAX_CAMERA_WAIT) return this.blocked('The camera stopped responding. Try again or upload a clip.');
       if (left > 0) return this.patch('record', { countdown: left });
       this.soFar = [];
-      this.reader = move?.kind === 'reps' ? repReader(move, skill.id) : null;
-      this.camera!.record();
+      this.reader = move?.kind === 'reps' ? repReader(move, id) : null;
+      try { this.camera!.record(); }
+      catch { return this.blocked('Recording could not start. Try again or upload a clip.'); }
       this.patch('record', { countdown: null, seconds: 0, clean: this.reader ? 0 : undefined, correction: null });
     }, 1000);
   }
@@ -207,9 +233,11 @@ export class FormSession implements FormActions {
     clearInterval(this.timer);
     this.set({ phase: 'reading', progress, skill, lesson, message: null, done: 0, found: 0 });
     // A camera that drops out at the end still leaves the pictures that were tracked.
-    const step = this.step, seen = this.soFar ?? [], got = await camera.stop().catch(() => ({ frames: seen, film: null, start: undefined }));
+    const step = this.step, seen = this.soFar ?? [];
+    let got: Awaited<ReturnType<Camera['stop']>>;
+    try { got = await camera.stop(); } catch { got = { frames: seen, film: null }; }
     if (step !== this.step) { if (got.film) URL.revokeObjectURL(got.film); return; }
-    camera.close(); this.camera = null; this.soFar = null; this.reader = null;
+    this.closeCamera();
     const { start, frames } = got, worn = this.airpods.place;
     const air = start !== undefined && worn && frames.length ? (this.o.air?.between(start, start + frames[frames.length - 1].t + 500) ?? []).map((s) => ({ ...s, t: s.t - start })) : [];
     this.grade(frames, got.film, { air, place: worn });
@@ -227,7 +255,7 @@ export class FormSession implements FormActions {
         const found = done - looked > 0.08 ? find(soFar).length : null;
         if (found !== null) looked = done;
         this.patch('reading', found === null ? { done } : { done, found });
-      }, () => step !== this.step, lesson.skill);
+      }, () => step !== this.step, movement(lesson.skill));
       if (step === this.step) this.grade(got.frames, got.film); else if (got.film) URL.revokeObjectURL(got.film);
     } catch { if (step === this.step) this.open(lesson, 'This film could not be read. Try an MP4 or MOV from your phone.'); }
   }
@@ -237,7 +265,7 @@ export class FormSession implements FormActions {
     if (!('lesson' in this.now)) return;
     const { lesson } = this.now, skill = skillOf(lesson.skill)!, path = COURSES[skill.id], onPath = path.some((l) => l.id === lesson.id);
     const attempts = skill.find(frames, { height: this.height, ...more }), { air, place } = more;
-    const range = distanceStat(skill.id);
+    const id = movement(skill.id), range = distanceStat(id);
     for (const a of attempts) a.values[range.id] = distanceValue(a);
     if (air?.length && place) for (const a of attempts) Object.assign(a.values, airValues(a, air, place));
     const g = gradeSet(attempts, lesson.stats, [...skill.stats, range, ...AIR_STATS]), best = this.o.best?.load(skill.id) ?? null;
@@ -246,10 +274,14 @@ export class FormSession implements FormActions {
     if (top && top.score > (best?.score ?? 0)) this.o.best?.save(skill.id, top);
     const { progress, earned } = finishGraded(this.now.progress, lesson, g.points, lesson.attempts, this.o.today?.() ?? new Date(), onPath ? path : null);
     const reviews = attempts.map(a => feedback(a, skill.stats));
-    const clean = skill.group === 'Strength' && MOVES[skill.id as MoveId]?.kind === 'reps'
+    const clean = skill.group === 'Strength' && MOVES[id as MoveId]?.kind === 'reps'
       ? reviews.filter(r => r.clean).length : undefined;
     const unverified = reviews.filter(r => !r.clean && !r.correction).length;
-    const saved = earned.measured ? this.o.save(progress) : true, at = path.findIndex((l) => l.id === lesson.id);
+    let saved = true;
+    if (earned.measured) {
+      try { saved = this.o.save(progress) !== false; } catch { saved = false; }
+    }
+    const at = path.findIndex((l) => l.id === lesson.id);
     const next = onPath && earned.stars > 0 ? path[at + 1] ?? null : null;
     this.set({
       phase: 'result', progress, skill: this.info(progress, skill), lesson, attempts: g.graded, clean, unverified, corrections: reviews.map(r => r.correction), score: g.score, earned, rows: g.rows, fix: g.fix, good: g.good, best, next, film,

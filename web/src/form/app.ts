@@ -4,6 +4,7 @@ import { loadProgress, saveProgress } from '../learn/storage';
 import { feel } from '../feel';
 import { hush, speak } from '../feel/speak';
 import { coachUpdates } from './corrections';
+import { recoverCourt } from './court-recovery';
 import { drawForm } from '../screens/form';
 import { airpods } from './airpods';
 import { best } from './best';
@@ -12,7 +13,35 @@ import { FormSession } from './session';
 import type { FormState } from './types';
 
 /** Joins the gym, the session and the screens. */
-const court = new Court(document.getElementById('gym')!), host = document.getElementById('app')!;
+const gym = document.getElementById('gym')!, host = document.getElementById('app')!;
+const notice = document.createElement('p');
+notice.className = 'sf-message';
+notice.setAttribute('role', 'status');
+notice.textContent = '3D unavailable. You can still record or upload a clip for a form check.';
+function filmOnly() {
+  if (!gym.hidden) return;
+  if (!notice.isConnected) host.querySelector('.sf-header')?.after(notice);
+  const video = host.querySelector<HTMLVideoElement>('video.sf-film');
+  if (video && !video.controls) video.controls = true;
+}
+const court = recoverCourt(() => new Court(gym), error => {
+  console.warn('Somatic could not display the 3D view.', error);
+  gym.hidden = true;
+  const style = document.createElement('style');
+  style.textContent = `
+    #gym[hidden], #app :is(.sf-playback,.sf-tools,.sf-watch-steps),
+    #app .sf-root:not(:has(.sf-film)) .sf-coach-review button { display: none; }
+    #app .sf-film { pointer-events: auto; width: calc(100% - var(--rail) - 2 * var(--gap)); max-height: calc(100dvh - 130px); }
+    @media(max-width:760px) { #app .sf-film { width: calc(100% - 18px); max-height: calc(46dvh - 64px); } }`;
+  document.head.append(style);
+  filmOnly();
+}, ms => {
+  // A phase change creates its video after show(). Keep the attempt selector and cue jumps useful.
+  queueMicrotask(() => {
+    const video = host.querySelector<HTMLVideoElement>('video.sf-film');
+    if (video && !video.error) { video.pause(); video.currentTime = Math.max(0, ms / 1000); }
+  });
+});
 /** The player's height and the player they copy stay on this laptop, like the progress. */
 const HEIGHT = 'somatic.height', COPY = 'somatic.copy';
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
@@ -54,6 +83,7 @@ session.subscribe((s) => {
   const key = `${s.phase} ${s.skill.id} ${'lesson' in s ? `${s.lesson.id} ${s.lesson.pro}` : s.player}`;
   if (key !== shown && s.phase !== 'reading') { shown = key; scene(s); }
   court.inset(drawForm(host, s, session, court));
+  filmOnly();
 });
 // Finish only the part actually recorded. Never keep a countdown running off-screen.
 function leaveCamera() {

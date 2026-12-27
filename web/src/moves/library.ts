@@ -101,6 +101,13 @@ export const MOVES = {
 } satisfies Record<string, Move>;
 export type MoveId = keyof typeof MOVES;
 
+/** These drills have a distinct return even for a short attempt.
+ * A live lesson and a recorded clip should count the same attempts. */
+const partials = ['pushup', 'squat', 'pullup', 'situp', 'dip', 'curlup', 'glutebridge'] as const;
+export function countsAttempts(skill: string | Move): boolean {
+  return partials.some(id => id === skill || MOVES[id] === skill);
+}
+
 /** What someone asked for. Null from `findMove` means it is not known here, so ask the AI for a Move. */
 export type Found =
   | { as: 'move'; id: MoveId; move: Move }
