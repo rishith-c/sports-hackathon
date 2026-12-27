@@ -103,6 +103,12 @@ describe('jump shots', () => {
     expect(cut[0].values.follow).toBeNull();
     expect(findShots(all.filter((f) => f.t < release + 900))[0].values.follow).toBeGreaterThan(0.7);
   });
+  it('grades the arms of a film that cuts off the legs', () => {
+    const legs = [J.leftKnee, J.rightKnee, J.leftAnkle, J.rightAnkle, J.leftHeel, J.rightHeel, J.leftFoot, J.rightFoot], found = findShots(shots('klay', { times: 2 }).map((f) => ({ ...f, hidden: legs })));
+    expect(found).toHaveLength(2);
+    expect(found[0].values).toMatchObject({ kneeBend: null, release: null, jump: null });
+    expect(Math.abs(found[0].values.setElbow! - 90)).toBeLessThan(3); expect(found[0].values.releaseElbow).toBeGreaterThan(170);
+  });
   it('keeps the frames of each shot apart, with the moments inside', () => {
     const found = findShots(shots('ray', { times: 3 }));
     found.forEach((a, i) => {
@@ -180,9 +186,14 @@ describe('grading', () => {
     expect(g.graded.map((x) => x.score)).toEqual([54, 49, 100]);
     expect(g.fix).toMatchObject({ cue: 'Bend more', fact: 'Knee bend: 151° in 2 of 3. Good is 90° to 130°.' });
     expect(g.good).toBe('Hold the finish: 1.0 s, right where it should be every time.');
-    const half = gradeSet([attempt(null, 1)], [stat, other], [stat, other]);
-    expect(half.score).toBe(100); expect(half.rows[0]).toMatchObject({ you: null, ok: null });
+    expect(gradeSet([attempt(120, null)], [stat, other], [stat, other]).score).toBe(100);
     expect(gradeSet([attempt(null, null)], [stat, other], [stat, other]).score).toBeNull();
+  });
+  it('gives no grade when most of the form was out of view, and one unseen attempt does not spoil the others', () => {
+    const half = gradeSet([attempt(null, 1)], [stat, other], [stat, other]);
+    expect(half.score).toBeNull(); expect(half.points).toEqual([{ won: 0, seen: 0 }]);
+    expect(half.rows).toMatchObject([{ you: null, ok: null }, { you: 1, ok: true }]);
+    expect(gradeSet([attempt(null, 1), attempt(110, 1)], [stat, other], [stat, other])).toMatchObject({ score: 100, graded: [{ score: null }, { score: 100 }] });
   });
   it('writes numbers and ranges in plain words', () => {
     expect([say(1.26, 's'), say(110.4, '°'), say(0.5, '×'), sayRange(other), sayRange({ ...stat, low: undefined })]).toEqual(['1.3 s', '110°', '0.5 body lengths', '0.5 s or more', '130° or less']);
@@ -214,6 +225,12 @@ describe('a session with a made-up camera', () => {
     expect(s.attempts).toHaveLength(5); expect(s.score).toBe(100); expect(s.earned.stars).toBe(3); expect(s.next?.id).toBe('shot-2');
     expect(seen.some((x) => x.phase === 'reading' && x.found > 0)).toBe(true);
     session.next(); expect(session.state).toMatchObject({ phase: 'lesson', lesson: { id: 'shot-2' } });
+  });
+  it('gives no grade, no stars and a reason when the film was made from the front', async () => {
+    const { session } = start({ frames: shots('klay', { times: 3, turn: 0 }) });
+    session.check(); await session.clip(new File([], 'x.mp4'));
+    expect(session.state).toMatchObject({ phase: 'result', score: null, earned: { stars: 0, xp: 0 } });
+    expect(session.state.message).toContain('Only 2 of 5 checks could be seen');
   });
   it('says so when there is nothing to grade', async () => {
     const { session } = start({ frames: film(4000, 30, (t) => move('squat', t)) });

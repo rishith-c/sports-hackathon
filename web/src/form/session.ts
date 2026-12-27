@@ -21,8 +21,12 @@ export interface Camera {
   /** Tells at once and after every change. `hint` is one plain line for the player, or null when all is well. */
   onChange?(tell: (c: { cameras: CameraChoice[]; cameraId: string | null; hint: string | null }) => void): void;
   use?(id: string): Promise<void>;
+  /** True while it still looks for the best picture. The countdown waits for it. */
+  busy?(): boolean;
 }
 export interface FilmTools {
+  /** Loads the body tracker ahead of time. */
+  warm?(): void;
   open(): Promise<Camera>;
   read(file: File, tell: (done: number, soFar: PoseFrame[]) => void, stopped: () => boolean): Promise<{ frames: PoseFrame[]; film: string | null }>;
 }
@@ -87,7 +91,7 @@ export class FormSession implements FormActions {
     };
   }
   private leave() { this.step++; clearInterval(this.timer); this.camera?.close(); this.camera = null; this.soFar = null; if (this.now.phase === 'result' && this.now.film) URL.revokeObjectURL(this.now.film); }
-  private open(lesson: FormLesson, message: string | null = null) { const p = this.now.progress; this.set({ phase: 'lesson', progress: p, message, skill: this.info(p, skillOf(lesson.skill)!), lesson }); }
+  private open(lesson: FormLesson, message: string | null = null) { this.o.tools.warm?.(); const p = this.now.progress; this.set({ phase: 'lesson', progress: p, message, skill: this.info(p, skillOf(lesson.skill)!), lesson }); }
 
   pick(id: string) { const s = skillOf(id); if (s) { this.leave(); this.set(this.home(this.now.progress, s)); } }
   choose(id: string) {
@@ -142,7 +146,7 @@ export class FormSession implements FormActions {
         if (++looked * 1000 >= LOOK_EVERY) { looked = 0; return this.patch('record', { seconds, found: find(this.soFar ?? []).length }); }
         return this.patch('record', { seconds });
       }
-      left--;
+      if (left > 1 || !this.camera?.busy?.()) left--;
       if (left > 0) return this.patch('record', { countdown: left });
       this.soFar = [];
       this.camera!.record(); this.patch('record', { countdown: null, seconds: 0 });
@@ -189,7 +193,9 @@ export class FormSession implements FormActions {
     const next = onPath && earned.stars > 0 ? path[at + 1] ?? null : null;
     this.set({
       phase: 'result', progress, skill: this.info(progress, skill), lesson, attempts: g.graded, score: g.score, earned, rows: g.rows, fix: g.fix, good: g.good, next, film,
-      message: !attempts.length ? `No ${skill.noun[1]} found in this film. ${skill.setup}` : saved === false ? 'Your progress could not be saved. The result is still here.' : null,
+      message: !attempts.length ? `No ${skill.noun[1]} found in this film. ${skill.setup}`
+        : g.score === null ? `Only ${g.rows.filter((r) => r.stat.points && r.you !== null).length} of ${lesson.stats.length} checks could be seen from there. ${skill.setup}`
+        : saved === false ? 'Your progress could not be saved. The result is still here.' : null,
     });
   }
 }

@@ -2,7 +2,7 @@ import { JumpWatcher, viewOf } from '../jump';
 import { MoveCounter, type Move } from '../moves';
 import { jointAngle, lineOff, nearness } from '../moves/body';
 import { J, sideJoints, type PoseFrame, type Side } from '../types';
-import { Film, half, hips, lean, middle, minus, place, raised, SIDES, stature, type Path } from './path';
+import { feetSeen, Film, half, hips, lean, middle, minus, place, raised, seenAngle, SIDES, stature, type Path } from './path';
 import type { Attempt, Extra } from './types';
 
 /**
@@ -62,7 +62,7 @@ export function findShots(frames: PoseFrame[]): Attempt[] {
   const groups: Push[][] = [];
   for (const p of pushes.sort(later)) { const g = groups.at(-1); if (g && p.t - g[0].t < 1000) g.push(p); else groups.push([p]); }
 
-  const knee = film.path((f) => { const k = SIDES.map((s) => jointAngle(f, 'knee', s)).filter((v) => v !== null); return k.length ? mean(k) : null; }), feet = film.path((f) => f.footHeight, 24);
+  const knee = film.path((f) => { const k = SIDES.map((s) => seenAngle(f, 'knee', s)).filter((v) => v !== null); return k.length ? mean(k) : null; }), feet = film.path((f) => (feetSeen(f) ? f.footHeight : null), 24);
   return groups.flatMap((group, i): Attempt[] => {
     const push = shootingArm(group), { side } = push, { elbow, up, rise } = arm[side];
     const before = groups[i - 1]?.[0].t ?? -Infinity, next = groups[i + 1]?.[0].t ?? Infinity;
@@ -96,7 +96,7 @@ export function findShots(frames: PoseFrame[]): Attempt[] {
         // Still up when the film ends: then this is the least it was held, and too short a film says nothing.
         follow: drop <= film.to || held >= 0.5 ? known(held) : null,
         release: dipSeen ? known((release - dip.t) / 1000) : null,
-        jump: film.to < top.t + 60 || !Number.isFinite(air) ? null : Math.max(0, Math.round(air * 100)),
+        jump: !(film.to >= top.t + 60) || !Number.isFinite(air) ? null : Math.max(0, Math.round(air * 100)),
       },
     }];
   });

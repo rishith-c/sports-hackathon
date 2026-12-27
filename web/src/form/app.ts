@@ -32,4 +32,9 @@ session.subscribe((s) => {
   court.inset(drawForm(host, s, session, court));
 });
 void court.load();
-if (import.meta.env.DEV) Object.assign(window, { session, court });
+if (import.meta.env.DEV) {
+  Object.assign(window, { session, court });
+  // Tries the whole round with a film from the web: app.html?skill=shot&clip=https://...
+  const clip = new URLSearchParams(location.search).get('clip');
+  if (clip) void fetch(clip).then((r) => r.blob()).then((b) => { session.check(); return session.clip(new File([b], 'clip', { type: b.type })); });
+}

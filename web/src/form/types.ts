@@ -35,6 +35,9 @@ export interface Stat {
   from?: 'airpods';
 }
 
+/** A tracked picture. `hidden` lists joints that lie outside of the picture: the tracker only guesses those. */
+export interface Picture extends PoseFrame { hidden?: number[] }
+
 /** One shot, throw, jump or repetition, cut out of a film. The 3D athlete replays `frames`. */
 export interface Attempt {
   skill: string;

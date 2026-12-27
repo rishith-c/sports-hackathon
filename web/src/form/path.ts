@@ -1,6 +1,7 @@
 import type { JointName } from '../moves';
 import { jointAngle } from '../moves/body';
 import { J, sideJoints, type PoseFrame, type Side } from '../types';
+import type { Picture } from './types';
 
 export type V = [number, number, number];
 export const SIDES: Side[] = ['left', 'right'];
@@ -8,6 +9,15 @@ export const place = (f: PoseFrame, i: number): V => [f.joints[i * 3], f.joints[
 export const minus = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 export const half = (a: V, b: V): V => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
 export const middle = (v: number[]) => { const s = [...v].sort((a, b) => a - b), h = s.length >> 1; return !s.length ? NaN : s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; };
+
+const needs = { elbow: ['shoulder', 'elbow', 'wrist'], knee: ['hip', 'knee', 'ankle'], hip: ['shoulder', 'hip', 'knee'], shoulder: ['hip', 'shoulder', 'elbow'] } as const;
+/** An angle in degrees. Null when one of its joints lies outside of the picture. */
+export function seenAngle(f: Picture, joint: JointName, side: Side): number | null {
+  const s = sideJoints(side);
+  return f.hidden?.length && needs[joint].some((n) => f.hidden!.includes(s[n])) ? null : jointAngle(f, joint, side);
+}
+/** Whether the feet are in the picture, so that the height above the floor is real. */
+export const feetSeen = (f: Picture) => ![J.leftHeel, J.rightHeel, J.leftFoot, J.rightFoot].every((i) => f.hidden?.includes(i));
 
 /** Grid for searching through a film, in milliseconds. */
 const STEP = 8;
@@ -71,7 +81,7 @@ export class Film {
   }
 
   path(read: (f: PoseFrame) => number | null, blur = 28) { return new Path(this.t, this.frames.map((f) => read(f) ?? NaN), Math.max(blur, this.gap * 0.7)); }
-  angle(joint: JointName, side: Side, blur?: number) { return this.path((f) => jointAngle(f, joint, side), blur); }
+  angle(joint: JointName, side: Side, blur?: number) { return this.path((f) => seenAngle(f, joint, side), blur); }
   /** Pictures between two moments, never fewer than two. */
   cut(from: number, to: number) { const f = this.frames.filter((x) => x.t >= from && x.t <= to); return f.length > 1 ? f : this.frames.slice(0, 2); }
 }
