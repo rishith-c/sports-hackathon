@@ -110,7 +110,7 @@ function replayOf(clip: JumpClip): Replay {
   const s = play.session.state, reps = 'reps' in s ? s.reps : [], rules = 'lesson' in s ? s.lesson.spec.rules : [], cue = sureCue({ rules }, clip);
   const cm = jumpCm(clip.exercise, clip.rep), before = best(clip.exercise), last = s.phase === 'result' || s.phase === 'rest';
   return new Replay(clip, {
-    bad: rules.find((r) => r.cue === cue), best: cm !== null && before === Math.round(cm) ? undefined : before, full: whole || last || (reps.length > 1 && cm !== null && cm > (before ?? 0)),
+    bad: rules.find((r) => r.cue === cue), best: cm !== null && before === Math.round(cm) ? undefined : before, full: whole || last,
     moment: heard,
   });
 }
@@ -480,7 +480,8 @@ const places: Record<Place, Shown> = {
     }),
   },
   lesson: {
-    once: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson; }, inset: () => ({ top: 92, bottom: overWords(250) }),
+    // Built again once when Astra answers that she is there: only then the page can ask about the pictures.
+    once: () => { const s = play.session.state; return s.phase === 'lesson' && (astra.ready ? s.lesson : s.lesson.id); }, inset: () => ({ top: 92, bottom: overWords(250) }),
     // The court can show jumps, squats, push-ups and pickleball.
     view: () => { const s = play.session.state; return s.phase === 'lesson' && s.lesson.spec.exercise === 'punch' ? boxing : s.phase === 'lesson' && s.move && s.move !== MOVES.squat && s.move !== MOVES.pushup ? company : null; },
     draw() { const s = play.session.state; if (court && at === 'lesson') stage.show(places.lesson.view!()); if (s.phase === 'lesson') lessonScreen(host, s.lesson, { onStart: begin, onBack: () => play.session.back(), height: practice ? MADE_UP_HEIGHT : Number(tall()) || null, onHeight: setHeight, onQuestion: () => { if (court) stage.show(floor); },
@@ -543,7 +544,7 @@ function draw() {
       if (next) {
         const start = (short = false) => { lead = null; stage.show(next.view); next.start(document.body, short); };
         // The best jump: once around it in the air, and then its marks.
-        if (next.full && (madeUp() || filming)) lead = sweepFirst(stage, next.clip, madeUp() ? null : filming, () => start(true), { madeUp: madeUp(), long: s.phase === 'result', onWords: (text) => { over3d = text; } });
+        if (next.full && (madeUp() || filming)) lead = sweepFirst(stage, next.clip, madeUp() ? null : filming, () => start(true), { madeUp: madeUp(), onWords: (text) => { over3d = text; } });
         else start();
       }
       onStage = next;
@@ -660,7 +661,7 @@ if (practice) {
   const from = params.get('video');
   // The first visit asks for the camera only when the player starts.
   if (from) void camera.film(from); else if (over !== 'start') void camera.start();
-  const look = () => void astraReady().then((a) => { astra = a; });
+  const look = () => void astraReady().then((a) => { const now = a.ready !== astra.ready; astra = a; if (now) draw(); });
   look();
   setInterval(look, 30_000);
 }
