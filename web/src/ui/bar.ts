@@ -1,3 +1,4 @@
+import { playlistButton } from '../playlist';
 import { type Progress, streakOn } from '../learn';
 import './tokens.css';
 import './bar.css';
@@ -54,7 +55,7 @@ export function topBar(host: HTMLElement, on: { go(to: Page): void }) {
   const airWord = el('span'), air = press('bar-air', () => on.go('pods'), icon('bud'), airWord);
   const days = el('b'), dayWord = el('span'), xp = el('b'), streak = el('span', 'bar-stat', icon('flame'), days, dayWord);
   const stats = press('bar-stats', () => on.go('progress'), streak, el('span', 'bar-stat', icon('bolt'), xp, ' XP'));
-  const view = el('header', 'so bar', name, nav, el('div', 'bar-right', air, stats));
+  const view = el('header', 'so bar', name, nav, el('div', 'bar-right', playlistButton(), air, stats));
   view.hidden = true;
   host.append(view);
 

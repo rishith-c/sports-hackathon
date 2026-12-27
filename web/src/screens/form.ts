@@ -1,3 +1,4 @@
+import { playlistButton } from '../playlist';
 import { EXERCISES } from '../contract';
 import type { CourtView, FormActions, FormState, Inset, SkillInfo } from '../form/types';
 import { streakOn, todayOn } from '../learn';
@@ -20,7 +21,7 @@ function masthead(s: FormState) {
   if (s.phase === 'home') {
     brand.href = new URL(location.pathname.endsWith('/screens/preview.html') ? '../../' : './',document.baseURI).href;
     brand.setAttribute('aria-label','Somatic home');
-    header.append(brand,...progressButton(s));
+    header.append(brand, playlistButton(), ...progressButton(s));
     return header;
   }
   const streak = el('span', 'counter', String(streakOn(s.progress, new Date()).days));
@@ -29,7 +30,7 @@ function masthead(s: FormState) {
   streak.prepend(icon('fire'));
   const xp = el('span','counter', s.progress.xp + ' XP');
   xp.prepend(icon('bolt'));
-  header.append(brand, streak, xp);
+  header.append(brand, playlistButton(), streak, xp);
   return header;
 }
 
