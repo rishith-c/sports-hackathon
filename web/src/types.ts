@@ -4,6 +4,8 @@ export interface PoseFrame {
   joints: number[];
   /** Height of the lowest foot above the floor, in metres, estimated from the camera. */
   footHeight: number;
+  /** The same 33 points in the picture, as x, y, visibility. x runs right and y down, both in picture heights. Visibility goes from 0 to 1. */
+  picture?: number[];
 }
 
 /** One AirPod sample, already moved onto the page clock (milliseconds). */
