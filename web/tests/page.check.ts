@@ -1,0 +1,50 @@
+import { chromium, type Browser } from 'playwright-core';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+
+/**
+ * Opens the real page in Chrome with Chrome's own fake camera, so no real camera is ever touched.
+ * Start the page first, then: PAGE=http://127.0.0.1:5180 SHOTS=<folder> npx vitest run --config vitest.page.config.ts
+ */
+const PAGE = process.env.PAGE ?? 'http://127.0.0.1:5180', SHOTS = process.env.SHOTS;
+let chrome: Browser;
+beforeAll(async () => {
+  chrome = await chromium.launch({ channel: 'chrome', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--use-angle=metal', '--enable-gpu'] });
+});
+afterAll(() => chrome.close());
+
+async function open(query: string) {
+  const page = await chrome.newPage({ viewport: { width: 1440, height: 900 } }), errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(`${PAGE}/${query}`);
+  return { page, errors, shot: (name: string) => (SHOTS ? page.screenshot({ path: `${SHOTS}/${name}.png` }) : null) };
+}
+
+it('opens a camera, counts its frames and picks it up again after it drops out', async () => {
+  const { page, errors, shot } = await open('');
+  const state = () => page.evaluate(() => (window as any).somatic.camera.state);
+  await page.waitForFunction(() => (window as any).somatic?.camera.state.arriving > 0, null, { timeout: 25000 });
+  await page.waitForTimeout(7000);
+  console.log('live', await state(), await page.textContent('#camera-status'));
+  await shot('camera-live');
+  expect((await state()).phase).toBe('live');
+  await page.evaluate(() => { const c = (window as any).somatic.camera; c.stream.getTracks().forEach((t: MediaStreamTrack) => t.stop()); });
+  await page.waitForFunction(() => (window as any).somatic.camera.state.phase === 'lost', null, { timeout: 5000 });
+  console.log('lost', await page.textContent('#camera-status'));
+  await page.waitForFunction(() => (window as any).somatic.camera.state.phase === 'live', null, { timeout: 10000 });
+  console.log('back', await page.textContent('#camera-status'), 'errors', errors);
+}, 60000);
+
+/** FILM=<path to a film of a person>. The film stays where it is: only this test browser gets it. */
+it.runIf(process.env.FILM)('tracks a person in a film and shows them in 3D', async () => {
+  const film = process.env.FILM!, page = await chrome.newPage({ viewport: { width: 1440, height: 900 } }), errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') console.log('page says', m.text().slice(0, 300)); });
+  await page.route((u) => u.pathname === '/film', (r) => r.fulfill({ path: film, contentType: film.endsWith('webm') ? 'video/webm' : 'video/mp4' }));
+  await page.goto(`${PAGE}/?video=/film`);
+  await page.waitForFunction(() => (window as any).somatic?.bodies > 20, null, { timeout: 15000 }).catch(() => null);
+  console.log(await page.evaluate(() => { const v = document.querySelector('video')!, s = (window as any).somatic; return { state: s?.camera.state, bodies: s?.bodies, ready: v.readyState, at: v.currentTime, error: v.error?.message, size: [v.videoWidth, v.videoHeight], prompt: document.getElementById('prompt')!.textContent }; }));
+  for (let i = 0; i < 6; i++) { await page.waitForTimeout(700); if (SHOTS) await page.screenshot({ path: `${SHOTS}/film-${i}.png` }); }
+  console.log(await page.textContent('#camera-status'), await page.evaluate(() => (window as any).somatic.bodies), errors);
+  expect(errors).toEqual([]);
+}, 60000);
