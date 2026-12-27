@@ -239,7 +239,7 @@ def tube(points, r, k=8):
     """A thin round line through closed points."""
     n = len(points); T = np.roll(points, -1, 0) - np.roll(points, 1, 0); T /= L(T, axis=1, keepdims=True); O = points - np.array([0, 1.6, .02]); O -= (O * T).sum(1, keepdims=True) * T; O /= L(O, axis=1, keepdims=True); S = np.cross(T, O)
     a = np.arange(k) / k * 2 * np.pi; N = (O[:, None] * np.cos(a)[None, :, None] + S[:, None] * np.sin(a)[None, :, None]); P = points[:, None] + N * r; I = np.arange(n * k).reshape(n, k)
-    q = np.stack([I, np.roll(I, -1, 0), np.roll(np.roll(I, -1, 0), -1, 1), np.roll(I, -1, 1)], -1).reshape(-1, 4); return P.reshape(-1, 3), N.reshape(-1, 3), np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+    q = np.stack([I, np.roll(I, -1, 0), np.roll(np.roll(I, -1, 0), -1, 1), np.roll(I, -1, 1)], -1).reshape(-1, 4); return P.reshape(-1, 3), N.reshape(-1, 3), np.concatenate([q[:, [2, 1, 0]], q[:, [3, 2, 0]]])
 def visorline(n, kind='oval'):
     """The outline of a visor on the head, in even steps."""
     face, mid = FACES[kind]; a = np.arange(1440) / 1440 * 2 * np.pi; c = np.stack([np.sin(a), np.cos(a)], 1)      # walk out from the middle of the visor to its outline
