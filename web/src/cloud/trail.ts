@@ -54,13 +54,21 @@ export class Trail implements View {
     this.spots = spots;
     let glass: Reflector | null = null;
     c.scene.traverse((o) => { if ((o as Reflector).isReflector) glass = o as Reflector; });
-    const eye = lens(this.find(c, this.on), c.host.clientWidth, c.host.clientHeight).eye;
+    const eye = lens(this.find(c, this.on).eye, c.host.clientWidth, c.host.clientHeight).eye;
     this.plates = new Plates(spots, marks, eye, glass);
     c.scene.add(this.plates.group);
     this.face = this.rest(this.on, eye);
   }
 
-  private find(c: Cast, on: number) { return solve(this.spots, on, c.host.clientWidth || 1440, c.host.clientHeight || 900, this.free).eye; }
+  /** The camera for a plate. Finding one takes a few frames, so each is kept. */
+  private find(c: Cast, on: number) {
+    const w = c.host.clientWidth || 1440, h = c.host.clientHeight || 900, f = this.free, key = [this.spots.length, w, h, on, ...[f.left, f.right, f.top, f.bottom].map((v) => Math.round(v / 8))].join();
+    if (this.kept.size > 40) this.kept.clear();
+    let eye = this.kept.get(key);
+    if (!eye) this.kept.set(key, eye = solve(this.spots, on, w, h, f).eye);
+    return { key, eye };
+  }
+  private kept = new Map<string, Eye>();
 
   /** At rest he faces the camera, turned a little toward the next plate. */
   private rest(i: number, eye: Spot) {
@@ -129,12 +137,12 @@ export class Trail implements View {
     const eye = c.camera.position, n = this.spots.length, w = c.host.clientWidth, h = c.host.clientHeight;
     return this.steps.map((s, i) => {
       // `along` moves the name along the front edge, as chosen for this camera.
-      const p = this.spots[i], l = Math.hypot(eye.x - p.x, eye.z - p.z), r = radius(i, n) + 0.04, along = this.along[i] ?? 0, dx = (eye.x - p.x) / l, dz = (eye.z - p.z) / l, ahead = Math.sqrt(1 - along * along * 0.8);
+      const p = this.spots[i], l = Math.hypot(eye.x - p.x, eye.z - p.z), r = radius(i, n) + 0.04, { at: along, down: ahead } = this.along[i] ?? { at: 0, down: 1 }, dx = (eye.x - p.x) / l, dz = (eye.z - p.z) / l;
       const a = this.see(p.x + (dx * ahead + dz * along) * r, 0, p.z + (dz * ahead - dx * along) * r);
       return { id: s.id, x: a.x, y: a.y + 3, size: size(a.s), front: this.low < 0.25 && a.x > this.free.left - 40 && a.x < w && a.y < h };
     });
   }
-  private along: number[] = [];
+  private along: { at: number; down: number }[] = []; private places: { at: number; down: number }[] = [];
 
   frame(dt: number, c: Cast): Shot {
     if (this.drawn++ < 3) dt = 0; // the first pictures are slow, so he does not move yet
@@ -152,18 +160,20 @@ export class Trail implements View {
     const to = this.on + Math.sign(this.goal - this.on), a = this.spots[this.on], b = this.spots[to];
     this.jump = { to, t: 0, far: Math.hypot(b.x - a.x, b.z - a.z), face: toward(b.x - a.x, b.z - a.z), from: this.face };
     this.turn = null;
+    this.find(this.cast!, to); // now, while he still stands, and not in the middle of the jump
   }
 
   private camera(dt: number, c: Cast): Shot {
     const w = c.host.clientWidth, h = c.host.clientHeight, f = this.free, on = this.jump && this.jump.t > WAIT + TURN ? this.jump.to : this.on;
-    const key = [w, h, on, ...[f.left, f.right, f.top, f.bottom].map((v) => Math.round(v / 8))].join();
+    const { key, eye: want } = this.find(c, on);
     if (key !== this.aimed) {
-      const first = !this.eye, want = solve(this.spots, on, w, h, f).eye;
+      const first = !this.eye;
       // The picture opens a little wider and settles.
       this.from = first ? (want.map((v, i) => v + [0, 0.1, 0, -0.16, 0.07, 0.8][i]) as Eye) : this.eye; this.way = [0, first ? 1.7 : 1.9]; this.glide = 0; this.aimed = key; this.want = want;
+      this.places = names(picture(want, this.spots, on, w, h), on, f.left + 16, w - f.right - 8, true);
     }
     this.glide = Math.min(1, this.glide + dt / this.way[1]);
-    if (this.want) { const at = names(picture(this.want, this.spots, on, w, h), on, f.left + 16, w - f.right - 8); this.along = at.map((v, i) => near(this.along[i] ?? v.at, v.at, dt, 3)); }
+    this.along = this.places.map((v, i) => { const o = this.along[i] ?? v; return { at: near(o.at, v.at, dt, 3), down: near(o.down, v.down, dt, 3) }; });
     const u = soft(this.glide);
     this.eye = this.from!.map((v, i) => v + (this.want![i] - v) * u) as Eye;
     // The gym shifts a little with the pointer, so its depth shows.

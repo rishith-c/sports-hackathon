@@ -11,14 +11,14 @@ import { J, type PoseFrame } from '../types';
 import type { Avatar } from './avatar';
 import { Contact, Ground } from './ground';
 import { Figure } from './figure';
-import { reflections } from './finish';
-import { gym, Strip } from './gym';
+import { gym, mood, type Mood, Strip } from './gym';
 import { madeUpJump, move } from './moves';
 
 /** How far the camera can go in Mario's gym, in metres. His walls are at about 8.5 and 7.5. */
 const WALL = { x: 7.8, z: 7 };
 const FOV = 30;
 type SceneName = Extract<ToStage, { k: 'scene' }>['name'];
+const LIGHT: Record<SceneName, Mood> = { home: 'home', plan: 'play', ready: 'play', play: 'play', replay: 'replay', result: 'win' };
 type Moment = Extract<FromStage, { k: 'moment' }>['at'];
 
 /** Where the camera wants to be. yaw 0 is side on to a jump, a quarter turn looks back at it from the landing. */
@@ -27,7 +27,7 @@ export interface Shot { at: THREE.Vector3; yaw: number; rise: number; tall: numb
 /** What a view may use: the gym, the player's athlete and, when the camera sees one, the player's own body. */
 export interface Cast { scene: THREE.Scene; camera: THREE.PerspectiveCamera; hero: Figure; host: HTMLElement; live: PoseFrame | null; pose(f: PoseFrame): void; renderer: THREE.WebGLRenderer; composer: EffectComposer }
 /** A part of the app that takes over the athlete and the camera, like the lesson path or the locker. */
-export interface View { enter?(c: Cast): void; frame(dt: number, c: Cast): Shot; leave?(c: Cast): void }
+export interface View { /** The light of the gym while this view is on. */ mood?: Mood; enter?(c: Cast): void; frame(dt: number, c: Cast): Shot; leave?(c: Cast): void }
 
 const smooth = (u: number) => { const x = Math.min(1, Math.max(0, u)); return x * x * x * (x * (x * 6 - 15) + 10); };
 
@@ -58,6 +58,9 @@ function prepare(clip: JumpClip): Ready {
   return { clip, frames, start: new THREE.Vector3(-toe * s, 0, -z * s), back, heel, stills, stop: Math.min(last, clip.exercise === 'broadjump' ? clip.land + 190 : last) };
 }
 
+/** Dots of the picture for one dot of the page. Smoothed four times as well, so more is not seen, only slower. */
+const SHARPEST = 1.5;
+
 export class CourtStage {
   private renderer: THREE.WebGLRenderer;
   private composer: EffectComposer;
@@ -86,7 +89,7 @@ export class CourtStage {
   private cut = true;
   private heat: Heat = { ...COLD };
   private last = 0;
-  private drawn = 0; private since = 0; private ratio = Math.min(devicePixelRatio, 2); private good = 0; private drops = 0;
+  private drawn = 0; private since = 0; private ratio = Math.min(devicePixelRatio, SHARPEST); private good = 0; private drops = 0;
   private clock = 0;
   /** For looking at one instant: ?t= in the address stops time there. */
   private frozen: number | null = null;
@@ -117,14 +120,20 @@ export class CourtStage {
   }
 
   async load() {
-    const STILLS = 5, [hero, ...stills] = await Promise.all([Figure.load(), ...Array.from({ length: STILLS }, (_, i) => Figure.load(1 - i / STILLS)), gym(this.renderer, this.scene)]);
-    this.hero = hero as Figure; this.stills = stills.slice(0, STILLS) as Figure[];
-    this.scene.environment = reflections(this.renderer); this.scene.environmentRotation.set(0, 0, 0); this.scene.environmentIntensity = 1;
-    for (const a of [this.hero, ...this.stills]) this.feet.set(a, new Ground(a));
-    for (const s of this.stills) s.group.visible = false;
+    [this.hero] = await Promise.all([Figure.load(), gym(this.renderer, this.scene)]);
+    this.feet.set(this.hero, new Ground(this.hero));
     this.strip = new Strip(this.renderer.capabilities.getMaxAnisotropy());
-    this.scene.add(this.contact.mesh, this.strip.group, this.hero.group, ...this.stills.map((s) => s.group));
+    this.scene.add(this.contact.mesh, this.strip.group, this.hero.group);
+    await this.renderer.compileAsync(this.scene, this.camera);
     this.renderer.setAnimationLoop((t) => this.frame(t));
+    setTimeout(() => void this.copies(), 2500);
+  }
+
+  /** The still copies a replay leaves behind. Nobody needs them before the first jump, so they come after the first picture. */
+  private async copies() {
+    const n = 5, made = await Promise.all(Array.from({ length: n }, (_, i) => Figure.load(1 - i / n)));
+    for (const s of made) { s.group.visible = false; if (this.worn) s.wear(this.worn); this.feet.set(s, new Ground(s)); this.scene.add(s.group); }
+    this.stills = made;
   }
 
   private cast(dt: number): Cast {
@@ -139,17 +148,19 @@ export class CourtStage {
     this.view?.leave?.(this.cast(0));
     this.clear(); this.view = v; this.strip.group.visible = !v;
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity(); this.hero.group.visible = true;
+    mood(v ? v.mood ?? 'home' : LIGHT[this.name]);
     v?.enter?.(this.cast(0));
   }
 
   /** The look the player chose, on the athlete and on the still copies. */
-  wear(a: Avatar) { for (const f of [this.hero, ...this.stills]) f.wear(a); }
+  wear(a: Avatar) { this.worn = a; for (const f of [this.hero, ...this.stills]) f.wear(a); }
+  private worn: Avatar | null = null;
 
   take(m: ToStage) {
-    if (m.k === 'scene') { if (m.name !== this.name) { this.name = m.name; if (m.name === 'plan' || m.name === 'ready') this.clear(); } }
+    if (m.k === 'scene') { if (m.name !== this.name) { this.name = m.name; if (!this.view) mood(LIGHT[m.name]); if (m.name === 'plan' || m.name === 'ready') this.clear(); } }
     else if (m.k === 'pose') this.live = { f: m.f, at: performance.now() };
     else if (m.k === 'move') { this.sample = m.name; this.clock = 0; this.clear(); }
-    else if (m.k === 'replay') { this.clear(); this.name = 'replay'; this.play = { r: prepare(m.jump), t: m.jump.frames[0].t, said: new Set(), done: 0, shown: 0 }; this.cut = true; }
+    else if (m.k === 'replay') { this.clear(); this.name = 'replay'; mood('replay'); this.play = { r: prepare(m.jump), t: m.jump.frames[0].t, said: new Set(), done: 0, shown: 0 }; this.cut = true; }
     else if (m.k === 'form') { const h = (1 - m.v) * 0.9; this.heat = { knee: h, hip: h, elbow: 0, hand: 0 }; }
     else if (m.k === 'inset') this.inset = { top: m.top, bottom: m.bottom, left: m.left ?? 0, right: m.right ?? 0 };
   }
@@ -198,7 +209,7 @@ export class CourtStage {
 
   /** Softer when the Mac cannot keep up, sharp again after some good seconds: a covered window also looks slow. Every drop doubles the wait. */
   private sharp(fps: number) {
-    const best = Math.min(devicePixelRatio, 2);
+    const best = Math.min(devicePixelRatio, SHARPEST);
     this.good = fps > 56 ? this.good + 1 : 0;
     if (fps < 48 && this.ratio > 1.3) { this.drops++; this.ratio = Math.max(1.3, this.ratio * 0.85); this.resize(); }
     else if (this.good > 2 ** this.drops && this.ratio < best) { this.good = 0; this.ratio = Math.min(best, this.ratio / 0.85); this.resize(); }
@@ -232,7 +243,7 @@ export class CourtStage {
     g.visible = true; set(this.hero); 
     this.strip.group.visible = true;
     // Each instant stays behind as a still figure once the player has moved out of it.
-    while (p.shown < r.stills.length && p.t > r.stills[p.shown] + 70) {
+    while (p.shown < Math.min(r.stills.length, this.stills.length) && p.t > r.stills[p.shown] + 70) {
       const s = this.stills[p.shown]; set(s); this.pose(s, sampleAt(r.frames, r.stills[p.shown]), COLD); s.group.visible = true; p.shown++;
     }
     const ended = p.t >= r.stop;
@@ -272,8 +283,8 @@ export class CourtStage {
     this.camera.lookAt(s.at);
     this.camera.setViewOffset(w, h, (i.right - i.left) / 2, (i.bottom - i.top) / 2, w, h);
     this.fill.position.copy(this.camera.position).add(new THREE.Vector3(0, 0.4, 0)); this.fill.target.position.copy(s.at);
-    this.sun.target.position.set(s.at.x, 0.8, 0); this.sun.position.set(s.at.x + 2.6, 5.8, 2.2);
-    this.edge.target.position.set(s.at.x, 0.9, 0); this.edge.position.set(s.at.x - 3.5, 3.2, -3);
+    this.sun.target.position.set(s.at.x, 0.8, 0);
+    this.edge.target.position.set(s.at.x, 0.9, 0);
   }
 
   private pose(a: Figure, f: PoseFrame, heat: Heat) {

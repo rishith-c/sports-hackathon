@@ -51,7 +51,7 @@ export interface Lesson {
 }
 
 type Metric = keyof RepMetrics;
-interface Sample { t: number; hip: number; knee: number; arm: number; bend: number; line: number; lift: number }
+interface Sample { t: number; hip: number; high: number; knee: number; arm: number; bend: number; line: number; lift: number }
 type Reading = Exclude<keyof Sample, 't' | 'lift'>;
 /** A value now, how fast it changes in a second, and how fast that changes. */
 interface Now { v: number; d: number }
@@ -65,8 +65,10 @@ const OWN_RHYTHM = 0.5, QUICK_KNEES = 170;
 /** A dip in one go is over by then. Only a player who takes longer, or who was told to go lower, is waiting for a word. */
 const ONE_GO = 750;
 /**
- * Slower than this share of the fastest moment, a repetition is about to turn. Set with made-up players and tracker noise:
- * none of 150 good repetitions was told to go lower, and 7 of 10 short ones were, before they turned. The others hear it on the next one.
+ * Slower than this share of the fastest moment, a repetition is about to turn. Strict on purpose, because a wrong word on a good
+ * repetition hurts more than a late one. Made-up players with tracker noise: 1 of 300 good repetitions was told to go lower. Of
+ * 300 short ones 109 were, a third of those early enough to still change it, the rest as they turned. For everyone else the word
+ * comes half way down the next one.
  */
 const BRAKING = 0.5;
 /** Share of the full way a repetition must go to count. The same as in moves/counter.ts. */
@@ -116,6 +118,9 @@ const BY = {
   less: ['# less than last time', 'Down # from the last one'],
   error: ['Give or take #'],
 };
+/** Those lines are made ahead up to here. Beyond it the exact number is on the screen. */
+export const MOST = 30;
+const FAR = { best: 'Your best, by a lot', more: 'A lot more than last time', less: 'A lot less than last time', error: 'That number is rough' };
 
 /** The same correction in other words, short forms for right before the next jump, and what to say when it got better. */
 const FIX: Record<string, { ways: string[]; short: string[]; better: string }> = {
@@ -128,7 +133,7 @@ const FIX: Record<string, { ways: string[]; short: string[]; better: string }> =
   'takeoffAngle atMost': { ways: ['More forward, less up', 'Send it forward'], short: ['Out, not up', 'More forward'], better: 'Better angle' },
 };
 /** Every sentence the coach can say, so the voice can have them ready. Lines with # take any number of centimetres. */
-export const SENTENCES = [...new Set([...Object.values(WAYS).flat(), ...Object.values(FIX).flatMap((f) => [...f.ways, ...f.short, f.better]), ...Object.values(BY).flat()].flatMap((l) => l.split('. ')))];
+export const SENTENCES = [...new Set([...Object.values(WAYS).flat(), ...Object.values(FIX).flatMap((f) => [...f.ways, ...f.short, f.better]), ...Object.values(BY).flat(), ...Object.values(FAR)].flatMap((l) => l.split('. ')))];
 
 const DEGREES = 180 / Math.PI;
 const broken = (rule: Rule, rep: RepMetrics) => {
@@ -181,6 +186,8 @@ export class LiveCoach {
   private base = 0;
   private peak = 0;
   private quickest = 0;
+  /** The fastest the body itself sank, in metres a second. */
+  private fastest = 0;
   private slowing = 0;
   private outAt = 0;
   private turned = false;
@@ -307,7 +314,7 @@ export class LiveCoach {
     if (back < -180) back += 360;
     const { move } = this;
     this.samples.push({
-      t: f.t, hip, lift: f.footHeight, arm: back < 110 ? back : -180, knee: jointAngle(f, 'knee', side) ?? old?.knee ?? 180,
+      t: f.t, hip, high: this.lying ? at(s.shoulder, 1) : hip, lift: f.footHeight, arm: back < 110 ? back : -180, knee: jointAngle(f, 'knee', side) ?? old?.knee ?? 180,
       bend: move ? jointAngle(f, move.joint, side) ?? old?.bend ?? move.rest : 0, line: move?.straight ? lineOff(f, side) ?? 0 : 0,
     });
     while (this.samples[0].t < f.t - 1500) this.samples.shift();
@@ -450,20 +457,21 @@ export class LiveCoach {
   // Push-ups, squats and other repetitions
 
   private repetition(f: PoseFrame) {
-    const move = this.move!, t = f.t, range = move.turn - move.rest || 1, bend = this.at('bend'), pace = this.at('bend', 360).d / range;
+    const move = this.move!, t = f.t, range = move.turn - move.rest || 1, bend = this.at('bend'), pace = this.at('bend', 360).d / range, fall = -this.at('high', 360).d;
     /** 0 at rest, 1 at the far end, whichever way the joint bends. */
     const u = (bend.v - move.rest) / range, du = bend.d / range;
     if (!this.out) {
       this.base = Math.min(this.base, u);
       if (u - this.base < 0.2 || du < 0.15) { if (this.inSet && this.total) this.line(f, u); return; }
       if (Math.abs(this.base) > Math.max(0.45, 30 / Math.abs(range)) || inPosition(f, move.position) === false) { this.base = u; return; }
-      Object.assign(this, { out: true, outAt: t, peak: u, quickest: pace, slowing: 0, turned: false, reached: false, corrected: false, askedLower: false });
+      Object.assign(this, { out: true, outAt: t, peak: u, quickest: pace, fastest: fall, slowing: 0, turned: false, reached: false, corrected: false, askedLower: false });
       const { focus } = this;
       if (focus?.metric === 'downMs' && focus.is === 'atLeast' && this.may()) this.correct('slower', `last time ${Math.round(this.last!.downMs!)} ms down, wants ${focus.value}`, t);
       return;
     }
     this.peak = Math.max(this.peak, u);
     this.quickest = Math.max(this.quickest, pace);
+    this.fastest = Math.max(this.fastest, fall);
     const goalRule = this.lesson.rules.find((r) => r.metric === 'lowAngle' && r.is === (range < 0 ? 'atMost' : 'atLeast')), goal = goalRule ? (goalRule.value - move.rest) / range : null;
     if (!this.turned && this.peak - u < 0.07) {
       if (goal !== null) {
@@ -473,9 +481,10 @@ export class LiveCoach {
           this.reached = true;
         } else if (!this.corrected && t - this.outAt > 150) {
           // People slow down over the last tenth of the way. Half the speed gone means the end is near, and there is still time to go on.
-          this.slowing = pace < BRAKING * this.quickest ? this.slowing + 1 : 0;
+          // The joint alone jitters, so the height of the body has to say the same. Before COUNTS it is not a repetition yet.
+          this.slowing = u > COUNTS && pace < BRAKING * this.quickest && fall < BRAKING * this.fastest ? this.slowing + 1 : 0;
           const stop = this.base + (u - this.base) / 0.93, again = this.focus === goalRule && u - this.base > 0.5 * (goal - this.base);
-          if ((again || (this.slowing > 2 && pace > 0.25 * this.quickest && stop < goal - 0.16)) && this.may('lowAngle'))
+          if ((again || (this.slowing > 2 && du > 0.2 * this.quickest && stop < goal - 0.16)) && this.may('lowAngle'))
             this.correct('lower', again ? `last time only ${Math.round(this.last!.lowAngle!)}, now half way down` : `slowing down near ${Math.round(bend.v)}, wants ${goalRule!.value}`, t);
         }
       }
@@ -540,7 +549,7 @@ export class LiveCoach {
     return ways[(n + again) % ways.length];
   }
 
-  private count(name: keyof typeof BY, cm: number) { return this.next(name, BY[name]).replace('#', `${cm}`); }
+  private count(name: keyof typeof BY, cm: number) { return cm > MOST ? FAR[name] : this.next(name, BY[name]).replace('#', `${cm}`); }
 
   private fix(rule: Rule) {
     const own = rule.cue.replace(/\.$/, ''), known = FIX[`${rule.metric} ${rule.is}`]?.ways ?? [];

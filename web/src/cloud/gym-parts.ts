@@ -47,6 +47,9 @@ export function sortParts(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const boxes = new Map<number, THREE.Box3>(), v = new THREE.Vector3();
   for (let i = 0; i < n; i++) { const t = top(i); let b = boxes.get(t); if (!b) boxes.set(t, b = new THREE.Box3()); b.expandByPoint(v.fromBufferAttribute(p, i)); }
   const looks = new Map([...boxes].map(([k, b]) => [k, lookOf(b.getCenter(new THREE.Vector3()), b.getSize(new THREE.Vector3()))]));
+  // Some walls of the big box look outward. The light needs them to look into the room.
+  const out = g.getAttribute('normal'), mid = new THREE.Vector3(0, 2.7, 1.5);
+  if (out) for (let i = 0; i < n; i++) if (boxes.get(top(i))!.getSize(v).x > 14 && out.getX(i) * (mid.x - p.getX(i)) + out.getY(i) * (mid.y - p.getY(i)) + out.getZ(i) * (mid.z - p.getZ(i)) < 0) out.setXYZ(i, -out.getX(i), -out.getY(i), -out.getZ(i));
   const paint = new Float32Array(n * 3), feel = new Float32Array(n * 3), c = new THREE.Color();
   for (let i = 0; i < n; i++) { const [kind, color, rough, metal] = looks.get(top(i))!; c.set(color).toArray(paint, i * 3); feel.set([kind, rough, metal], i * 3); }
   g.setAttribute('paint', new THREE.BufferAttribute(paint, 3)); g.setAttribute('feel', new THREE.BufferAttribute(feel, 3));

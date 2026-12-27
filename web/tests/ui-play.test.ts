@@ -3,7 +3,9 @@ import { Game } from '../src/app/game';
 import type { GameState, Rep } from '../src/contract';
 import { BROAD_GAME, FAKE_JUMPS, FAKE_REPS, HIGH_GAME, PUSHUP_GAME } from '../src/fixtures';
 import { finishLesson, LESSONS, newProgress } from '../src/learn';
+import { savedPath } from '../src/goal';
 import { gameView, replayTimes } from '../src/ui/game';
+import { reply } from '../src/ui/lesson';
 import { oneFix, resultView } from '../src/ui/result';
 
 const jump = (n: number, over: Partial<Rep> = {}): Rep => ({ ...FAKE_JUMPS[0], n, start: n * 9000, bottom: n * 9000 + 620, end: n * 9000 + 1900, distanceCm: 180, ...over });
@@ -99,6 +101,29 @@ describe('the result', () => {
     expect(oneFix(spec, [jump(1, { armSwing: 90 }), jump(2, { armSwing: 20 })])?.seen).toBe('Jump 2: arm swing 20°. Aim for 45° or more.');
   });
 
+  it('says what one star does when none was won, and when the path is finished', () => {
+    const { lessons } = savedPath('jump further'), needed = lessons.filter((l) => !l.optional), last = needed.at(-1)!;
+    const play = (l: typeof last, over: Partial<Rep>, done: typeof lessons) => {
+      const from = newProgress();
+      for (const d of done) from.lessons[d.id] = { stars: 2, best: 1, xp: 1, times: 1, lastDay: null };
+      const reps = Array.from({ length: l.spec.sets * l.spec.repsPerSet }, (_, i) => jump(i + 1, over)), state = after(reps, l.spec);
+      const { earned, progress } = finishLesson(from, l, state, reps, new Date(2026, 11, 27, 12));
+      return resultView(l.spec, state, reps, earned, { lessons, progress, id: l.id });
+    };
+    const bad = { armSwing: 5, extendAngle: 90, lowAngle: 170, landAngle: 175, takeoffAngle: 80, upMs: 900, downMs: 90, distanceCm: 90 };
+    const first = play(needed[0], bad, []);
+    expect(first).toMatchObject({ stars: 0, need: 'One star opens the next lesson.', finished: '' });
+    expect(first.fix).not.toBeNull();
+    expect(play(last, bad, needed.slice(0, -1))).toMatchObject({ stars: 0, need: 'One star finishes the path.', finished: '' });
+    // A lesson that has its star already does not ask for one again.
+    expect(play(needed[0], bad, [needed[0]])).toMatchObject({ stars: 0, need: '' });
+    const good = { armSwing: 90, extendAngle: 178, lowAngle: 90, landAngle: 90, takeoffAngle: 30 };
+    const end = play(last, good, needed.slice(0, -1));
+    expect(end.stars).toBeGreaterThan(0);
+    expect(end.finished).toBe(`Path finished · ${(needed.length - 1) * 2 + end.stars} of ${lessons.length * 3} stars`);
+    expect(end.need).toBe('');
+  });
+
   it('is honest when the form, or only the distance, was not seen', () => {
     const none = { armSwing: null, extendAngle: null, landAngle: null, distanceCm: null };
     expect(finish([jump(1, none), jump(2, none), jump(3, none)])).toMatchObject({ big: { value: 'Nothing measured' }, stars: 0, facts: [], fix: null });
@@ -109,4 +134,10 @@ describe('the result', () => {
     const state = after([FAKE_REPS[0]], PUSHUP_GAME), v = resultView(PUSHUP_GAME, state, [FAKE_REPS[0]]);
     expect(v).toMatchObject({ big: { name: 'Good form', value: '100', unit: '%' }, facts: [['100', 'points']] });
   });
+});
+
+it('answers the quick question kindly, and names the right one after a miss', () => {
+  const { card } = savedPath('jump further').lessons.find((l) => l.card)!;
+  expect(reply(card!, card!.right)).toBe('Right.');
+  expect(reply(card!, card!.right ? 0 : 1)).toBe(`Not quite. It is number ${card!.right + 1}.`);
 });

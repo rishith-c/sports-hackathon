@@ -40,7 +40,7 @@ const world = (v: THREE.Vector3) => new THREE.Vector3(v.z, v.y, -v.x);
 
 /** Mario's gym, read from his file in game/assets and lit by us: his shapes, our materials, light and air. */
 export async function gym(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
-  const glb = await new GLTFLoader().loadAsync(gymUrl), most = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const start = performance.now(), glb = await new GLTFLoader().loadAsync(gymUrl), most = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   let shape: THREE.BufferGeometry | null = null;
   glb.scene.traverse((o) => { if (o instanceof THREE.Mesh && (o.material as THREE.Material).name === 'room') shape = o.geometry; });
   const room = sortParts(shape!); room.translate(0, HEIGHT, 0); room.setAttribute('spot', room.getAttribute('uv')); // his things stand 3 cm lower than his platform
@@ -92,6 +92,7 @@ export async function gym(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
     set(sun, key, tint.key, now.sun); set(edge, back, tint.rim, now.edge); set(fill, null, tint.fill, now.fill); scene.environment = shown; scene.environmentIntensity = now.mirror;
   };
   scene.onAfterRender = () => { inside = false; };
+  performance.measure('gym', { start });
 }
 
 /** The tape that rolls out along the lane to the heel. The marks themselves are part of the lane. */

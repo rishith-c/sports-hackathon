@@ -150,8 +150,8 @@ function createGame() {
         const at = isJump(s.exercise) ? replayTimes(s.exercise, g.last!) : null;
         // The line under the number grows while the athlete is in the air.
         if (at && !still()) line.animate([{ transform: 'scaleX(0)' }, { transform: 'none' }], { duration: at.land - at.takeoff, delay: at.takeoff, fill: 'backwards' });
-        // The page calls numberLands() at the end of the replay. This is only for when that never comes.
-        if (at) timer = setTimeout(land, at.end + 1200); else land();
+        // The page calls numberLands() at the end of the replay. This is only for when that never comes: a busy Mac plays it slower.
+        if (at) timer = setTimeout(land, at.end + 5000); else land();
       }
     }
     key = now; first = false;

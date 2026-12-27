@@ -3,8 +3,8 @@ import type { Pass } from 'three/addons/postprocessing/Pass.js';
 import type { JumpClip } from '../contract';
 import { J, type PoseFrame } from '../types';
 import type { Cast, Shot, View } from './scene';
-import { axes, fitEye, moment, onto, project, type Eye, type V } from './sweep-camera';
-import { Bones, clay, emptyFloor, Film, inGym, isFilm, LinePass, Marks, SweepPass, VOID, type Crop, type Look } from './sweep-looks';
+import { axes, calm, fitEye, moment, onto, project, steady, type Eye, type V } from './sweep-camera';
+import { Bones, clay, emptyRoom, Film, inGym, isFilm, LinePass, Marks, SweepPass, type Crop, type Look } from './sweep-looks';
 
 /** One picture of the film. t is on the clock of the tracked frames, in milliseconds. */
 export interface Picture { t: number; image: ImageBitmap | HTMLCanvasElement | HTMLImageElement }
@@ -15,14 +15,16 @@ export interface SweepClip extends Pick<JumpClip, 'exercise' | 'takeoff' | 'top'
   aspect: number;
   /** The measured jump in centimetres, or null when it was not measured. */
   cm: number | null;
+  /** How many centimetres it can be off, either way. */
+  off?: number | null;
 }
 /** 'line' is the start of a sweep, for a sound. */
 export type SweepMoment = 'line' | 'takeoff' | 'top' | 'land' | 'end';
-export interface SweepOptions { /** The ten second one with every step in between, for the first jump. Without it: film, athlete, gym. */ long?: boolean }
+export interface SweepOptions { /** The ten second one with every step in between, for the first jump. Without it: film, athlete, gym. */ long?: boolean; /** Lets go of the pictures afterwards: it cannot be shown again. */ once?: boolean }
 
 /** When each line starts and what it brings, in seconds. */
 interface Plan { first: Look; lines: { at: number; to: Look }[]; line: number; end: number; /** Seconds over which the camera leaves the phone's place, and when it goes on to the last one. */ leave: number; last: [number, number] }
-export const SHORT: Plan = { first: 'film', line: 0.8, end: 4.8, leave: 1.9, last: [2.4, 2.2], lines: [{ at: 0.8, to: 'metal' }, { at: 2.9, to: 'mark' }] };
+export const SHORT: Plan = { first: 'film', line: 0.8, end: 4.8, leave: 1.8, last: [2.4, 2.2], lines: [{ at: 0.8, to: 'metal' }, { at: 2.9, to: 'mark' }] };
 export const LONG: Plan = { first: 'film', line: 0.8, end: 10.4, leave: 3.6, last: [6.4, 3.3], lines: [{ at: 0.8, to: 'points' }, { at: 2.4, to: 'bones' }, { at: 4, to: 'clay' }, { at: 5.6, to: 'metal' }, { at: 7.2, to: 'gym' }, { at: 8.8, to: 'mark' }] };
 
 /** What is on the screen at this second: the look, the one before it, and how far the line has come from left to right. */
@@ -47,6 +49,14 @@ export function clock(clip: Pick<SweepClip, 'takeoff' | 'land' | 'frames'>, long
   };
 }
 
+/** From when to when the film is on the screen. Only these pictures are needed. */
+export function filmed(clip: Pick<SweepClip, 'takeoff' | 'land' | 'frames'>, long: boolean): [number, number] {
+  const p = long ? LONG : SHORT, t = clock(clip, long);
+  return [t(0) - 40, t(p.lines.find((l) => !isFilm(l.to))!.at + p.line) + 40];
+}
+
+/** The lamps of the empty room: key, from behind, fill. And how much the metal mirrors. */
+const STUDIO = { lamps: [4.4, 9, 0.7], mirror: 1.2 };
 const smooth = (u: number) => { const x = Math.min(1, Math.max(0, u)); return x * x * x * (x * (x * 6 - 15) + 10); };
 const mix = THREE.MathUtils.lerp;
 
@@ -64,22 +74,25 @@ export class Sweep implements View {
   /** Seconds since the start. Set `held` to look at one instant. */
   time = 0; held: number | null = null;
   ready = false; over = false;
+  /** The light of the gym behind the last line. */
+  readonly mood = 'replay' as const;
   /** How well the camera fits, in picture heights. Null when there is no film to fit. */
   readonly fit: { miss: number; worst: number } | null;
-  private readonly plan: Plan; private readonly when: (s: number) => number;
+  private readonly plan: Plan; private readonly shots: Picture[]; private readonly when: (s: number) => number;
   private readonly eye: Eye; private readonly frames: PoseFrame[]; private readonly run: 1 | -1;
-  private readonly shift = new THREE.Vector3(); private far = 0; private readonly mids: { t: number; x: number; y: number; X: number; Y: number }[];
+  private readonly shift = new THREE.Vector3(); private far = 0; private readonly mids: { t: number; x: number; y: number; X: number; Y: number }[]; private readonly high: number;
   private readonly camera = new THREE.PerspectiveCamera();
-  private film!: Film; private bones!: Bones; private marks!: Marks; private floor!: THREE.Mesh; private pass!: SweepPass; private last!: LinePass;
+  private film!: Film; private bones!: Bones; private marks!: Marks; private empty!: ReturnType<typeof emptyRoom>; private pass!: SweepPass; private last!: LinePass;
   private textures: THREE.Texture[] = []; private warm = 0; private undo: (() => void)[] = []; private told = new Set<string>(); private view = 1.6;
   private cast: Cast | null = null; private label: HTMLElement[] = []; private set: (l: Look) => void = () => {};
 
-  constructor(private readonly clip: SweepClip, private readonly cb: { moment?(m: SweepMoment): void } = {}, options: SweepOptions = {}) {
+  constructor(private readonly clip: SweepClip, private readonly cb: { moment?(m: SweepMoment): void } = {}, private readonly options: SweepOptions = {}) {
     this.plan = options.long ? LONG : SHORT; this.when = clock(clip, !!options.long);
-    const used = clip.frames.filter((f) => f.picture && f.t > clip.takeoff - 1300 && f.t < clip.land + 700), even = used.map((f) => moment(used, f.t)), fit = fitEye(even, clip.aspect);
+    const [from, to] = filmed(clip, !!options.long); this.shots = clip.pictures.filter((p) => p.t >= from && p.t <= to);
+    const used = calm(clip.frames.filter((f) => f.picture && f.t > clip.takeoff - 1300 && f.t < clip.land + 700)), even = steady(used.map((f) => moment(used, f.t))), fit = fitEye(even, clip.aspect);
     if (!fit) throw new Error('The film has no tracked points to fit');
     this.fit = { miss: fit.miss, worst: fit.worst }; this.eye = fit.eye;
-    this.frames = used.map((f) => onto(fit.eye, f));
+    this.frames = even.map((f, i) => onto(fit.eye, { ...f, picture: used[i].picture }));
     const up = moment(this.frames, clip.takeoff), down = moment(this.frames, clip.land + 40), foot = (f: PoseFrame, ids: number[]) => ids.map((i) => f.joints[i * 3]);
     this.run = foot(down, [J.leftAnkle, J.rightAnkle]).reduce((a, b) => a + b) < foot(up, [J.leftAnkle, J.rightAnkle]).reduce((a, b) => a + b) && clip.exercise === 'broadjump' ? -1 : 1;
     const s = this.run, toe = Math.max(...foot(up, [J.leftFoot, J.rightFoot]).map((x) => x * s)), heel = Math.min(...foot(down, [J.leftHeel, J.rightHeel]).map((x) => x * s));
@@ -87,6 +100,7 @@ export class Sweep implements View {
     // The jump lies from 0 to its length on the gym's floor, whichever way the player ran.
     const z = (up.joints[J.leftAnkle * 3 + 2] + up.joints[J.rightAnkle * 3 + 2]) / 2;
     this.shift.set(this.far ? (s > 0 ? -toe : this.far + toe) : -(up.joints[J.leftAnkle * 3] + up.joints[J.rightAnkle * 3]) / 2, 0, -z);
+    this.high = Math.max(1.9, ...this.frames.filter((f) => f.t > clip.takeoff - 150 && f.t < clip.land).map((f) => Math.max(...f.joints.filter((_, i) => i % 3 === 1))));
     // The way of the middle of the body, calm enough for a camera to follow it.
     const mid = this.frames.map((f) => { const m = (o: number, n: number, w: number, a: number[]) => (a[o * w + n] + a[(o + 1) * w + n]) / 2, q = f.picture!, j = f.joints; return { t: f.t, x: (m(23, 0, 3, q) + m(11, 0, 3, q)) / 2, y: (m(23, 1, 3, q) + m(11, 1, 3, q)) / 2, X: (m(23, 0, 3, j) + m(11, 0, 3, j)) / 2, Y: (m(23, 1, 3, j) + m(11, 1, 3, j)) / 2 }; });
     this.mids = mid.map(({ t }) => { let w = 0; const o = { t, x: 0, y: 0, X: 0, Y: 0 }; for (const p of mid) { const k = Math.exp(-0.5 * ((p.t - t) / 130) ** 2); w += k; o.x += k * p.x; o.y += k * p.y; o.X += k * p.X; o.Y += k * p.Y; } o.x /= w; o.y /= w; o.X /= w; o.Y /= w; return o; });
@@ -103,12 +117,11 @@ export class Sweep implements View {
     const keep = <T extends object, K extends keyof T>(o: T, k: K) => { const v = o[k]; this.undo.push(() => { o[k] = v; }); };
     const { composer, renderer, scene, hero } = c, passes = composer.passes as Pass[];
     keep(composer, 'passes'); keep(renderer.shadowMap, 'autoUpdate');
-    const back = scene.background as THREE.Color, was = back.clone(); this.undo.push(() => back.copy(was));
-
-    this.film = new Film(this.clip.aspect); this.bones = new Bones(); this.floor = emptyFloor(); this.pass = new SweepPass((r, into) => this.draw(r, into)); this.last = new LinePass();
-    this.marks = this.far ? new Marks().far(this.run > 0 ? 0 : this.far, this.run > 0 ? this.far : 0, 0) : new Marks().high(0.42, 0, (this.clip.cm ?? 0) / 100);
-    ((this.floor.material as THREE.ShaderMaterial).uniforms.middle.value as THREE.Vector2).set(this.far / 2, 0);
-    const mine: THREE.Object3D[] = [this.bones.group, this.floor, this.marks.group]; scene.add(...mine);
+    this.film = new Film(this.clip.aspect); this.bones = new Bones(); this.empty = emptyRoom(); this.pass = new SweepPass((r, into) => this.draw(r, into)); this.last = new LinePass();
+    if (this.clip.cm === null) this.marks = new Marks(); // not measured: nothing to mark
+    else this.marks = this.far ? new Marks().far(this.run > 0 ? 0 : this.far, this.run > 0 ? this.far : 0, 0) : new Marks().high(0.7, 0.1, this.clip.cm / 100);
+    this.empty.middle.set(this.far / 2, 0);
+    const mine: THREE.Object3D[] = [this.bones.group, this.empty.group, this.marks.group]; scene.add(...mine);
     this.undo.push(() => scene.remove(...mine));
 
     // Everything of the gym that is not light, shadow or athlete goes away for the empty room.
@@ -119,11 +132,16 @@ export class Sweep implements View {
     keep(hero.group, 'visible');
     const plain = clay(), skins = (hero.group.children as THREE.Mesh[]).map((m) => ({ m, own: m.material }));
     this.undo.push(() => { for (const { m, own } of skins) m.material = own; plain.dispose(); });
+    // The gym sets its light before each picture. In the empty room ours comes instead: the same lamps, more from behind.
+    keep(scene, 'onBeforeRender'); keep(scene, 'environmentIntensity');
+    const theirs = scene.onBeforeRender, lamps = scene.children.filter((o): o is THREE.DirectionalLight => o instanceof THREE.DirectionalLight).sort((a, b) => Number(b.castShadow) - Number(a.castShadow));
+    for (const l of lamps) keep(l, 'intensity');
+    const ours = () => { STUDIO.lamps.forEach((v, i) => { if (lamps[i]) lamps[i].intensity = v; }); scene.environmentIntensity = STUDIO.mirror; };
     this.set = (l) => {
       const gym = inGym(l);
       for (const o of room) o.visible = gym;
       for (const o of shades) o.visible = l !== 'bones';
-      back.copy(gym ? was : VOID); this.floor.visible = !gym; this.bones.group.visible = l === 'bones'; this.marks.group.visible = l === 'mark'; hero.group.visible = l !== 'bones';
+      scene.onBeforeRender = gym ? theirs : ours; this.empty.group.visible = !gym; this.bones.group.visible = l === 'bones'; this.marks.group.visible = l === 'mark'; hero.group.visible = l !== 'bones';
       for (const { m, own } of skins) m.material = l === 'clay' ? plain : own;
     };
 
@@ -140,23 +158,22 @@ export class Sweep implements View {
   private back() {
     for (const f of this.undo.splice(0).reverse()) try { f(); } catch (e) { console.error(e); }
     for (const t of this.textures.splice(0)) t.dispose();
-    for (const o of [this.film, this.bones, this.marks, this.last]) o?.dispose();
-    this.floor?.geometry.dispose(); (this.floor?.material as THREE.Material | undefined)?.dispose();
+    for (const o of [this.film, this.bones, this.marks, this.empty, this.last]) o?.dispose();
     for (const e of this.label.splice(0)) e.remove();
     if (this.cast) this.cast.hero.group.position.set(0, 0, 0);
+    if (this.cast && this.options.once) for (const p of this.clip.pictures) if (p.image instanceof ImageBitmap) p.image.close();
     this.cast = null;
   }
   private broke(e: unknown) { console.error('The sweep stopped', e); this.back(); this.over = true; this.tell('end'); }
   private tell(m: SweepMoment, id: string = m) { if (!this.told.has(id)) { this.told.add(id); this.cb.moment?.(m); } }
 
+  /** 0 while the film is there and the body has to lie on it, 1 when only the floor counts. */
+  private lands(s: number) { return smooth((s - this.plan.lines.find((l) => !isFilm(l.to))!.at - this.plan.line * 0.62) / 0.8); }
   /** The body at this moment of the jump, on the floor. */
   private body(t: number): PoseFrame {
-    const f = moment(this.frames, t), low = Math.min(...[J.leftHeel, J.rightHeel, J.leftFoot, J.rightFoot].map((i) => f.joints[i * 3 + 1])), k = this.turned(this.time) * (f.footHeight - low);
+    const f = moment(this.frames, t), low = Math.min(...[J.leftHeel, J.rightHeel, J.leftFoot, J.rightFoot].map((i) => f.joints[i * 3 + 1])), k = this.lands(this.time) * (f.footHeight - low);
     return { ...f, joints: f.joints.map((v, i) => (i % 3 === 1 ? v + k : v)) };
   }
-  /** 0 while the camera is the phone, 1 when it rides with the athlete. It leaves once no film is left to match. */
-  private turned(s: number) { const out = this.plan.lines.find((l) => !isFilm(l.to))!.at + this.plan.line; return smooth((s - out) / this.plan.leave); }
-
   frame(dt: number, c: Cast): Shot {
     const rest: Shot = { at: new THREE.Vector3(this.far / 2, 0.95, 0), yaw: 0.4 * this.run, rise: 0.1, tall: 2.7, wide: 1.6 };
     if (!this.cast) return rest;
@@ -180,7 +197,7 @@ export class Sweep implements View {
   }
 
   private picture(t: number, f: PoseFrame) {
-    const p = this.clip.pictures; let i = 0; while (i < p.length - 2 && p[i + 1].t <= t) i++;
+    const p = this.shots; let i = 0; while (i < p.length - 2 && p[i + 1].t <= t) i++;
     const k = Math.min(i + 1, p.length - 1), u = Math.min(1, Math.max(0, (t - p[i].t) / (p[k].t - p[i].t || 1)));
     const at = (n: number) => this.textures[Math.min(n, this.textures.length - 1)];
     this.film.show(at(i), at(k), u, moment(this.frames, p[i].t).picture!, moment(this.frames, p[k].t).picture!, f.picture!);
@@ -188,35 +205,33 @@ export class Sweep implements View {
 
   /** The part of the film on the screen. It moves in on the player, stays with them, and never shows an edge of the film. */
   private crop(s: number, t: number): Crop {
-    const a = this.clip.aspect, most = Math.min(1, a / this.view), ys = this.frames.map((f) => f.picture!), body = Math.max(...ys.map((q) => Math.max(q[J.leftFoot * 3 + 1], q[J.rightFoot * 3 + 1]))) - Math.min(...ys.map((q) => Math.min(q[1], q[J.leftWrist * 3 + 1], q[J.rightWrist * 3 + 1])));
-    const h = mix(most, Math.min(most, Math.max(0.36, body * 1.22)), smooth((s + 1.2) / 5.2)), w = h * this.view, m = this.middle(t), k = smooth((s + 1.2) / 4);
+    const a = this.clip.aspect, most = Math.min(1, a / this.view), [from, to] = filmed(this.clip, this.plan === LONG), ys = this.frames.filter((f) => f.t >= from && f.t <= to).map((f) => f.picture!);
+    const top = Math.min(...ys.map((q) => Math.min(q[1], q[J.leftIndex * 3 + 1], q[J.rightIndex * 3 + 1]))), low = Math.max(...ys.map((q) => Math.max(q[J.leftFoot * 3 + 1], q[J.rightFoot * 3 + 1])));
+    const k = smooth((s + 1.2) / 4), h = mix(most, Math.min(most, Math.max(0.36, (low - top) * 1.3)), k), w = h * this.view;
     const hold = (v: number, size: number, all: number) => Math.min(all - size, Math.max(0, v - size / 2));
-    return { x: hold(mix(a / 2, m.x + this.run * 0.06, k), w, a), y: hold(mix(0.5, m.y + 0.03, k), h, 1), w, h };
+    return { x: hold(mix(a / 2, this.middle(t).x + this.run * 0.06, k), w, a), y: hold(mix(0.5, (low + top) / 2, k), h, 1), w, h };
   }
 
   /** From the phone's place to a place in the gym, round the athlete, in one movement that never stops. */
   private aim(s: number, t: number, host: HTMLElement): Shot {
-    const e = this.eye, { shift, run, camera: cam } = this, broad = this.far > 0, high = !broad;
+    const e = this.eye, { run, camera: cam, plan } = this, broad = this.far > 0, last = smooth((s - plan.last[0]) / plan.last[1]);
     this.view = host.clientWidth / Math.max(1, host.clientHeight);
-    const crop = this.crop(s, t), m = this.middle(t), u = this.turned(s), end = smooth((s - this.plan.last[0]) / this.plan.last[1]);
-    this.film.crop.value.set(crop.x, crop.y, crop.w, crop.h);
-    const focus = new THREE.Vector3(mix(m.X + 0.1 * run, broad ? this.far / 2 + 0.16 * run : 0, end), mix(mix(0.9, m.Y - 0.12, 0.75), high ? 1.2 : 0.9, end), 0);
-    const from = new THREE.Vector3(...e.at).add(shift), out = from.clone().sub(focus), [ax, ay, az] = axes(e).map((v: V) => new THREE.Vector3(...v));
-    const far0 = out.length(), yaw0 = Math.atan2(out.x, out.z), rise0 = Math.asin(out.y / far0), drift = 0.014 * Math.max(0, s - 3);
-    const yaw = mix(yaw0, (mix(0.5, 0.24, end) + drift) * run, u), rise = mix(rise0, mix(0.02, 0.13, end), u);
-    // How much of the world fits in the picture's height at the athlete, and how far away the camera is.
-    const depth = -out.clone().negate().dot(az), size0 = (crop.h / e.lens) * depth, size1 = high ? mix(2.5, 2.9, end) : mix(2.35, Math.max(2.5, (this.far + 2.7) / this.view), end);
-    const size = size0 ** (1 - u) * size1 ** u, away = far0 ** (1 - u) * (size1 / 2 / Math.tan((15 * Math.PI) / 180)) ** u;
-    const place = (y: number, r: number, d: number) => new THREE.Vector3(Math.sin(y) * Math.cos(r) * d, Math.sin(r) * d, Math.cos(y) * Math.cos(r) * d).add(focus), up = new THREE.Vector3(0, 1, 0);
-    const look = (at: THREE.Vector3) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(at, focus, up));
-    const own = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(ax, ay, az)), off = look(place(yaw0, rise0, far0)).invert().multiply(own);
-    cam.position.copy(place(yaw, rise, away));
-    cam.quaternion.copy(look(cam.position)).multiply(off.slerp(new THREE.Quaternion(), u));
-    // The film's crop is a window in the lens. It opens to the middle as the camera leaves.
-    const tall = mix(crop.h / e.lens, size / away, u) , cx = ((crop.x + crop.w / 2 - e.aspect / 2) / e.lens) * (1 - u), cy = ((0.5 - crop.y - crop.h / 2) / e.lens) * (1 - u), n = 0.05, f = 60;
-    cam.near = n; cam.far = f;
-    cam.projectionMatrix.makePerspective((cx - (tall * this.view) / 2) * n, (cx + (tall * this.view) / 2) * n, (cy + tall / 2) * n, (cy - tall / 2) * n, n, f);
-    cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); cam.updateMatrixWorld();
+    // The camera leaves when the line has passed the player. Then only empty film is left on the other side.
+    const out = plan.lines.find((l) => !isFilm(l.to))!.at + plan.line * 0.62, u = smooth((s - out) / plan.leave), open = smooth((s - out) / 0.75);
+    const crop = this.crop(s, t), m = this.middle(t); this.film.crop.value.set(crop.x, crop.y, crop.w, crop.h);
+    // What has to be in the picture: in the air the body with its arms up, at the end the whole jump.
+    const whole = broad ? Math.max(2.6, (this.far + 2.8) / this.view) : this.high * 1.22, size = mix(this.high * 1.3, whole, last);
+    const focus = new THREE.Vector3(mix(m.X + 0.1 * run, broad ? this.far / 2 + 0.16 * run : 0, last), mix(this.high * 0.52, broad ? 0.76 : this.high * 0.48, last), 0);
+    const from = new THREE.Vector3(...e.at).add(this.shift), way = from.clone().sub(focus), far0 = way.length(), yaw0 = Math.atan2(way.x, way.z), rise0 = Math.asin(way.y / far0);
+    const yaw = mix(yaw0, (mix(0.22, 0.17, last) + 0.14 * (1 - Math.exp(-Math.max(0, s - out) / 12))) * run, u), rise = mix(rise0, mix(0.03, 0.12, last), u), away = far0 ** (1 - u) * (size / 2 / Math.tan((15 * Math.PI) / 180)) ** u;
+    const place = (y: number, r: number, d: number) => new THREE.Vector3(Math.sin(y) * Math.cos(r) * d, Math.sin(r) * d, Math.cos(y) * Math.cos(r) * d).add(focus);
+    const look = (at: THREE.Vector3) => new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(at, focus, new THREE.Vector3(0, 1, 0)));
+    const [ax, ay, az] = axes(e).map((v: V) => new THREE.Vector3(...v)), own = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(ax, ay, az));
+    cam.position.copy(place(yaw, rise, away)); cam.quaternion.copy(look(cam.position)).multiply(look(from).invert().multiply(own).slerp(new THREE.Quaternion(), u)); cam.updateMatrixWorld();
+    // The picture is a window in front of the lens: first the film's crop, then one round what has to be in it.
+    const p = cam.worldToLocal(focus.clone()), d = -p.z, tall = mix(crop.h / e.lens, size / d, open), wide = tall * this.view, n = 0.05, f = 60;
+    const cx = mix((crop.x + crop.w / 2 - e.aspect / 2) / e.lens, p.x / d, open), cy = mix((0.5 - crop.y - crop.h / 2) / e.lens, p.y / d, open);
+    cam.near = n; cam.far = f; cam.projectionMatrix.makePerspective((cx - wide / 2) * n, (cx + wide / 2) * n, (cy + tall / 2) * n, (cy - tall / 2) * n, n, f); cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
     return { at: focus, yaw, rise, tall: size, wide: size * 0.6 };
   }
 
@@ -242,7 +257,7 @@ export class Sweep implements View {
 
   /** Behind the first picture, which stands still: every picture goes to the graphics chip and every look is drawn once. */
   private prepare(r: THREE.WebGLRenderer, one: (l: Look, x: number, w: number) => void, W: number) {
-    const p = this.clip.pictures, until = performance.now() + 7;
+    const p = this.shots, until = performance.now() + 7;
     do {
       const n = this.textures.length; if (n === p.length) break;
       const t = new THREE.Texture(p[n].image as HTMLImageElement); t.colorSpace = THREE.SRGBColorSpace; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.flipY = false; t.needsUpdate = true;
@@ -258,6 +273,7 @@ export class Sweep implements View {
   private words(host: HTMLElement) {
     this.label = [this.plan.first, ...this.plan.lines.map((l) => l.to)].map((l) => {
       const e = document.createElement('div'), big = l === 'mark' && this.clip.cm !== null; e.textContent = words(l, this.clip.cm);
+      if (big && this.clip.off) { const o = document.createElement('span'); o.textContent = `± ${Math.ceil(this.clip.off)}`; o.style.cssText = 'font-size:.3em;font-weight:560;letter-spacing:-.01em;margin-left:.5em;opacity:.78'; e.append(o); }
       e.style.cssText = `position:absolute;left:4.4vw;bottom:${big ? 5 : 6.4}vh;font:650 ${big ? 15 : 5.4}vh/1 -apple-system,"SF Pro Display",system-ui,sans-serif;letter-spacing:${big ? -0.035 : -0.022}em;color:#f6f3ee;opacity:0;pointer-events:none;z-index:3;text-shadow:0 .1vh 2.4vh rgb(0 0 0/.45)`;
       host.append(e); return e;
     });

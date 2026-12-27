@@ -12,7 +12,7 @@ import { webFilm } from './web-camera';
 
 /** From the picture to the tracked frame. The page takes about this long on this Mac. */
 const TRACKER_MS = 60;
-const WEB = { fps: 30, jitter: 0.02, drop: 0.03 };
+const WEB = { fps: 30, jitter: 0.02, drop: 0.03, strict: true };
 
 const HEARD = new Set<string>();
 interface Run { said: Spoken[]; print(name: string, moments?: [number, string][]): void }

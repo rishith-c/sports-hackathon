@@ -31,7 +31,7 @@ function setup(tilt: number) {
     for (let v = 0; v < p.count; v++) if (human.geometry.getAttribute('skinIndex').getX(v) === i) at.push(p.getX(v), p.getY(v), p.getZ(v));
     const all: Touch = [{ mesh: human, bone: bones[i], at: Float32Array.from(at) }]; touch.set(bone, { all, palm: all });
   }
-  const second = { on: false, touch, press: { value: new THREE.Vector2() }, lay() {} };
+  const second = { on: false, both: false, pose(f: PoseFrame) { body.pose(f); }, touch, press: { value: new THREE.Vector2() }, lay() {} };
   const body = {
     group, human: second as unknown as Human, setForm() {},
     pose(f: PoseFrame) { for (const [bone, ankle] of FEET) bones[names.indexOf(bone)].matrixWorld.makeRotationX(tilt).setPosition(f.joints[ankle * 3], f.joints[ankle * 3 + 1], f.joints[ankle * 3 + 2]).multiply(new THREE.Matrix4().makeTranslation(from(bone).negate())); },

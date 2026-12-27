@@ -4,6 +4,7 @@ import { J, type PoseFrame } from '../types';
 import { LIGHTS, type Avatar } from './avatar';
 import { Figure } from './figure';
 import { finish, reflections, signal } from './finish';
+import { Lines } from './locker-look';
 import { Contact } from './ground';
 import type { Cast, Shot, View } from './scene';
 
@@ -143,7 +144,7 @@ export const ACTS = {
 } satisfies Record<string, Act>;
 export type ActName = keyof typeof ACTS;
 
-const REACT: Record<AvatarPart, ActName> = { shell: 'hands', base: 'hands', accent: 'hands', light: 'mirror', visor: 'mirror', head: 'touch', build: 'shoulders', shoes: 'shoes', number: 'chest', body: 'whole', skin: 'hands', hair: 'touch', hairColor: 'touch' };
+const REACT: Record<AvatarPart, ActName> = { shell: 'hands', base: 'hands', accent: 'hands', light: 'mirror', visor: 'mirror', head: 'touch', build: 'shoulders', shoes: 'shoes', number: 'chest', body: 'whole', jersey: 'chest', skin: 'hands', hair: 'touch', hairColor: 'touch' };
 /** What it does after a change from one look to the next, or null when nothing changed. */
 export function reaction(from: Avatar, to: Avatar): ActName | null {
   const changed = (Object.keys(REACT) as AvatarPart[]).filter((k) => from[k] !== to[k]);
@@ -215,6 +216,17 @@ function shade() {
   m.renderOrder = 1; return m;
 }
 
+/** A ring of light that rises round the athlete: a bright edge, and a faint curtain hanging from it. */
+const ROUND = 0.5, CURTAIN = 0.34;
+function halo() {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(ROUND, ROUND, CURTAIN, 160, 1, true).translate(0, -CURTAIN / 2 + 0.03, 0), new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color('#fff') }, power: { value: 0 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: 'varying float y; varying float side; void main() { y = position.y; vec4 at = modelViewMatrix * vec4(position, 1.); side = abs(dot(normalize(normalMatrix * vec3(position.x, 0., position.z)), normalize(at.xyz))); gl_Position = projectionMatrix * at; }',
+    fragmentShader: 'uniform vec3 color; uniform float power; varying float y; varying float side; void main() { float w = max(.0026, fwidth(y) * 1.1), d = abs(y); vec3 c = mix(color, vec3(1.), .6) * exp(-d * d / (w * w)) * 5. + color * (exp(-d * 70.) * .5 + (y < 0. ? .1 * smoothstep(0., .8, side) * exp(y * 11.) : 0.)); gl_FragColor = vec4(c * power, 1.); }',
+  }));
+  m.renderOrder = 3; m.frustumCulled = false; return m;
+}
+
 /** A value that follows another one with weight and no overshoot. */
 class Glide { v = 0; constructor(public x: number) {} to(goal: number, w: number, dt: number) { const k = Math.exp(-w * dt), d = this.x - goal, m = (this.v + w * d) * dt; this.v = (this.v - w * m) * k; this.x = goal + (d + m) * k; return this.x; } }
 
@@ -229,6 +241,7 @@ export class Locker implements View {
   private dim: THREE.Mesh | null = null;
   private lamp = new THREE.PointLight('#fff', 0, 1.6, 1.6);
   private off: (() => void)[] = [];
+  private lines: Lines | null = null; private halos: ReturnType<typeof halo>[] = []; private lit = 0;
   private time = 0;
   private act: { name: ActName; t: number } | null = null;
   /** What is left of the last movement when a new one starts, so nothing ever snaps. */
@@ -276,6 +289,9 @@ export class Locker implements View {
     this.stand = platform(); this.contact = new Contact(); this.contact.mesh.position.set(SPOT.x, TALL + 0.0006, SPOT.z); this.contact.mesh.scale.set(0.115, 1, 0.184);
     this.stand.group.position.set(SPOT.x, 0, SPOT.z); this.dim = shade();
     c.scene.add(this.stand.group, this.contact.mesh, this.dim, this.lamp);
+    this.halos = [halo(), halo(), halo()]; for (const h of this.halos) { h.visible = false; c.scene.add(h); }
+    // The line is where the front of the ring is, as the camera sees it.
+    this.lines = new Lines(c.hero.group, c.renderer, c.composer, (y) => tip.set(SPOT.x + Math.sin(this.cam.yaw.x) * ROUND, y, SPOT.z + Math.cos(this.cam.yaw.x) * ROUND).project(c.camera).y * 0.5 + 0.5);
     this.table = new Turntable(); this.table.angle = this.home() - 0.9; this.table.to(this.home(), 0, 1.7);
     this.act = null; this.left.clear(); this.time = 0; this.restAt = 9; this.weightAt = 3;
     const h = c.host, on = <K extends keyof HTMLElementEventMap>(k: K, f: (e: HTMLElementEventMap[K]) => void, o?: AddEventListenerOptions) => { h.addEventListener(k, f, o); this.off.push(() => h.removeEventListener(k, f, o)); };
@@ -299,6 +315,7 @@ export class Locker implements View {
     for (const f of this.off.splice(0)) f();
     if (this.stand) { c.scene.remove(this.stand.group); this.stand.dispose(); } if (this.contact) { c.scene.remove(this.contact.mesh); this.contact.mesh.geometry.dispose(); (this.contact.mesh.material as THREE.Material).dispose(); }
     if (this.dim) { c.scene.remove(this.dim, this.lamp); this.dim.geometry.dispose(); (this.dim.material as THREE.Material).dispose(); }
+    this.lines?.dispose(); this.lines = null; for (const h of this.halos.splice(0)) { c.scene.remove(h); h.geometry.dispose(); h.material.dispose(); }
     this.stand = this.contact = this.dim = null; signal.talk.value = 0;
   }
 
@@ -320,7 +337,13 @@ export class Locker implements View {
     signal.talk.value = t > this.blinkAt ? -1.35 * Math.sin(((t - this.blinkAt) / 0.16) * Math.PI) : 0.5 * this.pulse;
     const sx = Math.sin(cam.yaw.x), cz = Math.cos(cam.yaw.x);
     this.dim!.position.set(SPOT.x - sx * 1.5, 0, SPOT.z - cz * 1.5); this.dim!.rotation.y = cam.yaw.x;
-    this.lamp.position.set(SPOT.x + sx * 0.74, TALL + 0.1, SPOT.z + cz * 0.74); this.lamp.color.copy(s.glow.color.value); this.lamp.intensity = 0.22 * s.glow.power.value;
+    // A new look runs up the body behind a ring of light that leaves the platform. Close up it only crosses what can be seen.
+    const half = cam.tall.x * 0.56, low = Math.max(TALL - 0.02, cam.y.x - half), high = Math.min(TALL + 1.92, cam.y.x + half);
+    this.lines!.step(dt, low, Math.max(high, low + 0.3)); const runs = this.lines!.lines;
+    this.halos.forEach((h, i) => { const l = runs[i]; h.visible = !!l; if (!l) return; h.position.set(SPOT.x, l.y, SPOT.z); h.material.uniforms.color.value.copy(s.glow.color.value); h.material.uniforms.power.value = Math.min(1, l.u * 9, (1 - l.u) * 7); });
+    this.lit += ((runs.length ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 14)); s.glow.power.value *= 1 - 0.55 * this.lit;
+    this.lamp.color.copy(s.glow.color.value); this.lamp.intensity = 0.22 * s.glow.power.value + 0.9 * this.lit;
+    this.lamp.position.set(SPOT.x + sx * 0.74, THREE.MathUtils.lerp(TALL + 0.1, runs[0]?.y ?? TALL + 0.1, this.lit), SPOT.z + cz * 0.74);
     return { at: new V(SPOT.x, cam.y.x, SPOT.z), yaw: cam.yaw.x, rise: cam.rise.x, tall: cam.tall.x, wide: cam.wide.x };
   }
 
@@ -357,8 +380,7 @@ export class Locker implements View {
     return b;
   }
 }
-/** Sun, rim and front light while the locker is open. */
-const tint = new THREE.Color();
+const tint = new THREE.Color(), tip = new THREE.Vector3();
 
 // ---- Little pictures of the real pieces, for the panel.
 

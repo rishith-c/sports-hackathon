@@ -102,22 +102,25 @@ export class Bones {
   dispose() { for (const o of [this.balls, this.rods]) { o.geometry.dispose(); o.dispose(); } (this.balls.material as THREE.Material).dispose(); }
 }
 
-export const VOID = new THREE.Color('#101216');
+/** The light of the empty room: from the back wall, brightest behind the jump. In every direction, also below the floor's end. */
+const GLOW = `vec3 glow(vec3 way) { float side = atan(way.x, max(1e-4, -way.z)), up = asin(clamp(way.y, -1., 1.)); float g = exp(-side * side * 5. - (up - .02) * (up - .02) * 11.), low = exp(-side * side * .9 - up * up * 2.4);
+  return vec3(.008, .0085, .0095) + vec3(.05, .053, .059) * low + vec3(.2, .203, .206) * g; }`;
 
-/** The empty room: a floor with fine lines every half metre in a pool of light, fading into the dark. */
-export function emptyFloor() {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(24, 24).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
-    uniforms: { dark: { value: VOID }, middle: { value: new THREE.Vector2() } },
-    vertexShader: 'varying vec3 at; void main() { at = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.); }',
-    fragmentShader: `uniform vec3 dark; uniform vec2 middle; varying vec3 at;
+/** The empty room: a soft light on the wall behind, and a lit floor with fine lines every half metre that runs out into it. */
+export function emptyRoom() {
+  const middle = { value: new THREE.Vector2() }, group = new THREE.Group(), vertexShader = 'varying vec3 at; void main() { at = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(at, 1.); }';
+  const wall = new THREE.Mesh(new THREE.SphereGeometry(28, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { middle }, vertexShader, fragmentShader: `uniform vec2 middle; varying vec3 at; ${GLOW} void main() { gl_FragColor = vec4(glow(normalize(at - vec3(middle.x, 1., middle.y + 4.))), 1.); }` }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(56, 56).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+    depthWrite: false, uniforms: { middle }, vertexShader,
+    // Far away the floor has the wall's own colour, so there is no edge between them.
+    fragmentShader: `uniform vec2 middle; varying vec3 at; ${GLOW}
       float lines(vec2 p, float step1, float wide) { vec2 q = p / step1, w = fwidth(q), d = abs(fract(q - .5) - .5) * step1; vec2 l = 1. - smoothstep(vec2(wide), vec2(wide) + w * step1 * 1.2, d); l *= min(vec2(1.), wide * 2.2 / (w * step1)); return max(l.x, l.y); }
-      void main() { float far = length((at.xz - middle) * vec2(.8, 1.)), pool = exp(-far * far * .1);
-        vec3 c = mix(dark, vec3(.052, .056, .064), pool);
-        c += vec3(.16, .17, .185) * pool * lines(at.xz, .5, .0022);
+      void main() { vec2 p = at.xz - middle; float pool = exp(-dot(p * vec2(.7, 1.), p * vec2(.7, 1.)) * .14);
+        vec3 c = mix(glow(normalize(at - vec3(middle.x, 1., middle.y + 4.))), vec3(.17, .172, .176), pool) + vec3(.2, .205, .21) * pool * lines(at.xz, .5, .0022);
         gl_FragColor = vec4(c, 1.); }`,
   }));
-  m.renderOrder = -1;
-  return m;
+  wall.renderOrder = -2; floor.renderOrder = -1; wall.frustumCulled = floor.frustumCulled = false; group.add(wall, floor);
+  return { group, middle: middle.value, dispose: () => { for (const m of [wall, floor]) { m.geometry.dispose(); m.material.dispose(); } } };
 }
 
 /** Unfired clay on the athlete's own shapes: one colour, no shine. */
@@ -147,11 +150,11 @@ export class Marks {
     this.flat(Math.abs(to - from), 0.07, '#ff7a1f', 0.0076, (from + to) / 2, z + tape);
     return this;
   }
-  /** Straight up from the floor to the soles at the top. */
+  /** A small hurdle as high as the soles were at the top. */
   high(x: number, z: number, h: number) {
-    const m = new THREE.MeshBasicMaterial({ color: '#ff7a1f' });
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, h, 16).translate(0, h / 2, 0), m), top = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.008, 0.008), m), low = top.clone();
-    top.position.y = h; low.position.y = 0.008; this.parts.push(post, top, low); this.group.add(post, top, low); this.group.position.set(x, 0, z);
+    const m = new THREE.MeshBasicMaterial({ color: '#ff7a1f' }), wide = 0.5, thick = 0.014, box = (w: number, t: number, px: number, py: number) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, t, thick), m); o.position.set(px, py, 0); this.parts.push(o); this.group.add(o); };
+    box(wide, thick, 0, h - thick / 2); for (const side of [-1, 1]) box(thick, h, (side * (wide - thick)) / 2, h / 2);
+    this.group.position.set(x, 0, z);
     return this;
   }
   dispose() { for (const p of this.parts) { p.geometry.dispose(); (p.material as THREE.Material).dispose(); } }
@@ -181,7 +184,8 @@ export class LinePass extends Pass {
         if ((d < 0. ? film.x : film.y) < .5) c.rgb = ACESFilmicToneMapping(c.rgb);
         c = sRGBTransferOETF(vec4(clamp(c.rgb, 0., 1.), 1.));
         float core = 1. - smoothstep(1.1, 1.9, abs(d)), glow = .4 * exp(-abs(d) / 3.);
-        gl_FragColor = vec4(mix(c.rgb, vec3(1.), max(core, line < 0. ? 0. : glow)), 1.); }`,
+        float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5; // hides the bands in soft light
+        gl_FragColor = vec4(mix(c.rgb, vec3(1.), max(core, line < 0. ? 0. : glow)) + grain / 200., 1.); }`,
   }));
   override render(r: THREE.WebGLRenderer, write: THREE.WebGLRenderTarget, read: THREE.WebGLRenderTarget) {
     this.u.tDiffuse.value = read.texture; this.u.toneMappingExposure.value = r.toneMappingExposure;

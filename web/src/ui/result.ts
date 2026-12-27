@@ -1,13 +1,16 @@
 import { isJump, type GameSpec, type GameState, type Rep } from '../contract';
 import { feel } from '../feel';
-import type { Earned } from '../learn';
+import { currentLesson, starsFor, type Earned, type Lesson, type Progress } from '../learn';
 import { rewards } from '../screens/learning';
 import { assess, bestJump, detailMetrics, formatMetric, measurements, metricName } from '../screens/stats';
 import { button, drawing, drop, el, mount, still } from './game';
 
+/** The path this lesson is on, and the progress after this game. */
+export type OnPath = { lessons: Lesson[]; progress: Progress; id: string };
 export type ResultOptions = {
   saved?: boolean;
   earned?: Earned;
+  path?: OnPath;
   onContinue?(): void;
   onAgain(): void;
   onNew(): void;
@@ -37,8 +40,17 @@ export function oneFix(spec: GameSpec, reps: Rep[]): { cue: string; seen: string
   return { cue, seen: goal ? `${isJump(spec.exercise) ? 'Jump' : 'Rep'} ${last + 1}: ${goal.name.toLowerCase()} ${formatMetric(metric, reps[last][metric])}. Aim for ${goal.target}.` : '' };
 }
 
+/** Where this game leaves the player on the path: at its end, or still in need of a first star. */
+function onPath({ lessons, progress, id }: OnPath, stars: number) {
+  const now = currentLesson(progress, lessons), more = lessons.some((l) => !l.optional && l.id !== id && !starsFor(progress, l.id));
+  return {
+    finished: !now && stars > 0 ? `Path finished · ${lessons.reduce((sum, l) => sum + starsFor(progress, l.id), 0)} of ${lessons.length * 3} stars` : '',
+    need: now?.id === id ? `One star ${more ? 'opens the next lesson' : 'finishes the path'}.` : '',
+  };
+}
+
 /** The words of the result, with no page around them. */
-export function resultView(spec: GameSpec, state: GameState, reps: Rep[], earned?: Earned) {
+export function resultView(spec: GameSpec, state: GameState, reps: Rep[], earned?: Earned, path?: OnPath) {
   const won = rewards(spec, reps, earned), jump = isJump(spec.exercise), best = bestJump(spec.exercise, reps);
   const big = !won.measured && best === null ? { name: '', value: 'Nothing measured', unit: '' }
     : !jump ? { name: 'Good form', value: String(won.quality), unit: '%' }
@@ -50,7 +62,8 @@ export function resultView(spec: GameSpec, state: GameState, reps: Rep[], earned
     earned?.unlocked && (won.unlocked ? `${won.unlocked.title} is open` : 'The next lesson is open'),
     earned?.leveledUp && `Level ${earned.level}`, earned?.dailyGoalReached && 'Daily goal reached',
   ].filter((x): x is string => !!x);
-  return { big, stars: won.stars, measured: won.measured, facts, news, fix: oneFix(spec, reps) };
+  const { finished, need } = path && won.measured ? onPath(path, won.stars) : { finished: '', need: '' };
+  return { big, stars: won.stars, measured: won.measured, facts, news, finished, need, fix: oneFix(spec, reps) };
 }
 
 function table(name: string, head: string[], rows: string[][]) {
@@ -81,21 +94,25 @@ function details(spec: GameSpec, reps: Rep[]) {
 }
 
 export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState, reps: Rep[], opts: ResultOptions): void {
-  const v = resultView(spec, state, reps, opts.earned);
+  const v = resultView(spec, state, reps, opts.earned, opts.path);
   const value = el('div', '', el('strong', '', v.big.value), el('small', '', v.big.unit));
   const won = Array.from({ length: v.stars }, () => star(true)), row = el('div', 'sp-stars', ...[0, 1, 2].map((i) => el('span', '', star(false), ...won.slice(i, i + 1))));
   row.setAttribute('role', 'img');
   row.setAttribute('aria-label', `${v.stars} of 3 stars`);
   const name = `${v.big.name ? `${v.big.name} in ` : ''}${spec.title}${opts.saved ? ' · Saved game' : ''}`;
-  const panel = el('div', 'so-glass sp-panel', el('h1', /[a-z]/i.test(v.big.value) ? 'sp-best sp-words' : 'sp-best', el('span', '', name), value));
+  const panel = el('div', 'so-glass sp-panel', el('h1', /[a-z]/i.test(v.big.value) ? 'sp-best sp-words' : 'sp-best', ...(v.finished ? [el('b', '', v.finished)] : []), el('span', '', name), value));
   if (v.measured) {
     panel.append(row, el('p', 'sp-facts', ...v.facts.map(([n, name]) => el('span', '', el('b', '', n), ` ${name}`))));
+    if (v.need) panel.append(el('p', 'sp-need', v.need));
     if (v.news.length) panel.append(el('p', 'sp-news', v.news.join(' · ')));
   } else panel.append(el('p', 'sp-lead', 'The camera did not see your form this time. Stand side on, with your whole body in view.'));
   if (v.fix) panel.append(el('div', 'sp-fix', el('span', '', 'Next time'), el('strong', '', v.fix.cue), el('p', '', v.fix.seen)));
   const actions = el('div', 'sp-actions');
   if (opts.onContinue) actions.append(button('Continue', 'so-go sm-primary', opts.onContinue));
-  actions.append(button('Play again', opts.onContinue ? 'so-quiet' : 'so-go sm-primary', opts.onAgain), button('New goal', 'so-quiet', opts.onNew));
+  const again = button('Play again', opts.onContinue || v.finished ? 'so-quiet' : 'so-go sm-primary', opts.onAgain);
+  // After the last lesson there is nothing to go on to but a new goal.
+  if (v.finished && !opts.onContinue) actions.append(button('New goal', 'so-go sm-primary', opts.onNew), again);
+  else actions.append(again, button('New goal', 'so-quiet', opts.onNew));
   panel.append(actions);
   if (reps.length) panel.append(details(spec, reps));
   mount(host, el('section', 'so sp-side sp-result', panel));

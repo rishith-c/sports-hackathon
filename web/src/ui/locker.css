@@ -73,7 +73,7 @@
 .as-number .locker-list { align-items: center; gap: 12px; }
 .locker-plate { flex: 1; display: block; height: 104px; border-radius: 26px; cursor: text; background: radial-gradient(ellipse 70% 40% at 40% 0, rgb(255 255 255 / .5), transparent), linear-gradient(172deg, color-mix(in oklab, var(--c), #fff 22%) 0, var(--c) 45%, color-mix(in oklab, var(--c), #000 38%) 100%); transition: background .3s; }
 .so .locker-plate input { width: 100%; height: 100%; text-align: center; font: 800 88px/1 "Avenir Next Condensed", "DIN Condensed", "Arial Narrow", Impact, sans-serif; letter-spacing: .02em; color: #2b2723; text-shadow: 0 1px 0 rgb(255 255 255 / .35); caret-color: transparent; border-radius: 26px; }
-.so .locker-plate:is([data-shell=graphite], [data-shell=cobalt], [data-shell=moss]) input { color: #ecebe6; text-shadow: 0 -1px 0 rgb(0 0 0 / .5); }
+.so .locker-plate.dark input { color: #ecebe6; text-shadow: 0 -1px 0 rgb(0 0 0 / .5); }
 .so .locker-plate input::placeholder { color: rgb(0 0 0 / .16); text-shadow: none; } .so .locker-plate input::selection { background: rgb(255 255 255 / .28); }
 .locker-plate[data-body=human] { background: linear-gradient(172deg, var(--c), color-mix(in oklab, var(--c), #000 16%)); }
 .so .locker-step { flex: none; width: 60px; height: 60px; border-radius: 30px; background: var(--lift); font-size: 28px; font-weight: 400; line-height: 1; transition: transform .35s var(--spring), background .2s; }

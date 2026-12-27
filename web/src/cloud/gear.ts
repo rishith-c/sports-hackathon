@@ -2,8 +2,6 @@ import * as THREE from 'three';
 import type { Avatar } from './avatar';
 import farBin from './assets/gear-far.bin?url';
 import farMap from './assets/gear-far.json';
-import nearBin from './assets/gear.bin?url';
-import nearMap from './assets/gear.json';
 import { finish } from './finish';
 
 /** A warm off-white, for foam and laces. */
@@ -12,13 +10,13 @@ const paint = (m: THREE.Material, color: string) => { (m as THREE.MeshPhysicalMa
 /** What each look in gear.py is made of. */
 const LOOKS: Record<string, (ghost: number) => THREE.Material> = {
   shell: (g) => finish('shell', g), black: (g) => finish('black', g), joint: (g) => finish('joint', g), metal: (g) => finish('metal', g), accent: (g) => finish('accent', g),
-  foam: (g) => paint(finish('foam', g), BONE), cloth: (g) => finish('knit', g, 'accent'), cotton: (g) => paint(finish('knit', g), BONE), tread: (g) => finish('rubber', g, 'accent'),
+  foam: (g) => paint(finish('foam', g), BONE), cloth: (g) => finish('knit', g, 'accent'), cotton: (g) => paint(finish('rubber', g), BONE), tread: (g) => finish('rubber', g, 'accent'),
 };
 
 type Piece = { choice: string; look: string; geometry: THREE.BufferGeometry };
 const files = new Map<string, Promise<Piece[]>>();
 
-async function read(url: string, map: typeof nearMap): Promise<Piece[]> {
+async function read(url: string, map: typeof farMap): Promise<Piece[]> {
   const bin = await (await fetch(url)).arrayBuffer();
   return map.parts.map((p) => {
     const n = p.vertices, a = new Int16Array(bin, p.pos, n * 4), b = new Int16Array(bin, p.nor, n * 4), at = new Float32Array(n * 3), out = new Float32Array(n * 3), ao = new Float32Array(n);
@@ -75,6 +73,6 @@ export class Gear {
   }
 }
 
-const once = (url: string, map: typeof nearMap) => { if (!files.has(url)) files.set(url, read(url, map)); return files.get(url)!; };
+const once = (url: string, map: typeof farMap) => { if (!files.has(url)) files.set(url, read(url, map)); return files.get(url)!; };
 /** Reads the files once, however often it is called. */
-export async function loadGear(): Promise<Gear> { return new Gear(await once(nearBin, nearMap), await once(farBin, farMap)); }
+export async function loadGear(): Promise<Gear> { const g = await once(farBin, farMap); return new Gear(g, g); }

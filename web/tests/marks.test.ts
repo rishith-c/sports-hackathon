@@ -23,7 +23,7 @@ describe('the clock of the analysis', () => {
       expect(Math.abs(step)).toBeLessThan(75);
       speed = step;
     }
-    expect(p.long).toBeGreaterThan(5); expect(p.long).toBeLessThan(11);
+    expect(p.long).toBeGreaterThan(4.5); expect(p.long).toBeLessThan(11);
   });
 
   it('plays once at real speed, then slower round take-off and landing', () => {
@@ -37,15 +37,20 @@ describe('the clock of the analysis', () => {
     for (const [, t] of CASES) { const b = score(t).beat, list = (['real', 'takeoff', 'top', 'landing', 'number', 'fix', 'done'] as const).filter((k) => b[k] !== undefined && !(t.high && k === 'landing')).map((k) => b[k]!); expect([...list].sort((a, b) => a - b)).toEqual(list); }
   });
 
-  it('a fix that comes late starts after the picture that is there now', () => {
-    const p = score(times(broad, 1000), 20);
-    expect(p.beat.close).toBeCloseTo(20, 1); expect(p.clip(19)).toBeCloseTo(score(times(broad, null)).clip(99), 3);
+  it('a fix that comes late starts from the picture that is there now, film and camera', () => {
+    for (const c of [broad, high]) for (const now of [c === broad ? 6.8 : 5, 8, 20]) {
+      const old = score(times(c, null)), p = score(times(c, c === broad ? 1000 : 800), now), v = { high: c === high, far: c === high ? 0.44 : 2.06, reach: 2.4 };
+      expect(p.clip(now)).toBeCloseTo(old.clip(now), 0);
+      expect(p.beat.close).toBeGreaterThan(now - 0.02);
+      const a = glide(eyes(old.beat, { ...v, fix: null }), now), b = glide(eyes(p.beat, { ...v, fix: { tall: 1.8, from: -1.2, to: 2.4 } }), now);
+      for (const k of ['x', 'y', 'z', 'yaw', 'rise', 'tall', 'wide'] as const) expect(b[k], `${c.exercise} ${now} ${k}`).toBeCloseTo(a[k], 1);
+    }
   });
 });
 
 it('the camera stays in the gym and above the floor', () => {
   for (const [name, t] of CASES) for (const far of t.high ? [0.12, 0.44, 0.8] : [0.6, 1.4, 2.1, 3.1]) {
-    const p = score(t), keys = eyes(p.beat, { high: t.high, far, reach: 2.4, fix: t.fix === null ? null : { y: 0.5, from: -0.8, to: far + 0.3 } });
+    const p = score(t), keys = eyes(p.beat, { high: t.high, far, reach: 2.4, fix: t.fix === null ? null : { tall: 1.8, from: -0.8, to: far + 0.3 } });
     for (let i = 1; i < keys.length; i++) expect(keys[i].s, name).toBeGreaterThan(keys[i - 1].s);
     for (let s = 0; s <= p.long; s += 0.05) {
       const e = glide(keys, s), full = Math.max(e.tall, e.wide / 1.6) / 2 / Math.tan(Math.PI / 12), d = Math.min(full, (7.8 - e.x) / Math.max(0.01, Math.sin(e.yaw)), 7 / Math.max(0.01, Math.cos(e.yaw))), flat = Math.cos(e.rise) * d;

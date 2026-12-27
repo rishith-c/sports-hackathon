@@ -7,6 +7,16 @@ export type Part = 'shell' | 'black' | 'joint' | 'glass' | 'light' | 'accent' | 
 
 /** The line on the visor: `talk` 0 to 1 makes it breathe with the coach's voice, `wrong` 0 to 1 turns it orange. */
 export const signal = { talk: { value: 0 }, wrong: { value: 0 } };
+/** The line that turns one body into the other, for each of them: its height in the world, the side that is left out (1 above, -1 below) and how bright its edge is. */
+export const cut = { machine: { value: new THREE.Vector3() }, human: { value: new THREE.Vector3() } };
+/** Lets a material be cut at that line. It costs nothing until the material gets the define CUT. */
+export function cuttable(s: { uniforms: Record<string, THREE.IUniform>; vertexShader: string; fragmentShader: string }, at: { value: THREE.Vector3 }) {
+  Object.assign(s.uniforms, { cutAt: at, cutLight: worn.light });
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n#ifdef CUT\nvarying float vCutY;\n#endif').replace('#include <project_vertex>', '#include <project_vertex>\n#ifdef CUT\nvCutY = (modelMatrix * vec4(transformed, 1.)).y;\n#endif');
+  s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n#ifdef CUT\nuniform vec3 cutAt, cutLight; varying float vCutY;\n#endif')
+    .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n#ifdef CUT\nif ((vCutY - cutAt.x) * cutAt.y > 0.) discard;\n#endif')
+    .replace('#include <opaque_fragment>', '#ifdef CUT\n{ float d = abs(vCutY - cutAt.x); outgoingLight += cutLight * cutAt.z * (4.5 * exp(-d * d / .00002) + .45 * exp(-d / .018)); }\n#endif\n#include <opaque_fragment>');
+}
 
 const rgb = (c: string) => new THREE.Color(c);
 /** The shells the player can choose. `edge` is the colour it turns to at a slant, `grain` how coarse it feels, `etch` the number cut into it. */
@@ -241,6 +251,7 @@ export function finish(part: Part, ghost = 0, follows?: Follows): THREE.Material
         // Just under what the bloom picks up, so it reads as lit but does not flare. A loud word takes it a little over.
         .replace('#include <opaque_fragment>', 'outgoingLight = mix(pow(fColor, vec3(1.6)) * mix(1.5, 2.45, min(fColor.r, min(fColor.g, fColor.b))), vec3(1.55, .13, .002), fWrong) * (1. + .6 * fTalk) * fDim * fDim;\noutgoingLight *= mix(.22, 1., smoothstep(.15, .85, abs(dot(normalize(vfOut), normalize(vfView)))));\n#include <opaque_fragment>');
     };
+    const paint = m.onBeforeCompile; m.onBeforeCompile = (s, r) => { paint.call(m, s, r); cuttable(s, cut.machine); };
     m.customProgramCacheKey = () => 'finish-light';
     return m;
   }
@@ -263,6 +274,7 @@ export function finish(part: Part, ghost = 0, follows?: Follows): THREE.Material
         reflectedLight.directDiffuse *= deep; reflectedLight.directSpecular *= deep;`)
       .replace('#include <opaque_fragment>', `// Bright, but always under what the bloom picks up: the gym lamps glow, the body does not.
         outgoingLight *= fDim * min(1., 2.8 / max(max(outgoingLight.r, outgoingLight.g), max(outgoingLight.b, 1e-4)));\n#include <opaque_fragment>`);
+    cuttable(s, cut.machine);
   };
   m.customProgramCacheKey = () => `finish-${part}`;
   return m;

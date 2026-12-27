@@ -166,7 +166,6 @@ def shin(q):
     d, t, x, z = loft(q, S0, S1, SHIN, 2.2); top = .150 - 1.35 * np.clip(z, -.06, .06); return clear(both(d, np.maximum(top - t, t - .895) * ls, .0055), q, S0, .0275)
 def shincore(q):
     d, t, *_ = loft(q, S0, S1, SHIN, 2.2, -.0065); return both(d, slab(t, .22, 1.0, ls), .012)
-def anklering(q): return ring(q, S0, S1, .925, .0315, .0048)
 H, TOE = B['foot.L']; U = unit((TOE - H) * [1, 0, 1]); V = np.cross([0, 1, 0], U)
 def footxyz(q): v = q - H * [1, 0, 1]; return v @ U, q[:, 1], v @ V      # along the foot, up, sideways
 def footprint(u, v, grow=0.):
@@ -176,9 +175,9 @@ def spring(u): return .013 * ss(.17, .26, u) + .004 * ss(-.01, -.05, u)
 ANK = S1
 def boot(q):
     u, y, v = footxyz(q); top = curve(u, [-.045, .0, .05, .10, .16, .245], [.082, .090, .080, .060, .046, .034]); h = y - spring(u)
-    d = both(footprint(u, v, -.0015), h - top + 9 * v * v * (top / .06), .022); d = un(d, cone(q, ANK + [0, -.012, .004], ANK + [0, .028, .003], .0355, .0335), .02); return both(d, .021 - h, .003)
+    d = both(footprint(u, v, -.0015), h - top + 9 * v * v * (top / .06), .022); d = un(d, cone(q, ANK + [0, -.012, .004], ANK + [0, .028, .003], .0355, .0335), .02); return both(d, .0165 - h, .002)      # its lower edge ends inside the coloured line
 def instep(q):
-    u, y, v = footxyz(q); d = boot(q) - .0032; return both(d, np.maximum(np.maximum(.062 - u, u - .165), np.maximum(abs(v) - .0335 + .05 * (u - .06), .030 - y)), .005)
+    u, y, v = footxyz(q); d = boot(q) - .0036; return both(d, np.maximum(np.maximum(.062 - u, u - .165), np.maximum(abs(v) - .0335 + .05 * (u - .06), .030 - y)), .005)
 def line(q): u, y, v = footxyz(q); h = y - spring(u); return both(footprint(u, v, .0005), abs(h - .0175) - .0032, .0014)
 def sole(q): u, y, v = footxyz(q); h = y - spring(u); return both(footprint(u, v, .0015), np.maximum(-h, h - .0142), .004)
 def ankle(q): return cone(q, S0 + (S1 - S0) * .90, ANK + [0, -.012, .002], .0290, .0320)
@@ -276,16 +275,25 @@ def band(c, d, R, half, k, e=.0014):
     prof = [(R - .008, half, 0, 1)] + [(R - e + e * np.sin(x), half - e + e * np.cos(x), np.sin(x), np.cos(x)) for x in g]; prof += [(r, -h, u, -v) for r, h, u, v in prof[::-1]]
     P = np.concatenate([c + O * r + d * h for r, h, _, _ in prof]); N = np.concatenate([O * u + d * v for _, _, u, v in prof]); I = np.arange(len(P)).reshape(-1, k); q = np.stack([I[:-1], I[1:], np.roll(I[1:], -1, 1), np.roll(I[:-1], -1, 1)], -1).reshape(-1, 4); T = np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
     f = (np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]) * N[T].mean(1)).sum(1) < 0; T[f] = T[f][:, ::-1]; return P, N, T
-def welt(n):
-    """The coloured line round the shoe, swept along the footprint."""
+def outline(n):
+    """The edge of the footprint, and the way out from it."""
     a = np.arange(1440) / 1440 * 2 * np.pi; c = np.stack([np.cos(a), np.sin(a)], 1); lo, hi = np.zeros(1440), np.full(1440, .2)
     for _ in range(26): m = (lo + hi) / 2; ins = footprint(.10 + c[:, 0] * m, c[:, 1] * m) < 0; lo, hi = np.where(ins, m, lo), np.where(ins, hi, m)
     F = np.stack([.10 + c[:, 0] * lo, c[:, 1] * lo], 1); Q = np.concatenate([F, F[:1]]); t = np.r_[0, np.cumsum(L(np.diff(Q, axis=0), axis=1))]; e = np.arange(n) / n * t[-1]; F = np.stack([np.interp(e, t, Q[:, k]) for k in (0, 1)], 1)
-    d = np.roll(F, -1, 0) - np.roll(F, 1, 0); O = np.stack([d[:, 1], -d[:, 0]], 1); O /= L(O, axis=1, keepdims=True); O *= np.sign((O * (F - [.10, 0])).sum(1, keepdims=True)); g = np.linspace(0, np.pi / 2, 4); r, h = .0014, .0032
-    prof = [(-.005, h, 0, 1)] + [(.0005 - r + r * np.sin(x), h - r + r * np.cos(x), np.sin(x), np.cos(x)) for x in g]; prof += [(o, -y, u, -v) for o, y, u, v in prof[::-1]]; W3 = lambda f, y: H * [1, 0, 1] + U * f[:, :1] + V * f[:, 1:] + np.stack([0 * y, y, 0 * y], 1); P, N = [], []
-    for o, y, u, v in prof: f = F + O * o; P.append(W3(f, spring(f[:, 0]) + .0175 + y)); N.append((U * O[:, :1] + V * O[:, 1:]) * u + np.array([0, v, 0]))
-    P, N = np.concatenate(P), np.concatenate(N); I = np.arange(len(P)).reshape(-1, n); q = np.stack([I[:-1], I[1:], np.roll(I[1:], -1, 1), np.roll(I[:-1], -1, 1)], -1).reshape(-1, 4); T = np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
-    f = (np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]) * N[T].mean(1)).sum(1) < 0; T[f] = T[f][:, ::-1]; return P, N, T
+    d = np.roll(F, -1, 0) - np.roll(F, 1, 0); O = np.stack([d[:, 1], -d[:, 0]], 1); O /= L(O, axis=1, keepdims=True); O *= np.sign((O * (F - [.10, 0])).sum(1, keepdims=True)); return F, O
+def swept(prof, n, inner=()):
+    """A profile (out, height, normal out, normal up) swept round the shoe. `inner` closes the underside with smaller and smaller rings."""
+    F, O = outline(n); C = np.array([.10, 0]); W3 = lambda f, y: H * [1, 0, 1] + U * f[:, :1] + V * f[:, 1:] + np.stack([0 * y, y, 0 * y], 1); P, N = [], []
+    for o, y, u, v in prof: f = F + O * o; P.append(W3(f, spring(f[:, 0]) + y)); N.append((U * O[:, :1] + V * O[:, 1:]) * u + np.array([0, v, 0]))
+    for s in inner: g = C + (f - C) * s; P.append(W3(g, spring(g[:, 0]) + prof[-1][1])); N.append(np.tile([0., -1, 0], (n, 1)))
+    P, N = np.concatenate(P), np.concatenate(N); I = np.arange(len(P)).reshape(-1, n); q = np.stack([I[:-1], I[1:], np.roll(I[1:], -1, 1), np.roll(I[:-1], -1, 1)], -1).reshape(-1, 4); return facing(P, N, np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]]))
+def round_(o, y, r, a, b, k): return [(o - r + r * np.cos(x), y + r * np.sin(x), np.cos(x), np.sin(x)) for x in np.linspace(a, b, k)]
+def welt(n):
+    """The coloured line round the shoe."""
+    top = [(-.005, .0032, 0, 1)] + round_(.0005, .0018, .0014, np.pi / 2, 0, 4); return swept([(o, .0175 + y, u, v) for o, y, u, v in top + [(o, -y, u, -v) for o, y, u, v in top[::-1]]], n)
+def outsole(n):
+    """The sole: a round edge, one groove round the side, flat underneath."""
+    s = .707; return swept([(-.006, .0142, 0, 1)] + round_(.0015, .0122, .0020, np.pi / 2, 0, 3) + [(.0015, .0094, 1, 0), (.0015, .0094, s, -s), (.0001, .0086, s, -s), (.0001, .0078, s, s), (.0015, .0070, s, s), (.0015, .0070, 1, 0)] + round_(.0015, .0035, .0035, 0, -np.pi / 2, 4), n, (.75, .45, .15, .001))
 def wrap(prof, k):
     """Rings round the trunk's own outline. Each row: how far out, how high, and which way it faces."""
     a = np.arange(k) / k * 2 * np.pi; rows, nor = [], []
@@ -338,7 +346,7 @@ def knees(k):      # two cords behind the knee, pulled when it bends
     return together(out)
 def elbows(k):      # and two inside the elbow
     out = []
-    for x in (-.012, .012): o = np.concatenate([limb(A0, A1, np.linspace(.74, .97, 9), x)[0], limb(F0, F1, np.linspace(.03, .30, 9), x)[0]]); out.append(cord(skin(elbowball, o, [0, 0, 1.]) - np.array([0, 0, 1.]) * (tuck - .0010), .0026, 10 if k > 40 else 5))
+    for x in (-.012, .012): o = np.concatenate([limb(A0, A1, np.linspace(.74, .97, 9), x)[0], limb(F0, F1, np.linspace(.03, .30, 9), x)[0]]); out.append(cord(skin(elbowball, o, [0, 0, 1.]) - np.array([0, 0, 1.]) * (tuck - .0010 - .0022 * np.sin(np.linspace(0, np.pi, 18))[:, None]**2), .0026, 10 if k > 40 else 5))
     return together(out)
 def lays(k, f, *spots): return together([screw(f, skin(f, o, d)[0], R, 18 if k > 40 else 7) for o, d, R in spots])
 def on(a, b, t, z): o, X = limb(a, b, t, 0, z); return o[0], X
@@ -360,8 +368,8 @@ LINE = lambda k, n: np.linspace(0, 1, n if k > 40 else n // 3)
 def apart(fs, lo, hi, h, small):
     """Shapes that stand closer than the grid, each on a grid of its own."""
     return together([refine(f, *nets(f, lo, hi, h)[::2], h, small, 1) for f in fs])
-MADE = {'fingers': lambda k: apart([lambda q, f=f: digit(q, *f) for f in FINGERS], (.30, .62, .06), (.52, .86, .28), .0049 if k > 40 else .0084, .0034 if k > 40 else .006), 'elbowpin': lambda k: turned(A1, .0385, .0215, k=k), 'kneepin': lambda k: turned(S0, .0485, .0275, k=k), 'kneehub': lambda k: hub(S0, .0286, .0453, k), 'elbowhub': lambda k: hub(A1, .0226, .0353, k), 'hippin': lambda k: turned(T0, HIPW, .0215, (1,), k), 'belt': lambda k: hoop(k * 2), 'belly': lambda k: segments(k * 4 // 3), 'line': lambda k: welt(k * 2),
-        'wrist': lambda k: band(F0 + (F1 - F0) * .925, F1 - F0, .0262, .0050, k), 'anklering': lambda k: band(S0 + (S1 - S0) * .925, S1 - S0, .0315, .0048, k),
+MADE = {'fingers': lambda k: apart([lambda q, f=f: digit(q, *f) for f in FINGERS], (.30, .62, .06), (.52, .86, .28), .0049 if k > 40 else .0084, .0034 if k > 40 else .006), 'elbowpin': lambda k: turned(A1, .0385, .0215, k=k), 'kneepin': lambda k: turned(S0, .0485, .0275, k=k), 'kneehub': lambda k: hub(S0, .0286, .0453, k), 'elbowhub': lambda k: hub(A1, .0226, .0353, k), 'hippin': lambda k: turned(T0, HIPW, .0215, (1,), k), 'belt': lambda k: hoop(k * 2), 'belly': lambda k: segments(k * 4 // 3), 'line': lambda k: welt(k * 2), 'sole': lambda k: outsole(120 if k > 40 else 48),
+        'wrist': lambda k: band(F0 + (F1 - F0) * .925, F1 - F0, .0262, .0050, k),
         'kneecord': knees, 'elbowcord': elbows, 'fingerplate': plates,
         'chestseam': lambda k: seam(chest, np.stack([0 * (y := 1.108 + .170 * LINE(k, 24)), y, 0 * y - .012], 1), [1., 0, 0], k),
         'thighseam': lambda k: seam(thigh, *side(T0, T1, .115 + .755 * LINE(k, 36), -.006), k), 'shinseam': lambda k: seam(shin, *side(S0, S1, .16 + .725 * LINE(k, 36), -.006), k), 'foreseam': lambda k: seam(forearm, *side(F0, F1, .175 + .70 * LINE(k, 27), -.004), k),
@@ -389,8 +397,8 @@ PARTS = [
     ('forearm', 'shell', forearm, (.24, .87, -.06), (.44, 1.12, .12), .9, one('foreArm.L'), 1), ('forecore', 'black', forecore, (.24, .85, -.06), (.44, 1.12, .12), 1.4, one('foreArm.L'), 1), ('wrist', 'metal', wrist, (.32, .86, .02), (.42, .94, .10), .55, one('foreArm.L'), 1),
     ('palm', 'black', palm, (.30, .73, .02), (.50, .94, .24), .95, hand, 1), ('fingers', 'black', fingers, (.30, .62, .06), (.52, .86, .28), .55, hand, 1), ('thumb', 'black', thumb, (.28, .74, .06), (.44, .90, .24), .6, hand, 1), ('handplate', 'shell', handplate, (.32, .76, .04), (.50, .92, .22), .6, hand, 1),
     ('thigh', 'shell', thigh, (-.03, .47, -.12), (.25, 1.01, .14), 1.1, one('thigh.L'), 1), ('thighcore', 'black', thighcore, (-.01, .43, -.12), (.25, .98, .13), 1.6, one('thigh.L'), 1), ('hippin', 'metal', lambda q: both(hinge(q, T0, .0215, HIPW), T0[0] - q[:, 0], .001), (.10, .85, -.04), (.20, .94, .05), .7, one('pelvis'), 1), ('knee', 'joint', knee, (.05, .31, -.10), (.23, .60, .08), 1.1, kn, 1), ('kneehub', 'black', lambda q: hinge(q, S0, .0286, .0453), (.07, .40, -.06), (.21, .50, .04), .7, one('shin.L'), 1), ('kneepin', 'metal', lambda q: hinge(q, S0, .0275, .0485), (.07, .40, -.06), (.21, .50, .04), .7, one('shin.L'), 1), ('kneecap', 'shell', kneecap, (.09, .37, .0), (.19, .52, .07), .8, one('shin.L'), 1),
-    ('shin', 'shell', shin, (.07, .08, -.13), (.25, .46, .07), 1., one('shin.L'), 1), ('shincore', 'black', shincore, (.07, .05, -.12), (.25, .47, .06), 1.5, one('shin.L'), 1), ('anklering', 'metal', anklering, (.12, .07, -.10), (.22, .12, .0), .6, one('shin.L'), 1), ('ankle', 'joint', ankle, (.12, .02, -.11), (.22, .16, .01), 1., w_ankle, 1),
-    ('boot', 'black', boot, (.06, .01, -.16), (.32, .14, .18), 1.0, foot, 1), ('instep', 'shell', instep, (.08, .02, -.10), (.30, .14, .12), .75, foot, 1), ('line', 'accent', line, (.06, .008, -.16), (.32, .042, .18), .5, foot, 1), ('sole', 'joint', sole, (.06, -.008, -.16), (.32, .04, .18), 1.0, foot, 1),
+    ('shin', 'shell', shin, (.07, .08, -.13), (.25, .46, .07), 1., one('shin.L'), 1), ('shincore', 'black', shincore, (.07, .05, -.12), (.25, .47, .06), 1.5, one('shin.L'), 1), ('ankle', 'joint', ankle, (.12, .02, -.11), (.22, .16, .01), 1., w_ankle, 1),
+    ('boot', 'black', boot, (.06, .01, -.16), (.32, .14, .18), 1.0, foot, 1), ('instep', 'shell', instep, (.08, .02, -.10), (.30, .14, .12), .48, foot, 1), ('line', 'accent', line, (.06, .008, -.16), (.32, .042, .18), .5, foot, 1), ('sole', 'joint', sole, (.06, -.008, -.16), (.32, .04, .18), 1.0, foot, 1),
 ]
 free = lambda q: np.ones(len(q))      # too small to throw a shadow on the rest
 PARTS += [(n, look, free, (-1, -1, -1), (1, 2, 1), 1., w, 1) for n, look, w in (('kneecord', 'metal', kn), ('elbowcord', 'metal', el), ('fingerplate', 'shell', hand), ('chestseam', 'black', one('spine')), ('thighseam', 'black', one('thigh.L')), ('shinseam', 'black', one('shin.L')), ('foreseam', 'black', one('foreArm.L')),
@@ -402,7 +410,7 @@ def near(name): return [p for p in PARTS if only(p[0]) in ('', only(name) or 'ov
 def build(job):
     name, h = job
     _, look, f, lo, hi, k, bone, mir = BY[name]; k = k * .62 if h > .009 and name in ('handplate', 'plate') else k      # thin plates need the finer grid on the copies too
-    P, N, T = MADE[name](60 if h < .009 else 20) if name in MADE else refine(f, *nets(f, lo, hi, h * k)[::2], h * k, {'hip': .0025, 'thigh': .0031, 'chest': .0040, 'elbow': .0024, 'knee': .0026}.get(name, .0033) if h < .009 else .0060, (3 if look == 'shell' or name.split('.')[0] in ('helmet', 'thighcore', 'elbow', 'knee', 'yoke', 'elbowpin', 'kneepin') else 1) if h < .009 else 1); W = bone(P); f_ok = abs(f(P)).max()
+    P, N, T = MADE[name](60 if h < .009 else 20) if name in MADE else refine(f, *nets(f, lo, hi, h * k)[::2], h * k, {'hip': .0025, 'thigh': .0033, 'chest': .0040, 'elbow': .0024, 'knee': .0026}.get(name, .0033) if h < .009 else .0060, (3 if look == 'shell' or name.split('.')[0] in ('helmet', 'thighcore', 'elbow', 'knee', 'yoke', 'elbowpin', 'kneepin') else 1) if h < .009 else 1); W = bone(P); f_ok = abs(f(P)).max()
     box = np.array([lo, hi]); edge = min((P.min(0) - box[0]).min(), (box[1] - P.max(0)).min())
     if name not in MADE and (f_ok > 2e-3 or edge < h * k * .5): print('CHECK', name, 'off surface', round(float(f_ok), 5), 'box margin', round(float(edge), 4))
     vol = np.einsum('ij,ij->i', P[T[:, 0]], np.cross(P[T[:, 1]], P[T[:, 2]])).sum()
