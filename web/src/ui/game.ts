@@ -93,6 +93,8 @@ export interface GameOptions {
   saved?: boolean;
   /** The feet are not in the picture: only that is said. The last number does not come back after it. */
   back?: boolean;
+  /** The player stepped right after the last landing (clip.stepped). The jump still counts. False says nothing about the landing. */
+  stepped?: boolean;
   /** What stands on the court just now, over the number: "Your film", "Your athlete". While it is there the words are white, on the dark film. */
   says?: string | null;
   stuck?: Stuck | null; onSample?(): void; onSkip?(): void;
@@ -223,7 +225,8 @@ function createGame() {
   function draw() {
     const v = gameView(spec, state, reps, landed, showing);
     write(title, spec.title); write(set, v.set);
-    over([opts.says ?? ''], !begun); gone ||= !!opts.back;
+    gone ||= !!opts.back;
+    over([opts.says ?? (opts.stepped && v.number && !gone ? 'Counted, with a step after the landing' : '')], !begun);
     counted(gone ? ['', ''] : opts.drill && v.number ? drillWords(opts.drill) : [v.number, v.unit], !begun); told(opts.back ? [doNow({ why: 'feet' })] : gone ? ['Let’s go!'] : cueWords(v, opts.astra), !begun);
     begun = true;
     view.dataset.tone = v.tone;
