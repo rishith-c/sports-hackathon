@@ -1,10 +1,10 @@
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, type StyleProp, type TextProps, type ViewStyle } from 'react-native';
+import { Text, type StyleProp, type TextProps, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { useReduceMotion } from './access';
-import { color, motion, size, space, type, type TypeName } from './theme';
+import { color, motion, size, type, type TypeName } from './theme';
 
 /** True in the gallery, so a screenshot shows the finished screen and not the middle of an entrance. */
 export const Still = createContext(false);
@@ -25,20 +25,6 @@ export function T({ kind = 'text', tone = 'ink', style, ...rest }: TextProps & {
 
 export function Icon({ name, tint = color.ink, at = size.icon, weight = 'bold' }: { name: Symbol; tint?: string; at?: number; weight?: 'medium' | 'semibold' | 'bold' | 'heavy' }) {
   return <SymbolView name={name} size={at} weight={weight} tintColor={tint} style={{ width: at, height: at }} />;
-}
-
-/** Three kinds of touch only: this quiet one for words and icons, the chunky button, and cards. */
-export function Press({ onPress, label, hint, style, children }: { onPress: () => void; label: string; hint?: string; style?: StyleProp<ViewStyle>; children: ReactNode }) {
-  const down = useSharedValue(0);
-  const moved = useAnimatedStyle(() => ({ opacity: 1 - down.value * motion.fade }));
-  const feel = useFeel();
-  const to = (v: number) => { down.value = withTiming(v, motion.press); if (v) feel.tap(); };
-  return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint} hitSlop={space.x8}
-      onPressIn={() => to(1)} onPressOut={() => to(0)} onPress={onPress} style={[styles.touch, style]}>
-      <Animated.View style={moved}>{children}</Animated.View>
-    </Pressable>
-  );
 }
 
 /** Arrives once, a little from below. Reduce Motion keeps the fade and drops the travel. */
@@ -129,7 +115,3 @@ export function Swap({ id, style, travel = true, pointerEvents, children }: {
   }));
   return <Animated.View pointerEvents={pointerEvents} style={[moved, style]}>{shown === id ? children : held.current}</Animated.View>;
 }
-
-const styles = StyleSheet.create({
-  touch: { minHeight: size.touch, minWidth: size.touch, justifyContent: 'center' },
-});

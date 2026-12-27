@@ -40,11 +40,3 @@ export function smooth(p: { x: number; y: number }[]): string {
   }
   return d;
 }
-
-/** Hip height at a moment of the clip, between the two nearest frames. */
-export function heightAt(path: Point[], t: number): number {
-  const i = path.findIndex((p) => p.t >= t);
-  if (i <= 0) return (i === 0 ? path[0] : path[path.length - 1])?.y ?? 0;
-  const a = path[i - 1]!, b = path[i]!;
-  return a.y + ((b.y - a.y) * (t - a.t)) / (b.t - a.t || 1);
-}

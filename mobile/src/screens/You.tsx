@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { levelOf, streakOn } from '../../../web/src/learn';
 import { Mascot } from './art';
-import { Button, Card, Page, ProgressBar, RoundIcon } from './kit';
+import { Card, Page, ProgressBar, RoundIcon } from './kit';
 import { Bolt, Flame } from './marks';
 import { Icon, T } from './parts';
 import { smooth } from './paths';

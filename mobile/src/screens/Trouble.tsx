@@ -2,7 +2,7 @@ import { StyleSheet, View } from 'react-native';
 import { Mascot } from './art';
 import { Button, LessonBar, Page } from './kit';
 import { T } from './parts';
-import { picture, size, space } from './theme';
+import { picture, space } from './theme';
 
 export interface NoCameraProps { /** One plain sentence. */ why: string; onSettings(): void; onPractice(): void; onClose(): void }
 

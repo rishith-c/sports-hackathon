@@ -1,11 +1,10 @@
-import { isJump, type Exercise, type GameSpec, type JumpClip, type Place, type Rep, type RepMetrics, type Rule } from '../../../web/src/contract';
+import type { Exercise, GameSpec, JumpClip, Place, RepMetrics } from '../../../web/src/contract';
 import { dayOf, type Earned, type Progress } from '../../../web/src/learn';
 import type { DayBest, GoalPath, Verdict } from '../flow/types';
 
 /** Turns rules and measurements into plain words. No React here, so it can be tested alone. */
 
 export type Metric = keyof RepMetrics;
-type RuleLike = Pick<Rule, 'metric' | 'is' | 'value'>;
 
 /** A number with its unit. `spoken` is for VoiceOver. */
 export function amount(metric: Metric, v: number): { text: string; spoken: string } {
@@ -21,18 +20,13 @@ export function amount(metric: Metric, v: number): { text: string; spoken: strin
   }
 }
 
-const NAMES: Record<Exercise, { title: string; one: string }> = {
-  broadjump: { title: 'Broad jump', one: 'jump' },
-  highjump: { title: 'High jump', one: 'jump' },
-  pushup: { title: 'Push-ups', one: 'push-up' },
-  squat: { title: 'Squats', one: 'squat' },
+const NAMES: Record<Exercise, { one: string }> = {
+  broadjump: { one: 'jump' },
+  highjump: { one: 'jump' },
+  pushup: { one: 'push-up' },
+  squat: { one: 'squat' },
 };
-export const exerciseName = (e: Exercise) => NAMES[e].title;
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-
-/** "Broad jump, 2 rounds of 3 jumps" */
-export const shapeWords = (s: Pick<GameSpec, 'exercise' | 'sets' | 'repsPerSet'>) =>
-  `${exerciseName(s.exercise)}, ${s.sets === 1 ? '' : `${s.sets} rounds of `}${plural(s.repsPerSet, NAMES[s.exercise].one)}`;
 
 /** "6 jumps", "10 push-ups" */
 export const countWords = (s: Pick<GameSpec, 'exercise' | 'sets' | 'repsPerSet'>) => plural(s.sets * s.repsPerSet, NAMES[s.exercise].one);
@@ -42,29 +36,6 @@ export function turnWords(spec: GameSpec, done: number): string {
   const all = spec.sets * spec.repsPerSet;
   const one = NAMES[spec.exercise].one;
   return `${one[0]!.toUpperCase()}${one.slice(1)} ${Math.min(done + 1, all)} of ${all}`;
-}
-
-/** What a rule asks for, as an instruction. */
-export function ruleWords(rule: RuleLike, e: Exercise): string {
-  const v = amount(rule.metric, rule.value).text;
-  const most = rule.is === 'atMost';
-  const joint = e === 'pushup' ? 'elbows' : 'knees';
-  switch (rule.metric) {
-    case 'lowAngle': return most ? `${isJump(e) ? 'Dip until your knees bend' : `Bend your ${joint}`} to ${v}` : `Keep your ${joint} above ${v}`;
-    case 'extendAngle': return most ? `Leave the ground with your legs under ${v}` : `Push until your legs are straight, ${v} or more`;
-    case 'armSwing': return most ? `Keep your arm swing under ${v}` : `Swing your arms back at least ${v}`;
-    case 'takeoffAngle': return most ? `Take off flatter than ${v}` : `Take off at ${v} or steeper`;
-    case 'landAngle': return most ? `Land softly, knees bent to ${v}` : `Land with your knees above ${v}`;
-    case 'impact': return most ? `Land lightly, under ${v}` : `Land harder than ${v}`;
-    case 'heightCm': return most ? `Stay under ${v} high` : `Get at least ${v} off the ground`;
-    case 'distanceCm': return most ? `Stay under ${v}` : `Jump at least ${v}`;
-    case 'flightMs': return most ? `Stay in the air under ${v}` : `Stay in the air for ${v}`;
-    case 'lineOff': return most ? `Keep your hips within ${v} of a straight line` : `Move your hips at least ${v} off the line`;
-    case 'downMs': return most ? `Go down in ${v} or less` : `Take ${v} or more to go down`;
-    case 'upMs': return most ? `Come up in ${v} or less` : `Take ${v} or more to come up`;
-    case 'shake': return most ? `Stay steady, under ${v} of shake` : `Shake at least ${v}`;
-    case 'headTilt': return most ? `Keep your head within ${v}` : `Tilt your head at least ${v}`;
-  }
 }
 
 /** What happened, in a few words: [met, missed]. */
@@ -120,26 +91,6 @@ export function bestOf(jumps: JumpClip[]): JumpClip | null {
   }, null);
 }
 
-/** What changed from the first measured jump to the last, never more than the measurement can carry. */
-export function changeWords(jumps: JumpClip[]): string | null {
-  const seen = jumps.filter((j) => markOf(j));
-  if (seen.length < 2) return null;
-  const a = seen[0]!, z = seen[seen.length - 1]!;
-  const more = markOf(z)!.value - markOf(a)!.value;
-  const sure = Math.max(a.heightError ?? 0, z.heightError ?? 0, 1);
-  const by = `${Math.abs(more)} cm`;
-  const broad = a.exercise === 'broadjump';
-  if (Math.abs(more) <= sure) return 'Your last jump was about the same as your first.';
-  if (more > 0) return `Your last jump went ${by} ${broad ? 'further' : 'higher'} than your first.`;
-  return `Your last jump was ${by} ${broad ? 'shorter' : 'lower'} than your first.`;
-}
-
-/** Average over the reps where a sensor really saw it. */
-export function averageOf(metric: Metric, reps: Rep[]): number | null {
-  const seen = reps.flatMap((r) => r[metric] ?? []);
-  return seen.length ? seen.reduce((a, b) => a + b, 0) / seen.length : null;
-}
-
 export const placeWords: Record<Place, { short: string; title: string }> = {
   ears: { short: 'AirPods in your ears', title: 'AirPods in both ears' },
   waist: { short: 'AirPod in your waistband', title: 'One in your ear, one in your waistband' },
@@ -147,9 +98,6 @@ export const placeWords: Record<Place, { short: string; title: string }> = {
   wrist: { short: 'AirPod at your wrist', title: 'One in your ear, one at your wrist' },
   pocket: { short: 'AirPod in your pocket', title: 'One in your ear, one in your pocket' },
 };
-
-/** "Sunday, December 27" */
-export const dayWords = (ms: number) => new Date(ms).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
 
 /** The headline and the one clear reason on the answer sheet. */
 export function answerWords(v: Verdict | null): { tone: 'green' | 'red' | 'court'; title: string; reason: string } {

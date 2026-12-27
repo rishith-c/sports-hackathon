@@ -142,8 +142,7 @@ export const motion = {
   /** Between things that arrive together, in milliseconds. */
   stagger: 60,
   press: timing(110),
-  /** How much a touched word fades, and a touched icon shrinks. */
-  fade: 0.45,
+  /** How much a touched icon shrinks. */
   shrink: 0.1,
   /** A chunky button goes down at once and comes back up with a little life. */
   down: timing(50),
@@ -168,6 +167,4 @@ export const motion = {
   count: 800,
   /** The open step on the path, hopping on the spot. */
   hop: { up: -9, rise: timing(280, Easing.bezier(0.33, 1, 0.68, 1)), fall: timing(240, Easing.bezier(0.32, 0, 0.67, 0)), rest: 1400 },
-  keyboard: Easing.bezier(0.38, 0.7, 0.125, 1),
 } as const;
-export const timed = timing;

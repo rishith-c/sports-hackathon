@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { AccessibilityInfo } from 'react-native';
 
 /** The player's settings, live. Reanimated's own hook only reads Reduce Motion once, when the app starts. */
-function setting(event: 'reduceMotionChanged' | 'reduceTransparencyChanged', read: () => Promise<boolean>) {
+function setting(event: 'reduceMotionChanged', read: () => Promise<boolean>) {
   let value = false;
   let started = false;
   const listeners = new Set<() => void>();
@@ -24,4 +24,3 @@ function setting(event: 'reduceMotionChanged' | 'reduceTransparencyChanged', rea
 }
 
 export const useReduceMotion = setting('reduceMotionChanged', () => AccessibilityInfo.isReduceMotionEnabled());
-export const useReduceTransparency = setting('reduceTransparencyChanged', () => AccessibilityInfo.isReduceTransparencyEnabled());
