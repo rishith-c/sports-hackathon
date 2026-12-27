@@ -67,6 +67,9 @@ const seen = (c: SweepClip) => { const e = standIn(c), a = axes(e); return c.fra
 const smooth = (u: number) => { const x = Math.min(1, Math.max(0, u)); return x * x * x * (x * (x * 6 - 15) + 10); };
 const mix = THREE.MathUtils.lerp;
 
+/** Words and lines on the white studio. */
+const INK = '#1d1c1a';
+
 /** The words for each look: plain, and few. */
 export function words(l: Look, cm: number | null) {
   return { film: 'Your film', light: 'A made-up jump', points: '33 points on your body', clay: 'Your shape', metal: 'Your athlete', gym: 'In your gym', mark: cm === null ? 'Your jump' : `${Math.round(cm)} cm` }[l];
@@ -91,6 +94,8 @@ export class Sweep implements View {
   private readonly camera = new THREE.PerspectiveCamera();
   private film!: Film; private marks!: Marks; private empty!: ReturnType<typeof emptyRoom>; private pass!: SweepPass; private last!: LinePass;
   private textures: THREE.Texture[] = []; private warm = 0; private undo: (() => void)[] = []; private told = new Set<string>(); private view = 1.6;
+  /** The room is the white studio, not the dark gym. */
+  private white = false;
   private cast: Cast | null = null; private label: HTMLElement[] = []; private set: (l: Look) => void = () => {};
 
   constructor(private readonly clip: SweepClip, private readonly cb: { moment?(m: SweepMoment): void } = {}, private readonly options: SweepOptions = {}) {
@@ -124,9 +129,10 @@ export class Sweep implements View {
     const keep = <T extends object, K extends keyof T>(o: T, k: K) => { const v = o[k]; this.undo.push(() => { o[k] = v; }); };
     const { composer, renderer, scene, hero } = c, passes = composer.passes as Pass[];
     keep(composer, 'passes'); keep(renderer.shadowMap, 'autoUpdate');
+    this.white = renderer.toneMapping === THREE.NeutralToneMapping; const ink = this.white ? INK : undefined;
     this.film = new Film(this.clip.aspect); this.empty = emptyRoom(); this.pass = new SweepPass((r, into) => this.draw(r, into)); this.last = new LinePass((e) => this.broke(e));
     if (this.clip.cm === null) this.marks = new Marks(); // not measured: nothing to mark
-    else this.marks = this.far ? new Marks().far(this.run > 0 ? 0 : this.far, this.run > 0 ? this.far : 0, 0) : new Marks().high(0.7, 0.1, this.clip.cm / 100);
+    else this.marks = this.far ? new Marks(ink).far(this.run > 0 ? 0 : this.far, this.run > 0 ? this.far : 0, 0) : new Marks(ink).high(0.7, 0.1, this.clip.cm / 100);
     this.empty.middle.set(this.far / 2, 0);
     const mine: THREE.Object3D[] = [this.empty.group, this.marks.group]; scene.add(...mine);
     this.undo.push(() => scene.remove(...mine));
@@ -260,7 +266,7 @@ export class Sweep implements View {
       const { now, before, line } = looks(this.plan, this.time), W = into.width, X = line === null ? W : Math.round(line * W);
       if (!this.ready) this.prepare(r, one, W);
       one(now, 0, X); one(before, X, W - X);
-      const u = this.last.u; u.line.value = line ?? -1; u.film.value.set(+isFilm(now), +isFilm(before)); u.wide.value = this.cast.host.clientWidth;
+      const u = this.last.u; u.line.value = line ?? -1; const curve = (l: Look) => (isFilm(l) ? 0 : this.white && inGym(l) ? 2 : 1); u.curve.value.set(curve(now), curve(before)); u.wide.value = this.cast.host.clientWidth;
     } catch (e) { this.broke(e); }
   }
 
@@ -281,10 +287,10 @@ export class Sweep implements View {
   /** The words lie over both pictures. The old ones are gone when a line starts, the new ones come behind it. */
   private words(host: HTMLElement) {
     this.label = [this.plan.first, ...this.plan.lines.map((l) => l.to)].map((l) => {
-      const e = document.createElement('div'), big = l === 'mark' && this.clip.cm !== null; e.textContent = words(!big && l === 'mark' && this.clip.madeUp ? 'light' : l, this.clip.cm);
+      const e = document.createElement('div'), dark = this.white && inGym(l), big = l === 'mark' && this.clip.cm !== null; e.textContent = words(!big && l === 'mark' && this.clip.madeUp ? 'light' : l, this.clip.cm);
       const small = this.clip.madeUp ? 'made up' : this.clip.off ? `± ${Math.ceil(this.clip.off)}` : '';
       if (big && small) { const o = document.createElement('span'); o.textContent = small; o.style.cssText = 'font-size:.3em;font-weight:560;letter-spacing:-.01em;margin-left:.5em;opacity:.78'; e.append(o); }
-      e.style.cssText = `position:absolute;left:4.4vw;bottom:${big ? 5 : 6.4}vh;font:650 ${big ? 15 : 5.4}vh/1 -apple-system,"SF Pro Display",system-ui,sans-serif;letter-spacing:${big ? -0.035 : -0.022}em;color:#f6f3ee;opacity:0;pointer-events:none;z-index:3;text-shadow:0 .1vh 2.4vh rgb(0 0 0/.45)`;
+      e.style.cssText = `position:absolute;left:4.4vw;bottom:${big ? 5 : 6.4}vh;font:650 ${big ? 15 : 5.4}vh/1 -apple-system,"SF Pro Display",system-ui,sans-serif;letter-spacing:${big ? -0.035 : -0.022}em;color:${dark ? INK : '#f6f3ee'};opacity:0;pointer-events:none;z-index:3;text-shadow:${dark ? 'none' : '0 .1vh 2.4vh rgb(0 0 0/.45)'}`;
       host.append(e); return e;
     });
   }

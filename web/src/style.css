@@ -4,7 +4,7 @@
 }
 * { box-sizing: border-box; margin: 0; }
 html, body, main { height: 100%; }
-body { background: var(--court); overflow: hidden; }
+body { visibility: visible; background: var(--court); overflow: hidden; }
 main { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(400px, 1fr); }
 
 #stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; }

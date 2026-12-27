@@ -125,16 +125,14 @@ function boxer(): View {
 const company = athlete(2.5), player = athlete(2.45), boxing = boxer();
 const trail = new Trail({ pick: (id) => choose(id) });
 let locker = new Locker();
-/** Two pictures later, what was asked for has been drawn. A page in the background draws nothing, so it does not wait for ever. */
-const drawn = () => Promise.race([new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))), new Promise<void>((r) => setTimeout(r, 1500))]);
 $('stage').style.opacity = '0'; // the page's own paper (or the dark) until the world is ready
 void stage.load().then(async () => {
   stage.wear(loadAvatar());
-  // Draw every kind of picture one time now, in the dark, so that none of them stops the game later.
+  // Build every kind of picture now, side by side and without drawing them, so that none of them stops the game later.
   await Marks.warm();
   const made = (['broadjump', 'highjump'] as const).map((kind) => new Marks(madeUpJump(kind, FAKE_JUMPS[0])));
   made[0].fix = { metric: 'lowAngle', is: 118, want: 92 };
-  for (const v of [player, locker, ...made, trail]) { stage.show(v); await drawn(); await drawn(); }
+  await stage.warm([player, locker, ...made, trail]);
   court = true;
   waiting.forEach((m) => stage.take(m));
   if (at) stage.show(places[at].view?.() ?? null);

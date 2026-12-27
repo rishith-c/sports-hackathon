@@ -1,28 +1,16 @@
-/* Seven big names under each other, the athlete at the right. One plate and one orange arrow glide to the name that is looked at. */
-.sports { position: fixed; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; --row: clamp(72px, calc((100vh - 98px - clamp(70px, 11vh, 104px) - 28px) / 7), 118px); }
-.sports-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(var(--ground) / .94) 0, rgb(var(--ground) / .88) 38%, rgb(var(--ground) / .6) 52%, transparent 68%); }
-.sports h1 { position: absolute; left: var(--edge); top: 98px; font-size: clamp(42px, 7vh, 62px); font-weight: 580; line-height: 1.1; letter-spacing: -.025em; }
-.sports-list { position: absolute; left: calc(var(--edge) - 24px); top: calc(98px + clamp(70px, 11vh, 104px)); width: min(50vw, 760px); }
-.sports-plate { position: absolute; inset: 0 0 auto; height: var(--row); border-radius: var(--r-l); background: var(--solid); transition: transform .32s var(--out); }
-.sports-go { position: absolute; right: 18px; top: 50%; display: grid; place-items: center; width: 52px; height: 52px; margin-top: -26px; border-radius: 50%; background: var(--orange); color: var(--on-orange); }
-.sports-go svg { width: 25px; height: 25px; }
+/* Large words at the left, the athlete in the middle of the world, one line and one button under him. */
+.sports { position: fixed; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.sports button { pointer-events: auto; }
+.sports-list { position: absolute; left: var(--edge); top: 92px; bottom: 44px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
+.so .sports-row { height: clamp(44px, 6.6vh, 60px); padding: 0; color: rgb(var(--fore) / .58); font-size: 34px; font-weight: 500; line-height: 1; letter-spacing: -.02em; white-space: nowrap; transition: color .2s, transform .2s var(--out); }
+.so .sports-row:is(:hover, [aria-current]) { color: var(--text); }
+.so .sports-row:active { transform: scale(.985); transform-origin: 0 50%; transition-duration: .09s; }
 
-.so .sports-row { position: relative; display: grid; grid-template-columns: 1fr auto; align-content: center; column-gap: 24px; width: 100%; height: var(--row); padding: 0 94px 0 24px; border-radius: var(--r-l); text-align: left; pointer-events: auto; transition: transform .2s var(--out); }
-.so .sports-row:active { transform: scale(.985); transition-duration: .09s; }
-.so .sports-row:focus-visible { outline-offset: -3px; }
-.sports-row strong { font-size: clamp(29px, 4.4vh, 47px); font-weight: 580; line-height: 1.12; letter-spacing: -.025em; color: var(--soft); transition: color .2s; white-space: nowrap; }
-.sports-row.on strong { color: var(--text); }
-:is(.sports-line, .sports-with) { grid-row: 2; color: var(--soft); font-size: clamp(16px, 2vh, 18px); line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sports-with { grid-column: 2; text-align: right; }
-.sports-done { grid-row: 1; grid-column: 2; align-self: center; justify-self: end; display: flex; align-items: center; gap: 14px; color: var(--soft); font-size: 17px; white-space: nowrap; }
-.on .sports-done { color: var(--text); }
-.sports-steps { display: flex; gap: 4px; }
-.sports-steps i { width: 16px; height: 5px; border-radius: 3px; background: rgb(var(--fore) / .2); }
-.sports-steps .done { background: var(--titanium); }
-@media (max-width: 1300px) { .sports-steps { display: none; } }
-/* Beside another window the list takes more of it, and the dark or white behind the words goes with it. */
-@media (max-width: 1100px) {
-  .sports-list { width: max(58vw, 560px); } .so .sports-row { column-gap: 16px; padding-right: 86px; } .sports-go { right: 16px; }
-  :is(.sports-line, .sports-with, .sports-done) { font-size: 16px; }
-  .sports-shade { background: linear-gradient(90deg, rgb(var(--ground) / .94) 0, rgb(var(--ground) / .9) 46%, rgb(var(--ground) / .62) 60%, transparent 80%); }
-}
+/* The same sides as sportsRoom() in sports.ts, so the line stands under the athlete. */
+.sports-foot { position: absolute; left: 320px; right: clamp(24px, 100vw - 1120px, 320px); bottom: 44px; text-align: center; }
+.sports-trains { font-size: 18px; line-height: 1.4; color: var(--soft); text-wrap: balance; }
+/* The button is in the middle, the count beside it. */
+.sports-do { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; column-gap: 18px; margin-top: 18px; }
+.so .sports-start { grid-column: 2; height: 48px; min-width: 132px; padding: 0 28px; border-radius: 24px; background: var(--text); color: var(--on-text); font-size: 17px; font-weight: 550; transition: transform .35s var(--spring), opacity .15s; }
+.so .sports-start:hover { opacity: .86; } .so .sports-start:active { transform: scale(.965); transition-duration: .09s; }
+.sports-count { justify-self: start; font-size: 16px; color: var(--soft); white-space: nowrap; }
