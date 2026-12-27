@@ -21,7 +21,7 @@ function table(height: number | null = 178) {
       play.tick(now);
     }
   };
-  return { play, said, shown, saves, run };
+  return { play, said, shown, saves, run, now: () => now };
 }
 /** Jumps are only taught by the path a goal gives. */
 const GOALS = { broadjump: 'jump further', highjump: 'jump higher' };
@@ -112,4 +112,25 @@ describe('when the Mac stalls', () => {
     expect(t.play.replay).toBe(null);
     expect(t.play.session.state.phase).toBe('result');
   });
+});
+
+it('asks for a step back only between jumps, and as soon as a body is there without its legs', () => {
+  const t = table(), lesson = lessonOf('broadjump'), player = new MadeUp((f) => {
+    // Right in front of the laptop: the legs are under the picture.
+    const picture = f.joints.flatMap((_, i) => (i % 3 ? [] : [1, i > 69 ? 1.4 : 0.5, 1]));
+    t.play.body({ ...f, picture });
+  });
+  t.play.open(newProgress(), [lesson]);
+  t.play.session.choose(lesson.id);
+  t.play.session.start();
+  t.run(60_000, () => !!t.play.lastClip());
+  expect(t.play.replay).not.toBeNull();
+  expect(t.play.back).toBe(false);
+  t.run(20_000, () => !t.play.replay);
+  t.run(1000);
+  expect(t.play.back).toBe(false);
+  const from = t.now();
+  while (!t.play.back && t.now() < from + 3000) { player.step(t.now(), t.play.session.state, false); t.run(20, undefined, false); }
+  expect(t.play.back).toBe(true);
+  expect(t.now() - from).toBeLessThan(700);
 });

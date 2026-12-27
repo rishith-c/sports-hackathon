@@ -1,3 +1,4 @@
+import { sureCue } from './advice';
 import { isJump, type Exercise, type JumpClip, type Rep, type RepMetrics, type Rule } from './contract';
 import { SIDE_ON, viewOf } from './jump';
 import { MOVES, notReady, type Move } from './moves';
@@ -262,7 +263,7 @@ export class LiveCoach {
   /** A measured jump: the number, how it compares, and at most one thing to change. */
   jump({ exercise, rep, heightError, distanceErrorCm }: Pick<JumpClip, 'exercise' | 'rep'> & Partial<JumpClip>) {
     const cm = jumpCm(exercise, rep), error = exercise === 'highjump' ? heightError : distanceErrorCm, off = Math.max(SAME_CM[exercise], error ?? 0);
-    const before = this.jumps[this.jumps.length - 1] ?? null, wasFocus = this.focus, wrong = this.lesson.rules.find((r) => broken(r, rep)) ?? null;
+    const before = this.jumps[this.jumps.length - 1] ?? null, wasFocus = this.focus, sure = sureCue(this.lesson, { rep }), wrong = this.lesson.rules.find((r) => r.cue === sure) ?? null;
     const n = Math.round(cm ?? 0), by = (than: number) => Math.abs(n - Math.round(than)), parts: string[] = [];
     let compare: string | null = null, best = false;
     if (cm === null) parts.push(this.way('noNumber'));
@@ -283,7 +284,7 @@ export class LiveCoach {
     const own = parts.length;
     if (fixed) parts.push(fixed);
     if (wrong) parts.push(this.fix(wrong));
-    else if (!fixed && cm !== null && this.lesson.rules.some((r) => rep[r.metric] != null)) parts.push(this.way(before !== null && before - cm > off ? 'push' : 'clean'));
+    else if (!fixed && cm !== null && this.lesson.rules.some((r) => rep[r.metric] != null) && !this.lesson.rules.some((r) => broken(r, rep))) parts.push(this.way(before !== null && before - cm > off ? 'push' : 'clean'));
     this.last = rep;
     const why = `measured ${cm === null ? 'nothing' : `${cm} cm`}${error ? `, up to ${error} off` : ''}${wrong ? `, ${wrong.metric} ${rep[wrong.metric]} and the rule is ${wrong.is} ${wrong.value}` : ''}`;
     this.kept = this.eyes ? { text: parts.splice(own).join('. '), focus: wrong, why } : null;

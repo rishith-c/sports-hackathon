@@ -23,6 +23,7 @@ import { level, speak } from './feel/speak';
 import { FilmKeeper, type JumpFilm } from './film';
 import { FAKE_JUMPS } from './fixtures';
 import { plan, savedPath, type GoalPath } from './goal';
+import { advice, sureCue } from './advice';
 import { Auto, type AutoState } from './auto';
 import { AirLink, type Spot } from './head';
 import { newProgress, UNITS, type Unit } from './learn';
@@ -153,21 +154,21 @@ let filming: Promise<JumpFilm | null> | null = null, filmed: MediaStream | null 
 /** Astra looks at every jump by itself, once the player has said yes. Until then nothing leaves this Mac. */
 const auto = new Auto(() => draw());
 /** The last jump, while its advice comes and after it. over: whose words the player got. */
-let advised: { clip: JumpClip; since: number; over: 'astra' | 'own' | null } | null = null, spokenOf: AutoState['note'] = null;
-/** Longer than this nobody waits for Astra: then our own advice comes. The player can jump earlier at any time. */
-const WAIT_MS = 12_000;
-/** Says Astra's advice as soon as it is here. */
+let advised: { clip: JumpClip; over: 'astra' | 'own' | null } | null = null, spokenOf: AutoState['note'] = null;
+/** Astra's words for this page: the short line in big, and all of it out loud. */
+const words = (): AutoState => ({ ...auto.state, fix: auto.state.note?.cue || auto.state.fix });
+/** Says the advice as soon as it is here. Nobody waits longer than `advice` allows, and the player can jump earlier at any time. */
 function advise() {
-  if (!playing()) advised = null;
-  const a = auto.state, w = advised;
+  const now = play.session.state;
+  if (!playing() || !('lesson' in now)) advised = null;
+  const a = auto.state, w = advised, mine = !!w && a.clip === w.clip, tell = (note: NonNullable<AutoState['note']>) => { spokenOf = note; said.push(note.say); speak(note.say); };
   coach.eyes = a.on === true && !madeUp();
-  const mine = !!w && a.clip === w.clip, tell = (note: NonNullable<AutoState['note']>) => { spokenOf = note; said.push(note.say); speak(note.say); };
   if (w && w.over !== 'astra' && mine && a.note?.clear) { w.over = 'astra'; tell(a.note); }
-  else if (w?.over === null && (!a.on || (mine && (a.k === 'no' || a.k === 'note')) || performance.now() - w.since > WAIT_MS)) { w.over = 'own'; coach.own(); }
+  else if (w?.over === null && 'lesson' in now && !advice(now.lesson.spec, w.clip, a, performance.now()).waits && !(mine && a.fix)) { w.over = 'own'; coach.own(); }
   else if (a.uncounted && a.note?.clear && a.note !== spokenOf) tell(a.note);
 }
-/** What the game shows of it: that Astra looks, then its short line. */
-const astraNow = () => (auto.state.on && !madeUp() ? { waits: advised?.over === null && !auto.state.fix, fix: advised?.over === 'own' ? null : auto.state.note?.cue || auto.state.fix } : null);
+/** The one line after a jump. */
+const astraNow = (spec: GameSpec) => { const clip = isJump(spec.exercise) && !madeUp() ? play.lastClip() : null; return clip && advice(spec, clip, words(), performance.now()); };
 let astra: { ready: boolean; text: string | null } = { ready: false, text: null };
 
 // The coach's voice. He watches every frame, and the visor shows when he speaks.
@@ -195,11 +196,11 @@ const play: Play = new Play({
   onJump(clip) {
     coach.jump(clip);
     const now = play.session.state;
-    advised = auto.state.on ? { clip, since: performance.now(), over: null } : null;
+    advised = auto.state.on ? { clip, over: null } : null;
     if ('lesson' in now && !madeUp()) auto.jump(clip, now.lesson.spec.goal, 'teaches' in now.lesson ? String(now.lesson.teaches) : undefined);
     keep(withJump(course, clip, new Date()));
     if (lens) {
-      const s = play.session.state, rules = 'lesson' in s ? s.lesson.spec.rules : [], { cue } = assess(rules, clip.rep), bad = rules.find((r) => r.cue === cue);
+      const s = play.session.state, rules = 'lesson' in s ? s.lesson.spec.rules : [], cue = sureCue({ rules }, clip), bad = rules.find((r) => r.cue === cue);
       lens.fix = (bad && PART[bad.metric]) ?? null;
       lens.jump(clip);
     }
@@ -254,8 +255,6 @@ const panel = controls({
 
 function choose(id: string) { planning?.abort(); planning = null; play.session.choose(id); }
 function begin() { follow(); play.session.start(); }
-/** Boxing needs the head, shoulders and arms only, so it works at a desk. */
-function sitting() { usePath(SPORTS.find((u) => u.id === 'boxing')!); play.sitting(); follow(); draw(); }
 /** The coach and the small film follow the movement that comes now. */
 function follow() {
   const s = play.session.state;
@@ -376,8 +375,8 @@ const game: Shown = {
     if (!('game' in s)) return;
     const { spec } = s.lesson, dark = !madeUp() && !play.handOnly && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : !madeUp() && !play.handOnly && performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
     // The help card says it all by itself.
-    gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck && { ...play.stuck, trouble: camera.state.why }, onSample: () => play.sample(), onSitting: sitting, onSkip: () => play.skip(),
-      astra: astraNow() });
+    gameScreen(host, s.phase === 'getReady' && why && !play.stuck ? { ...spec, why } : spec, s.game, { saved: s.saved, stuck: play.stuck && { ...play.stuck, trouble: camera.state.why }, onSample: () => play.sample(), onSkip: () => play.skip(),
+      astra: astraNow(spec) });
   },
 };
 /** The feet stand above the words of this page, however many they are. */
@@ -470,7 +469,7 @@ const places: Record<Place, Shown> = {
       const next = s.source === 'lesson' ? session.currentLesson : null;
       resultScreen(host, s.lesson.spec, s.game, s.reps, {
         saved: s.saved, earned: s.earned, path: s.source === 'lesson' ? { lessons: path?.lessons ?? ALL, progress: s.progress, id: s.lesson.id } : undefined, onAgain: begin, onNew: () => session.back(),
-        nothing: s.nothing, madeUp: s.madeUp, astra: auto.state, onNext: () => play.next(), onSitting: sitting,
+        nothing: s.nothing, madeUp: s.madeUp, astra: auto.state, onNext: () => play.next(),
         // Home, where the athlete jumps to the next plate.
         onContinue: next && next.id !== s.lesson.id ? () => session.back() : undefined,
       });
