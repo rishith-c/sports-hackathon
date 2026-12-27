@@ -46,6 +46,7 @@ import { homeScreen } from './ui/home';
 import { Lens, type Part } from './ui/lens';
 import { lessonScreen } from './ui/lesson';
 import { lockerScreen } from './ui/locker';
+import { change, press } from './ui/motion';
 import { progressScreen } from './ui/progress';
 import { resultScreen } from './ui/result';
 import { type SportId, sportsScreen } from './ui/sports';
@@ -58,6 +59,8 @@ const HEIGHT = 'somatic.height', MADE_UP_HEIGHT = 178;
 /** Astra looks at pictures up to 0.6 s after the landing, and a recording loses its last moments. */
 const FILM_BEFORE = 500, FILM_AFTER = 900;
 const TURN = 'Turn side on to the camera.';
+/** The player's height, as typed. A browser that keeps nothing throws. */
+const tall = () => { try { return localStorage.getItem(HEIGHT); } catch { return null; } };
 
 /** A new part that fails is left out from then on, and the page goes on without it. */
 const broken = new Set<string>();
@@ -149,7 +152,7 @@ const said: string[] = [], coach = new LiveCoach((l) => { said.push(l.text); ret
 feel.setLive(true);
 const playing = () => 'game' in play.session.state;
 /** The player's own path and every measured jump, kept in this browser. The made-up player leaves nothing behind, and starts with the path of the first visit. */
-const FIRST = 'somatic.first', first = practice ? sessionStorage.getItem(FIRST) : null;
+const FIRST = 'somatic.first', first = practice ? safe('first path', () => sessionStorage.getItem(FIRST)) : null;
 let course: Course = (first && safe('first path', () => JSON.parse(first) as Course)) || (practice ? newCourse() : loadCourse());
 function keep(next: typeof course) { course = next; if (!practice) saveCourse(course); }
 const jumped = (kind: Exercise) => (kind === 'broadjump' || kind === 'highjump' ? climb(course, kind) : null);
@@ -157,7 +160,7 @@ const best = (kind: Exercise) => jumped(kind)?.best;
 
 const play: Play = new Play({
   stage: show, sound: feel, draw,
-  height: () => (practice ? MADE_UP_HEIGHT : Number(localStorage.getItem(HEIGHT)) || null),
+  height: () => (practice ? MADE_UP_HEIGHT : Number(tall()) || null),
   save: (p) => (practice ? true : saveProgress(p)),
   onRep: (rep) => coach.rep(rep),
   onJump(clip) {
@@ -204,7 +207,7 @@ async function onGoal(goal: string) {
 }
 
 const panel = controls({
-  practice, height: () => localStorage.getItem(HEIGHT),
+  practice, height: tall,
   onCamera: (id) => void camera.choose(id),
   onHeight(cm) { try { if (cm) localStorage.setItem(HEIGHT, String(cm)); else localStorage.removeItem(HEIGHT); } catch { /* Then it is only for now. */ } draw(); },
   onSound() { feel.setOn(!feel.on); draw(); },
@@ -252,6 +255,8 @@ function visit(to: typeof over) {
   if (isActive(play.session.state)) play.session.stop();
   if (play.session.state.phase === 'home') draw(); else play.session.back();
 }
+/** From left to right in the top bar, and then deeper into a game. */
+const ORDER: Place[] = ['start', 'home', 'talk', 'sports', 'progress', 'locker', 'pods', 'lesson', 'framing', 'play', 'replay', 'result'];
 const TAB: Partial<Record<Place, Page>> = { home: 'learn', talk: 'learn', lesson: 'learn', result: 'learn', sports: 'sports', progress: 'progress', locker: 'athlete', pods: 'pods' };
 const bar = topBar(document.body, { go: (to) => visit(to === 'learn' ? null : to === 'athlete' ? 'locker' : to) });
 
@@ -314,7 +319,7 @@ const game: Shown = {
   draw() {
     const s = play.session.state;
     if (!('game' in s)) return;
-    const { spec } = s.lesson, why = play.facing ? TURN : s.phase !== 'getReady' ? null : performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
+    const { spec } = s.lesson, dark = !practice && !['live', 'starting'].includes(camera.state.phase), why = dark ? camera.state.text : play.facing ? TURN : s.phase !== 'getReady' ? null : performance.now() - lookedAt > 700 ? 'One moment.' : s.message;
     gameScreen(host, s.phase === 'getReady' && why ? { ...spec, why } : spec, s.game, { saved: s.saved });
   },
 };
@@ -401,14 +406,15 @@ addEventListener('popstate', () => { if (deep) { deep = false; if (at !== 'home'
 
 function draw() {
   const s = play.session.state;
-  camera.hold = isActive(s);
+  camera.hold = isActive(s) && at !== 'framing';
   if ('game' in s && s !== told) { told = s; last = { spec: s.lesson.spec, facts: nowOf(s, play.missed) }; }
   if (!only) {
     const to = where(), place = places[to], key = place.once?.(), moved = to !== at;
     if (moved && at) safe(`${at} leaving`, () => places[at!].leave?.());
     if (moved || !place.once || key !== built) {
       built = key;
-      if (over === to) { safe(to, () => place.draw()); if (broken.has(to)) return go(null); } else place.draw();
+      const paint = () => { if (moved && at) change(host, () => place.draw(), ORDER.indexOf(to) < ORDER.indexOf(at) ? -1 : 1); else place.draw(); };
+      if (over === to) { safe(to, paint); if (broken.has(to)) return go(null); } else paint();
     }
     if (moved) {
       at = to;
@@ -447,7 +453,7 @@ function draw() {
 }
 
 function corner(s: typeof play.session.state) {
-  const spec = 'lesson' in s ? s.lesson.spec : null, clip = 'lastJump' in s ? s.lastJump : null, tall = localStorage.getItem(HEIGHT);
+  const spec = 'lesson' in s ? s.lesson.spec : null, clip = 'lastJump' in s ? s.lastJump : null, cm = tall();
   panel.update({
     hidden: at === 'locker' || at === 'start',
     camera: camera.state, fps, sound: feel.on, active: isActive(s), tracking: !!read,
@@ -455,9 +461,9 @@ function corner(s: typeof play.session.state) {
     path: at === 'home' && !!path,
     lines: [
       play.missed, 'saveError' in s ? s.saveError : null,
-      !practice && spec?.exercise === 'broadjump' && !tall ? 'No distance without your height. Open Camera and type it before you start.' : null,
+      !practice && spec?.exercise === 'broadjump' && !cm ? 'No distance without your height. Open Camera and type it before you start.' : null,
       play.facing && at === 'play' ? TURN : null,
-      clip?.exercise === 'broadjump' && tall && clip.rep.distanceCm === null && !play.facing ? 'No distance for that jump. Stand still side on for two seconds, then jump.' : null,
+      clip?.exercise === 'broadjump' && cm && clip.rep.distanceCm === null && !play.facing ? 'No distance for that jump. Stand still side on for two seconds, then jump.' : null,
       clip?.exercise === 'highjump' && clip.heightError ? `The height can be ${Math.ceil(clip.heightError)} cm off, because of the camera's frame rate.` : null,
     ],
     astra: shot && !practice && at === 'result' ? { ...astra, asked } : null,
@@ -502,9 +508,10 @@ addEventListener('keydown', (e) => {
 }, true);
 
 // Nothing saved: this is the first visit. ?start shows it again.
-if (params.has('start') || (!practice && !only && !course.path && !course.marks.length && !localStorage.getItem(HEIGHT) && !loadProgress().xp)) over = 'start';
+if (params.has('start') || (!practice && !only && !course.path && !course.marks.length && !tall() && !loadProgress().xp)) over = 'start';
 play.open(practice ? newProgress() : loadProgress(), path?.lessons ?? ALL);
 feel.prepare();
+press();
 host.addEventListener('click', (e) => { if ((e.target as Element).closest('button')) feel.tap(); });
 
 if (practice) {
