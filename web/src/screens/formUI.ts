@@ -1,9 +1,3 @@
-/** Both the demonstration and side-by-side replay use the same player choices. */
-export const shotPlayers = [
-  { id: 'klay', label: 'Klay Thompson' },
-  { id: 'ray', label: 'Ray Allen' },
-] as const;
-
 /** Keep dynamic copy out of SVG and HTML markup. */
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text?: string) {
   const node = document.createElement(tag);
@@ -13,6 +7,8 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text
 }
 
 const paths = {
+  players: 'M14 20v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M11.5 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0ZM16 4a3.5 3.5 0 0 1 0 7M17 14a5 5 0 0 1 5 5v1',
+  external: 'M14 4h6v6M20 4 10 14M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5',
   logo: 'M22 4H10L3 11H14M2 20H14L21 13H10',
   bolt: 'M14 2 4 14h7l-1 8 10-12h-7z',
   fire: 'M12 22c-8 0-11-8-6-14 0 3 2 4 2 4s-1-6 5-10c-1 5 6 7 6 13 0 4-3 7-7 7Zm0 0c-5-1-3-5 0-8 0 3 5 5 0 8Z',

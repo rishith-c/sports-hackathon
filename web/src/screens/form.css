@@ -138,6 +138,16 @@
 .sf-camera video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transform: scaleX(-1); background: #08090a; }
 .sf-placeholder, .sf-countdown { position: absolute; inset: 0; display: grid; place-items: center; color: #acaeb6; }
 .sf-placeholder .sf-icon { width: 56px; height: 56px; stroke-width: 1.1; }
+.sf-camera-blocked {
+  display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%;
+  color: var(--titanium); background: var(--lift); margin: 20px 0;
+}
+.sf-camera-blocked .sf-icon { width: 32px; height: 32px; }
+.sf-root[data-camera=blocked] .sf-message {
+  font-size: clamp(20px, 1.7vw, 27px); line-height: 1.36;
+  padding: 0; border: 0; margin: 20px 0 28px; background: none; color: var(--titanium);
+}
+.sf-root[data-camera=blocked] .sf-devices { display: none; }
 .sf-timer, .sf-camera-status { position: absolute; padding: 6px 12px; font-size: 15px; font-weight: 600; border-radius: 20px; background: #101114e0; }
 .sf-timer { top: 12px; right: 12px; font-variant-numeric: tabular-nums; }
 .sf-timer::before, .sf-camera-status::before { display: inline-block; width: 9px; height: 9px; background: var(--accent); border-radius: 50%; margin-right: 7px; content: ""; }
@@ -146,12 +156,15 @@
 .sf-guide { font-size: 19px; line-height: 1.4; }
 .sf-live {
   position: absolute; inset: auto var(--gap) var(--gap) calc(var(--rail) + var(--gap));
-  display: flex; align-items: center; gap: 30px; padding: 15px 30px;
+  display: flex; align-items: center; justify-content: center; text-align: center; padding: 14px;
   border-radius: var(--r-m); background: var(--glass-deep); border: 1px solid var(--hair);
 }
-.sf-attempt-label { flex: none; text-align: center; }
+.sf-attempt-label { display: flex; align-items: center; gap: 18px; }
 .sf-attempt-count { display: block; font-size: 120px; line-height: 1; letter-spacing: -.06em; color: var(--orange); }
-.sf-attempt-unit { font-size: 18px; color: var(--titanium); }
+.sf-attempt-unit { font-size: 23px; line-height: 1.2; color: var(--titanium); }
+.sf-recording .sf-upload { grid-column: 1 / -1; }
+.sf-recording .sf-upload button { color: var(--titanium); background: none; }
+.sf-recording .sf-actions { grid-template-columns: 1fr !important; gap: 5px; }
 .sf-live-cue { font-size: 56px; line-height: 1.05; letter-spacing: -.04em; font-weight: 580; text-wrap: balance; }
 @media (max-width: 760px) {
   .sf-live { left: 10px; right: 10px; bottom: calc(52% + 7px); padding: 8px 16px; gap: 16px; }
@@ -221,6 +234,30 @@
 }
 .sf-select:hover,.sf-measure-select:hover { border-color: #ffffff70; }
 .sf-devices { display: grid; gap: 9px; margin-top: 20px; }
+.sf-pod-status, .sf-pod-tip { font-size: 15px; line-height: 1.32; }
+.sf-pod-tip { color: var(--titanium); }
+.sf-pod-status { display: flex; align-items: center; gap: 9px; font-weight: 550; }
+.sf-pod-status::before {
+  content: ""; width: 10px; height: 10px; flex: none;
+  border-radius: 50%; border: 1.5px solid var(--soft);
+}
+.sf-pod-status.sf-connected::before { border-color: var(--orange); background: var(--orange); }
+.sf-pod-status.sf-connected::after { content: "AirPods"; color: var(--soft); font-weight: 400; }
+/* Leave the recording controls in reach when the AirPods guidance opens. */
+@media (min-width: 761px) and (max-height: 1000px) {
+  .sf-root[data-phase=record] .sf-panel { padding-block: 16px; }
+  .sf-root[data-phase=record] .sf-header, .sf-root[data-phase=record] .sf-back { margin-bottom: 10px; }
+  .sf-camera { height: clamp(130px, 21vh, 220px); width: 100%; margin-block: 12px; }
+  .sf-root[data-phase=record] .sf-devices { margin-top: 12px; gap: 6px; }
+  .sf-root[data-phase=record] .sf-actions { margin-top: 14px; }
+  .sf-root[data-phase=record]:not([data-camera=blocked]) .sf-actions:has(.sf-upload:not([hidden])) {
+    grid-template-columns: 1fr 1fr; align-items: center;
+  }
+  .sf-root[data-phase=record]:not([data-camera=blocked]) .sf-actions:has(.sf-upload:not([hidden])) button {
+    padding-inline: 8px; gap: 6px; font-size: 16px; height: 54px; white-space: nowrap;
+  }
+  .sf-root[data-phase=record] .sf-actions:has(.sf-upload:not([hidden])) button .sf-icon { width: 18px; }
+}
 .sf-field { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .sf-field span { white-space: nowrap; }
 .sf-field .sf-select { max-width: 72%; padding-block: 8px; background-color: #222329; }

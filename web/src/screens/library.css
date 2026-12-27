@@ -1,0 +1,117 @@
+.sf-root[data-phase=home] .sf-header { margin-bottom: clamp(16px, 2.6vh, 30px); }
+.sf-tabs { display: flex; gap: 4px; padding: 4px; background: var(--lift); border-radius: 14px; margin-bottom: clamp(22px, 3vh, 36px); }
+.sf-tabs .sf-tab { flex: 1; padding: 10px 9px; font-size: 16px; font-weight: 560; border-radius: 11px; color: var(--titanium); }
+.sf-tab .sf-icon { width: 19px; height: 19px; }
+.sf-tab[aria-pressed=true] { color: var(--text); background: var(--lift-more); box-shadow: 0 1px 4px #0003; }
+.sf-tab[aria-pressed=true] .sf-icon { color: var(--orange); }
+.sf-tab:hover, .sf-skill-chip:hover { color: var(--text); background: var(--lift); }
+.sf-library .sf-search { margin-top: 0; background: var(--lift); border: 1px solid var(--hair); }
+.sf-library .sf-search input { min-width: 0; }
+.sf-roster h2 { margin: 25px 0 12px; }
+.sf-roster > p { margin-top: 24px; }
+.sf-roster .sf-player-card { display: flex; text-align: left; width: 100%; padding: 16px; gap: 16px; border-radius: var(--r-m); background: var(--lift); margin-bottom: 9px; }
+.sf-roster .sf-player-card:hover { background: var(--lift-more); }
+.sf-player-card .sf-icon { color: var(--titanium); width: 18px; }
+.sf-player-description { display: grid; gap: 3px; flex: 1; }
+.sf-player-description strong { font-size: 19px; line-height: 1.2; letter-spacing: -.02em; }
+.sf-player-description span { font-size: 15px; color: var(--soft); line-height: 1.32; }
+.sf-jersey {
+  flex: none; display: grid; place-items: center; width: 2.5em; aspect-ratio: .93;
+  background: var(--jersey); color: var(--trim); font-size: 22px; font-weight: 780;
+  font-variant-numeric: tabular-nums; letter-spacing: -.035em; padding-top: .36em;
+  clip-path: polygon(14% 5%,31% 0,36% 9%,43% 13%,57% 13%,64% 9%,69% 0,86% 5%,86% 22%,91% 32%,100% 38%,100% 96%,50% 100%,0 96%,0 38%,9% 32%,14% 22%);
+  box-shadow: inset 0 -0.3em 0 var(--jersey),inset 0 -0.4em 0 var(--trim);
+}
+.sf-profile .sf-back { margin-bottom: 20px; }
+.sf-player-heading, .sf-copying { display: flex; align-items: center; gap: 16px; }
+.sf-player-heading .sf-jersey { font-size: clamp(28px, 2.5vw, 35px); }
+.sf-root .sf-player-heading h1 { font-size: clamp(31px, 2.7vw, 42px); }
+.sf-player-known { color: var(--titanium); font-size: 18px; margin-top: 16px; }
+.sf-player-skills { display: flex; gap: 6px; flex-wrap: wrap; margin-block: 16px 22px; }
+.sf-player-skills .sf-skill-chip { border-radius: 40px; padding: 7px 13px; border: 1px solid var(--hair); font-size: 15px; }
+.sf-skill-chip[aria-pressed=true] { color: var(--orange); border-color: currentColor; background: #ff7a1f0e; }
+.sf-profile h2 { margin-block: 26px 14px; }
+.sf-player-tips { padding-left: 1.25em; }
+.sf-player-tips li { padding-left: 5px; margin-bottom: 10px; font-size: 17px; }
+.sf-player-tips li::marker { color: var(--titanium); font-variant-numeric: tabular-nums; }
+.sf-facts { margin-top: 22px; }
+.sf-facts .sf-line { border-top: 1px solid var(--hair); padding-block: 12px; }
+.sf-source { display: inline-flex; align-items: center; gap: 6px; color: var(--text); text-underline-offset: .2em; text-align: right; }
+.sf-source .sf-icon { width: 15px; height: 15px; color: var(--titanium); }
+.sf-basis { color: var(--soft); margin-top: 10px; font-size: 14px; line-height: 1.45; }
+.sf-copying { gap: 11px; margin-bottom: 15px; color: var(--titanium); }
+.sf-copying .sf-jersey { font-size: 13px; }
+.sf-copying .sf-circle { margin-left: auto; }
+.sf-tools .sf-model { color: var(--text); padding: 11px 16px 11px 0; font-weight: 590; }
+.sf-tools .sf-select { max-width: min(46vw, 225px); }
+.sf-tools.sf-plain { padding: 10px 14px; }
+
+/* Somatic home and form training share one progress record and an entry by goal. */
+.sf-brand { color: var(--ink); text-decoration: none; }
+.sf-brand[href]:hover { color: var(--titanium); }
+.sf-header .sf-my-progress { gap: 7px; border-radius: 24px; padding: 8px; font-size: 16px; font-weight: 580; }
+.sf-my-progress:hover { background: var(--lift); }
+.sf-my-progress .sf-icon { width: 18px; color: var(--titanium); }
+.sf-my-progress .sf-i-bolt { margin-left: 8px; }
+.sf-goal-ring { width: 18px; height: 18px; margin-left: 7px; border-radius: 50%;
+  background: conic-gradient(var(--orange) var(--part),var(--lift-more) 0);
+  mask: radial-gradient(circle,transparent 42%,black 45%);
+}
+.sf-progress-dialog {
+  color: var(--text); width: min(355px,92vw); margin: auto; padding: 24px; background: #151619;
+  border-radius: var(--r-l); border: 1px solid var(--hair); pointer-events: auto;
+}
+.sf-progress-dialog::backdrop { background: #07080ab8; backdrop-filter: blur(8px); }
+.sf-progress-dialog .sf-line:not(:first-child) { margin-top: 17px; }
+.sf-level { width: 100%; height: 8px; accent-color: var(--orange); margin: 16px 0 4px; }
+.sf-root[data-phase=home] { --rail: clamp(430px, 36vw, 535px); }
+.sf-root .sf-training h1 { font-size: clamp(35px,3.12vw,48px); line-height: 1.06; text-wrap: balance; }
+.sf-find-path {
+  border-radius: 32px; margin: clamp(14px,2.35vh,24px) 0 12px; display: flex; align-items: center;
+  padding: 6px; padding-left: 19px; gap: 6px; background: var(--lift); border: 1px solid var(--hair);
+}
+.sf-find-path:focus-within { border-color: var(--orange); }
+.sf-find-path input { min-width: 0; flex: 1; padding: 0; border: 0; background: none; outline: 0; }
+.sf-find-path input:focus-visible { outline: none; }
+.sf-find-path input::placeholder, .sf-search input::placeholder { color: var(--soft); opacity: 1; }
+.sf-find-path .sf-find { font-size: 16px; font-weight: 620; border-radius: 30px; background: var(--ink); color: #111; padding: 11px 16px; gap: 6px; }
+.sf-find .sf-icon { width: 17px; height: 17px; }
+.sf-find:hover { background: var(--titanium); }
+.sf-shortcuts { display: flex; flex-wrap: wrap; gap: 7px; }
+.sf-shortcuts .sf-shortcut {
+  background: var(--lift); color: var(--text); border-radius: 24px; gap: 5px; padding: 9px 13px;
+  font-size: 15px; line-height: 1.15; font-weight: 510;
+}
+.sf-shortcut .sf-icon { width: 15px; height: 15px; order: 1; }
+.sf-shortcut:hover { background: var(--lift-more); }
+.sf-shortcut[aria-pressed=true] { background: color-mix(in srgb,var(--orange) 17%,transparent); color: #ff9d5b; }
+.sf-goal-status:not(:empty) { margin-top: 14px; color: var(--titanium); }
+.sf-goal-status .sf-all-moves { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.sf-lessons { margin-top: clamp(20px,3.5vh,40px); border-top: 1px solid var(--hair); padding-top: clamp(17px,2.6vh,30px); }
+.sf-lessons .sf-summary { margin-bottom: 0; }
+.sf-lessons h2 { font-size: clamp(24px,2.1vw,32px); }
+.sf-lessons .sf-choose { gap: 8px; }
+.sf-lessons .sf-choose .sf-icon { width: 26px; height: 26px; padding: 4px; }
+.sf-lessons .sf-line .sf-muted { white-space: nowrap; }
+.sf-best-form { font-size: 15px; color: var(--titanium); margin-top: 5px; }
+.sf-lessons .sf-primary { margin-top: 15px; height: 55px; }
+.sf-lessons .sf-progress { margin: 18px 0 14px; }
+.sf-lessons .sf-step { min-height: 51px; }
+.sf-lessons .sf-step[aria-current] { padding-block: 14px; }
+@media (max-height: 780px), (max-width: 1000px) {
+  .sf-root[data-phase=home] .sf-panel { padding-block: 16px; }
+  .sf-root[data-phase=home] .sf-header { margin-bottom: 12px; }
+  .sf-tabs { margin-bottom: 18px; }
+  .sf-tabs .sf-tab { padding-block: 8px; }
+  .sf-shortcuts .sf-shortcut { padding: 8px 11px; font-size: 14px; }
+  .sf-root .sf-training h1 { font-size: 35px; }
+  .sf-find-path { margin-top: 14px; }
+  .sf-lessons { margin-top: 18px; padding-top: 16px; }
+  .sf-lessons .sf-primary { height: 50px; margin-top: 12px; font-size: 18px; }
+}
+@media (max-width: 760px) {
+  .sf-root .sf-training h1 { font-size: 30px; }
+  .sf-find-path .sf-find { padding: 10px 12px; font-size: 14px; }
+  .sf-find-path input { font-size: 16px; }
+  .sf-my-progress .sf-i-bolt { margin-left: 2px; }
+}

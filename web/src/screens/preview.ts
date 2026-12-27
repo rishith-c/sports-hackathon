@@ -37,9 +37,11 @@ const session = new FormSession({
 });
 let timer: number | undefined;
 let stream: MediaStream | undefined;
+let cameraPhase: Phase | undefined;
 const video = document.createElement('video');
 video.muted = video.playsInline = video.autoplay = true;
 function clearSample() {
+  cameraPhase = undefined;
   clearTimeout(timer);
   stream?.getTracks().forEach(track => track.stop());
   stream = undefined;
@@ -49,7 +51,7 @@ function draw(s: FormState, phase: Phase) {
   picker.value = phase;
   if (s.phase === 'result' && s.attempts.length) {
     court.show({ attempt: s.attempts[bestAttempt(s.attempts)].attempt, beside: s.lesson.pro });
-  } else if (s.phase === 'lesson' && s.lesson.pro) court.show({ pro: s.lesson.pro });
+  } else if (s.phase === 'lesson' && s.lesson.pro) court.show({ pro: s.lesson.pro, skill: s.skill.id });
   else if (s.phase !== 'record') court.show({ demo: s.skill.id });
   court.inset(drawForm(host,s,actions,court));
 }
@@ -75,6 +77,7 @@ function show(phase: Phase) {
 function recordView(phase: Phase, countdown: number | null = phase === 'Countdown' ? 3 : null) {
   const s = session.state;
   if (s.phase !== 'lesson') return;
+  cameraPhase = phase;
   const blocked = phase === 'Camera blocked', active = phase === 'Recording';
   const shot = s.skill.id === 'shot';
   const canvas = gym.querySelector('canvas');
@@ -83,6 +86,7 @@ function recordView(phase: Phase, countdown: number | null = phase === 'Countdow
     video.srcObject = stream;
   }
   draw({...s,phase:'record',video: blocked || !stream ? null : video, camera:blocked ? 'blocked' : 'on',
+    message: blocked ? 'Allow camera access in your browser, or upload a clip from this laptop.' : null,
     inView:!blocked,countdown,seconds:active ? 8 : null,found:active && shot ? 2 : 0,
     cameras:[{id:'sample',label:'Sample camera'}],cameraId:'sample'},phase);
   if (countdown) timer = window.setTimeout(() => {
@@ -92,7 +96,14 @@ function recordView(phase: Phase, countdown: number | null = phase === 'Countdow
 }
 
 const actions: FormActions = {
-  pick: id => session.pick(id), choose: id => session.choose(id), check: () => session.check(),
+  pick: id => session.pick(id), choose: id => session.choose(id), copy: id => session.copy(id),
+  check: () => {
+    const s = session.state;
+    if (s.phase === 'home' && s.path.length) {
+      session.choose(s.current ?? s.path[0].lesson.id);
+      recordView('Ready');
+    }
+  },
   back: () => { clearSample(); session.back(); },
   again: () => { clearSample(); session.again(); }, next: () => session.next(),
   openCamera: () => recordView('Ready'), record: () => recordView('Countdown'),
@@ -102,7 +113,11 @@ const actions: FormActions = {
 };
 session.subscribe(s => {
   if (s.phase === 'home') draw(s,'Home');
-  if (s.phase === 'lesson') draw(s,'Lesson');
+  // Camera setup is a preview of the lesson. Keep it open when wear or height changes.
+  if (s.phase === 'lesson') {
+    if (cameraPhase === 'Ready' || cameraPhase === 'Camera blocked') recordView(cameraPhase);
+    else draw(s,'Lesson');
+  }
   if (s.phase === 'result') draw(s,s.attempts.length ? 'Result' : 'No attempts');
 });
 picker.onchange = () => show(picker.value as Phase);
