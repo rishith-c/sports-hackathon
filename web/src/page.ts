@@ -32,7 +32,7 @@ import { MadeUp } from './madeup';
 import { Hitter } from './madeup-hits';
 import { findMove, MOVES } from './moves';
 import { isActive, Play } from './play';
-import { createPoseReader } from './pose';
+import { createPoseWatcher } from './pose';
 import { Replay } from './replay';
 import { assess, jumpCm } from './screens/stats';
 import { nowOf } from './talk';
@@ -491,7 +491,7 @@ function corner(s: typeof play.session.state) {
 }
 
 // The camera, and the body in it.
-let read: Awaited<ReturnType<typeof createPoseReader>> | null = null, seenAt = 0, lookedAt = -Infinity, bodies = 0;
+let read: Awaited<ReturnType<typeof createPoseWatcher>> | null = null, seenAt = 0, lookedAt = -Infinity, bodies = 0;
 function body(f: PoseFrame) {
   seenAt = lookedAt = performance.now();
   bodies++;
@@ -501,9 +501,7 @@ function body(f: PoseFrame) {
 }
 const camera = new Camera(video, (t) => {
   film.saw(t);
-  const f = read?.(video, t);
-  if (read) { lookedAt = performance.now(); lens?.draw(f ?? null, lookedAt); }
-  if (f) body(f);
+  read?.(video, t);
 }, (c) => {
   if (c.phase !== 'live') { if (c.phase !== 'starting') play.session.cameraLost(); film.stop(); filmed = null; }
   else if (camera.stream && camera.stream !== filmed && film.start(camera.stream)) filmed = camera.stream;
@@ -549,7 +547,7 @@ if (practice) {
   const player = new MadeUp(body);
   setInterval(() => player.step(performance.now(), play.session.state, !!play.replay), 33);
 } else {
-  void createPoseReader(params.get('model') === 'lite' ? 'lite' : 'full').then((r) => { read = r; }, (e) => { $('prompt').textContent = `Body tracking did not load: ${e}`; });
+  void createPoseWatcher(params.get('model') === 'lite' ? 'lite' : 'full', (f) => { lookedAt = performance.now(); lens?.draw(f, lookedAt); if (f) body(f); }).then((r) => { read = r; }, (e) => { $('prompt').textContent = `Body tracking did not load: ${e}`; });
   const from = params.get('video');
   // The first visit asks for the camera only when the player starts.
   if (from) void camera.film(from); else if (over !== 'start') void camera.start();
