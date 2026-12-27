@@ -24,6 +24,7 @@ def cut(a, b, k): return both(a, -b, k)
 def ss(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 sym = lambda p: np.stack([abs(p[:, 0]), p[:, 1], p[:, 2]], 1)
+soft = lambda p, e: np.stack([np.sqrt(p[:, 0]**2 + e * e), p[:, 1], p[:, 2]], 1)      # both sides alike, with no crease in the middle
 def curve(t, T, V):
     """A smooth line through the stations, so no ring shows in the reflections."""
     T, V = np.array(T, float), np.array(V, float); m = np.gradient(V, T); i = np.clip(np.searchsorted(T, t) - 1, 0, len(T) - 2)
@@ -45,36 +46,45 @@ TRUNK = [(0, .118, .092, 0, .002), (.18, .108, .082, 0, .004), (.36, .117, .090,
 def trunk(p, grow=0.): return loft(p, (0, .96, .004), (0, 1.44, .004), TRUNK, 2.5, grow)[0]
 SH = B['upperArm.L'][0]
 def chest(p):
-    q = sym(p); x, y, z = q.T; d = trunk(p)
-    d = un(d, ell(q, (.072, 1.296, .062), (.078, .062, .058)), .05)
-    collar = y - (1.372 - .22 * x - .10 * ss(0, -.1, z)); hem = (1.118 + 1.9 * x * x + .02 * ss(0, -.1, z)) - y
+    q = sym(p); y, z = p[:, 1], p[:, 2]; x = soft(p, .045)[:, 0]; d = trunk(p)
+    d = un(d, ell(soft(p, .030), (.076, 1.296, .062), (.078, .062, .058)), .05)
+    collar = y - (1.377 - .22 * x - .10 * ss(0, -.1, z)); hem = (1.118 + 1.9 * x * x + .02 * ss(0, -.1, z)) - y
     d = both(d, collar, .007); d = both(d, hem, .009)
     d = cut(d, cone(q, SH + [-.022, .012, 0], SH + [.12, -.04, 0], .066, .078), .008)     # room for the arm
-    return cut(d, np.maximum(abs(x) - .0085, z + .03), .006)                              # a channel down the spine
-def core(p): return both(trunk(p, -.007), np.maximum(1.09 - p[:, 1], p[:, 1] - 1.40), .01)
+    return cut(d, np.maximum(abs(p[:, 0]) - .0085, z + .03), .006)                              # a channel down the spine
+def core(p): return both(trunk(p, -.007), np.maximum(1.09 - p[:, 1], p[:, 1] - 1.412), .01)
 def yoke(p):
-    q = sym(p); d = cone(q, (0, 1.402, -.012), (.128, 1.376, -.012), .046, .043)
-    d = un(d, both(trunk(p, -.0025), 1.345 - p[:, 1], .01), .02); d = un(d, cone(p, (0, 1.38, -.01), (0, 1.455, -.002), .060, .047), .035)
+    q = sym(p); d = cone(soft(p, .02), (0, 1.402, -.012), (.128, 1.376, -.012), .046, .043)
+    d = un(d, both(trunk(p, -.0025), np.maximum(1.345 + .045 * ss(.02, -.03, p[:, 2]) - p[:, 1], p[:, 1] - 1.424), .01), .02);      # higher at the back: the number needs one whole panel
+    d = un(d, cone(p, (0, 1.38, -.01), (0, 1.455, -.002), .060, .047), .035)
     return cut(d, ell(q, SH + [.004, .002, 0], (.061, .064, .063)), .005)
 def spine(p):
-    y = p[:, 1]; w = .0075 - .0012 * abs(np.sin(y * np.pi / .026))
-    return both(both(trunk(p, .0005) , abs(p[:, 0]) - w, .003), np.maximum(p[:, 2] + .035, np.maximum(1.135 - y, y - 1.345)), .004)
+    y = p[:, 1]; w = .0066
+    return both(both(trunk(p, .0005) , abs(p[:, 0]) - w, .003), np.maximum(p[:, 2] + .035, np.maximum(1.135 - y, y - 1.394)), .004)
 def belly(p): return both(trunk(p, -.0045), np.maximum(.955 - p[:, 1], p[:, 1] - 1.17), .012)
 def pelvis(p):
-    q = sym(p); d = ell(p, (0, .952, .002), (.128, .078, .096)); d = un(d, ell(q, (.062, .905, -.026), (.070, .066, .072)), .04)
-    d = un(d, cone(p, (0, .93, .01), (0, .868, .004), .062, .046), .05); return both(d, p[:, 1] - 1.004, .010)
-def belt(p):
-    q = sym(p); y = p[:, 1]; d = both(pelvis(p) - .0035, np.maximum(y - (.992 - .02 * ss(.0, .1, q[:, 0])), (.952 + 1.2 * q[:, 0]**2) - y), .006); return both(d, .012 - p[:, 2], .006)
+    d = ell(p, (0, .952, .002), (.128, .078, .096)); d = un(d, ell(soft(p, .02), (.062, .905, -.026), (.070, .066, .072)), .04)
+    d = un(d, cone(p, (0, .93, .01), (0, .868, .004), .062, .046), .05); return both(d, p[:, 1] - .996, .010)
+def belt(p): t = trunk(p); return both(both(t - .0022, -(t + .009), .001), abs(p[:, 1] - .994) - .0075, .003)      # one slim ring round the waist
 
 # ---- the head
 def head(p):
     d = ell(p, (0, 1.632, .030), (.0785, .100, .100)); d = un(d, ell(p, (0, 1.556, .060), (.056, .066, .072)), .055); return d
 def face(p):
     """Below zero inside the visor's outline, in metres along the head."""
-    a = np.arctan2(p[:, 0], p[:, 2] - .012) * .086; y = p[:, 1] - 1.603; w = np.interp(y, [-.11, -.07, -.02, .03, .08], [.030, .046, .064, .070, .064])
+    a = np.arctan2(p[:, 0], p[:, 2] - .012) * .086; y = p[:, 1] - 1.603; w = curve(y, [-.11, -.07, -.02, .03, .08], [.030, .046, .064, .070, .064])
     return ((abs(a) / w)**2.7 + (abs(y) / .084)**2.7 + 1e-12)**(1 / 2.7) * .068 - .068
-def helmet(p): return cut(head(p), both(face(p) - .0012, -(head(p) + .0022), .001), .0012)
-def visor(p): return both(both(head(p) + .0004, face(p) + .0014, .0016), -(head(p) + .012), .002)
+def face_wide(p):
+    """A band that wraps round to just before the ears."""
+    a = np.arctan2(p[:, 0], p[:, 2] - .012) * .086; y = p[:, 1] - 1.610; h = .0335 - .010 * np.clip(abs(a) / .108, 0, 1.2)**2
+    return ((abs(a) / .108)**4 + (abs(y + .05 * abs(a)) / h)**2.6 + 1e-12)**(1 / 3.0) * .034 - .034
+def face_full(p):
+    """From the forehead to the chin."""
+    a = np.arctan2(p[:, 0], p[:, 2] - .012) * .086; y = p[:, 1] - 1.603; w = curve(y, [-.11, -.075, -.03, .03, .10], [.040, .058, .079, .088, .080])
+    return ((abs(a) / w)**2.6 + (abs(y) / .093)**2.6 + 1e-12)**(1 / 2.6) * .085 - .085
+FACES = {'oval': (face, 1.603), 'wide': (face_wide, 1.610), 'full': (face_full, 1.603)}      # each outline and the height of its middle
+def helmet(p, face=face): return cut(head(p), both(face(p) - .0003, -(head(p) + .011), .001), .0010)
+def visor(p, face=face): return both(both(head(p) + .0004, face(p) + .0006, .0012), -(head(p) + .012), .002)
 def ear(q): return both(cone(q, (.060, 1.578, .012), (.084, 1.578, .010), .0185, .0170), head(q) - .0028, .0014)
 def neck(p): return cone(p, (0, 1.40, -.010), (0, 1.555, .026), .0475, .043)
 
@@ -84,21 +94,29 @@ UPPER = [(-.24, .020, .022), (-.17, .044, .046), (-.06, .0545, .058, .002), (.12
 FORE = [(-.05, .034, .035), (.12, .0415, .043, 0, 0), (.32, .0425, .0445, 0, 0), (.6, .0355, .036), (.86, .0275, .0275), (1.05, .024, .024)]
 la, lf = L(A1 - A0), L(F1 - F0)
 def upper(q, lo, hi):
-    d, t, x, z = loft(q, A0, A1, UPPER, 2.15); d = both(d, ell(q, A0 + [.006, -.02, 0], (.066, .078, .066)), .02) if lo < 0 else d
+    d, t, x, z = loft(q, A0, A1, UPPER, 2.15); d = both(d, cone(q, A0 + [.004, -.004, 0], A0 + (A1 - A0) * .6, .064, .068), .02) if lo < 0 else d
     d = both(d, slab(t, lo, hi, la), .0045); return cut(d, ell(q, A1 + [-.012, 0, .030], (.05, .040, .034)), .006) if hi > .6 else d
-def cap(q): return upper(q, -.3, .335)
-def biceps(q): return upper(q, .350, .815)
-def armcore(q): return both(loft(q, A0, A1, UPPER, 2.15, -.0065)[0], slab(loft(q, A0, A1, UPPER)[1], -.05, .99, la), .01)
+def cap(q): return upper(q, -.3, .340)
+def biceps(q): return upper(q, .354, .815)
+def armcore(q): return seat(both(loft(q, A0, A1, UPPER, 2.15, -.0065)[0], slab(loft(q, A0, A1, UPPER)[1], -.05, .99, la), .01), q, A1, .0215, .0385)
 def ball(q): return ell(q, A0, (.047, .047, .047))
-def elbow(q): return un(ell(q, A1, (.0365, .0365, .0375)), cone(q, A1 - (A1 - A0) * .13, A1 + (F1 - F0) * .15, .0325, .0325), .02)
+def seat(d, q, c, r, w):
+    """A flat round seat for a hinge pin, so the pin stands 2 mm proud of the joint all round."""
+    v = q - c; return cut(d, both(np.sqrt(v[:, 1]**2 + v[:, 2]**2) - r - .0025, w - .0020 - abs(v[:, 0]), .001), .0015)
+def clear(d, q, c, r):
+    """Shells and cores stop short of the hinge disc and follow its circle."""
+    return cut(d, np.sqrt((q[:, 1] - c[1])**2 + (q[:, 2] - c[2])**2) - r - .0055, .005)
+def elbow(q): return seat(elbowball(q), q, A1, .0215, .0385)
+def sleeve(q, a, b, st, n, lo, hi, long): d, t, *_ = loft(q, a, b, st, n, -.0042); return both(d, slab(t, lo, hi, long), .006)
+def elbowball(q): return un(un(ell(q, A1, (.0365, .0365, .0375)), sleeve(q, A0, A1, UPPER, 2.15, .72, .97, la), .014), sleeve(q, F0, F1, FORE, 2.15, .03, .30, lf), .014)
 def hinge(q, c, r, w, ax=(1, 0, 0)):
-    ax = unit(ax); v = q - c; s = v @ ax; r1 = L(v - s[:, None] * ax, axis=1); d = both(r1 - r, abs(s) - w, .0025); return cut(d, both(r1 - r * .62, .0022 - (abs(s) - w + .0022) - .0022, .001), .0012)
+    ax = unit(ax); v = q - c; s = v @ ax; r1 = L(v - s[:, None] * ax, axis=1); d = both(r1 - r, abs(s) - w, .0025); return cut(d, both(r1 - r * .62, w - .0012 - abs(s), .001), .0010)
 def fore(q):
     d, t, x, z = loft(q, F0, F1, FORE, 2.15); return both(d, np.maximum(slab(t, .17, .885, lf), (.17 + 6.0 * (z + .01)) * 1. - 2 * t - .05 if False else -1.), .0045)
 def forearm(q):
-    d, t, x, z = loft(q, F0, F1, FORE, 2.15); top = .15 + 3.2 * np.clip(z, -.05, .05); return both(d, np.maximum(top - t, t - .885) * lf, .0045)
+    d, t, x, z = loft(q, F0, F1, FORE, 2.15); top = .175 + 1.5 * np.clip(z, -.05, .05); return both(d, np.maximum(top - t, t - .885) * lf, .0045)
 def forecore(q):
-    d, t, *_ = loft(q, F0, F1, FORE, 2.15, -.006); return both(d, slab(t, .02, .97, lf), .01)
+    d, t, *_ = loft(q, F0, F1, FORE, 2.15, -.006); return seat(both(d, slab(t, .02, .97, lf), .01), q, A1, .0215, .0385)
 def ring(q, a, b, t0, r, h, k=.0018):
     d = unit(np.array(b) - np.array(a)); v = q - (np.array(a) + (np.array(b) - np.array(a)) * t0); s = v @ d; return both(L(v - s[:, None] * d, axis=1) - r, abs(s) - h, k)
 def wrist(q): return ring(q, F0, F1, .925, .0262, .0050)
@@ -125,14 +143,16 @@ T0, T1 = B['thigh.L']; S0, S1 = B['shin.L']; lt, ls = L(T1 - T0), L(S1 - S0)
 THIGH = [(-.12, .060, .070), (0, .079, .088, .004), (.15, .0835, .0925, .006, .002), (.35, .0790, .0890, .004, .006), (.6, .0655, .0730, .001, .006), (.82, .0535, .0580, 0, .003), (1.02, .0480, .0500)]
 SHIN = [(-.06, .046, .048), (.1, .0490, .0520, 0, -.002), (.27, .0530, .0600, 0, -.009), (.48, .0465, .0530, 0, -.008), (.72, .0365, .0400, 0, -.002), (.92, .0315, .0330), (1.05, .031, .032)]
 def thigh(q):
-    d, t, x, z = loft(q, T0, T1, THIGH, 2.2); top = .155 - 1.5 * np.clip(x, -.08, .08) + .35 * abs(z); low = .865 + .9 * np.clip(z, -.07, .07); return both(d, np.maximum(top - t, t - low) * lt, .006)
+    d, t, x, z = loft(q, T0, T1, THIGH, 2.2); top = .150 - .42 * np.clip(x, -.08, .08) + .25 * np.sqrt(z * z + 4e-4); low = .865 + .9 * np.clip(z, -.07, .07); return both(d, np.maximum(top - t, t - low) * lt, .006)
+HIPW = .0820
 def thighcore(q):
-    d, t, *_ = loft(q, T0, T1, THIGH, 2.2, -.0065); return both(d, slab(t, -.10, .99, lt), .02)
-def knee(q): return un(ell(q, S0 + [0, 0, .002], (.0465, .050, .050)), cone(q, S0 + (T0 - T1) * .10, S0 + (S1 - S0) * .10, .0440, .0445), .02)
+    d, t, *_ = loft(q, T0, T1, THIGH, 2.2, -.0065); return seat(both(d, slab(t, -.10, .99, lt), .02), q, T0, .0260, HIPW)
+def knee(q): return seat(kneeball(q), q, S0, .0275, .0485)
+def kneeball(q): return un(un(ell(q, S0 + [0, 0, .002], (.0465, .050, .050)), sleeve(q, T0, T1, THIGH, 2.2, .74, .97, lt), .016), sleeve(q, S0, S1, SHIN, 2.2, .03, .27, ls), .016)
 def kneecap(q):
     d = ell(q, S0 + [0, -.004, .010], (.0415, .056, .0530)); return both(both(d, .040 - (q[:, 2] - S0[2]) + 7 * (q[:, 0] - S0[0])**2 * 1.2, .006), abs(q[:, 0] - S0[0]) - .034, .006)
 def shin(q):
-    d, t, x, z = loft(q, S0, S1, SHIN, 2.2); top = .150 - 1.35 * np.clip(z, -.06, .06); return both(d, np.maximum(top - t, t - .895) * ls, .0055)
+    d, t, x, z = loft(q, S0, S1, SHIN, 2.2); top = .150 - 1.35 * np.clip(z, -.06, .06); return clear(both(d, np.maximum(top - t, t - .895) * ls, .0055), q, S0, .0275)
 def shincore(q):
     d, t, *_ = loft(q, S0, S1, SHIN, 2.2, -.0065); return both(d, slab(t, .02, 1.0, ls), .012)
 def anklering(q): return ring(q, S0, S1, .925, .0315, .0048)
@@ -176,25 +196,99 @@ def nets(f, lo, hi, h):
     s = L(P[F[:, 0]] - P[F[:, 2]], axis=1) <= L(P[F[:, 1]] - P[F[:, 3]], axis=1)
     return P, N, np.concatenate([F[s][:, [0, 1, 2]], F[s][:, [0, 2, 3]], F[~s][:, [0, 1, 3]], F[~s][:, [1, 2, 3]]])
 
+def settle(f, P, T, h, rounds):
+    """Slide the points evenly along the surface. Points on an open edge stay."""
+    E = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), 1); E, c = np.unique(E, axis=0, return_counts=True); free = np.ones(len(P)); free[E[c == 1]] = 0
+    n = np.bincount(E.ravel(), minlength=len(P))[:, None] + 1e-9
+    for _ in range(rounds):
+        M = np.stack([np.bincount(E[:, 0], P[E[:, 1], k], len(P)) + np.bincount(E[:, 1], P[E[:, 0], k], len(P)) for k in range(3)], 1) / n - P
+        G = slope(f, P); G /= L(G, axis=1, keepdims=True) + 1e-9; P = P + .5 * free[:, None] * (M - (M * G).sum(1, keepdims=True) * G); P = onto(f, P, h, 2)
+    return P
+def slope(f, P, w=4e-4): return np.stack([(f(P + d) - f(P - d)) / (2 * w) for d in np.eye(3) * w], 1)
+def onto(f, P, h, n):
+    for _ in range(n): G = slope(f, P); P = P - (f(P)[:, None] * G / (L(G, axis=1)**2 + 1e-6)[:, None]).clip(-h * .5, h * .5)
+    return P
+def refine(f, P, T, h, small, rounds):
+    """More triangles only where the surface bends, such as the rims of the shells."""
+    P = settle(f, P, T, h, 3)
+    for _ in range(rounds):
+        N = slope(f, P); N /= L(N, axis=1, keepdims=True) + 1e-9; A = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]); E, at = np.unique(np.sort(A, 1), axis=0, return_inverse=True); at = at.reshape(3, -1).T
+        long = L(P[E[:, 0]] - P[E[:, 1]], axis=1); mark = (long > small) & ((N[E[:, 0]] * N[E[:, 1]]).sum(1) < .955)
+        for _ in range(6):      # a split triangle always splits its longest side too, so none gets thin
+            m = mark[at]; top = at[np.arange(len(T)), long[at].argmax(1)]; mark[top[m.any(1)]] = True
+        if not mark.any(): break
+        new = -np.ones(len(E), int); new[mark] = len(P) + np.arange(mark.sum()); P = np.concatenate([P, onto(f, P[E[mark]].mean(1), h, 3)]); K = new[at]; m = K >= 0; k = m.sum(1); out = [T[k == 0]]
+        for r in range(3):
+            t, e = np.roll(T, -r, 1), np.roll(K, -r, 1); g = np.roll(m, -r, 1); a = (k == 1) & g[:, 0]; b = (k == 2) & g[:, 0] & g[:, 1]
+            out += [np.stack([t[a, 0], e[a, 0], t[a, 2]], 1), np.stack([e[a, 0], t[a, 1], t[a, 2]], 1), np.stack([e[b, 0], t[b, 1], e[b, 1]], 1), np.stack([t[b, 0], e[b, 0], e[b, 1]], 1), np.stack([t[b, 0], e[b, 1], t[b, 2]], 1)]
+        a = k == 3; t, e = T[a], K[a]; out += [np.stack([t[:, 0], e[:, 0], e[:, 2]], 1), np.stack([e[:, 0], t[:, 1], e[:, 1]], 1), np.stack([e[:, 2], e[:, 1], t[:, 2]], 1), e]
+        T = np.concatenate(out); P = settle(f, P, T, h, 2)
+    N = slope(f, P, 2e-4); return P, N / (L(N, axis=1, keepdims=True) + 1e-9), T
+
 def tube(points, r, k=8):
     """A thin round line through closed points."""
     n = len(points); T = np.roll(points, -1, 0) - np.roll(points, 1, 0); T /= L(T, axis=1, keepdims=True); O = points - np.array([0, 1.6, .02]); O -= (O * T).sum(1, keepdims=True) * T; O /= L(O, axis=1, keepdims=True); S = np.cross(T, O)
     a = np.arange(k) / k * 2 * np.pi; N = (O[:, None] * np.cos(a)[None, :, None] + S[:, None] * np.sin(a)[None, :, None]); P = points[:, None] + N * r; I = np.arange(n * k).reshape(n, k)
     q = np.stack([I, np.roll(I, -1, 0), np.roll(np.roll(I, -1, 0), -1, 1), np.roll(I, -1, 1)], -1).reshape(-1, 4); return P.reshape(-1, 3), N.reshape(-1, 3), np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
-def visorline(n):
-    out = []
-    for a in np.arange(n) / n * 2 * np.pi:
-        lo, hi = 0., .2; c = np.array([np.sin(a), np.cos(a)])      # walk out from the middle of the visor to its outline
-        def on(r):
-            x, y = c * r; ang = x / .086; d = np.array([np.sin(ang), 0, np.cos(ang)]); s, e = 0., .3
-            for _ in range(26):
-                m = (s + e) / 2; q = np.array([[0, 1.603 + y, .012]]) + d * m; s, e = (m, e) if head(q)[0] < 0 else (s, m)
-            return (np.array([0, 1.603 + y, .012]) + d * s)
-        for _ in range(26): m = (lo + hi) / 2; lo, hi = (m, hi) if face(on(m)[None])[0] < 0 else (lo, m)
-        out.append(on(lo))
-    return np.array(out)
+def visorline(n, kind='oval'):
+    """The outline of a visor on the head, in even steps."""
+    face, mid = FACES[kind]; a = np.arange(1440) / 1440 * 2 * np.pi; c = np.stack([np.sin(a), np.cos(a)], 1)      # walk out from the middle of the visor to its outline
+    def on(r):
+        x, y = c[:, 0] * r, c[:, 1] * r; d = np.stack([np.sin(x / .086), 0 * x, np.cos(x / .086)], 1); o = np.stack([0 * x, mid + y, .012 + 0 * x], 1); lo, hi = 0 * r, 0 * r + .3
+        for _ in range(26): m = (lo + hi) / 2; out = head(o + d * m[:, None]) < 0; lo, hi = np.where(out, m, lo), np.where(out, hi, m)
+        return o + d * lo[:, None]
+    lo, hi = np.zeros(len(a)), np.full(len(a), .2)
+    for _ in range(26): m = (lo + hi) / 2; ins = face(on(m)) < 0; lo, hi = np.where(ins, m, lo), np.where(ins, hi, m)
+    P = on(lo); Q = np.concatenate([P, P[:1]]); t = np.r_[0, np.cumsum(L(np.diff(Q, axis=0), axis=1))]; e = np.arange(n) / n * t[-1]; return np.stack([np.interp(e, t, Q[:, k]) for k in range(3)], 1)
 
-one = lambda n: (lambda P: {n: np.ones(len(P))})
+def turned(c, w, R, sides=(1, -1), k=72):
+    """A hinge disc from its profile: a ring, a dished face and the bolt that holds the pin."""
+    c = np.array(c); prof = [(1, -.010), (1, -.0009), (1 - .0009 / R, 0), (.68, 0), (.68 - .0008 / R, -.0011), (.34, -.0011), (.34, -.0003), (.31, .0001), (.17, .0001), (.15, -.0016), (0, -.0016)]
+    a = np.arange(k) / k * 2 * np.pi; C, S = np.cos(a), np.sin(a); Ps, Ns, Ts, n = [], [], [], 0
+    for sd in sides:
+        for (r0, s0), (r1, s1) in zip(prof, prof[1:]):
+            r0, r1 = r0 * R, r1 * R; m = np.array([s1 - s0, -(r1 - r0)]); m = m * -1 if m[1] < 0 or (m[1] == 0 and r0 < R * .5 and False) else m; m = m / L(m)
+            if r0 == r1: m = np.array([1., 0]) if r0 > R * .5 else np.array([1., 0])
+            for r, x in ((r0, s0), (r1, s1)): Ps.append(np.stack([c[0] + sd * (w + x) * np.ones(k), c[1] + r * C, c[2] + r * S], 1)); Ns.append(np.stack([sd * m[1] * np.ones(k), m[0] * C, m[0] * S], 1))
+            i = np.arange(k); j = (i + 1) % k; q = np.concatenate([np.stack([n + i, n + k + i, n + k + j], 1), np.stack([n + i, n + k + j, n + j], 1)]); Ts.append(q); n += 2 * k
+    P, N, T = np.concatenate(Ps), np.concatenate(Ns), np.concatenate(Ts); g = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]); f = (g * N[T].mean(1)).sum(1) < 0; T[f] = T[f][:, ::-1]; return P, N, T[L(g, axis=1) > 1e-12]
+def band(c, d, R, half, k, e=.0014):
+    """A plain metal ring with softened edges, round the axis d."""
+    d = unit(d); X = unit(np.cross(d, [.3, 0, 1.])); Y = np.cross(d, X); a = np.arange(k) / k * 2 * np.pi; O = np.cos(a)[:, None] * X + np.sin(a)[:, None] * Y; g = np.linspace(0, np.pi / 2, 4)
+    prof = [(R - .008, half, 0, 1)] + [(R - e + e * np.sin(x), half - e + e * np.cos(x), np.sin(x), np.cos(x)) for x in g]; prof += [(r, -h, u, -v) for r, h, u, v in prof[::-1]]
+    P = np.concatenate([c + O * r + d * h for r, h, _, _ in prof]); N = np.concatenate([O * u + d * v for _, _, u, v in prof]); I = np.arange(len(P)).reshape(-1, k); q = np.stack([I[:-1], I[1:], np.roll(I[1:], -1, 1), np.roll(I[:-1], -1, 1)], -1).reshape(-1, 4); T = np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+    f = (np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]) * N[T].mean(1)).sum(1) < 0; T[f] = T[f][:, ::-1]; return P, N, T
+def welt(n):
+    """The coloured line round the shoe, swept along the footprint."""
+    a = np.arange(1440) / 1440 * 2 * np.pi; c = np.stack([np.cos(a), np.sin(a)], 1); lo, hi = np.zeros(1440), np.full(1440, .2)
+    for _ in range(26): m = (lo + hi) / 2; ins = footprint(.10 + c[:, 0] * m, c[:, 1] * m) < 0; lo, hi = np.where(ins, m, lo), np.where(ins, hi, m)
+    F = np.stack([.10 + c[:, 0] * lo, c[:, 1] * lo], 1); Q = np.concatenate([F, F[:1]]); t = np.r_[0, np.cumsum(L(np.diff(Q, axis=0), axis=1))]; e = np.arange(n) / n * t[-1]; F = np.stack([np.interp(e, t, Q[:, k]) for k in (0, 1)], 1)
+    d = np.roll(F, -1, 0) - np.roll(F, 1, 0); O = np.stack([d[:, 1], -d[:, 0]], 1); O /= L(O, axis=1, keepdims=True); O *= np.sign((O * (F - [.10, 0])).sum(1, keepdims=True)); g = np.linspace(0, np.pi / 2, 4); r, h = .0014, .0032
+    prof = [(-.005, h, 0, 1)] + [(.0005 - r + r * np.sin(x), h - r + r * np.cos(x), np.sin(x), np.cos(x)) for x in g]; prof += [(o, -y, u, -v) for o, y, u, v in prof[::-1]]; W3 = lambda f, y: H * [1, 0, 1] + U * f[:, :1] + V * f[:, 1:] + np.stack([0 * y, y, 0 * y], 1); P, N = [], []
+    for o, y, u, v in prof: f = F + O * o; P.append(W3(f, spring(f[:, 0]) + .0175 + y)); N.append((U * O[:, :1] + V * O[:, 1:]) * u + np.array([0, v, 0]))
+    P, N = np.concatenate(P), np.concatenate(N); I = np.arange(len(P)).reshape(-1, n); q = np.stack([I[:-1], I[1:], np.roll(I[1:], -1, 1), np.roll(I[:-1], -1, 1)], -1).reshape(-1, 4); T = np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+    f = (np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]) * N[T].mean(1)).sum(1) < 0; T[f] = T[f][:, ::-1]; return P, N, T
+def hoop(k=160):
+    """The ring round the waist, swept along the trunk's own outline."""
+    a = np.arange(k) / k * 2 * np.pi; h, o = .0075, .0022; e = np.linspace(0, np.pi / 2, 5); top = [(o - .0025 + .0025 * np.sin(x), h - .0025 + .0025 * np.cos(x)) for x in e]; prof = [(-.009, h)] + top + [(x, -y) for x, y in top[::-1]] + [(-.009, -h)]; rows, nor = [], []
+    for i, (off, dy) in enumerate(prof):
+        y = .994 + dy; t = np.array([(y - .96) / .48]); rx, rz, cz = [curve(t, [q[0] for q in TRUNK], [q[m] for q in TRUNK])[0] for m in (1, 2, 4)]; rx, rz = rx + off, rz + off; r = 1 / ((abs(np.sin(a)) / rx)**2.5 + (abs(np.cos(a)) / rz)**2.5)**(1 / 2.5)
+        P = np.stack([r * np.sin(a), y * np.ones(k), r * np.cos(a) + .004 + cz], 1); d = np.roll(P, -1, 0) - np.roll(P, 1, 0); out = np.stack([-d[:, 2], 0 * a, d[:, 0]], 1) * -1; out /= L(out, axis=1, keepdims=True); out *= np.sign((out * (P - [0, y, .004])).sum(1, keepdims=True))
+        v = np.array([0, 1.]) if i == 0 else np.array([0, -1.]) if i == len(prof) - 1 else np.array([np.sin(e[i - 1]), np.cos(e[i - 1])]) if i <= 5 else np.array([np.sin(e[10 - i]), -np.cos(e[10 - i])]); rows.append(P); nor.append(out * v[0] + np.array([0, v[1], 0]))
+    P, N = np.concatenate(rows), np.concatenate(nor); I = np.arange(len(P)).reshape(len(prof), k); q = np.stack([I[:-1], I[1:], np.roll(I[1:], -1, 1), np.roll(I[:-1], -1, 1)], -1).reshape(-1, 4); T = np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+    g = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]); f = (g * N[T].mean(1)).sum(1) < 0; T[f] = T[f][:, ::-1]; return P, N, T
+def apart(fs, lo, hi, h, small):
+    """Shapes that stand closer than the grid, each on a grid of its own."""
+    out, n = [], 0
+    for f in fs: P, _, T = nets(f, lo, hi, h); P, N, T = refine(f, P, T, h, small, 1); out.append((P, N, T + n)); n += len(P)
+    return tuple(np.concatenate(x) for x in zip(*out))
+MADE = {'fingers': lambda k: apart([lambda q, f=f: digit(q, *f) for f in FINGERS], (.30, .62, .06), (.52, .86, .28), .0044 if k > 40 else .0080, .003 if k > 40 else .006), 'elbowpin': lambda k: turned(A1, .0385, .0215, k=k), 'kneepin': lambda k: turned(S0, .0485, .0275, k=k), 'hippin': lambda k: turned(T0, HIPW, .0260, (1,), k), 'belt': lambda k: hoop(k * 2), 'line': lambda k: welt(k * 2),
+        'wrist': lambda k: band(F0 + (F1 - F0) * .925, F1 - F0, .0262, .0050, k), 'anklering': lambda k: band(S0 + (S1 - S0) * .925, S1 - S0, .0315, .0048, k),
+        **{'visorline.' + v: lambda k, v=v: tube(visorline(180 if k > 40 else 72, v), .0018, 8 if k > 40 else 5) for v in FACES}}
+
+def one(n):
+    def f(P): return {n: np.ones(len(P))}
+    f.bone = n; return f
 along = lambda P, a, b: ((P - a) @ (b - a)) / ((b - a) @ (b - a))
 def w_belly(P): u = ss(.985, 1.135, P[:, 1]); return {'pelvis': 1 - u, 'spine': u}
 def w_neck(P): a, b = ss(1.40, 1.45, P[:, 1]), ss(1.505, 1.55, P[:, 1]); return {'spine': 1 - a, 'neck': a * (1 - b), 'head': a * b}
@@ -203,51 +297,60 @@ def w_ankle(P): u = ss(.95, 1.03, along(P, S0, S1)); return {'shin.L': 1 - u, 'f
 hand = one('hand.L'); foot = one('foot.L'); kn = bend('thigh.L', 'shin.L', S0, S1 - T0, .035); el = bend('upperArm.L', 'foreArm.L', A1, F1 - A0, .028)
 # name, look, shape, corners of its box, grid, bone, both sides
 PARTS = [
-    ('chest', 'shell', chest, (-.20, 1.08, -.15), (.20, 1.41, .16), 1., one('spine'), 0), ('core', 'black', core, (-.18, 1.07, -.14), (.18, 1.42, .14), 1.5, one('spine'), 0), ('yoke', 'black', yoke, (-.20, 1.32, -.13), (.20, 1.48, .13), 1., one('spine'), 0),
-    ('spine', 'metal', spine, (-.02, 1.12, -.14), (.02, 1.36, -.02), .55, one('spine'), 0), ('belly', 'joint', belly, (-.14, .94, -.11), (.14, 1.19, .12), 1.1, w_belly, 0), ('pelvis', 'black', pelvis, (-.15, .80, -.13), (.15, 1.02, .12), 1.1, one('pelvis'), 0), ('belt', 'shell', belt, (-.15, .93, -.01), (.15, 1.02, .12), .9, one('pelvis'), 0),
-    ('helmet', 'black', helmet, (-.10, 1.46, -.09), (.10, 1.75, .15), .85, one('head'), 0), ('visor', 'glass', visor, (-.10, 1.49, 0), (.10, 1.71, .15), .8, one('head'), 0), ('neck', 'joint', neck, (-.06, 1.34, -.07), (.06, 1.61, .08), 1.1, w_neck, 0), ('ear', 'metal', ear, (.05, 1.55, -.02), (.10, 1.61, .04), .5, one('head'), 1),
+    ('chest', 'shell', chest, (-.20, 1.08, -.15), (.20, 1.41, .16), 1., one('spine'), 0), ('core', 'black', core, (-.18, 1.07, -.14), (.18, 1.42, .14), 1.5, one('spine'), 0), ('yoke', 'black', yoke, (-.20, 1.31, -.13), (.20, 1.52, .13), 1., one('spine'), 0),
+    ('spine', 'metal', spine, (-.02, 1.12, -.14), (.02, 1.41, -.02), .55, one('spine'), 0), ('belly', 'joint', belly, (-.14, .94, -.11), (.14, 1.19, .12), 1.1, w_belly, 0), ('pelvis', 'black', pelvis, (-.15, .80, -.13), (.15, 1.02, .12), 1.1, one('pelvis'), 0), ('belt', 'shell', belt, (-.15, .97, -.12), (.15, 1.02, .13), .75, one('pelvis'), 0),
+    *[(k + '.' + v, look, lambda p, f=f, m=m: f(p, m[0]), lo, hi, g, one('head'), 0) for v, m in FACES.items() for k, look, f, lo, hi, g in (('helmet', 'black', helmet, (-.10, 1.46, -.09), (.10, 1.75, .15), .85), ('visor', 'glass', visor, (-.10, 1.47, -.03), (.10, 1.72, .15), .8), ('visorline', 'light', lambda p, _: head(p) + 1, (-.1, 1.4, -.1), (.1, 1.8, .2), 1.))], ('neck', 'joint', neck, (-.06, 1.34, -.07), (.06, 1.61, .08), 1.1, w_neck, 0), ('ear', 'metal', ear, (.05, 1.55, -.02), (.10, 1.61, .04), .5, one('head'), 1),
     ('cap', 'shell', cap, (.09, 1.22, -.09), (.31, 1.45, .08), 1., one('upperArm.L'), 1), ('biceps', 'shell', biceps, (.16, 1.09, -.08), (.35, 1.29, .08), 1., one('upperArm.L'), 1), ('ball', 'joint', ball, (.11, 1.29, -.07), (.23, 1.40, .06), 1.3, one('spine'), 1), ('armcore', 'black', armcore, (.10, 1.05, -.08), (.35, 1.40, .08), 1.5, one('upperArm.L'), 1),
-    ('elbow', 'joint', elbow, (.23, 1.02, -.06), (.36, 1.16, .07), 1., el, 1), ('elbowpin', 'metal', lambda q: hinge(q, A1, .0215, .0385), (.24, 1.05, -.04), (.35, 1.13, .04), .6, one('foreArm.L'), 1),
+    ('elbow', 'joint', elbow, (.19, 1.00, -.07), (.37, 1.20, .09), 1., el, 1), ('elbowpin', 'metal', lambda q: hinge(q, A1, .0215, .0385), (.24, 1.05, -.04), (.35, 1.13, .04), .6, one('foreArm.L'), 1),
     ('forearm', 'shell', forearm, (.24, .87, -.06), (.44, 1.12, .12), .9, one('foreArm.L'), 1), ('forecore', 'black', forecore, (.24, .85, -.06), (.44, 1.12, .12), 1.4, one('foreArm.L'), 1), ('wrist', 'metal', wrist, (.32, .86, .02), (.42, .94, .10), .55, one('foreArm.L'), 1),
     ('palm', 'black', palm, (.30, .73, .02), (.50, .94, .24), .75, hand, 1), ('fingers', 'black', fingers, (.30, .62, .06), (.52, .86, .28), .55, hand, 1), ('thumb', 'black', thumb, (.28, .74, .06), (.44, .90, .24), .6, hand, 1), ('handplate', 'shell', handplate, (.32, .76, .04), (.50, .92, .22), .6, hand, 1),
-    ('thigh', 'shell', thigh, (-.01, .47, -.12), (.25, .99, .14), 1.1, one('thigh.L'), 1), ('thighcore', 'black', thighcore, (-.01, .43, -.12), (.25, .98, .13), 1.6, one('thigh.L'), 1), ('knee', 'joint', knee, (.07, .37, -.08), (.21, .53, .06), 1.1, kn, 1), ('kneepin', 'metal', lambda q: hinge(q, S0, .0275, .0485), (.07, .40, -.06), (.21, .50, .04), .7, one('shin.L'), 1), ('kneecap', 'shell', kneecap, (.09, .37, .0), (.19, .52, .07), .8, one('shin.L'), 1),
+    ('thigh', 'shell', thigh, (-.01, .47, -.12), (.25, .99, .14), 1.1, one('thigh.L'), 1), ('thighcore', 'black', thighcore, (-.01, .43, -.12), (.25, .98, .13), 1.6, one('thigh.L'), 1), ('hippin', 'metal', lambda q: both(hinge(q, T0, .0260, HIPW), T0[0] - q[:, 0], .001), (.10, .85, -.04), (.19, .94, .05), .7, one('thigh.L'), 1), ('knee', 'joint', knee, (.05, .31, -.10), (.23, .60, .08), 1.1, kn, 1), ('kneepin', 'metal', lambda q: hinge(q, S0, .0275, .0485), (.07, .40, -.06), (.21, .50, .04), .7, one('shin.L'), 1), ('kneecap', 'shell', kneecap, (.09, .37, .0), (.19, .52, .07), .8, one('shin.L'), 1),
     ('shin', 'shell', shin, (.07, .08, -.13), (.25, .46, .07), 1., one('shin.L'), 1), ('shincore', 'black', shincore, (.07, .05, -.12), (.25, .47, .06), 1.5, one('shin.L'), 1), ('anklering', 'metal', anklering, (.12, .07, -.10), (.22, .12, .0), .6, one('shin.L'), 1), ('ankle', 'joint', ankle, (.12, .02, -.11), (.22, .16, .01), 1., w_ankle, 1),
-    ('boot', 'black', boot, (.06, .01, -.16), (.32, .14, .18), .9, foot, 1), ('instep', 'shell', instep, (.08, .02, -.10), (.30, .12, .12), .75, foot, 1), ('line', 'accent', line, (.06, .008, -.16), (.32, .042, .18), .5, foot, 1), ('sole', 'joint', sole, (.06, -.008, -.16), (.32, .04, .18), .85, foot, 1),
+    ('boot', 'black', boot, (.06, .01, -.16), (.32, .14, .18), .9, foot, 1), ('instep', 'shell', instep, (.08, .02, -.10), (.30, .14, .12), .75, foot, 1), ('line', 'accent', line, (.06, .008, -.16), (.32, .042, .18), .5, foot, 1), ('sole', 'joint', sole, (.06, -.008, -.16), (.32, .04, .18), .85, foot, 1),
 ]
 LOOKS = ['shell', 'black', 'joint', 'glass', 'light', 'accent', 'metal']
 BY = {p[0]: p for p in PARTS}
+def only(name): return name.split('.')[1] if '.' in name else 'slip' if name in ('boot', 'instep', 'line', 'sole') else ''      # the choice a part belongs to
+def near(name): return [p for p in PARTS if only(p[0]) in ('', only(name) or 'oval', '' if only(name) else 'slip')]
 def build(job):
     name, h = job
-    if name == 'visorline':
-        P, N, T = tube(visorline(180 if h < .006 else 72), .00155, 8 if h < .006 else 5); W = one('head')(P); look, mir = 'light', 0
-    else:
-        _, look, f, lo, hi, k, bone, mir = BY[name]; P, N, T = nets(f, lo, hi, h * k); W = bone(P); f_ok = abs(f(P)).max()
-        box = np.array([lo, hi]); edge = min((P.min(0) - box[0]).min(), (box[1] - P.max(0)).min())
-        if f_ok > 2e-3 or edge < h * k * .5: print('CHECK', name, 'off surface', round(float(f_ok), 5), 'box margin', round(float(edge), 4))
+    _, look, f, lo, hi, k, bone, mir = BY[name]; P, N, T = MADE[name](72 if h < .009 else 22) if name in MADE else refine(f, *nets(f, lo, hi, h * k)[::2], h * k, .0024 if h < .009 else .0060, (3 if look == 'shell' or name.split('.')[0] in ('helmet', 'thighcore', 'elbow', 'knee', 'yoke', 'elbowpin', 'kneepin') else 1) if h < .009 else 1); W = bone(P); f_ok = abs(f(P)).max()
+    box = np.array([lo, hi]); edge = min((P.min(0) - box[0]).min(), (box[1] - P.max(0)).min())
+    if name not in MADE and (f_ok > 2e-3 or edge < h * k * .5): print('CHECK', name, 'off surface', round(float(f_ok), 5), 'box margin', round(float(edge), 4))
     vol = np.einsum('ij,ij->i', P[T[:, 0]], np.cross(P[T[:, 1]], P[T[:, 2]])).sum()
-    if vol < 0: T = T[:, ::-1]
+    if vol < 0 and name not in MADE: T = T[:, ::-1]
     w = np.zeros((len(P), len(NAMES)))
     for n, v in W.items(): w[:, NAMES.index(n)] = v
+    # What lies inside another part of the same bone can never be seen.
+    deep = np.zeros(len(P), bool)
+    for p in PARTS:
+        if only(p[0]) not in ('', only(name)): continue
+        k = getattr(p[6], 'bone', None)
+        if k and p[0] != name and p[1] not in ('glass', 'light'):
+            on = w[:, NAMES.index(k)] > .995
+            if on.any(): deep[on] |= p[2](sym(P[on]) if p[7] else P[on]) < -.0015
+    T = T[~deep[T].all(1)]; keep, T = np.unique(T, return_inverse=True); T = T.reshape(-1, 3); P, N, w = P[keep], N[keep], w[keep]
     if mir:
         n = len(P); m = w[:, [NAMES.index(x[:-1] + ('R' if x[-1] == 'L' else 'L')) if x[-2:] in ('.L', '.R') else i for i, x in enumerate(NAMES)]]
         P, N, T, w = np.concatenate([P, P * [-1, 1, 1]]), np.concatenate([N, N * [-1, 1, 1]]), np.concatenate([T, T[:, ::-1] + n]), np.concatenate([w, m])
     # Dark in the gaps: how close the other parts stand, read straight from their formulas.
     occ = np.zeros(len(P)); tot = 0
     for t, wt in ((.004, 1.), (.010, 1.), (.024, .8), (.05, .5)):
-        q = P + N * t; s = sym(q); d = np.min([(p[2](s if p[7] else q)) for p in PARTS], 0); occ += wt * np.clip(1 - d / t, 0, 1); tot += wt
+        q = P + N * t; s = sym(q); d = np.min([(p[2](s if p[7] else q)) for p in near(name)], 0); occ += wt * np.clip(1 - d / t, 0, 1); tot += wt
     return name, look, P, N, T, w, np.clip(1 - occ / tot, 0, 1)
 def write(file, h, pool):
-    names = [p[0] for p in PARTS] + ['visorline']; done = list(pool.map(build, [(n, h) for n in names])); done.sort(key=lambda r: LOOKS.index(r[1]))
+    names = [p[0] for p in PARTS]; done = list(pool.map(build, [(n, h) for n in names])); done.sort(key=lambda r: LOOKS.index(r[1]))
     box = max(abs(r[2]).max() for r in done) * 1.0001; blob = b''; parts = []
     def add(a):
         nonlocal blob
         blob += b'\0' * (-len(blob) % 4); at = len(blob); blob += a.tobytes(); return at
-    for look in LOOKS:
-        rs = [r for r in done if r[1] == look]; n = 0; tri = []
+    for look, tag in [(k, t) for k in LOOKS for t in ('', 'slip', *FACES)]:
+        rs = [r for r in done if r[1] == look and only(r[0]) == tag]; n = 0; tri = []
+        if not rs: continue
         for r in rs: tri.append(r[4] + n); n += len(r[2])
         P, N, w, ao = (np.concatenate([r[k] for r in rs]) for k in (2, 3, 5, 6)); T = np.concatenate(tri); o = np.argsort(-w, 1)[:, :4]; w4 = np.take_along_axis(w, o, 1); w4 /= w4.sum(1, keepdims=True); o[w4 < 1e-3] = 0; wb = (w4 * 255).round().astype(int); wb[:, 0] += 255 - wb.sum(1)
-        parts.append(dict(look=look, vertices=len(P), triangles=len(T), pos=add(np.concatenate([P / box * 32767, ao[:, None] * 32767], 1).round().astype('<i2')), nor=add(np.concatenate([N * 32767, 0 * ao[:, None]], 1).round().astype('<i2')), idx=add(o.astype(np.uint8)), wgt=add(wb.astype(np.uint8)), tri=add(T.reshape(-1).astype('<u4'))))
-    (OUT / f'{file}.bin').write_bytes(blob); (OUT / f'{file}.json').write_text(json.dumps(dict(box=box, bones=NAMES, parts=parts))); print(file, sum(p['vertices'] for p in parts), 'points', sum(p['triangles'] for p in parts), 'triangles', len(blob) // 1024, 'KB', {r[0]: len(r[4]) for r in done})
+        parts.append(dict(look=look, only=tag, vertices=len(P), triangles=len(T), pos=add(np.concatenate([P / box * 32767, ao[:, None] * 32767], 1).round().astype('<i2')), nor=add(np.concatenate([N * 32767, 0 * ao[:, None]], 1).round().astype('<i2')), idx=add(o.astype(np.uint8)), wgt=add(wb.astype(np.uint8)), tri=add(T.reshape(-1).astype('<u4'))))
+    (OUT / f'{file}.bin').write_bytes(blob); (OUT / f'{file}.json').write_text(json.dumps(dict(box=box, bones=NAMES, parts=parts))); print(file, sum(p['triangles'] for p in parts if p['only'] in ('', 'slip', 'oval')), 'triangles on screen,', sum(p['triangles'] for p in parts), 'in the file,', len(blob) // 1024, 'KB', {r[0]: len(r[4]) for r in done})
 if __name__ == '__main__':
     with ProcessPoolExecutor(10) as pool:
-        write('figure', .0050, pool); write('figure-far', .0085, pool)
+        write('figure', .0080, pool); write('figure-far', .0135, pool)
