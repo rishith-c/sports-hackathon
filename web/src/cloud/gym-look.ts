@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { AIR, air } from './air';
-import { BACK, FLOOR, KEY, PANES, TUBES } from './gym-light';
+import { BACK, FLOOR, KEY, LIGHT, PANES, TUBES } from './gym-light';
 
 const f = (v: number) => v.toFixed(4), v3 = (v: THREE.Vector3) => `vec3(${f(v.x)}, ${f(v.y)}, ${f(v.z)})`;
 
@@ -29,7 +29,8 @@ export function grain(anisotropy: number): THREE.Texture {
 
 /** What every surface shares: the light picture, the shine of the lamps, and a rough idea of the room for metal to mirror. */
 const SURFACE = /* glsl */ `
-uniform sampler2D light, grain;
+${LIGHT}
+uniform sampler2D grain;
 float gShine(vec3 n, vec3 l, vec3 v, float r) { vec3 h = normalize(l + v); float a = r * r, a2 = a * a, nh = max(0., dot(n, h)), d = nh * nh * (a2 - 1.) + 1., k = .25 / max(.05, mix(max(dot(l, h), .01) * max(dot(l, h), .01), 1., .3)); return a2 / (3.1416 * d * d) * k; }
 vec3 gRoom(vec3 p, vec3 r, float rough) {
   vec3 e = vec3(r.x > 0. ? 7.3 : -7.3, r.y > 0. ? 5.4 : 0., r.z > 0. ? 8.2 : -5.2), t = (e - p) / (r + 1e-5); float m = min(t.x, min(t.y, t.z)); vec3 h = p + r * m; float w = .08 + rough * rough * 2.5;
@@ -48,13 +49,13 @@ export function roomMaterial(light: THREE.Texture, dirt: THREE.Texture) {
   return new THREE.ShaderMaterial({
     uniforms: { ...air, light: { value: light }, grain: { value: dirt } },
     vertexShader: `attribute vec3 paint, feel; varying vec3 at, world, out1, color1, feel1; varying vec2 spot;
-      void main() { at = position; out1 = normal; color1 = paint; feel1 = feel; spot = vec2(uv.x * .5, uv.y); vec4 w = modelMatrix * vec4(position, 1.); world = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
+      void main() { at = position; out1 = normal; color1 = paint; feel1 = feel; spot = uv; vec4 w = modelMatrix * vec4(position, 1.); world = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;
         // From behind a side wall the camera looks through it.
         float eye = -cameraPosition.z; if (abs(eye) > 6.9 && position.x * sign(eye) > 6.9 && abs(position.x) < 7.39) gl_Position = vec4(0., 0., 2., 1.); }`,
     fragmentShader: `varying vec3 at, world, out1, color1, feel1; varying vec2 spot; ${AIR} ${SURFACE}
       void main() {
         float kind = floor(feel1.x + .5), rough = feel1.y, metal = feel1.z; vec3 n = normalize(out1), v = normalize(gIn(cameraPosition) - at), base = color1, c;
-        vec4 l = texture2D(light, spot);
+        vec4 l = gRoomLight(spot);
         vec2 flat1 = abs(n.x) > .6 ? at.zy : abs(n.y) > .6 ? at.xz : at.xy;
         if (kind == 4.) c = gLamp * 1.5;
         else if (kind == 6.) c = gTop * 1.2 + vec3(.004);
@@ -116,7 +117,7 @@ export function floorMaterial(light: THREE.Texture, dirt: THREE.Texture, anisotr
       #include <shadowmask_pars_fragment>
       varying vec3 at, world; uniform sampler2D marks; ${AIR} ${SURFACE} ${WORN}
       void main() {
-        vec3 v = normalize(gIn(cameraPosition) - at), n = vec3(0., 1., 0.); vec2 p = world.xz; vec4 l = texture2D(light, vec2(.5 + (at.x / ${f(FLOOR)} + .5) * .5, at.z / ${f(FLOOR)} + .5));
+        vec3 v = normalize(gIn(cameraPosition) - at), n = vec3(0., 1., 0.); vec2 p = world.xz; vec4 l = gFloorLight(at.xz / ${f(FLOOR)} + .5);
         vec4 w = gWear(p); vec4 near = texture2D(grain, p * .9), fine = texture2D(grain, p * 2.7 + .2);
         vec3 base = vec3(.044, .043, .042) * (.45 + 1.1 * w.x) * (.84 + .32 * fine.g) * (1. - .5 * near.b) + vec3(.05) * near.a * .5 * w.y; float rough = w.z;
         base *= 1. - .75 * w.w;
