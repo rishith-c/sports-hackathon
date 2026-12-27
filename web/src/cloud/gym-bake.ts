@@ -1,6 +1,7 @@
+// The baked lightmap belongs to this exact mesh. The separate arena can evolve independently.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import gymUrl from '../game/assets/arena.glb?url';
+import gymUrl from './assets/gym-source.glb?url';
 import { MOODS, put } from './gym';
 import { BACK, FLOOR, HEIGHT, KEY, MOST, OPEN, PANES, SHEET, SIZE, TUBES } from './gym-light';
 import { mirrorOf, studioMirrorOf } from './gym-mirror';

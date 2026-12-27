@@ -8,7 +8,7 @@ import { unpack } from '../src/cloud/gym-room';
 
 /** The room of Mario's file, read without a browser. */
 function room() {
-  const b = readFileSync(new URL('../src/game/assets/arena.glb', import.meta.url)), n = b.readUInt32LE(12), j = JSON.parse(b.toString('utf8', 20, 20 + n)), bin = b.subarray(28 + n);
+  const b = readFileSync(new URL('../src/cloud/assets/gym-source.glb', import.meta.url)), n = b.readUInt32LE(12), j = JSON.parse(b.toString('utf8', 20, 20 + n)), bin = b.subarray(28 + n);
   const p = j.meshes.find((m: any) => j.materials[m.primitives[0].material].name === 'room').primitives[0];
   const read = (i: number, size: number) => { const a = j.accessors[i], v = j.bufferViews[a.bufferView], at = (v.byteOffset ?? 0) + (a.byteOffset ?? 0), raw = new Uint8Array(bin.subarray(at, at + a.count * size * (a.componentType === 5123 ? 2 : 4))).buffer; return a.componentType === 5126 ? new Float32Array(raw) : a.componentType === 5123 ? new Uint16Array(raw) : new Uint32Array(raw); };
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(read(p.attributes.POSITION, 3), 3)); g.setIndex(new THREE.BufferAttribute(read(p.indices, 1), 1));
@@ -23,8 +23,8 @@ describe('the gym', () => {
     // No toy colours: the red, blue and yellow of before were at 0.4 and more.
     for (let i = 0; i < paint.count; i++) { const c = [paint.getX(i), paint.getY(i), paint.getZ(i)]; expect(Math.max(...c) - Math.min(...c)).toBeLessThan(0.13); }
   });
-  it('has a saved room that is still the room in arena.glb', async () => {
-    // Fails after a change to arena.glb or gym-parts.ts: run node scripts/gym.mjs again.
+  it('has a saved room that is still the room in gym-source.glb', async () => {
+    // Fails after a change to gym-source.glb or gym-parts.ts: run node scripts/gym.mjs again.
     const g = sortParts(room()), saved = await unpack(new Uint8Array(readFileSync(new URL('../src/cloud/assets/gym-room.bin', import.meta.url))));
     expect(saved.index!.count).toBe(g.index!.count); let worst = 0;
     for (const [name, up] of [['position', HEIGHT], ['paint', 0], ['feel', 0]] as const) {

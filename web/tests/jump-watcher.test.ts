@@ -99,7 +99,8 @@ describe('JumpWatcher, on made-up jumps through the page\'s own tracking', () =>
   });
 
   it('rejects a front view with both ankles cut off before and after the jump', () => {
-    const { frames, clips, t } = play('highjump', 9, { ...camera(30), turned: 80 });
+    // The watcher allows a small ankle overhang. Move closer to crop both feet throughout the stance.
+    const { frames, clips, t } = play('highjump', 9, { ...camera(30), turned: 80, far: 2.9 });
     const standing = frames.filter(f => f.t < t.start || f.t > t.landed + 600);
     expect(standing.length).toBeGreaterThan(20);
     expect(standing.some(f => !legSeen(f))).toBe(true);
