@@ -4,6 +4,7 @@ import { barFor, drillOf, isDrill, moveOf, passDrill } from './drills';
 import { careFor, type GoalPath, minutesFor, passFor, type PathLesson, ruleFor } from './path';
 import { aim, faultIn, known, type Note, rank, show, shortfall } from './saw';
 import { skillOf, TAUGHT, type SkillId } from './skills';
+import { isStrike, passStrike, strikeOf, strikeRules } from './strikes';
 import { WORDS } from './words';
 
 /** Looks at the plan again after each lesson. Pure and at once: no network, and the plan that comes in is not changed. */
@@ -27,6 +28,11 @@ const isTest = (plan: GoalPath, l: PathLesson) => l === plan.lessons.at(-1);
 
 /** The same lesson, a lower bar and other words. The id stays, so its stars and the lessons behind it keep working. */
 function easier(l: PathLesson): PathLesson {
+  if (isStrike(l.skill)) {
+    const s = strikeOf(l.skill), times = (l.easier ?? 0) + 1, first = times === 1, title = first ? s.names[2] : s.names[0];
+    const spec = { ...l.spec, title, rules: strikeRules(l.skill, -times), repsPerSet: Math.min(l.spec.repsPerSet, 6) }, tries = spec.sets * spec.repsPerSet;
+    return { ...l, title, how: first ? s.easy : s.how, spec, tries, easier: times, pass: passStrike(l.skill, tries), minutes: minutesFor(spec, l.warmUp) };
+  }
   if (isDrill(l.skill)) {
     const d = drillOf(l.skill), times = (l.easier ?? 0) + 1, first = times === 1, title = first ? d.names[2] : d.names[0], reps = l.spec.move?.kind === 'hold' ? 2 : Math.ceil(d.tries / 2);
     const spec = { ...l.spec, title, rules: barFor(l.skill, -times), repsPerSet: Math.min(l.spec.repsPerSet, reps) }, tries = spec.sets * spec.repsPerSet;
@@ -115,7 +121,7 @@ export function next(plan: GoalPath, r: Result): Step {
 
 /** Never the same thing twice in a row, among the lessons that are left. `before` is what was just passed. In a sport two kinds of push-up are the same thing. */
 function apart(plan: GoalPath, lessons: PathLesson[], done: Set<string>, before?: PathLesson): void {
-  const mixed = lessons.some((l) => l.spec.move), thing = (l: PathLesson | undefined) => l && (mixed ? l.spec.move?.name ?? l.spec.exercise : l.skill);
+  const mixed = lessons.some((l) => l.spec.move), thing = (l: PathLesson | undefined) => l && (mixed && !isStrike(l.skill) ? l.spec.move?.name ?? l.spec.exercise : l.skill);
   const left = lessons.slice(0, -1).filter((l) => !done.has(l.id)), kept: PathLesson[] = [];
   while (left.length) {
     const last = thing(kept.at(-1) ?? before), i = left.findIndex((l) => thing(l) !== last);

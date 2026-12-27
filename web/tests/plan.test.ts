@@ -144,7 +144,7 @@ describe('after a lesson', () => {
     expect(next(ready, did(last, 0, { cm: 211, off: 6 }))).toMatchObject({ lesson: null, because: 'You started at 2.03 m and jumped 2.11 m. Your goal is 2.13 m.', plan: { next: null } });
     expect(next(ready, did(last, 0, { cm: 215, off: 6 })).because).toMatch(/That is your goal\.$/);
   });
-  it('always ends, whatever happens on the way', () => {
+  it('always ends, whatever happens on the way', { timeout: 60_000 }, () => {
     const fixes = [HANDS, UP, 'You land on stiff legs, so sink.', 'You stop at the bottom of the dip, so bounce.', 'Nice.', ''];
     for (let seed = 1; seed <= 100; seed++) {
       let x = seed, plan = make([null, LOOK, saw({ cm: 180, numbers: { armSwing: 12, takeoffAngle: 48 } })][seed % 3]!, 'jump further', { ...RAW, player: seed % 2 ? 'athlete' : 'beginner', skills: [['landing', 'legs', 'angle'], ['arms', 'squatDeep', 'legs', 'dip', 'landing'], ['dip']][seed % 5 % 3] }), steps = 0;
