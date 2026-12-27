@@ -6,7 +6,11 @@
     <title>Somatic</title>
     <link rel="icon" href="data:," />
     <!-- The look is known before anything is drawn, so no page flashes in the other one. -->
-    <style>html { background: #f6f4f0; } html[data-look=dark] { background: #0d0e10; } body { visibility: hidden; }</style>
+    <style>html { background: #f6f4f0; } html[data-look=dark] { background: #0d0e10; } body { visibility: hidden; }
+      /* What stands in the body below is the basketball page of ?shot. Nobody sees it on the way to Somatic: until the page is ready there is only the name. */
+      html:not(.ready) body { visibility: hidden !important; }
+      html:not(.ready)::before { content: 'Somatic'; position: fixed; inset: 0; display: grid; place-items: center; font: 550 30px/1 system-ui, sans-serif; color: #8d877d; animation: waiting .4s .5s both; }
+      @keyframes waiting { from { opacity: 0; } }</style>
     <script>document.documentElement.dataset.look = new URLSearchParams(location.search).has('dark') ? 'dark' : 'white';</script>
   </head>
   <body>
