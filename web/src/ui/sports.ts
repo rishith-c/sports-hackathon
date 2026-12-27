@@ -1,91 +1,105 @@
 import type { Exercise } from '../contract';
 import { type Lesson, type Progress, starsFor } from '../learn';
+import { arrive } from './motion';
 import './tokens.css';
 import './sports.css';
 
-/** The page where a player picks a sport. The athlete beside the list does the movement of the sport under the pointer. */
+/** The page where a player picks a sport: large words at the left, and in the world the athlete doing it, with one line and Start under him. */
 export type SportId = 'jump' | 'pushups' | 'squats' | 'pickleball' | 'boxing' | 'coach' | 'form';
+/** Taught by the form coach: app.html?skill= takes these words. */
+export type BallSkill = 'shot' | 'pound' | 'throw';
 export interface SportsState { progress: Progress; /** Every lesson there is, of all sports together. */ lessons: Lesson[] }
-interface Sport { id: SportId; name: string; measures: string; with: string; exercises?: Exercise[] }
+export interface SportsOptions {
+  /** The athlete does this movement now. */
+  look(id: SportId): void;
+  open(id: SportId): void;
+  back(): void;
+  /** Shooting, dribbling and throwing are in the list only with this. */
+  ball?: { look(skill: BallSkill): void; open(skill: BallSkill): void };
+}
+interface Sport { id: SportId | BallSkill; name: string; trains: string; exercises?: Exercise[]; ball?: true }
 
-/** What the code measures today, and with what. Change a line here when that changes. */
+/** What each one trains, as far as the code measures it today. */
 const LIST: Sport[] = [
-  { id: 'jump', name: 'Jump', measures: 'Distance, height and landing', with: 'Camera, AirPod optional', exercises: ['broadjump', 'highjump'] },
-  { id: 'pushups', name: 'Push-ups', measures: 'Depth, straight body and tempo', with: 'Camera', exercises: ['pushup'] },
-  { id: 'squats', name: 'Squats', measures: 'Depth, tempo and a still head', with: 'Camera, AirPods optional', exercises: ['squat'] },
-  { id: 'pickleball', name: 'Pickleball', measures: 'Hand speed and beat', with: 'Camera or AirPod', exercises: ['dink'] },
-  { id: 'boxing', name: 'Boxing', measures: 'Reach, guard and hand speed', with: 'Camera, AirPod optional', exercises: ['punch'] },
-  { id: 'coach', name: 'Follow the coach', measures: 'Copy each move, in shape and in time', with: 'Camera or AirPod' },
-  { id: 'form', name: 'Form studio', measures: 'Your shot, throw or jump, angle by angle', with: 'Camera, AirPod optional' },
+  { id: 'jump', name: 'Jump', trains: 'Distance, height and a soft landing', exercises: ['broadjump', 'highjump'] },
+  { id: 'pushups', name: 'Push-ups', trains: 'Depth, a straight body and tempo', exercises: ['pushup'] },
+  { id: 'squats', name: 'Squats', trains: 'Depth and tempo, and a still head with AirPods in', exercises: ['squat'] },
+  { id: 'pickleball', name: 'Pickleball', trains: 'Soft hands on a steady beat, by camera or AirPod', exercises: ['dink'] },
+  { id: 'boxing', name: 'Boxing', trains: 'Reach, guard and hand speed', exercises: ['punch'] },
+  { id: 'shot', name: 'Shooting', trains: 'Your jump shot, angle by angle', ball: true },
+  { id: 'pound', name: 'Dribbling', trains: 'Handles, from the pound dribble on', ball: true },
+  { id: 'throw', name: 'Throwing', trains: 'Elbow, step and reach', ball: true },
+  { id: 'coach', name: 'Follow the coach', trains: 'Copy each move, in shape and in time' },
+  { id: 'form', name: 'Form studio', trains: 'Film a move and see it angle by angle' },
 ];
 
-/** The words of each row. A sport without lessons has no count. */
-export function sportsView({ progress, lessons }: SportsState) {
-  return LIST.map((s) => {
-    const mine = new Map(lessons.filter((l) => !l.optional && s.exercises?.includes(l.spec.exercise)).map((l) => [l.id, starsFor(progress, l.id)]));
-    const steps = [...mine.values()].map((stars) => stars > 0), total = steps.length, done = steps.filter(Boolean).length;
-    const count = total ? `${done} of ${total} ${total === 1 ? 'lesson' : 'lessons'}` : '';
-    return { id: s.id, name: s.name, line: s.measures, with: s.with, steps, count };
+/** The free part of the world, in pixels from each side: beside the words and over the line and the button. The line stands under its middle. */
+export const sportsRoom = () => ({ left: 320, right: Math.min(320, Math.max(24, innerWidth - 1120)), top: 92, bottom: 168 });
+
+/** The words of each sport. One without lessons has no count. */
+export function sportsView({ progress, lessons }: SportsState, ball = false) {
+  return LIST.filter((s) => ball || !s.ball).map((s) => {
+    const ids = [...new Set(lessons.filter((l) => !l.optional && s.exercises?.includes(l.spec.exercise)).map((l) => l.id))], done = ids.filter((id) => starsFor(progress, id) > 0).length;
+    return { id: s.id, name: s.name, trains: s.trains, count: ids.length ? `${done} of ${ids.length} ${ids.length === 1 ? 'lesson' : 'lessons'}` : '' };
   });
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', ...inside: (Node | string)[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag); e.className = cls; e.append(...inside); return e;
 }
-const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15.5M13 5.5l6.5 6.5-6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-/** A pointer that only passes over a row does not start its movement. */
+/** A pointer that only passes over a word does not start its movement. */
 const REST = 140;
 /** The sport that was looked at last, for when the player comes back to this page. */
-let last: SportId = 'jump';
+let last: Sport['id'] = 'jump';
 
-export function sportsScreen(host: HTMLElement, on: { look(id: SportId): void; open(id: SportId): void; back(): void }) {
-  const rows = LIST.map((s) => {
-    const steps = el('span', 'sports-steps'), count = el('span', 'sports-count');
-    const row = el('button', `sports-row sports-${s.id}`, el('strong', '', s.name), el('span', 'sports-done', steps, count), el('span', 'sports-line', s.measures), el('span', 'sports-with', s.with));
-    row.type = 'button'; row.onclick = () => { see(s.id); on.open(s.id); };
-    row.onpointerenter = (e) => { if (e.pointerType !== 'touch') see(s.id, REST); };
-    row.onfocus = () => see(s.id);
-    return { id: s.id, row, steps, count };
+export function sportsScreen(host: HTMLElement, on: SportsOptions) {
+  const list = LIST.filter((s) => on.ball || !s.ball), tell = (what: 'look' | 'open', s: Sport) => (s.ball ? on.ball![what](s.id as BallSkill) : on[what](s.id as SportId));
+  const rows = list.map((s) => {
+    const row = el('button', `sports-row sports-${s.id}`, s.name);
+    row.type = 'button'; row.onclick = () => { see(s); tell('open', s); };
+    row.onpointerenter = (e) => { if (e.pointerType !== 'touch') timer = window.setTimeout(see, REST, s); };
+    row.onpointerleave = () => clearTimeout(timer);
+    row.onfocus = () => see(s);
+    return row;
   });
-  const go = el('i', 'sports-go'); go.innerHTML = ARROW;
-  const plate = el('div', 'sports-plate', go), list = el('div', 'sports-list', plate, ...rows.map((r) => r.row));
-  const title = el('h1', '', 'Pick a sport'), view = el('section', 'so sports', el('div', 'sports-shade'), title, list);
+  const trains = el('p', 'sports-trains'), start = el('button', 'sports-start', 'Start'), count = el('span', 'sports-count');
+  start.type = 'button'; start.onclick = () => { if (now) tell('open', now); };
+  const view = el('section', 'so sports', el('div', 'sports-list', ...rows), el('div', 'sports-foot', trains, el('div', 'sports-do', start, count)));
   view.setAttribute('aria-label', 'Sports');
 
-  let now: SportId | null = null, shown: SportId | null = null, timer = 0, key = '';
-  function see(id: SportId, wait = 0) {
+  let now: Sport | null = null, timer = 0, words: ReturnType<typeof sportsView> = [];
+  function write() {
+    const w = words.find((v) => v.id === now?.id);
+    trains.textContent = now!.trains; count.textContent = w?.count ?? ''; start.setAttribute('aria-label', `Start ${now!.name}`);
+  }
+  function see(s: Sport) {
     clearTimeout(timer);
-    if (id !== now) {
-      now = last = id;
-      const at = rows.findIndex((r) => r.id === id);
-      rows.forEach((r, i) => r.row.classList.toggle('on', i === at));
-      plate.style.transform = `translateY(${at * 100}%)`; // Every row is as high as the plate.
-    }
-    const tell = () => { if (shown !== id) { shown = id; on.look(id); } };
-    if (wait) timer = window.setTimeout(tell, wait); else tell();
+    if (s === now) return;
+    const from = now ? list.indexOf(now) : -1, to = list.indexOf(s);
+    now = s; last = s.id;
+    rows.forEach((r, i) => { if (i === to) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current'); });
+    write();
+    if (from >= 0) arrive([trains, count], to > from ? 1 : -1);
+    tell('look', s);
   }
   function keys(e: KeyboardEvent) {
     if (host.hidden || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
-    const free = document.activeElement === document.body || view.contains(document.activeElement), by = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    const free = document.activeElement === document.body, by = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (e.key === 'Escape') { e.preventDefault(); on.back(); }
-    else if (free && by) { e.preventDefault(); rows[(rows.findIndex((r) => r.id === now) + by + rows.length) % rows.length].row.focus({ preventScroll: true }); }
-    else if (e.key === 'Enter' && !e.repeat && document.activeElement === document.body && now) { e.preventDefault(); on.open(now); }
+    else if (by && (free || view.contains(document.activeElement))) { e.preventDefault(); rows[(list.indexOf(now!) + by + rows.length) % rows.length].focus({ preventScroll: true }); }
+    else if (e.key === 'Enter' && !e.repeat && free && now) { e.preventDefault(); tell('open', now); }
   }
   addEventListener('keydown', keys);
   host.replaceChildren(view); host.hidden = false;
-  see(last);
+  see(list.find((s) => s.id === last) ?? list[0]);
 
+  let key = '';
   return {
     draw(s: SportsState) {
-      const all = sportsView(s), k = JSON.stringify(all);
+      const all = sportsView(s, !!on.ball), k = JSON.stringify(all);
       if (k === key) return;
-      key = k;
-      all.forEach((v, i) => {
-        const { row, steps, count } = rows[i];
-        count.textContent = v.count;
-        steps.replaceChildren(...v.steps.map((done) => el('i', done ? 'done' : '')));
-        row.setAttribute('aria-label', [v.name, v.line, v.with, v.count].filter(Boolean).join('. '));
-      });
+      key = k; words = all; write();
+      all.forEach((v, i) => rows[i].setAttribute('aria-label', [v.name, v.trains, v.count].filter(Boolean).join('. ')));
     },
     leave() { clearTimeout(timer); removeEventListener('keydown', keys); view.remove(); },
   };

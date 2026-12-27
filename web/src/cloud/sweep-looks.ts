@@ -121,6 +121,8 @@ export function clay() {
 /** The measured jump on the floor: a line where the toes left, one where the heels came down, and tape between them. */
 export class Marks {
   readonly group = new THREE.Group();
+  /** `ink` is for the white studio: its floor already has the one orange line, at 0, so everything here is dark and that line is left alone. */
+  constructor(private ink?: string) {}
   private parts: THREE.Mesh[] = [];
   private flat(w: number, d: number, color: string, y: number, x: number, z: number) {
     const o = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, opacity: 0.94 }));
@@ -129,13 +131,13 @@ export class Marks {
   /** From x to x along the floor, beside the feet. */
   far(from: number, to: number, z: number) {
     const s = Math.sign(to - from) || 1, tape = 0.42;
-    this.flat(0.03, 1.1, '#f4f1ec', 0.0072, from - 0.015 * s, z); this.flat(0.03, 1.1, '#f4f1ec', 0.0072, to + 0.015 * s, z);
-    this.flat(Math.abs(to - from), 0.07, '#ff7a1f', 0.0076, (from + to) / 2, z + tape);
+    for (const [x, side] of [[from, -s], [to, s]]) if (x || !this.ink) this.flat(0.03, 1.1, this.ink ?? '#f4f1ec', 0.0072, x + 0.015 * side, z);
+    this.flat(Math.abs(to - from), this.ink ? 0.035 : 0.07, this.ink ?? '#ff7a1f', 0.0076, (from + to) / 2, z + tape);
     return this;
   }
   /** A small hurdle as high as the soles were at the top. */
   high(x: number, z: number, h: number) {
-    const m = new THREE.MeshBasicMaterial({ color: '#ff7a1f' }), wide = 0.5, thick = 0.014, box = (w: number, t: number, px: number, py: number) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, t, thick), m); o.position.set(px, py, 0); this.parts.push(o); this.group.add(o); };
+    const m = new THREE.MeshBasicMaterial({ color: this.ink ?? '#ff7a1f' }), wide = 0.5, thick = 0.014, box = (w: number, t: number, px: number, py: number) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, t, thick), m); o.position.set(px, py, 0); this.parts.push(o); this.group.add(o); };
     box(wide, thick, 0, h - thick / 2); for (const side of [-1, 1]) box(thick, h, (side * (wide - thick)) / 2, h / 2);
     this.group.position.set(x, 0, z);
     return this;
@@ -154,19 +156,23 @@ export class SweepPass extends Pass {
 
 /** The last step to the screen: the film keeps its own colours, the rest gets the gym's film curve, and the line lies on top. */
 export class LinePass extends Pass {
-  readonly u = { tDiffuse: { value: null as THREE.Texture | null }, toneMappingExposure: { value: 1 }, line: { value: -1 }, wide: { value: 1440 }, film: { value: new THREE.Vector2() } };
+  readonly u = { tDiffuse: { value: null as THREE.Texture | null }, toneMappingExposure: { value: 1 }, line: { value: -1 }, wide: { value: 1440 },
+    /** How each side becomes screen colours: 0 as it is (film), 1 the dark gym's curve, 2 the white studio's. */
+    curve: { value: new THREE.Vector2() } };
   private quad = new FullScreenQuad(new THREE.RawShaderMaterial({
     uniforms: this.u,
     vertexShader: 'precision highp float; attribute vec3 position; attribute vec2 uv; varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
-    fragmentShader: `precision highp float; uniform sampler2D tDiffuse; uniform float line, wide; uniform vec2 film; varying vec2 vUv;
+    fragmentShader: `precision highp float; uniform sampler2D tDiffuse; uniform float line, wide; uniform vec2 curve; varying vec2 vUv;
       #include <tonemapping_pars_fragment>
       #include <colorspace_pars_fragment>
       void main() {
         float d = line < 0. ? 1e4 : (vUv.x - line) * wide; // in screen points
         vec4 c = texture2D(tDiffuse, vUv);
-        if ((d < 0. ? film.x : film.y) < .5) c.rgb = ACESFilmicToneMapping(c.rgb);
+        float side = d < 0. ? curve.x : curve.y, white = step(1.5, side);
+        if (side > .5) c.rgb = white > .5 ? NeutralToneMapping(c.rgb) : ACESFilmicToneMapping(c.rgb);
         c = sRGBTransferOETF(vec4(clamp(c.rgb, 0., 1.), 1.));
-        float core = 1. - smoothstep(1.1, 1.9, abs(d)), glow = .4 * exp(-abs(d) / 3.);
+        float core = 1. - smoothstep(1.1, 1.9, abs(d)), glow = .4 * exp(-abs(d) / 3.) * (1. - white);
+        c.rgb *= 1. - .34 * white * exp(-abs(d) / 9.); // a white line on white paper needs a soft shadow
         float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5; // hides the bands in soft light
         gl_FragColor = vec4(mix(c.rgb, vec3(1.), max(core, line < 0. ? 0. : glow)) + grain / 200., 1.); }`,
   }));

@@ -6,6 +6,7 @@ import type { AirSample } from './head';
 import type { HitOptions } from './hits';
 import { JumpWatcher, legSeen, SIDE_ON } from './jump';
 import type { Lesson, Progress } from './learn';
+import { Loop, type LoopKind, type LoopState, type Try } from './loop';
 import { MadeUp } from './madeup';
 import { findMove, type Move, MOVES } from './moves';
 import { assess, bestJump, jumpCm } from './screens/stats';
@@ -19,6 +20,8 @@ const GONE_MS = 2500;
 /** The session gives up on a player after 600 ms without a body. A busy Mac can stall for longer than that, so a jump game waits this long. */
 const HOLD_ON_MS = 1500, PATIENCE_MS = 500;
 
+/** The answer to the last try of a drill stays this long before the full jumps begin. */
+const READ_MS = 2500;
 /** A set that waits this long for a body it can use is stuck, and the player gets a way on. */
 const WAIT_MS = 3000;
 /** Without a new picture or a new body for this long, it is not there. */
@@ -57,6 +60,8 @@ interface Parts {
   onHit?: HitOptions['onHit'];
   /** A combination to say out loud, such as "jab, cross". The session's message shows it at the same moment, and the time runs from here. */
   onCall?: HitOptions['onCall'];
+  /** A try in a drill, against the one before: for one short word and the number, out loud. */
+  onTry?(t: Try, loop: LoopState): void;
 }
 
 /**
@@ -83,6 +88,9 @@ export class Play {
   /** The made-up player, while a sample runs. */
   private player: MadeUp | null = null;
   private playerUntil = 0;
+  private learning: Loop | null = null;
+  /** The next step of the loop starts then. */
+  private onAt = Infinity;
   private until = Infinity;
   /** What ask() wants played, for the session to check and take. */
   private wanted: unknown = null;
@@ -125,6 +133,9 @@ export class Play {
 
   private get unseen(): Unseen { return this.now - this.bodyAt < FRESH_MS ? 'feet' : this.now - this.pictureAt < FRESH_MS ? 'nobody' : 'camera'; }
 
+  /** The game runs on the AirPod in the hand alone, so nothing has to be said about the camera. */
+  get handOnly(): boolean { const s = this.session.state; return 'game' in s && this.byHand(s.lesson.spec) && this.now - this.seenAt > FRESH_MS; }
+
   /** The AirPod counts hits alone, with nobody in the picture. */
   private byHand(spec: GameSpec) { return isHit(spec.exercise) && this.now - this.airAt < FRESH_MS; }
 
@@ -133,6 +144,7 @@ export class Play {
    * nothing, no part that saves or speaks hears about it, and the next lesson opens.
    */
   sample() {
+    this.was = null;
     if (!this.session.sample()) return;
     this.player = new MadeUp((f) => { if (this.player) this.take(f); });
     this.playerUntil = this.now + SAMPLE_MS;
@@ -146,7 +158,31 @@ export class Play {
   next() { this.session.next(); }
 
   /** The first boxing lesson, right away. Head, shoulders and arms are enough for it, so it works sitting at a desk. */
-  sitting() { this.session.begins(SPORTS.flatMap((u) => u.lessons).find((l) => l.spec.exercise === 'punch')!); }
+  sitting() { this.learning = null; this.was = null; this.session.begins(SPORTS.flatMap((u) => u.lessons).find((l) => l.spec.exercise === 'punch')!); }
+
+  /** The learning loop that is on, or null. On 'weakest' and 'result' its card is shown, on the other steps the game. */
+  get loop(): LoopState | null { return this.learning?.state ?? null; }
+
+  /** Two jumps, the weakest thing, a drill for it, two jumps again, before against after. */
+  learn(exercise: LoopKind) { this.learning = new Loop(exercise); this.step(); }
+
+  /** The button on a card of the loop. */
+  go() { this.learning?.go(); this.step(); }
+
+  private step() {
+    this.onAt = Infinity;
+    const lesson = this.learning?.lesson();
+    if (lesson) { this.was = null; this.session.begins(lesson, 'goal'); }
+    this.o.draw();
+  }
+
+  /** The tries of this step are done. */
+  private stepDone() {
+    if (!this.learning) return;
+    const drill = this.learning.state.step === 'drill';
+    this.learning.finish(this.unseen);
+    if (this.learning.lesson()) { if (drill) this.onAt = this.now + READ_MS; else this.step(); } else this.o.sound.lessonDone();
+  }
 
   /** Every tracked frame with a body in it. Leave out the frames without one: tick() notices when they stop. */
   body(f: PoseFrame, seen?: number[]) {
@@ -199,6 +235,7 @@ export class Play {
     this.now = now;
     this.player?.step(now, this.session.state, !!this.replay);
     if (this.player && !this.replay && now > this.playerUntil) this.next();
+    if (now >= this.onAt) this.step();
     this.session.tick(this.waiting && now - this.seenAt < HOLD_ON_MS ? Math.min(now, this.seenAt + PATIENCE_MS) : now);
     if (this.replay && now >= this.until) this.endReplay();
     const s = this.session.state;
@@ -241,6 +278,7 @@ export class Play {
     const played = was && isActive(was);
     if (s.phase === 'getReady' && was?.phase !== 'playing' && was?.phase !== 'getReady') this.waitsFrom = this.now;
     if (!('game' in s) || s.phase === 'result') this.player = null;
+    if (!('game' in s)) { this.learning = null; this.onAt = Infinity; }
     if (!('game' in s)) {
       this.watcher = null;
       this.missed = null;
@@ -262,7 +300,10 @@ export class Play {
       if (rep && s.reps.length > before) {
         const { outcome, cue } = assess(spec.rules, rep), good = outcome === 'good';
         this.missed = null;
-        sound.rep(s.game.rep || spec.repsPerSet, good, cue);
+        const loop = s.madeUp ? null : this.learning, answer = loop?.add(rep, s.lastJump ? (rep.distanceCm != null && spec.exercise === 'broadjump' ? s.lastJump.distanceErrorCm : s.lastJump.heightError) ?? null : null);
+        // The first and the last two jumps are only measured, so nothing is said about them.
+        sound.rep(s.game.rep || spec.repsPerSet, good || (!!loop && !answer), answer || !loop ? cue : null);
+        if (loop && answer) this.o.onTry?.(answer, loop.state);
         stage({ k: 'form', v: s.game.form });
         stage({ k: 'rep', good });
         if (s.lastJump) {
@@ -274,7 +315,7 @@ export class Play {
         if (s.phase === 'playing') sound.ready();
         else if (s.phase === 'rest') sound.setDone(true);
         else if (s.phase === 'getReady' && was?.phase === 'rest') sound.restOver();
-        else if (s.phase === 'result' && !this.replay) sound.lessonDone();
+        else if (s.phase === 'result' && !this.replay) { if (this.learning && !s.madeUp) this.stepDone(); else sound.lessonDone(); }
       }
     }
     this.scene();
@@ -293,7 +334,8 @@ export class Play {
     // Only this scene clears the replay from the court.
     this.o.stage({ k: 'scene', name: 'ready' });
     this.scene();
-    if (this.session.state.phase === 'result') this.o.sound.lessonDone();
+    const s = this.session.state;
+    if (s.phase === 'result') { if (this.learning && !s.madeUp && this.onAt === Infinity) this.stepDone(); else this.o.sound.lessonDone(); }
     this.o.draw();
   }
 }

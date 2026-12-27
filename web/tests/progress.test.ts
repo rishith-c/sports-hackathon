@@ -48,7 +48,7 @@ describe('the drawing', () => {
     ['one jump', [mark(180)], 190], ['two jumps', [mark(180), mark(188)], 205], ['equal jumps', [mark(180), mark(180), mark(180)], 190], ['equal jumps with no error known', [mark(180, null), mark(180, null)], 181],
     ['a best far past the goal', [mark(150), mark(260)], 175], ['the goal met exactly', [mark(180), mark(190)], 190], ['a low high jump', [mark(4, 9)], 5], ['300 jumps', many, 220],
   ];
-  it.each(cases.flatMap(([name, marks, to]) => [[1220, 380], [1030, 240], [1700, 560]].map(([w, h]) => [name, w, h, marks, to] as const)))('%s stays inside %i by %i', (_, w, h, marks, to) => {
+  it.each(cases.flatMap(([name, marks, to]) => [[1220, 380], [1030, 200], [1700, 560]].map(([w, h]) => [name, w, h, marks, to] as const)))('%s stays inside %i by %i', (_, w, h, marks, to) => {
     const c = chart(marks, to, w, h, now), ys = [...c.dots.flatMap((d) => [d.y, d.up ?? d.y, d.down ?? d.y]), c.bestY, c.goalY, ...c.ticks.map((t) => t.y)], xs = [...c.dots.map((d) => d.x), ...c.days.map((d) => d.x)];
     expect(c.dots).toHaveLength(marks.length);
     for (const y of ys) { expect(y).toBeGreaterThanOrEqual(c.top); expect(y).toBeLessThanOrEqual(c.bottom); }

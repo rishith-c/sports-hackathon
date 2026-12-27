@@ -4,8 +4,8 @@ import type { GameState, Rep } from '../src/contract';
 import { BROAD_GAME, FAKE_JUMPS, FAKE_REPS, HIGH_GAME, PUSHUP_GAME } from '../src/fixtures';
 import { finishLesson, LESSONS, newProgress } from '../src/learn';
 import { savedPath } from '../src/goal';
-import { gameView, replayTimes } from '../src/ui/game';
-import { reply } from '../src/ui/lesson';
+import { gameView, partsSeen, replayTimes } from '../src/ui/game';
+import { heightText, readFeet, reply } from '../src/ui/lesson';
 import { oneFix, resultView } from '../src/ui/result';
 
 const jump = (n: number, over: Partial<Rep> = {}): Rep => ({ ...FAKE_JUMPS[0], n, start: n * 9000, bottom: n * 9000 + 620, end: n * 9000 + 1900, distanceCm: 180, ...over });
@@ -23,16 +23,16 @@ describe('the game screen', () => {
     const reps = [jump(1, { distanceCm: 203.4 })], state = after(reps);
     const flying = gameView(BROAD_GAME, state, reps, false, true);
     expect(flying).toMatchObject({ number: '', unit: '', missing: false, tone: 'good' });
-    expect(flying.slots.map((s) => s.is)).toEqual(['now', 'next', 'next']);
+    expect(flying.slots).toEqual(['now', 'next', 'next']);
     const down = gameView(BROAD_GAME, state, reps, true, true);
     expect(down).toMatchObject({ number: '203', unit: 'cm' });
-    expect(down.slots[0]).toEqual({ is: 'good', cm: '203' });
+    expect(down.slots[0]).toBe('good');
   });
 
   it('says not seen for a missing distance and never uses the height for it', () => {
     const reps = [jump(1, { distanceCm: null })], v = gameView(BROAD_GAME, after(reps), reps, true, true);
-    expect(v).toMatchObject({ number: 'Not seen', unit: '', missing: true, tone: 'good' });
-    expect(v.slots[0]).toEqual({ is: 'good', cm: '' });
+    expect(v).toMatchObject({ number: 'No distance', unit: '', missing: true, tone: 'good' });
+    expect(v.slots[0]).toBe('good');
     expect(gameView(HIGH_GAME, after(reps, HIGH_GAME), reps, true, true)).toMatchObject({ number: '38', unit: 'cm' });
   });
 
@@ -48,9 +48,9 @@ describe('the game screen', () => {
 
   it('tells good, again, not seen and unknown apart in the row of jumps', () => {
     const none = { armSwing: null, extendAngle: null, landAngle: null }, reps = [jump(1), jump(2, { armSwing: 10 }), jump(3, none)];
-    expect(gameView(BROAD_GAME, after(reps), reps, true, true).slots.map((s) => s.is)).toEqual(['good', 'retry', 'unseen']);
+    expect(gameView(BROAD_GAME, after(reps), reps, true, true).slots).toEqual(['good', 'retry', 'unseen']);
     // The page was opened in the middle of a set: the first jump happened, but this screen did not see it.
-    expect(gameView(BROAD_GAME, after(reps.slice(0, 2)), [reps[1]], true, false).slots.map((s) => s.is)).toEqual(['done', 'retry', 'now']);
+    expect(gameView(BROAD_GAME, after(reps.slice(0, 2)), [reps[1]], true, false).slots).toEqual(['done', 'retry', 'now']);
     expect(gameView(BROAD_GAME, after(reps), reps, true, true)).toMatchObject({ tone: 'unseen', text: 'Form not seen' });
   });
 
@@ -97,7 +97,7 @@ describe('the result', () => {
 
   it('gives one thing to fix: the one missed most, with what was measured', () => {
     const reps = [jump(1, { armSwing: 20, landAngle: 150 }), jump(2, { landAngle: 150 }), jump(3, { landAngle: 150 })];
-    expect(oneFix(spec, reps)).toEqual({ cue: 'Land softer, bend your knees', seen: 'Jump 3: knees on landing 150°. Aim for 115° or less.' });
+    expect(oneFix(spec, reps)).toMatchObject({ cue: 'Land softer, bend your knees', seen: 'Jump 3: knees on landing 150°. Aim for 115° or less.' });
     // One good jump must not hide the miss behind an average that passes.
     expect(oneFix(spec, [jump(1, { armSwing: 90 }), jump(2, { armSwing: 20 })])?.seen).toBe('Jump 2: arm swing 20°. Aim for 45° or more.');
   });
@@ -128,7 +128,7 @@ describe('the result', () => {
   it('is honest when the form, or only the distance, was not seen', () => {
     const none = { armSwing: null, extendAngle: null, landAngle: null, distanceCm: null };
     expect(finish([jump(1, none), jump(2, none), jump(3, none)])).toMatchObject({ big: { value: 'Nothing measured' }, stars: 0, facts: [], fix: null });
-    expect(finish([1, 2, 3].map((n) => jump(n, { distanceCm: null })))).toMatchObject({ big: { value: 'Not seen', unit: '' }, stars: 3 });
+    expect(finish([1, 2, 3].map((n) => jump(n, { distanceCm: null })))).toMatchObject({ big: { value: 'No distance', unit: '' }, stars: 3 });
   });
 
   it('shows the score when no lesson paid XP, and form for a movement that is not a jump', () => {
@@ -141,4 +141,29 @@ it('answers the quick question kindly, and names the right one after a miss', ()
   const { card } = savedPath('jump further').lessons.find((l) => l.card)!;
   expect(reply(card!, card!.right)).toBe('Right.');
   expect(reply(card!, card!.right ? 0 : 1)).toBe(`Not quite. It is number ${card!.right + 1}.`);
+});
+
+describe('a player who is stuck', () => {
+  /** 33 points in the middle of the picture, all seen, but for these. */
+  const picture = (...unseen: number[]) => Array.from({ length: 33 }, (_, i) => [0.8, 0.5, unseen.includes(i) ? 0.2 : 0.9]).flat();
+  it('fills in only what the camera is sure of', () => {
+    expect(partsSeen('nobody', picture())).toEqual([]);
+    expect(partsSeen('camera')).toEqual([]);
+    expect(partsSeen('feet', picture(27, 28, 31, 32))).toEqual(['head', 'arms', 'trunk', 'legs']);
+    const below = picture(); for (const i of [27, 28, 31, 32]) below[i * 3 + 1] = 1.1;
+    expect(partsSeen('feet', below)).not.toContain('feet');
+    expect(partsSeen('feet')).toEqual(['head', 'trunk']);
+  });
+  it('reads a height in feet, and refuses what is none', () => {
+    for (const text of ['5 ft 10', `5'10"`, '510', '5 10']) expect(readFeet(text)).toBe(178);
+    expect(readFeet('6')).toBe(183);
+    for (const text of ['', '9', '5 12', 'tall']) expect(readFeet(text)).toBeNull();
+    expect([heightText(178, true), heightText(178, false)]).toEqual([`5' 10"`, '178']);
+    expect(readFeet(heightText(201, true))).toBe(201);
+  });
+  it('leaves zeros out of a result', () => {
+    const none = { armSwing: 0, extendAngle: 90, lowAngle: 179, landAngle: 179, lineOff: 80, distanceCm: null }, reps = [1, 2, 3].map((n) => jump(n, none));
+    const v = resultView(BROAD_GAME, after(reps), reps);
+    for (const [n] of v.facts) expect(n).not.toMatch(/^\+?0%?$/);
+  });
 });

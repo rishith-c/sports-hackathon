@@ -353,6 +353,15 @@ describe('in the page', () => {
     expect(await talk(says('how?'), {}, (s) => heard.push(s))).toEqual(done);
     expect(heard).toEqual(['Sit', 'Sit back.']);
   });
+  it('goes on from what was heard when the server breaks off', async () => {
+    const jump: Now = { exercise: 'highjump', rules: [{ metric: 'landAngle', is: 'atMost', value: 125, cue: 'Land softer', points: 100 }], last: { ...none, heightCm: 34, landAngle: 152 }, jumps: [34] };
+    const cut = async (text: string, heard: string) => { served([{ say: heard }]); return (await talk(says(text), jump, () => {})).say; };
+    // One word to show that it heard them is no answer.
+    for (const [text, first] of [['can i dunk', 'Good question.'], ['teach me pistol squats', 'Okay.'], ['im tired', 'I hear you.']]) expect(await cut(text, first)).toMatch(new RegExp(`^${first.replace('.', '\\.')} \\w.{8,}`));
+    expect(await cut('what do i fix', 'Land softer.')).toBe('Land softer.');
+    expect(await cut('what do i fix', 'Land softer. Sink your hips.')).toBe('Land softer. Sink your hips.');
+    expect(await cut('can i dunk', 'Good question. Maybe one day.')).toBe('Good question. Maybe one day.');
+  });
   it('never rejects', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('no server'); }));
     expect((await talk(says('squats'))).act).toMatchObject({ move: { name: 'Squat' } });

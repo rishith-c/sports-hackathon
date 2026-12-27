@@ -22,8 +22,10 @@ const worn = { skin: new THREE.Color(), hair: { value: new THREE.Color() }, styl
 
 /**
  * His skin and cloth were made for the picture of his arena: another film curve (AgX), then more contrast and colour.
- * Ours ends in ACES. So each pixel is worked out as his picture shows it, and turned into the light that ACES shows as that.
+ * In the dark gym, where ours ends in ACES, each pixel is worked out as his picture shows it, and turned into the light that
+ * ACES shows as that. The curve of the white studio shows colours as they are, so there his only need more light.
  */
+const WHITE = globalThis.document?.documentElement.dataset.look !== 'dark';
 const PICTURE = /* glsl */ `
 uniform float hDim;
 vec3 hisPicture(vec3 c) {
@@ -50,10 +52,12 @@ type Shade = Pick<THREE.Material, 'onBeforeCompile'> & { key: () => string };
 const his = new WeakMap<THREE.Material, Shade>();
 /** 'far' is the skin of a copy: pores and spots are smaller than a pixel there and cost the most, so it goes without. */
 type Kind = 'skin' | 'far' | 'cloth' | 'plain';
-/** Fits one of his materials to our gym. `dim` is 1 for the player and less for the copies. */
+/** Fits one of his materials to our room. `dim` is 1 for the player and less for the copies. */
 function fit(m: THREE.MeshPhysicalMaterial, kind: Kind, dim: number, press: { value: THREE.Vector2 }, from: THREE.Material = m) {
   if (from === m) his.set(m, { onBeforeCompile: m.onBeforeCompile, key: kind === 'plain' ? () => 'shoe' : m.customProgramCacheKey.bind(m) });
   const first = his.get(from)!; his.set(m, first);
+  // Hairs are cut out by their alpha, which must not reach the picture, or a white page shines through them.
+  if (m.alphaToCoverage) { m.blending = THREE.CustomBlending; m.blendSrc = m.blendSrcAlpha = m.blendDstAlpha = THREE.OneFactor; m.blendDst = THREE.ZeroFactor; m.blendEquationAlpha = THREE.MaxEquation; }
   m.onBeforeCompile = (s, r) => {
     first.onBeforeCompile.call(m, s, r);
     Object.assign(s.uniforms, { hDim: { value: dim }, ...(kind === 'skin' || kind === 'far' ? { hair: worn.hair, style: worn.style, press } : kind === 'cloth' ? { hInk: worn.ink } : {}) });
@@ -65,7 +69,7 @@ function fit(m: THREE.MeshPhysicalMaterial, kind: Kind, dim: number, press: { va
     // White digits do not read on pale cloth.
     if (kind === 'cloth') s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, hInk.rgb, hInk.a * smoothstep(.3, .7, kitMask.b) * smoothstep(.5, .7, min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b))));');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${kind === 'cloth' ? 'uniform vec4 hInk;' : ''}${PICTURE}`)
-      .replace('#include <opaque_fragment>', 'outgoingLight = forAces(hisPicture(outgoingLight)) * hDim;\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', `outgoingLight = ${WHITE ? `mix(vec3(.92), outgoingLight * ${kind === 'skin' || kind === 'far' ? 1.45 : 1.15}, hDim)` : 'forAces(hisPicture(outgoingLight)) * hDim'};\n#include <opaque_fragment>`);
     cuttable(s, cut.human);
   };
   m.customProgramCacheKey = () => first.key() + (kind === 'far' ? '+far' : '+gym');
@@ -180,8 +184,8 @@ export class Human {
 
   /** `still` is undefined for the player, and 0 to 1 for the copies a replay leaves behind. */
   constructor(private into: THREE.Group, private still?: number) {}
-  /** The copies are all a little darker than the player, and equally, so they stay one person. */
-  private get dim() { return this.still === undefined ? 1 : 0.8; }
+  /** The copies all fade a little toward the room, the white paper or the dark, and equally, so they stay one person. */
+  private get dim() { return this.still === undefined ? 1 : WHITE ? 0.72 : 0.8; }
 
   wear(a: Avatar) {
     this.wants = a;

@@ -42,7 +42,7 @@ const SENSORS: Sensors[] = ['camera', 'airpod', 'both'];
 describe('a game with the AirPod alone, and nobody in the picture', () => {
   for (const lesson of SPORTS.flatMap((u) => u.lessons)) it(lesson.title, () => {
     const called: string[] = [], landed: number[] = [], kind = lesson.spec.exercise as HitKind, h = new Hitter(kind);
-    const session = new Session({ lessons: [lesson], save() {}, onHit: (x) => landed.push(x.t), onCall: (c) => { called.push(c.words); h.hit(c.t + 400, { beat: 700 }); } });
+    const session = new Session({ lessons: [lesson], save() {}, onHit: (x) => landed.push(x.t), onCall: (c) => { called.push(c.words); h.hit(c.t + 400, { beat: 700 }); if (c.words === 'Punch twice') h.hit(h.end, { beat: 700 }); } });
     session.choose(lesson.id);
     session.start();
     for (let t = 1000; t < 90_000 && session.state.phase !== 'result'; t += 40) {
@@ -57,10 +57,9 @@ describe('a game with the AirPod alone, and nobody in the picture', () => {
     expect(h.count - s.reps.length).toBeLessThanOrEqual(1);
     expect(landed.length - s.reps.length).toBeLessThanOrEqual(1);
     expect(s.reps.every((r) => r.seenBy === 'airpods' && r.punch === null && r.elbowAngle === null)).toBe(true);
-    // Two boxing lessons are about the arm itself, and only the camera sees that.
-    const blind = lesson.spec.rules.every((r) => ['elbowAngle', 'guardMs'].includes(r.metric));
-    expect(s.earned.measured).toBe(!blind);
-    if (lesson.spec.calls) expect(new Set(called)).toEqual(new Set(['jab']));
+    // Only the camera sees the arm itself, but the hand alone gives enough for stars.
+    expect([s.earned.measured, s.earned.stars, s.nothing]).toEqual([true, 3, null]);
+    if (lesson.spec.calls) expect(new Set(called)).toEqual(new Set(['Punch', 'Punch twice']));
   });
 });
 

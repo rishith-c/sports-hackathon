@@ -3,7 +3,11 @@ import type { Reflector } from 'three/addons/objects/Reflector.js';
 import type { Cast, Shot, View } from './scene';
 import { ease, hop, MID, mirror, part, REST, soft, standing, standsAt, times, turning } from './trail-body';
 import { dark, Plates, type Lit } from './trail-plate';
-import { layout, lens, names, picture, radius, size, solve, TALL, TOP, type Eye, type Spot } from './trail-shot';
+import { boardEnd, boardUnder, follow, Runway, runway } from './trail-runway';
+import { layout, lens, NAME, names, picture, radius, size, solve, TALL, TOP as HIGH, type Eye, type Spot } from './trail-shot';
+
+/** In the white studio the path is painted on the floor. In the dark gym it is made of plates, and he stands a little higher. */
+const WHITE = globalThis.document?.documentElement.dataset.look !== 'dark', TOP = WHITE ? 0 : HIGH;
 
 export interface TrailStep { id: string; status: 'locked' | 'open' | 'done'; stars: 0 | 1 | 2 | 3; current: boolean; test: boolean }
 
@@ -20,7 +24,7 @@ export class Trail implements View {
   free = { left: 0, right: 0, top: 0, bottom: 0 };
   private steps: TrailStep[] = [];
   private spots: Spot[] = [];
-  private plates: Plates | null = null;
+  private plates: Plates | Runway | null = null;
   private lit: Lit[] = [];
   private cast: Cast | null = null;
   /** The plate he stands on, and the one he should be on. */
@@ -50,19 +54,21 @@ export class Trail implements View {
   private build(c: Cast) {
     this.plates?.dispose(); this.plates = null;
     if (!this.steps.length) return;
-    const { spots, marks } = layout(this.steps.length);
+    const { spots, marks } = WHITE ? runway(this.steps.length) : layout(this.steps.length);
     this.spots = spots;
     let glass: Reflector | null = null;
     c.scene.traverse((o) => { if ((o as Reflector).isReflector) glass = o as Reflector; });
     const eye = lens(this.find(c, this.on).eye, c.host.clientWidth, c.host.clientHeight).eye;
-    this.plates = new Plates(spots, marks, eye, glass);
+    this.plates = WHITE ? new Runway(this.steps.length) : new Plates(spots, marks, eye, glass);
     c.scene.add(this.plates.group);
     this.face = this.rest(this.on, eye);
   }
 
   /** The camera for a plate. Finding one takes a few frames, so each is kept. */
   private find(c: Cast, on: number) {
-    const w = c.host.clientWidth || 1440, h = c.host.clientHeight || 900, f = this.free, key = [this.spots.length, w, h, on, ...[f.left, f.right, f.top, f.bottom].map((v) => Math.round(v / 8))].join();
+    const w = c.host.clientWidth || 1440, h = c.host.clientHeight || 900;
+    if (WHITE) return { key: [this.spots.length, w, h, on].join(), eye: follow(this.spots[on]) };
+    const f = this.free, key = [this.spots.length, w, h, on, ...[f.left, f.right, f.top, f.bottom].map((v) => Math.round(v / 8))].join();
     if (this.kept.size > 40) this.kept.clear();
     let eye = this.kept.get(key);
     if (!eye) this.kept.set(key, eye = solve(this.spots, on, w, h, f).eye);
@@ -73,6 +79,7 @@ export class Trail implements View {
   /** At rest he faces the camera, turned a little toward the next plate. */
   private rest(i: number, eye: Spot) {
     const p = this.spots[i], q = this.spots[i + 1], cam = toward(eye.x - p.x, eye.z - p.z);
+    if (WHITE) return cam + Math.max(-1.2, Math.min(1.2, wrap(toward(0, -1) - cam))); // ready to jump, and still seen from the side
     return cam + (q ? Math.max(-0.5, Math.min(0.5, wrap(toward(q.x - p.x, q.z - p.z) - cam) * 0.5)) : -0.4);
   }
 
@@ -119,7 +126,7 @@ export class Trail implements View {
     if (!this.jump && Math.abs(p.x - feet.x) < 0.27 * feet.s && p.y > head.y && p.y < feet.y) return this.steps[this.on];
     ray.setFromCamera(new THREE.Vector2((p.x / w) * 2 - 1, 1 - (p.y / h) * 2), c.camera);
     const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -TOP), new THREE.Vector3());
-    const i = at ? this.spots.findIndex((s, k) => Math.hypot(at.x - s.x, at.z - s.z) < radius(k, this.spots.length) * 1.12) : -1;
+    const i = !at ? -1 : WHITE ? boardUnder(at.x, at.z, this.steps.length) : this.spots.findIndex((s, k) => Math.hypot(at.x - s.x, at.z - s.z) < radius(k, this.spots.length) * 1.12);
     return i < 0 ? null : this.steps[i];
   }
 
@@ -135,6 +142,11 @@ export class Trail implements View {
     const c = this.cast;
     if (!c || !this.plates) return [];
     const eye = c.camera.position, n = this.spots.length, w = c.host.clientWidth, h = c.host.clientHeight;
+    if (WHITE) return this.steps.map((s, i) => {
+      // Beside its board on the side of the camera, or on the far side when it would not fit there.
+      const a = this.see(...boardEnd(i, 1)), k = size(a.s), half = NAME.half[s.status === 'done' ? 0 : s.current ? 1 : 2] * k, near1 = a.x + 2 * half < w - this.free.right, b = near1 ? a : this.see(...boardEnd(i, -1));
+      return { id: s.id, x: b.x + (near1 ? half : -half), y: b.y - (NAME.high * k) / 2, size: k, front: b.x > 0 && b.x < w && b.y + NAME.high * k < h - this.free.bottom };
+    });
     return this.steps.map((s, i) => {
       // `along` moves the name along the front edge, as chosen for this camera.
       const p = this.spots[i], l = Math.hypot(eye.x - p.x, eye.z - p.z), r = radius(i, n) + 0.04, { at: along, down: ahead } = this.along[i] ?? { at: 0, down: 1 }, dx = (eye.x - p.x) / l, dz = (eye.z - p.z) / l;
@@ -170,7 +182,7 @@ export class Trail implements View {
       const first = !this.eye;
       // The picture opens a little wider and settles.
       this.from = first ? (want.map((v, i) => v + [0, 0.1, 0, -0.16, 0.07, 0.8][i]) as Eye) : this.eye; this.way = [0, first ? 1.7 : 1.9]; this.glide = 0; this.aimed = key; this.want = want;
-      this.places = names(picture(want, this.spots, on, w, h), on, f.left + 16, w - f.right - 8, true);
+      if (!WHITE) this.places = names(picture(want, this.spots, on, w, h), on, f.left + 16, w - f.right - 8, true);
     }
     this.glide = Math.min(1, this.glide + dt / this.way[1]);
     this.along = this.places.map((v, i) => { const o = this.along[i] ?? v; return { at: near(o.at, v.at, dt, 3), down: near(o.down, v.down, dt, 3) }; });
@@ -180,7 +192,7 @@ export class Trail implements View {
     const p = this.pointer, sx = p ? p.x / w - 0.5 : 0, sy = p ? p.y / h - 0.5 : 0;
     this.sway[0] = near(this.sway[0], sx * -0.05, dt, 2.5); this.sway[1] = near(this.sway[1], sy * 0.03, dt, 2.5);
     const j = this.jump, m = j && times(j.far), t = j ? j.t - WAIT - TURN * 0.8 : 0;
-    this.low = near(this.low, j && m && j.t > WAIT && t < m.sunk ? 1 : 0, dt, j ? 4.5 : 2.6);
+    this.low = near(this.low, !WHITE && j && m && j.t > WAIT && t < m.sunk ? 1 : 0, dt, j ? 4.5 : 2.6);
     const l = soft(this.low), e = l > 0.001 ? this.eye.map((v, i) => v + (this.flight(c)[i] - v) * l) : this.eye;
     return { at: new THREE.Vector3(e[0], e[1], e[2]), yaw: e[3] + this.sway[0], rise: e[4] + this.sway[1], tall: e[5], wide: 0.1 };
   }

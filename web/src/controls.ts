@@ -15,6 +15,8 @@ interface On {
 }
 interface View {
   hidden: boolean;
+  /** What moves is not the player, and the page has to say so. */
+  madeUp: boolean;
   camera: CameraState;
   fps: number;
   sound: boolean;
@@ -99,7 +101,6 @@ export function controls(on: On) {
   open.setAttribute('aria-expanded', 'false');
   open.hidden = on.practice;
   const label = make('p', 'Practice with a made-up player', 'made-up');
-  label.hidden = !on.practice;
   const state = make('p'), warn = make('p', '', 'strong'), all = button('All lessons', on.onAll);
   const astraText = make('p'), askButton = button('Ask Astra about this jump', on.onAsk);
   row.append(all, stop, sound, open);
@@ -114,6 +115,7 @@ export function controls(on: On) {
   return {
     update(v: View) {
       box.hidden = v.hidden;
+      label.hidden = !v.madeUp;
       const c = v.camera;
       pick.hidden = !c.cameras.length;
       // A jump is measured with the height the game started with.

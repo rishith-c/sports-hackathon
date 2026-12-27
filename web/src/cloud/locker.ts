@@ -201,16 +201,18 @@ const LINE = `uniform vec3 color; uniform float power; varying vec2 at;
   void main() { float r = length(at), d = abs(r - RING), w = max(.0021, fwidth(r)), core = exp(-d * d / (w * w)) * min(1., .0021 / w * 1.6);
     vec3 c = mix(color, vec3(1.), .55) * core * 2.7 + color * (FLAT); gl_FragColor = vec4(c * power, 1.); }`;
 
+const WHITE = globalThis.document?.documentElement.dataset.look !== 'dark';
+/** What he stands on: a low disc, white satin in the studio and dark in the gym. */
 function platform() {
   const g = new THREE.Group(), glow = { color: { value: new THREE.Color('#fff') }, power: { value: 1 } }, made: { dispose(): void }[] = [];
   const add = (geo: THREE.BufferGeometry, m: THREE.Material, y = 0) => { const o = new THREE.Mesh(geo, m); o.position.y = y; g.add(o); made.push(geo, m); return o; };
-  // Dark satin top with fine lines cut in, like a dial, so a turn can be seen.
+  // Satin top with fine lines cut in, like a dial, so a turn can be seen.
   const c = document.createElement('canvas'), n = c.width = c.height = 1024, x = c.getContext('2d')!;
-  x.fillStyle = '#0d0e10'; x.fillRect(0, 0, n, n); x.translate(n / 2, n / 2);
-  for (let i = 0; i < 120; i++) { const long = i % 10 === 0; x.save(); x.rotate((i / 120) * Math.PI * 2); x.fillStyle = long ? '#cebfad' : 'rgb(206 191 173 / .42)'; x.fillRect(n * 0.425, long ? -2.6 : -1.5, n * (long ? 0.03 : 0.016), long ? 5.2 : 3); x.restore(); }
+  x.fillStyle = WHITE ? '#e9e9e8' : '#0d0e10'; x.fillRect(0, 0, n, n); x.translate(n / 2, n / 2);
+  for (let i = 0; i < 120; i++) { const long = i % 10 === 0; x.save(); x.rotate((i / 120) * Math.PI * 2); x.fillStyle = WHITE ? (long ? '#26272a' : 'rgb(38 39 42 / .5)') : long ? '#cebfad' : 'rgb(206 191 173 / .42)'; x.fillRect(n * 0.425, long ? -2.6 : -1.5, n * (long ? 0.03 : 0.016), long ? 5.2 : 3); x.restore(); }
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8; made.push(map);
   const top = add(new THREE.CircleGeometry(WIDE - 0.008, 160).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ map, roughness: 0.62, metalness: 0, envMapIntensity: 0.5, specularIntensity: 0.16 }), TALL); top.receiveShadow = true;
-  const steel = new THREE.MeshStandardMaterial({ color: '#cebfad', roughness: 0.42, metalness: 1 }), dark = new THREE.MeshStandardMaterial({ color: '#101114', roughness: 0.42, metalness: 0.5, envMapIntensity: 0.6 });
+  const steel = new THREE.MeshStandardMaterial(WHITE ? { color: '#f2f2f1', roughness: 0.5 } : { color: '#cebfad', roughness: 0.42, metalness: 1 }), dark = new THREE.MeshStandardMaterial(WHITE ? { color: '#d9d9d8', roughness: 0.55 } : { color: '#101114', roughness: 0.42, metalness: 0.5, envMapIntensity: 0.6 });
   const lathe = (p: [number, number][]) => new THREE.LatheGeometry(p.map(([a, b]) => new THREE.Vector2(a, b)), 200);
   add(lathe([[WIDE, TALL - 0.008], [WIDE - 0.001, TALL - 0.003], [WIDE - 0.004, TALL], [WIDE - 0.009, TALL + 0.0002]]), steel);
   const side = add(lathe([[WIDE - 0.045, 0.001], [WIDE - 0.045, 0.022], [WIDE - 0.004, 0.03], [WIDE, 0.036], [WIDE, TALL - 0.008]]), dark); side.castShadow = true;
@@ -218,9 +220,9 @@ function platform() {
     const o = add(new THREE.CircleGeometry(size, 96).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexShader: 'varying vec2 at; void main() { at = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader: LINE.replace('FLAT', flat).replace('RING', ring.toFixed(4)) }), y);
     o.renderOrder = 2; return o;
   };
-  // The ring let into the top, its shine on the dark top, and its light on the floor all round.
-  light(WIDE - 0.006, TALL + 0.0012, '.16 * exp(-d * 38.) + .05 * exp(-d * 7.)', RING);
-  light(1.95, 0.0075, '(.2 * exp(-d * 15.) + .05 * exp(-d * 4.)) * step(WIDE1, r) * (1. - smoothstep(1.2, 1.95, r))'.replace('WIDE1', (WIDE - 0.046).toFixed(3)), WIDE - 0.03);
+  // The ring let into the top, its shine on the dark top, and its light on the floor all round. On white there is no light to show.
+  if (!WHITE) light(WIDE - 0.006, TALL + 0.0012, '.16 * exp(-d * 38.) + .05 * exp(-d * 7.)', RING);
+  if (!WHITE) light(1.95, 0.0075, '(.2 * exp(-d * 15.) + .05 * exp(-d * 4.)) * step(WIDE1, r) * (1. - smoothstep(1.2, 1.95, r))'.replace('WIDE1', (WIDE - 0.046).toFixed(3)), WIDE - 0.03);
   return { group: g, glow, dispose: () => { for (const d of made) d.dispose(); } };
 }
 
@@ -258,7 +260,6 @@ export class Locker implements View {
   private dim: ReturnType<typeof shade> | null = null;
   /** 1 in a bright studio, 0 in the dark gym. */
   private paper = 0;
-  private lamp = new THREE.PointLight('#fff', 0, 1.6, 1.6);
   private off: (() => void)[] = [];
   private lines: Lines | null = null;
   /** The body on show, and the moment one body turns into the other: seconds since the line left the platform. */
@@ -353,7 +354,7 @@ export class Locker implements View {
   enter(c: Cast) {
     this.stand = platform(); this.contact = new Contact(); this.contact.mesh.position.set(SPOT.x, TALL + 0.0006, SPOT.z); this.contact.mesh.scale.set(0.115, 1, 0.184);
     this.stand.group.position.set(SPOT.x, 0, SPOT.z); this.dim = shade(); const wall = c.scene.background; this.paper = wall instanceof THREE.Color && wall.g > 0.4 ? 1 : 0;
-    c.scene.add(this.stand.group, this.contact.mesh, this.dim, this.lamp);
+    c.scene.add(this.stand.group, this.contact.mesh, this.dim);
     // The human can be chosen once he is loaded, and never before.
     const man = this.man = c.hero.human, loaded = () => { if (this.man === man) canBeHuman(man.touch.size > 0); };
     canBeHuman(man.touch.size > 0);
@@ -396,7 +397,7 @@ export class Locker implements View {
     this.left0 = performance.now(); this.cast = null; this.man = null; this.final = false; this.rise = null;
     for (const f of this.off.splice(0)) f();
     if (this.stand) { c.scene.remove(this.stand.group); this.stand.dispose(); } if (this.contact) { c.scene.remove(this.contact.mesh); this.contact.mesh.geometry.dispose(); (this.contact.mesh.material as THREE.Material).dispose(); }
-    if (this.dim) { c.scene.remove(this.dim, this.lamp); this.dim.geometry.dispose(); this.dim.material.dispose(); }
+    if (this.dim) { c.scene.remove(this.dim); c.lamp.intensity = 0; this.dim.geometry.dispose(); this.dim.material.dispose(); }
     if (this.turn !== null) c.hero.change(null); this.turn = null;
     this.morph?.stop(); if (this.avatar) this.pieces?.stop(this.avatar); this.pieces = this.morph = null;
     if (this.edge) { c.scene.remove(this.edge.group); this.edge.dispose(); } this.edge = null; this.point = this.over = this.asked = null;
@@ -449,8 +450,8 @@ export class Locker implements View {
     const runs = ring !== null ? [{ y: ring, u: this.turn! / TURN }] : this.rise !== null ? [{ y: TALL + 2.1 * step(this.rise, 0, 1), u: this.rise }] : this.lines!.lines;
     this.halos.forEach((h, i) => { const l = runs[i]; h.visible = !!l; if (!l) return; h.position.set(SPOT.x, l.y, SPOT.z); h.material.uniforms.color.value.copy(s.glow.color.value); h.material.uniforms.paper.value = this.paper; h.material.uniforms.power.value = Math.min(1, l.u * 9, (1 - l.u) * 7); });
     this.lit += ((runs.length ? 1 : 0) - this.lit) * (1 - Math.exp(-dt * 14)); this.dim!.material.uniforms.power.value = this.paper ? 0.07 + 0.3 * this.lit : 0.56; s.glow.power.value *= 1 - 0.55 * this.lit;
-    this.lamp.color.copy(s.glow.color.value); this.lamp.intensity = 0.22 * s.glow.power.value + 0.9 * this.lit;
-    this.lamp.position.set(SPOT.x + sx * 0.74, THREE.MathUtils.lerp(TALL + 0.1, runs[0]?.y ?? TALL + 0.1, this.lit), SPOT.z + cz * 0.74);
+    c.lamp.color.copy(s.glow.color.value); c.lamp.intensity = 0.22 * s.glow.power.value + 0.9 * this.lit;
+    c.lamp.position.set(SPOT.x + sx * 0.74, THREE.MathUtils.lerp(TALL + 0.1, runs[0]?.y ?? TALL + 0.1, this.lit), SPOT.z + cz * 0.74);
     return { at: new V(SPOT.x, cam.y.x, SPOT.z), yaw: cam.yaw.x, rise: cam.rise.x, tall: cam.tall.x, wide: cam.wide.x };
   }
 

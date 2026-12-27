@@ -3,7 +3,7 @@ import { z } from 'zod';
 /** Everything a player can change on their athlete. The names are what the player reads. */
 export const BODIES = { machine: { name: 'Machine' }, human: { name: 'Human' } } as const;
 export const SHELLS = {
-  titanium: { name: 'Titanium', color: '#cebfad' }, graphite: { name: 'Graphite', color: '#4b4e55' }, pearl: { name: 'Pearl', color: '#efece6' },
+  titanium: { name: 'Titanium', color: '#ced1d5' }, graphite: { name: 'Graphite', color: '#4b4e55' }, pearl: { name: 'Pearl', color: '#efece6' },
   cobalt: { name: 'Cobalt', color: '#2f5fd0' }, copper: { name: 'Copper', color: '#c9744a' }, moss: { name: 'Moss', color: '#747d63' },
   onyx: { name: 'Onyx', color: '#272c32' }, glacier: { name: 'Glacier', color: '#a6c5d2' },
   garnet: { name: 'Garnet', color: '#993f51' }, jade: { name: 'Jade', color: '#247f77' },
