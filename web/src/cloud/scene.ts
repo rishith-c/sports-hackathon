@@ -8,6 +8,7 @@ import type { Exercise, JumpClip } from '../contract';
 import { FAKE_JUMPS } from '../fixtures';
 import { COLD, type Heat } from '../stage';
 import { J, type PoseFrame } from '../types';
+import type { Avatar } from './avatar';
 import { Contact, Ground } from './ground';
 import { Figure } from './figure';
 import { reflections } from './finish';
@@ -21,7 +22,12 @@ type SceneName = Extract<ToStage, { k: 'scene' }>['name'];
 type Moment = Extract<FromStage, { k: 'moment' }>['at'];
 
 /** Where the camera wants to be. yaw 0 is side on to a jump, a quarter turn looks back at it from the landing. */
-interface Shot { at: THREE.Vector3; yaw: number; rise: number; tall: number; wide: number }
+export interface Shot { at: THREE.Vector3; yaw: number; rise: number; tall: number; wide: number }
+
+/** What a view may use: the gym, the player's athlete and, when the camera sees one, the player's own body. */
+export interface Cast { scene: THREE.Scene; camera: THREE.PerspectiveCamera; hero: Figure; host: HTMLElement; live: PoseFrame | null; pose(f: PoseFrame): void }
+/** A part of the app that takes over the athlete and the camera, like the lesson path or the locker. */
+export interface View { enter?(c: Cast): void; frame(dt: number, c: Cast): Shot; leave?(c: Cast): void }
 
 const smooth = (u: number) => { const x = Math.min(1, Math.max(0, u)); return x * x * x * (x * (x * 6 - 15) + 10); };
 
@@ -86,6 +92,7 @@ export class CourtStage {
   private frozen: number | null = null;
   private fixed: Partial<Shot> = {};
   private pole: THREE.Group;
+  private view: View | null = null;
 
   constructor(private host: HTMLElement, private say: (m: FromStage) => void) {
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
@@ -119,6 +126,24 @@ export class CourtStage {
     this.scene.add(this.contact.mesh, this.strip.group, this.hero.group, ...this.stills.map((s) => s.group));
     this.renderer.setAnimationLoop((t) => this.frame(t));
   }
+
+  private cast(dt: number): Cast {
+    const live = this.live && performance.now() - this.live.at < 700 ? this.ease(this.live.f, dt) : null;
+    if (!live) this.eased = null;
+    return { scene: this.scene, camera: this.camera, hero: this.hero, host: this.host, live, pose: (f) => this.pose(this.hero, f, COLD) };
+  }
+
+  /** Hands the athlete and the camera to a view, or takes them back with null. Call it after load(). */
+  show(v: View | null) {
+    if (v === this.view) return;
+    this.view?.leave?.(this.cast(0));
+    this.clear(); this.view = v; this.strip.group.visible = !v;
+    this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity(); this.hero.group.visible = true;
+    v?.enter?.(this.cast(0));
+  }
+
+  /** The look the player chose, on the athlete and on the still copies. */
+  wear(a: Avatar) { for (const f of [this.hero, ...this.stills]) f.wear(a); }
 
   take(m: ToStage) {
     if (m.k === 'scene') { if (m.name !== this.name) { this.name = m.name; if (m.name === 'plan' || m.name === 'ready') this.clear(); } }
@@ -157,7 +182,7 @@ export class CourtStage {
   private frame(now: number) {
     const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
     this.last = now; this.clock += dt * 1000;
-    const want = this.play ? this.replay(dt) : this.loop(dt);
+    const want = this.view ? this.view.frame(dt, this.cast(dt)) : this.play ? this.replay(dt) : this.loop(dt);
     this.aim({ ...want, ...this.fixed }, dt);
     this.contact.clear();
     for (const [f, a] of [...this.standing].reverse()) if (a.group.visible) this.contact.add(f, a.group);

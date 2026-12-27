@@ -3,6 +3,7 @@ import type { BodyView } from '../contract';
 import { Athlete } from '../game/athlete';
 import type { Heat } from '../stage';
 import type { PoseFrame } from '../types';
+import type { Avatar } from './avatar';
 import farBin from './assets/figure-far.bin?url';
 import farMap from './assets/figure-far.json';
 import nearBin from './assets/figure.bin?url';
@@ -57,6 +58,8 @@ export class Figure implements BodyView {
     this.rig.pose(f, heat);
     if (this.still === undefined) signal.wrong.value = Math.max(heat.knee, heat.hip, heat.elbow, heat.hand);
   }
+  /** Puts on the look the player chose. */
+  wear(_: Avatar) {}
   setForm() {}
   dispose() { this.rig.dispose(); for (const m of this.group.children) ((m as THREE.SkinnedMesh).material as THREE.Material).dispose(); }
 }
