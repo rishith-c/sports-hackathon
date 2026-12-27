@@ -90,6 +90,23 @@ describe('stars', () => {
   it.each([[0, 3], [1, 2], [2, 1], [3, 0], [5, 0]])('%i bad reps out of 5 gives %i stars', (bad, stars) => {
     expect(play(newProgress(), first, at(3, 1), bad).earned.stars).toBe(stars);
   });
+  it('goes by the flaw that a counter saw, also where no angle can be measured', () => {
+    const spec = { ...PUSHUP_GAME, sets: 1, repsPerSet: 4, rules: [{ metric: 'lowAngle' as const, is: 'atMost' as const, value: 95, cue: 'Lower', points: 100 }] };
+    const rep = (lowAngle: number | null, flaw?: string | null): Rep => ({ ...FAKE_REPS[0], lowAngle, flaw });
+    // From the front: three clean, one half way down.
+    expect(judge(spec, [rep(null, null), rep(null, null), rep(null, null), rep(null, 'Half way down')])).toMatchObject({ quality: 0.75, stars: 2 });
+    // From the side: deep enough, and still not clean.
+    expect(judge(spec, [rep(80, null), rep(80, null), rep(80, 'Arms not straight at the top'), rep(120, null)])).toMatchObject({ quality: 0.5 });
+    // Nobody judged it.
+    expect(judge(spec, [rep(null)])).toMatchObject({ quality: null, stars: 0 });
+  });
+  it('gives XP and the streak, and no stars, when a game only asks for a jump', () => {
+    const spec = { ...PUSHUP_GAME, exercise: 'broadjump' as const, sets: 1, repsPerSet: 2, rules: [{ metric: 'distanceCm' as const, is: 'atLeast' as const, value: 1, cue: 'Jump', points: 100 }] };
+    const reps = [180, 190].map((distanceCm) => ({ ...FAKE_REPS[0], distanceCm }));
+    const { earned } = finishOwnGoal(newProgress(), spec, { phase: 'done', score: 200 } as GameState, reps, new Date(2026, 11, 27));
+    expect(earned).toMatchObject({ measured: true, quality: null, stars: 0, streak: 1 });
+    expect(earned.xp).toBeGreaterThan(0);
+  });
   it('finishes by the number done, and gives stars for the clean ones only', () => {
     // Eight squats: five clean, three that were slow enough but not deep. Half marks for those would hide it.
     const spec: GameSpec = { ...PUSHUP_GAME, exercise: 'squat', sets: 1, repsPerSet: 8, rules: PUSHUP_GAME.rules.filter((r) => r.metric !== 'lineOff') }, rep = FAKE_REPS[0];
