@@ -61,13 +61,13 @@ function build(host: HTMLElement, first: HomeOptions) {
   const go = el('button', 'home-send', icon('arrow')); go.type = 'submit'; go.setAttribute('aria-label', 'Build my path');
   const form = el('form', 'home-goal', talk, input, go);
   form.onsubmit = (e) => { e.preventDefault(); const g = input.value.trim(); if (g && !opts.busy) { input.blur(); opts.onGoal(g); } };
-  const ideas = el('div', 'home-ideas', ...IDEAS.map((t) => press('', () => { if (opts.busy) return; input.value = t; opts.onGoal(t); }, t)));
+  const ideas = el('div', 'home-ideas', ...IDEAS.map((t) => press('', () => { if (opts.busy) return; input.value = t; input.blur(); opts.onGoal(t); }, t)));
   // A click on an idea must not close them before it counts.
   ideas.onpointerdown = (e) => e.preventDefault();
   const status = el('p', 'home-status'); status.setAttribute('role', 'status');
 
   // Above it, like a caption in a film: the next lesson.
-  const lesson = el('h1'), teaches = el('p', 'home-teaches'), far = el('p', 'home-far'), start = press('home-start', () => { if (start.value) opts.onLesson(start.value); }, 'Start');
+  const lesson = el('h1'), teaches = el('p', 'home-teaches'), far = el('p', 'home-far'), start = press('home-start', () => { if (start.value && !opts.busy) opts.onLesson(start.value); }, 'Start');
   const title = el('span'), count = el('span', 'home-count');
   const back = press('home-turn', () => turn(-1), icon('left')), next = press('home-turn', () => turn(1), icon('right'));
   back.setAttribute('aria-label', 'Unit before'); next.setAttribute('aria-label', 'Next unit');

@@ -20,10 +20,10 @@ describe('the top bar', () => {
     expect(barView(state({ air: { status: 'moving' } }))).toMatchObject({ air: 'AirPods live', live: true });
   });
 
-  it('shows a kept streak, one that waits for today, and none after a missed day', () => {
+  it('shows the streak, also while it waits for today, and none after a missed day', () => {
     const on = (lastDay: string, streak: number) => barView(state({ progress: { ...newProgress(), xp: 140, streak, bestStreak: 5, lastDay } }));
-    expect(on('2026-12-27', 3)).toMatchObject({ days: '3', dayWord: 'days', kept: true, xp: '140', stats: 'Streak 3 days, 140 XP. Open Progress' });
-    expect(on('2026-12-26', 1)).toMatchObject({ days: '1', dayWord: 'day', kept: false });
-    expect(on('2026-12-24', 5)).toMatchObject({ days: '0', dayWord: 'days', kept: false });
+    expect(on('2026-12-27', 3)).toMatchObject({ days: '3 days', xp: '140 XP', stats: 'Streak 3 days, 140 XP. Open Progress' });
+    expect(on('2026-12-26', 1)).toMatchObject({ days: '1 day' });
+    expect(on('2026-12-24', 5)).toMatchObject({ days: '0 days' });
   });
 });

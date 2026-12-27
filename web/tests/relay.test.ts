@@ -1,0 +1,171 @@
+// @vitest-environment node
+import { createServer, request, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterEach, beforeEach, expect, it } from 'vitest';
+import { GET } from '../deploy/api/health';
+import { POST as path } from '../deploy/api/path';
+import { POST as talk } from '../deploy/api/talk';
+import { savedPath } from '../server/goal/saved';
+import { gate, type Parts, relay } from '../server/relay';
+
+const SECRET = 'a'.repeat(64), ADA = '0123456789abcdef', DONE = { say: 'Sit back.', act: null, source: 'astra' as const };
+const servers: Server[] = [], logs: string[] = [];
+let base = '', time = 0;
+
+async function listen(s: Server) { servers.push(s); await new Promise<void>((r) => s.listen(0, '127.0.0.1', r)); return `http://127.0.0.1:${(s.address() as AddressInfo).port}`; }
+const start = async (parts: Parts = {}) => { base = await listen(relay(SECRET, { path: async () => savedPath('jump higher', 'About this Mac.'), talk: async () => DONE, ready: async () => true, log: (l) => logs.push(l), now: () => time, ...parts })); };
+const ask = (to: string, body: unknown = { goal: 'jump higher' }, headers: Record<string, string> = {}, method = 'POST') =>
+  fetch(base + to, { method, headers: { 'x-somatic-relay': SECRET, 'x-somatic-visitor': ADA, ...headers }, body: method === 'POST' ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined });
+const said = async (r: Response) => (await r.text()).trim().split('\n').map((l) => JSON.parse(l));
+const visitor = (n: number) => n.toString(16).padStart(16, '0');
+
+beforeEach(async () => { logs.length = 0; time = 0; await start(); });
+afterEach(() => { for (const s of servers.splice(0)) { s.closeAllConnections(); s.close(); } delete process.env.SOMATIC_RELAY_URL; delete process.env.SOMATIC_RELAY_SECRET; });
+
+it('is not there for anyone without the secret, and has no other address', async () => {
+  let asked = 0;
+  await start({ path: async () => { asked++; return savedPath('x'); } });
+  for (const bad of ['', 'a', 'a'.repeat(63), `${SECRET}a`, 'b'.repeat(64)]) for (const to of ['/path', '/talk']) {
+    const r = await ask(to, undefined, { 'x-somatic-relay': bad });
+    expect([r.status, await r.text()]).toEqual([404, '']);
+  }
+  expect((await fetch(`${base}/health`)).status).toBe(404);
+  for (const to of ['/', '/note', '/body', '/ears', '/api/path', '/path/', '/path?x=1', '/../package.json', '/server/relay.ts']) expect((await ask(to)).status, to).toBe(404);
+  expect((await ask('/path', undefined, {}, 'GET')).status).toBe(404);
+  expect((await ask('/path', undefined, {}, 'OPTIONS')).status).toBe(404);
+  expect(asked).toBe(0);
+  expect(() => relay('short')).toThrow();
+});
+
+it('answers a goal and a talk line by line, checked again on the way out', async () => {
+  const good = savedPath('jump higher', '');
+  await start({ path: async (_, part) => { part({ ...good, mac: 'secret' }); return { ...good, source: 'codex', mac: 'secret' }; }, talk: async (_, say) => { say('Sit'); return { ...DONE, mac: 'secret' } as typeof DONE; } });
+  const p = await said(await ask('/path'));
+  expect(Object.keys(p[0]) + Object.keys(p[1])).toBe('partpath');
+  expect(p[1].path.source).toBe('codex');
+  expect(await said(await ask('/talk', { messages: [{ who: 'player', text: 'hi' }] }))).toEqual([{ say: 'Sit' }, { talk: DONE }]);
+  expect(JSON.stringify(p)).not.toContain('secret');
+  await start({ path: async () => ({ lessons: 'root:x:0:0' }), talk: async () => ({ say: 'x'.repeat(5000), act: null, source: 'astra' }) });
+  for (const r of [await ask('/path'), await ask('/talk', { messages: [] })]) expect([r.status, await said(r)]).toEqual([502, [{ why: 'failed', text: 'That did not work this time. Try again.' }]]);
+});
+
+it('says nothing about this Mac when the path is a saved one', async () => {
+  expect((await said(await ask('/path')))[0].path.note).toBe('Astra could not write this one, so this is a saved path.');
+});
+
+it('refuses what is too long or cannot be read, and cuts a long goal', async () => {
+  let got: any;
+  await start({ path: async (a) => { got = a; return savedPath('x'); } });
+  expect((await ask('/path', { goal: 'x'.repeat(5000) })).status).toBe(413);
+  for (const bad of ['not json', '{}', '[]', 'null', '{"goal":5}']) expect((await ask('/path', bad)).status, bad).toBe(400);
+  for (const bad of ['{}', '{"messages":"x"}', '{"messages":[{"who":"system","text":"x"}]}']) expect((await ask('/talk', bad)).status, bad).toBe(400);
+  expect((await ask('/path', undefined, { 'x-somatic-visitor': '1.2.3.4' })).status).toBe(400);
+  await ask('/path', { goal: 'y'.repeat(900), other: 1 });
+  expect(got).toEqual({ goal: 'y'.repeat(200) });
+});
+
+it('lets 6 a minute through for one visitor and 60 an hour in all', () => {
+  let t = 0;
+  const ok = gate(() => t);
+  expect(Array.from({ length: 7 }, () => ok('ada'))).toEqual([true, true, true, true, true, true, false]);
+  expect(ok('ben')).toBe(true);
+  t = 60_000;
+  expect(ok('ada')).toBe(true);
+  expect(Array.from({ length: 60 }, (_, i) => ok(`v${i}`)).filter(Boolean).length).toBe(52);
+  t = 3_600_001;
+  expect(ok('new')).toBe(true);
+});
+
+it('answers one at a time, lets four wait, and tells the next that it is busy', async () => {
+  let now = 0, most = 0, go = () => {};
+  const held = new Promise<void>((r) => { go = r; }), work = async () => { most = Math.max(most, ++now); await held; await new Promise((r) => setTimeout(r, 5)); now--; };
+  await start({ path: async () => { await work(); return savedPath('x'); }, talk: async () => { await work(); return DONE; } });
+  let refused = 0;
+  const all = await Promise.all(Array.from({ length: 7 }, async (_, i) => {
+    const r = await (i % 2 ? ask('/talk', { messages: [] }, { 'x-somatic-visitor': visitor(i) }) : ask('/path', undefined, { 'x-somatic-visitor': visitor(i) }));
+    if (r.status === 503 && ++refused === 2) go();
+    return [r.status, (await said(r)).at(-1).why];
+  }));
+  expect(most).toBe(1);
+  expect(all.filter(([s]) => s === 200).length).toBe(5);
+  expect(all.filter(([s, why]) => s === 503 && why === 'busy').length).toBe(2);
+});
+
+it('stops the work when the visitor goes away', async () => {
+  const stopped = new Promise<boolean>((done) => { void start({ talk: (_a, _s, signal) => new Promise((_, no) => signal.addEventListener('abort', () => { done(true); no(signal.reason); })) }).then(() => {
+    const req = request(`${base}/talk`, { method: 'POST', headers: { 'x-somatic-relay': SECRET, 'x-somatic-visitor': ADA } });
+    req.on('error', () => {});
+    req.end('{"messages":[]}');
+    setTimeout(() => req.destroy(), 60);
+  }); });
+  expect(await stopped).toBe(true);
+});
+
+it('writes down the time and the result, never the words, the visitor or the secret', async () => {
+  await start({ path: async () => { throw new Error('Unexpected token, "my knee hurts" is not JSON'); } });
+  const r = await ask('/path', { goal: 'my knee hurts' });
+  expect(await r.text()).not.toMatch(/knee|token/i);
+  await ask('/talk', { messages: [{ who: 'player', text: 'my knee hurts' }] });
+  expect(logs).toEqual([expect.stringMatching(/^path \d+\.\d s failed$/), expect.stringMatching(/^talk \d+\.\d s astra$/)]);
+});
+
+// ---- The Vercel side
+
+const page = (to: string, body: unknown, headers: Record<string, string> = {}) => new Request(`https://somatic.test/api/${to}`, { method: 'POST', body: JSON.stringify(body), headers: { host: 'somatic.test', origin: 'https://somatic.test', 'x-real-ip': '203.0.113.9', ...headers } });
+const on = (url = base) => { process.env.SOMATIC_RELAY_URL = `${url}/\n`; process.env.SOMATIC_RELAY_SECRET = `${SECRET}\n`; };
+
+it('passes a question from our own page on, and the answer back', async () => {
+  on();
+  expect((await said(await path(page('path', { goal: 'jump higher' })))).at(-1).path.title).toBeTruthy();
+  const r = await talk(page('talk', { messages: [{ who: 'player', text: 'hi' }] }, { 'sec-fetch-site': 'same-origin' }));
+  expect(r.headers.get('content-type')).toBe('application/x-ndjson');
+  expect(await said(r)).toEqual([{ talk: DONE }]);
+  expect(await (await GET()).json()).toEqual({ online: true });
+});
+
+it('refuses every other page', async () => {
+  on();
+  for (const bad of [{ origin: 'https://evil.example' }, { origin: 'null' }, { origin: '' }, { origin: 'https://somatic.test.evil.example' }, { 'sec-fetch-site': 'cross-site' }] as Record<string, string>[]) {
+    const r = await path(page('path', { goal: 'x' }, bad));
+    expect(r.status, JSON.stringify(bad)).toBe(403);
+    expect([...r.headers.keys()].filter((h) => h.startsWith('access-control'))).toEqual([]);
+  }
+  expect(logs).toEqual([]);
+});
+
+it('sends a hash and never the address, and nothing else about the visitor', async () => {
+  const seen: Record<string, unknown>[] = [];
+  on(await listen(createServer((req, res) => { seen.push(req.headers); res.writeHead(200, { 'content-type': 'application/json' }).end('{}'); })));
+  await path(page('path', { goal: 'x' }, { cookie: 'a=b', 'user-agent': 'Firefox 999' }));
+  await path(page('path', { goal: 'x' }, { 'x-real-ip': '203.0.113.10' }));
+  expect(seen[0]['x-somatic-visitor']).toMatch(/^[0-9a-f]{32}$/);
+  expect(seen[0]['x-somatic-visitor']).not.toBe(seen[1]['x-somatic-visitor']);
+  expect(JSON.stringify(seen)).not.toMatch(/203\.0|a=b|999/);
+});
+
+it('says that Astra is not there when the Mac, the tunnel or the settings are missing', async () => {
+  const off = async () => { const r = await talk(page('talk', { messages: [] })), h = await (await GET()).json(); return [r.status, (await r.json()).why, h.online]; };
+  expect(await off()).toEqual([503, 'astra-off', false]);
+  on('http://127.0.0.1:9');
+  expect(await off()).toEqual([503, 'astra-off', false]);
+  on(await listen(createServer((_, res) => { res.writeHead(530, { 'content-type': 'text/html' }).end('<h1>Tunnel error 1033</h1>'); })));
+  expect(await off()).toEqual([503, 'astra-off', false]);
+});
+
+it('never says ready, which would turn on the films and the ears of the laptop', async () => {
+  on();
+  expect(Object.keys(await (await GET()).json())).toEqual(['online']);
+});
+
+it('drops the oldest words of a long talk instead of refusing it', async () => {
+  let got: any;
+  await start({ talk: async (a) => { got = a; return DONE; } });
+  on();
+  const messages = Array.from({ length: 8 }, (_, i) => ({ who: i % 2 ? 'coach' : 'player', text: `${i} ${'é'.repeat(398)}` })), now = { lesson: 'Jump higher', left: 3 };
+  expect((await talk(page('talk', { messages, now }))).status).toBe(200);
+  expect(got.messages.at(-1).text.slice(0, 2)).toBe('7 ');
+  expect(got.messages.length).toBeGreaterThan(2);
+  expect(got.now).toMatchObject(now);
+  expect((await path(page('path', { goal: 'x'.repeat(5000) }))).status).toBe(413);
+  expect((await path(page('path', { goal: 'x'.repeat(40_000) }))).status).toBe(413);
+});
