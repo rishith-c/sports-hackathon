@@ -17,7 +17,7 @@ interface Head { frames: number; fps: number; start: number; parts: Part[] }
 /** Flat cloth that each texture covers, in metres, and the middle of the front and back numbers. */
 const SHEET = { jersey: [1.2, 0.6], shorts: [1.7, 0.6] } as const;
 const FRONT = [0.3, 0.262], BACK = [0.9, 0.285];
-const BAND = 0.472, WIDE = 2048, REAL = 1.17; // height of the waistband seam, texture width, model metres to real ones
+const BAND = 0.463, WIDE = 2048, REAL = 1.17; // height of the waistband seam, texture width, model metres to real ones
 
 let model: Promise<Record<Kind, THREE.Mesh>> | undefined;
 const lines: Partial<Record<Kind, Line[]>> = {};
@@ -34,7 +34,7 @@ const shade = (hex: string, k: number) => '#' + new THREE.Color(hex).multiplySca
 /** Block digits as strokes in a box 1 high and 0.62 wide, with cut corners. */
 const DIGITS: Record<string, [number, number][][]> = {
   0: [[[.16, 0], [.46, 0], [.62, .16], [.62, .84], [.46, 1], [.16, 1], [0, .84], [0, .16], [.16, 0], [.46, 0]]],
-  1: [[[.06, .80], [.33, 1], [.33, 0]], [[.06, 0], [.60, 0]]],
+  1: [[[.10, .86], [.33, 1], [.33, 0]], [[.06, 0], [.60, 0]]],
   2: [[[0, .78], [0, .84], [.16, 1], [.46, 1], [.62, .84], [.62, .62], [0, .12], [0, 0], [.62, 0]]],
   3: [[[0, .84], [.16, 1], [.46, 1], [.62, .84], [.62, .64], [.48, .52], [.22, .52]], [[.48, .52], [.62, .40], [.62, .16], [.46, 0], [.16, 0], [0, .16]]],
   4: [[[.46, 0], [.46, 1], [0, .32], [.62, .32]]],
@@ -52,15 +52,15 @@ function painter(kind: Kind) {
   const trace = (points: readonly (readonly [number, number])[]) => { g.beginPath(); points.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); };
   /** Draws along pattern edges. The outer half of a line falls off the cloth. */
   const edge = (names: string[], width: number, color: string, dash: number[] = []) => {
-    g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash); g.lineCap = 'butt';
+    g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash); g.lineCap = dash.length ? 'butt' : 'round';
     for (const l of lines[kind]!) if (names.includes(l.edge)) { trace(l.at); g.stroke(); }
     g.setLineDash([]);
   };
   const number = (text: string, [x, y]: number[], tall: number, color: string, extra: number) => {
-    const stem = tall * 0.2, box = tall - stem, wide = box * 0.62, step = wide + stem * 1.42, from = x - (step * (text.length - 1) + wide) / 2;
+    const slim = tall > 0.12 ? 0.8 : 1, stem = tall * 0.2 * slim, box = tall - stem, wide = box * 0.62 * slim, step = wide + stem * 1.45, from = x - (step * (text.length - 1) + wide) / 2;
     g.strokeStyle = color; g.lineWidth = stem + extra * 2; g.lineJoin = 'miter'; g.miterLimit = 3; g.lineCap = 'butt';
     [...text].forEach((d, i) => { for (const s of DIGITS[d] ?? []) {
-      const pts = s.map(([a, b]) => [from + step * i + a * box, y - box / 2 + b * box] as [number, number]);
+      const pts = s.map(([a, b]) => [from + step * i + a * box * slim, y - box / 2 + b * box] as [number, number]);
       // Open strokes get square ends, and the outline goes round them too.
       const a = pts[0], b = pts[1], y1 = pts[pts.length - 1], y0 = pts[pts.length - 2], e = extra;
       const push = (p: [number, number], q: [number, number]): [number, number] => { const l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1; return [p[0] + (p[0] - q[0]) / l * e, p[1] + (p[1] - q[1]) / l * e]; };
@@ -138,8 +138,11 @@ export function kitMaterial(kind: Kind, look: Look): THREE.Material {
   });
   m.onBeforeCompile = (s) => {
     s.uniforms.maskMap = { value: mask };
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float fold; varying float vFold;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvFold = fold;')
+      // Cloth lies on skin: it wins where the two are within 8 mm, so no skin shows through at the edges.
+      .replace('#include <project_vertex>', '#include <project_vertex>\n{ vec4 near = projectionMatrix * (mvPosition + vec4(0., 0., .008, 0.)); gl_Position.z = near.z / near.w * gl_Position.w; }');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D maskMap; vec3 kitMask;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D maskMap; vec3 kitMask; varying float vFold;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         kitMask = texture2D(maskMap, vMapUv).rgb; float solid = max(kitMask.g, kitMask.b);
         diffuseColor.rgb *= 1. - .5 * texture2D(normalMap, vNormalMapUv).b * (1. - solid * .9);
@@ -150,7 +153,9 @@ export function kitMaterial(kind: Kind, look: Look): THREE.Material {
         vec2 px = vec2(${(1 / WIDE).toFixed(7)}, ${(w / h / WIDE).toFixed(7)});
         vec2 slope = vec2(texture2D(maskMap, vMapUv + vec2(px.x, 0.)).r - texture2D(maskMap, vMapUv - vec2(px.x, 0.)).r, texture2D(maskMap, vMapUv + vec2(0., px.y)).r - texture2D(maskMap, vMapUv - vec2(0., px.y)).r);
         vec2 weave = (texture2D(normalMap, vNormalMapUv).xy * 2. - 1.) * normalScale * (1. - solid * .8);
-        vec2 tilt = weave - slope * 1.5; normal = normalize(tbn * vec3(tilt, 1.));`);
+        vec2 tilt = weave - slope * 1.5; normal = normalize(tbn * vec3(tilt, 1.));`)
+      // Folds hide their bottoms from the room, and a little from the lamps.
+      .replace('#include <aomap_fragment>', `float open = 1. - (gl_FrontFacing ? vFold : -vFold) * .75; reflectedLight.indirectDiffuse *= open; reflectedLight.indirectSpecular *= open; reflectedLight.directDiffuse *= mix(1., open, .4);`);
   };
   m.customProgramCacheKey = () => 'kit-' + kind;
   m.addEventListener('dispose', () => { m.map?.dispose(); mask.dispose(); });
@@ -172,7 +177,7 @@ export async function skinnedKit(bones: Map<string, THREE.Bone>, look: Look): Pr
 }
 
 // --- Baked cloth ------------------------------------------------------------------------------------------------------
-interface Track { part: Part; mesh: THREE.Mesh; mean: Float32Array; turn: Float32Array; place: Float32Array; coef: Int16Array; basis: Float32Array; info: Float32Array; tri: Uint16Array; at: Float32Array; normal: Float32Array; now: Float32Array }
+interface Track { part: Part; mesh: THREE.Mesh; mean: Float32Array; turn: Float32Array; place: Float32Array; coef: Int16Array; basis: Float32Array; info: Float32Array; tri: Uint16Array; at: Float32Array; normal: Float32Array; now: Float32Array; fold: Float32Array }
 const files = new Map<string, Promise<{ head: Head; data: ArrayBuffer }>>();
 const read = (url: string) => {
   if (!files.has(url)) files.set(url, fetch(url).then(async (r) => {
@@ -181,6 +186,9 @@ const read = (url: string) => {
   }));
   return files.get(url)!;
 };
+
+/** How much a frame's neighbours bend the path. Small, so the cloth does not swing past a joint that stops quickly. */
+const SOFT = 0.25;
 
 /** Plays one player's simulated kit in world space. */
 export class KitMotion {
@@ -199,12 +207,13 @@ export class KitMotion {
       const info = src.getAttribute('_sim').array as Float32Array, index = src.index!, bytes = new Uint8Array(data, part.basis, N * K * 2), basis = new Float32Array(N * K);
       for (let k = 0; k < K; k++) { const s = part.step[k] * part.coefStep[k]; for (let i = 0, a = k * N; i < N; i++, a++) basis[a] = ((bytes[a] | bytes[a + N * K] << 8) << 16 >> 16) * s; }
       for (const name of ['position', 'normal']) geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(count * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      geometry.setAttribute('fold', new THREE.BufferAttribute(new Float32Array(count), 1).setUsage(THREE.DynamicDrawUsage));
       geometry.setAttribute('uv', src.getAttribute('uv')); geometry.setIndex(index);
       const tri: number[] = []; // cloth triangles by cloth point, without the folded lips
       for (let i = 0; i < index.count; i += 3) if (info[index.getX(i) * 4 + 1] < 0) for (let q = 0; q < 3; q++) tri.push(info[index.getX(i + q) * 4]);
       const mesh = new THREE.Mesh(geometry, kitMaterial(part.name, look)); mesh.name = part.name; mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true; this.group.add(mesh);
       this.tracks.push({ part, mesh, basis, info, tri: new Uint16Array(tri), mean: new Float32Array(data, part.mean, N), turn: new Float32Array(data, part.turn, head.frames * 4), place: new Float32Array(data, part.place, head.frames * 3),
-        coef: new Int16Array(data, part.coef, head.frames * K), at: new Float32Array(N), normal: new Float32Array(N), now: new Float32Array(K) });
+        coef: new Int16Array(data, part.coef, head.frames * K), at: new Float32Array(N), normal: new Float32Array(N), now: new Float32Array(K), fold: new Float32Array(part.points * 4) });
     }
     this.pose(head.start);
   }
@@ -214,14 +223,15 @@ export class KitMotion {
     if (t === this.last) return;
     this.last = t;
     const { frames, fps, start } = this.head, f = THREE.MathUtils.clamp((t - start) * fps, 0, frames - 1), i = Math.min(Math.floor(f), frames - 2), u = f - i, u2 = u * u, u3 = u2 * u;
-    const at = [Math.max(i - 1, 0), i, i + 1, Math.min(i + 2, frames - 1)], c = [(-u3 + 2 * u2 - u) / 2, (3 * u3 - 5 * u2 + 2) / 2, (-3 * u3 + 4 * u2 + u) / 2, (u3 - u2) / 2];
-    for (const { part, mesh, mean, turn, place, coef, basis, info, tri, at: P, normal: M, now } of this.tracks) {
+    const at = [Math.max(i - 1, 0), i, i + 1, Math.min(i + 2, frames - 1)], a = (u3 - 2 * u2 + u) * SOFT, b = (u3 - u2) * SOFT, c = [-a, 2 * u3 - 3 * u2 + 1 - b, 3 * u2 - 2 * u3 + a, b];
+    for (const { part, mesh, mean, turn, place, coef, basis, info, tri, at: P, normal: M, now, fold } of this.tracks) {
       const N = part.points * 3, K = part.comps, blend = (a: ArrayLike<number>, w: number, k: number) => c[0] * a[at[0] * w + k] + c[1] * a[at[1] * w + k] + c[2] * a[at[2] * w + k] + c[3] * a[at[3] * w + k];
       mesh.quaternion.set(blend(turn, 4, 0), blend(turn, 4, 1), blend(turn, 4, 2), blend(turn, 4, 3)).normalize(); mesh.position.set(blend(place, 3, 0), blend(place, 3, 1), blend(place, 3, 2));
       for (let k = 0; k < K; k++) now[k] = blend(coef, K, k);
-      P.set(mean); mix(P, basis, now, N, K); shadeNormals(P, M, tri);
-      const pos = mesh.geometry.getAttribute('position'), nor = mesh.geometry.getAttribute('normal'); dress(P, M, info, pos.array as Float32Array, nor.array as Float32Array);
-      pos.needsUpdate = nor.needsUpdate = true;
+      P.set(mean); mix(P, basis, now, N, K); shadeNormals(P, M, tri); valleys(P, M, tri, fold);
+      const pos = mesh.geometry.getAttribute('position'), nor = mesh.geometry.getAttribute('normal'), dip = mesh.geometry.getAttribute('fold'); dress(P, M, info, pos.array as Float32Array, nor.array as Float32Array);
+      for (let v = 0; v < dip.count; v++) dip.array[v] = fold[info[v * 4]];
+      pos.needsUpdate = nor.needsUpdate = dip.needsUpdate = true;
     }
   }
 
@@ -244,6 +254,18 @@ function shadeNormals(P: Float32Array, M: Float32Array, tri: Uint16Array) {
     M[a] += nx; M[a + 1] += ny; M[a + 2] += nz; M[b] += nx; M[b + 1] += ny; M[b + 2] += nz; M[c] += nx; M[c + 1] += ny; M[c + 2] += nz;
   }
   for (let i = 0; i < M.length; i += 3) { const l = 1 / (Math.sqrt(M[i] * M[i] + M[i + 1] * M[i + 1] + M[i + 2] * M[i + 2]) || 1); M[i] *= l; M[i + 1] *= l; M[i + 2] *= l; }
+}
+
+/** How deep each point lies in a fold: 0 on a flat or a ridge, near 1 at the bottom of a sharp valley. Uses f[0..n] and three scratch lanes. */
+function valleys(P: Float32Array, M: Float32Array, tri: Uint16Array, f: Float32Array) {
+  const n = P.length / 3, S = n, C = 2 * n; f.fill(0);
+  for (let i = 0; i < tri.length; i += 3) {
+    const a = tri[i], b = tri[i + 1], c = tri[i + 2], x = P[a * 3] + P[b * 3] + P[c * 3], y = P[a * 3 + 1] + P[b * 3 + 1] + P[c * 3 + 1], z = P[a * 3 + 2] + P[b * 3 + 2] + P[c * 3 + 2];
+    for (let q = 0; q < 3; q++) { const v = tri[i + q], o = v * 3; f[S + v] += (x / 3 - P[o]) * M[o] + (y / 3 - P[o + 1]) * M[o + 1] + (z / 3 - P[o + 2]) * M[o + 2]; f[C + v]++; }
+  }
+  for (let v = 0; v < n; v++) f[S + v] = f[S + v] / (f[C + v] || 1) * 900;
+  for (let i = 0; i < tri.length; i += 3) { const a = tri[i], b = tri[i + 1], c = tri[i + 2], m = f[S + a] + f[S + b] + f[S + c]; f[a] += m; f[b] += m; f[c] += m; }
+  for (let v = 0; v < n; v++) f[v] = Math.min(1, Math.max(-0.5, f[v] / (3 * f[C + v] || 1)));
 }
 
 /** Copies cloth points to drawn points. Points of a folded lip sit a little under the cloth and face out from its edge. */

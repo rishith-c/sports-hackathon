@@ -66,6 +66,8 @@ interface Shooter {
   knee: number; jump: number; stance: number; drift: number;
   /** How far the legs swing in front of the hips in the air. */
   kick: number;
+  /** Metres he stands back, so that the shoe in front stays behind the three-point line. */
+  back: number;
   /** Ball's angle above level as it leaves. */
   launch: number;
   /** Turn to the left, in degrees: feet, hips, shoulders. */
@@ -82,7 +84,7 @@ export const SHOOTERS: Record<ShooterId, Shooter> = {
   klay: {
     name: 'Klay Thompson', height: 1.98,
     at: { catch: -0.12, low: 0.05, set: 0.19, takeoff: 0.295, release: 0.435, clear: 0.49 },
-    knee: 110, jump: 0.3, stance: 0.54, drift: 0.3, kick: 0.24, launch: 51,
+    knee: 110, jump: 0.3, stance: 0.54, drift: 0.3, kick: 0.24, back: 0.06, launch: 51,
     feet: 24, hips: [[-0.4, 18], [0, 24], [0.3, 26], [0.6, 30]], shoulders: [[-0.4, 14], [0, 22], [0.3, 26], [0.6, 30]],
     lean: [[-0.9, 16], [-0.1, 24], [0.05, 25], [0.2, 11], [0.3, 1], [0.45, -7], [0.7, -4], [0.85, 10], [1.4, 4]], headTilt: 7,
     lift: [[-0.9, 14], [-0.1, 14], [0, 11], [0.045, 8], [0.12, 52], [0.19, 97], [0.3, 102], [0.36, 114], [0.435, 143], [0.54, 151], [1.35, 149], [1.95, 40], [2.4, 14]],
@@ -91,12 +93,12 @@ export const SHOOTERS: Record<ShooterId, Shooter> = {
     aim: [[-0.9, 0], [0.045, 0], [0.19, 17], [0.33, 15], [0.435, 2], [1.35, 1]],
     tilt: [[-0.9, 26], [0.045, 26], [0.19, 24], [0.34, 22], [0.43, 2], [1.35, 0], [1.95, 26]],
     roll: [[-0.9, 58], [0.045, 58], [0.17, 6], [0.4, 0], [1.35, 0], [1.95, 58]],
-    guide: { pole: [0.3, -1, 0.1], wrist: [0.0, 0.44, 0.3], fingers: [0.05, 1, 0.12], palm: [-0.25, -0.1, 1] },
+    guide: { pole: [0.85, -0.55, 0.05], wrist: [0.03, 0.43, 0.27], fingers: [0.12, 1, 0.1], palm: [-0.85, -0.05, 0.5] },
   },
   ray: {
     name: 'Ray Allen', height: 1.96,
     at: { catch: -0.1, low: 0.21, set: 0.47, takeoff: 0.44, release: 0.7, clear: 0.74 },
-    knee: 108, jump: 0.38, stance: 0.46, drift: 0.26, kick: 0.2, launch: 48,
+    knee: 108, jump: 0.38, stance: 0.46, drift: 0.26, kick: 0.2, back: 0.02, launch: 48,
     feet: 15, hips: [[-0.4, 8], [0.1, 15], [0.44, 18], [0.8, 34]], shoulders: [[-0.4, 6], [0.1, 14], [0.44, 18], [0.8, 32]],
     lean: [[-0.9, 16], [0, 30], [0.17, 33], [0.3, 20], [0.44, 2], [0.62, -6], [0.95, -3], [1.12, 12], [1.7, 4]], headTilt: 0,
     lift: [[-0.9, 18], [-0.1, 20], [0, 18], [0.16, 12], [0.26, 30], [0.33, 64], [0.4, 98], [0.47, 116], [0.61, 120], [0.65, 127], [0.7, 145], [0.8, 153], [1.6, 151], [2.2, 40], [2.6, 18]],
@@ -105,7 +107,7 @@ export const SHOOTERS: Record<ShooterId, Shooter> = {
     aim: [[-0.9, 0], [0.16, -4], [0.26, -10], [0.47, 0], [1.6, 0]],
     tilt: [[-0.9, 26], [0.16, 24], [0.33, 18], [0.47, 22], [0.62, 21], [0.69, 2], [1.6, 0], [2.2, 26]],
     roll: [[-0.9, 58], [0.16, 58], [0.42, 6], [0.6, 0], [1.6, 0], [2.2, 58]],
-    guide: { pole: [1, -0.55, 0.1], wrist: [0.08, 0.42, 0.3], fingers: [0.4, -0.25, 0.9], palm: [-0.5, -0.8, 0.1] },
+    guide: { pole: [1, -0.55, 0.1], wrist: [0.07, 0.42, 0.28], fingers: [0.35, 0.45, 0.8], palm: [-0.7, -0.5, 0.35] },
   },
 };
 
@@ -119,11 +121,12 @@ function build(s: Shooter) {
     aim: tk(s.aim, Math.PI / 180), tilt: tk(s.tilt, Math.PI / 180), roll: tk(s.roll, Math.PI / 180),
   };
   const F = facing(rad(s.feet)), W = leftOf(rad(s.feet));
-  const v0 = Math.sqrt(2 * G * s.jump), sink = 0.03, v1 = Math.sqrt(v0 * v0 + 2 * G * sink);
+  // He lands with his knees a little bent, so his hips are lower than when he left the floor.
+  const v0 = Math.sqrt(2 * G * s.jump), sink = 0.075, v1 = Math.sqrt(v0 * v0 + 2 * G * sink);
   const land = at.takeoff + (v0 + v1) / G, rate = s.drift / (land - at.takeoff);
 
   // Heel lift, in radians: up on the toes to leave the floor, toes pointed in the air, toes first on landing.
-  const pitch = track([START, 0], [at.low, 0.06], [at.low + 0.55 * (at.takeoff - at.low), 0.3], [at.takeoff, 0.95], [at.takeoff + 0.1, 0.95], [land - 0.06, 0.4], [land, 0.32], [land + 0.09, 0]);
+  const pitch = track([START, 0], [at.low, 0.06], [at.low + 0.55 * (at.takeoff - at.low), 0.3], [at.takeoff, 0.9], [at.takeoff + 0.12, 0.76], [land - 0.06, 0.4], [land, 0.32], [land + 0.09, 0]);
   /** Ankle of a foot whose toes stand at `toe`, with the heel lifted by `lift`. */
   const stand = (toe: V, lift: number, yaw: number): Ankle => {
     const f = facing(yaw), dir = add(mul(f, Math.cos(lift)), UP, -Math.sin(lift)), up = add(mul(UP, Math.cos(lift)), f, Math.sin(lift));
@@ -154,16 +157,17 @@ function build(s: Shooter) {
   };
   const off = 0.03, end = off + s.drift;
   const along = track([START, -0.42], [at.catch, -0.17], [at.low, -0.11, 0.25], [at.takeoff, off, rate], [land, end, rate], [land + 0.25, end + 0.05], [land + 0.7, end + 0.09]);
-  const ready = heightFor(146, plant[-1] + 0.01, -0.15, before), off0 = heightFor(171, at.takeoff, off, before);
+  const ready = heightFor(146, plant[-1] + 0.01, -0.15, before), off0 = heightFor(158, at.takeoff, off, before);
   const height = track([START, ready], [at.catch, ready - 0.02], [at.low, heightFor(s.knee, at.low, -0.11, before), 0],
     [at.takeoff, off0, v0], [land, off0 - sink, -v1], [land + 0.17, heightFor(138, land + 0.17, end + 0.04, after), 0], [land + 0.75, heightFor(164, land + 0.75, end + 0.09, after)]);
   const pelvis = (t: number): V => add(mul(F, along(t)), UP, height(t));
 
   // In the air the feet hang from the hips: from where they pushed off, out in front, then under him to land.
+  // The push does not stop dead at take-off: the legs still stretch for the first hundredths of a second.
   const swing = ([1, -1] as const).map((k) => {
-    const from = sub(before(k, at.takeoff).at, hipAt(pelvis(at.takeoff), k, at.takeoff)), to = sub(after(k, land).at, hipAt(pelvis(land), k, land));
+    const leg = (t: number) => sub(before(k, t).at, hipAt(pelvis(t), k, t)), from = leg(at.takeoff), push = mul(sub(from, leg(at.takeoff - 0.002)), 500), out1 = add(from, push, 0.008), to = sub(after(k, land).at, hipAt(pelvis(land), k, land));
     const mid = at.takeoff + 0.62 * (land - at.takeoff), out = add(add(mul(F, s.kick * S), side(k).out, 0.18), UP, -(L.thigh + L.shin) * S * 0.955);
-    return ([0, 1, 2] as const).map((i) => track([at.takeoff, from[i]], [mid, out[i]], [land, to[i]]));
+    return ([0, 1, 2] as const).map((i) => track([at.takeoff, from[i], push[i]], [at.takeoff + 0.016, out1[i], 0], [mid, out[i]], [land, to[i]]));
   });
   const ankle = (k: 1 | -1, t: number): Ankle => {
     if (t <= at.takeoff) return before(k, t);
@@ -171,12 +175,17 @@ function build(s: Shooter) {
     const f = stand([0, 0, 0], pitch(t), side(k).yaw), w = swing[k === 1 ? 0 : 1];
     return { ...f, at: add(hipAt(pelvis(t), k, t), [w[0](t), w[1](t), w[2](t)]) };
   };
-  return { s, S, trk, land, pelvis, hipAt, ankle, v0 };
+  const home: V = [0, 0, -s.back];
+  return { s, S, trk, land, hipAt, v0, pelvis: (t: number) => add(pelvis(t), home), ankle: (k: 1 | -1, t: number): Ankle => { const a = ankle(k, t); return { ...a, at: add(a.at, home) }; } };
 }
 
-/** Middle joint of a two-bone limb that bends toward `pole`. `end` is pulled in if it is out of reach. */
-function bend(from: V, end: V, a: number, b: number, pole: V): [mid: V, end: V] {
-  const d = sub(end, from), len = Math.min(Math.hypot(...d), (a + b) * 0.9995), dir = unit(d);
+/**
+ * Middle joint of a two-bone limb that bends toward `pole`. `end` is pulled in if it is out of reach.
+ * `soft` eases the last part of the reach, so the joint does not snap open when the limb was straight.
+ */
+function bend(from: V, end: V, a: number, b: number, pole: V, soft = 0): [mid: V, end: V] {
+  const d = sub(end, from), full = (a + b) * 0.9995, far = Math.hypot(...d), ease = full * soft, over = far - full + ease;
+  const len = soft && over > 0 ? full - ease * Math.exp(-over / ease) : Math.min(far, full), dir = unit(d);
   const x = (a * a - b * b + len * len) / (2 * len), y = Math.sqrt(Math.max(0, a * a - x * x));
   return [add(add(from, dir, x), unit(add(pole, dir, -dot(pole, dir))), y), add(from, dir, len)];
 }
@@ -203,13 +212,13 @@ function get(id: ShooterId) {
 function body(b: Built, t: number) {
   const { s, S, trk } = b, joints = new Array<number>(99).fill(0);
   const put = (i: number, p: V) => { joints[i * 3] = p[0]; joints[i * 3 + 1] = p[1]; joints[i * 3 + 2] = p[2]; };
-  const pelvis = b.pelvis(t);
+  const pelvis = b.pelvis(t), stretch = 0.028 * step(t, s.at.takeoff - 0.04, s.at.takeoff + 0.01) * (1 - step(t, b.land, b.land + 0.12));
   let low = Infinity;
   for (const [k, h, kn, an, he, to] of [[1, J.leftHip, J.leftKnee, J.leftAnkle, J.leftHeel, J.leftFoot], [-1, J.rightHip, J.rightKnee, J.rightAnkle, J.rightHeel, J.rightFoot]] as const) {
     const hip = b.hipAt(pelvis, k, t), foot = b.ankle(k, t);
     // Klay's right knee falls in toward the left one. Ray's knees follow his toes.
     const pole = facing(rad(s.feet) + (k === 1 ? 0.1 : s === SHOOTERS.klay ? 0.16 : -0.06));
-    const [knee, ankle] = bend(hip, foot.at, L.thigh * S, L.shin * S, pole);
+    const [knee, ankle] = bend(hip, foot.at, L.thigh * S, L.shin * S, pole, stretch);
     const heel = add(add(ankle, foot.dir, -0.042 * S), foot.up, -0.048 * S), toe = add(add(ankle, foot.dir, 0.174 * S), foot.up, -0.058 * S);
     put(h, hip); put(kn, knee); put(an, ankle); put(he, heel); put(to, toe);
     low = Math.min(low, heel[1], toe[1]);
@@ -242,14 +251,17 @@ function body(b: Built, t: number) {
   hand('right', wrist, fingers, palm);
 
   // Guide hand: on the side of the ball, then off it just before release.
-  const up = step(t, s.at.low, s.at.set), free = step(t, s.at.release - 0.035, s.at.release + 0.05) * (1 - step(t, b.land + 0.45, b.land + 1.05));
+  const up = step(t, s.at.low, s.at.set), free = step(t, s.at.release - 0.035, s.at.release + 0.16) * (1 - step(t, b.land + 0.45, b.land + 1.05));
+  // The shooting wrist snaps down after the release. The guide hand must not be dragged along, so for it the wrist stays as it was.
+  const calm = trk.cock(Math.min(t, s.at.release)) * (1 - step(t, b.land, b.land + 0.45)) + cock * step(t, b.land, b.land + 0.45);
+  const there = add(add(wrist, add(mul(f, Math.cos(calm)), back, Math.sin(calm)), 0.105 * S), add(mul(f, Math.sin(calm)), back, -Math.cos(calm)), BALL + 0.018 * S);
   const on = unit(mix([0.93, -0.3, 0.1], [0.97, -0.05, 0.22], up)), g = s.guide;
   const away = add(add(add(ls, left, g.wrist[0]), UP, g.wrist[1]), front, g.wrist[2]);
   const flick = step(t, s.at.release - 0.02, s === SHOOTERS.ray ? s.at.release + 0.09 : b.land);
   const gp = unit(mix(mul(on, -1), g.palm, free * flick)), gf0 = mix(mix([0, 0.3, 0.95], [0.02, 0.97, -0.15], up), g.fingers, free * flick);
   const gf = unit(add(gf0, gp, -dot(gf0, gp)));
-  const held = add(add(ball, on, BALL + 0.018 * S), gf, -0.105 * S);
-  const [le, lw] = bend(ls, mix(held, away, free), L.upper * S, L.fore * S, add(add(mul(left, g.pole[0]), UP, g.pole[1]), front, g.pole[2]));
+  const held = add(add(there, on, BALL + 0.018 * S), gf, -0.105 * S);
+  const [le, lw] = bend(ls, mix(held, away, free), L.upper * S, L.fore * S, add(add(mul(left, g.pole[0]), UP, g.pole[1]), front, g.pole[2]), 0.12);
   put(J.leftElbow, le);
   hand('left', lw, gf, gp);
 
