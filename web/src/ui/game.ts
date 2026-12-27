@@ -30,6 +30,8 @@ export function mount(host: HTMLElement, view: HTMLElement) {
   host.classList.remove('somatic-screens');
   host.replaceChildren(view);
   host.hidden = false;
+  // The keyboard starts on the main action.
+  view.querySelector<HTMLElement>('.so-go')?.focus({ preventScroll: true });
 }
 export const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** A number that drops, hits its line and settles. */
@@ -117,11 +119,13 @@ function createGame() {
     view.dataset.tone = v.tone;
     view.toggleAttribute('data-number', !!v.number || !landed);
     view.toggleAttribute('data-missing', v.missing);
-    if (tone !== v.tone) { tone = v.tone; mark.replaceChildren(...(MARKS[v.tone] ? [drawing('0 0 64 64', MARKS[v.tone])] : [])); }
+    const mood = `${v.tone} ${key}`;
+    if (tone !== mood) { tone = mood; mark.replaceChildren(...(MARKS[v.tone] ? [drawing('0 0 64 64', MARKS[v.tone])] : [])); }
     const now = JSON.stringify(v.slots);
     if (now === slotKey) return;
     slotKey = now;
     slots.replaceChildren(...v.slots.map((s) => { const n = el('i', '', s.cm); n.dataset.is = s.is; return n; }));
+    slots.toggleAttribute('data-jump', isJump(spec.exercise));
     slots.setAttribute('aria-valuenow', String(Math.round(v.fraction * 100)));
   }
   function land() {
@@ -146,7 +150,8 @@ function createGame() {
         const at = isJump(s.exercise) ? replayTimes(s.exercise, g.last!) : null;
         // The line under the number grows while the athlete is in the air.
         if (at && !still()) line.animate([{ transform: 'scaleX(0)' }, { transform: 'none' }], { duration: at.land - at.takeoff, delay: at.takeoff, fill: 'backwards' });
-        if (at) timer = setTimeout(land, at.end); else land();
+        // A little late on purpose, so the page's own numberLands() comes first when it is there.
+        if (at) timer = setTimeout(land, at.end + 250); else land();
       }
     }
     key = now; first = false;
