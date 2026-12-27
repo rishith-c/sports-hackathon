@@ -58,6 +58,9 @@ function prepare(clip: JumpClip): Ready {
   return { clip, frames, start: new THREE.Vector3(-toe * s, 0, -z * s), back, heel, stills, stop: Math.min(last, clip.exercise === 'broadjump' ? clip.land + 190 : last) };
 }
 
+/** Dots of the picture for one dot of the page. Smoothed four times as well, so more is not seen, only slower. */
+const SHARPEST = 1.5;
+
 export class CourtStage {
   private renderer: THREE.WebGLRenderer;
   private composer: EffectComposer;
@@ -86,7 +89,7 @@ export class CourtStage {
   private cut = true;
   private heat: Heat = { ...COLD };
   private last = 0;
-  private drawn = 0; private since = 0; private ratio = Math.min(devicePixelRatio, 2); private good = 0; private drops = 0;
+  private drawn = 0; private since = 0; private ratio = Math.min(devicePixelRatio, SHARPEST); private good = 0; private drops = 0;
   private clock = 0;
   /** For looking at one instant: ?t= in the address stops time there. */
   private frozen: number | null = null;
@@ -117,13 +120,20 @@ export class CourtStage {
   }
 
   async load() {
-    const STILLS = 5, [hero, ...stills] = await Promise.all([Figure.load(), ...Array.from({ length: STILLS }, (_, i) => Figure.load(1 - i / STILLS)), gym(this.renderer, this.scene)]);
-    this.hero = hero as Figure; this.stills = stills.slice(0, STILLS) as Figure[];
-    for (const a of [this.hero, ...this.stills]) this.feet.set(a, new Ground(a));
-    for (const s of this.stills) s.group.visible = false;
+    [this.hero] = await Promise.all([Figure.load(), gym(this.renderer, this.scene)]);
+    this.feet.set(this.hero, new Ground(this.hero));
     this.strip = new Strip(this.renderer.capabilities.getMaxAnisotropy());
-    this.scene.add(this.contact.mesh, this.strip.group, this.hero.group, ...this.stills.map((s) => s.group));
+    this.scene.add(this.contact.mesh, this.strip.group, this.hero.group);
+    await this.renderer.compileAsync(this.scene, this.camera);
     this.renderer.setAnimationLoop((t) => this.frame(t));
+    setTimeout(() => void this.copies(), 2500);
+  }
+
+  /** The still copies a replay leaves behind. Nobody needs them before the first jump, so they come after the first picture. */
+  private async copies() {
+    const n = 5, made = await Promise.all(Array.from({ length: n }, (_, i) => Figure.load(1 - i / n)));
+    for (const s of made) { s.group.visible = false; if (this.worn) s.wear(this.worn); this.feet.set(s, new Ground(s)); this.scene.add(s.group); }
+    this.stills = made;
   }
 
   private cast(dt: number): Cast {
@@ -143,7 +153,8 @@ export class CourtStage {
   }
 
   /** The look the player chose, on the athlete and on the still copies. */
-  wear(a: Avatar) { for (const f of [this.hero, ...this.stills]) f.wear(a); }
+  wear(a: Avatar) { this.worn = a; for (const f of [this.hero, ...this.stills]) f.wear(a); }
+  private worn: Avatar | null = null;
 
   take(m: ToStage) {
     if (m.k === 'scene') { if (m.name !== this.name) { this.name = m.name; if (!this.view) mood(LIGHT[m.name]); if (m.name === 'plan' || m.name === 'ready') this.clear(); } }
@@ -198,7 +209,7 @@ export class CourtStage {
 
   /** Softer when the Mac cannot keep up, sharp again after some good seconds: a covered window also looks slow. Every drop doubles the wait. */
   private sharp(fps: number) {
-    const best = Math.min(devicePixelRatio, 2);
+    const best = Math.min(devicePixelRatio, SHARPEST);
     this.good = fps > 56 ? this.good + 1 : 0;
     if (fps < 48 && this.ratio > 1.3) { this.drops++; this.ratio = Math.max(1.3, this.ratio * 0.85); this.resize(); }
     else if (this.good > 2 ** this.drops && this.ratio < best) { this.good = 0; this.ratio = Math.min(best, this.ratio / 0.85); this.resize(); }
@@ -232,7 +243,7 @@ export class CourtStage {
     g.visible = true; set(this.hero); 
     this.strip.group.visible = true;
     // Each instant stays behind as a still figure once the player has moved out of it.
-    while (p.shown < r.stills.length && p.t > r.stills[p.shown] + 70) {
+    while (p.shown < Math.min(r.stills.length, this.stills.length) && p.t > r.stills[p.shown] + 70) {
       const s = this.stills[p.shown]; set(s); this.pose(s, sampleAt(r.frames, r.stills[p.shown]), COLD); s.group.visible = true; p.shown++;
     }
     const ended = p.t >= r.stop;
