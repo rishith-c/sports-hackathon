@@ -61,7 +61,7 @@ def belly(p): return both(trunk(p, -.0055), np.maximum(.985 - p[:, 1], p[:, 1] -
 HC = B['thigh.L'][0] + np.array([.004, 0, 0]); HB = np.array([.0800, .0900, .0915]); HIPW = .0835      # the round top of the thigh turns in the hip shell about the joint
 def socket(q, grow):
     """The round top of the thigh, and the thigh below it."""
-    v = q - HC; low = np.maximum(-v[:, 1], 0); x, y, z = v[:, 0] - .105 * low, np.maximum(v[:, 1], 0), v[:, 2] + .045 * low; a, b, c = HB + grow
+    v = q - HC; low = (np.sqrt(v[:, 1]**2 + .028**2) - v[:, 1]) / 2; x, y, z = v[:, 0] - .105 * low, v[:, 1] + low, v[:, 2] + .045 * low; a, b, c = HB + grow
     k = ((abs(x) / a)**1.85 + ((y / b)**2 + (z / c)**2 + 1e-9)**.925 + 1e-9)**(1 / 1.85); r = np.sqrt(x*x + y*y + z*z); return np.where(k > .05, r * (1 - 1 / np.maximum(k, .05)), -a * .95)
 def loins(p):
     d = ell(p, (0, .954, .002), (.1265, .078, .095)); d = un(d, cone(p, (-.046, .902, -.017), (.046, .902, -.017), .0700, .0700), .03)      # one flat back
@@ -300,16 +300,74 @@ def rim(o, lo, hi, r, deep, crown=0.):
     return [(deep, hi, 0, 1)] + up + ([((o + crown), (lo + hi) / 2, 1, 0)] if crown else []) + dn + [(deep, lo, 0, -1)]
 def hoop(k): return wrap(rim(.0022, .9865, 1.0015, .0025, -.009), k)      # the ring round the waist
 def segments(k):
+    return together([wrap(rim(-.0062, lo + .0007, hi - .0007, .0026, -.012, .0014), k) for lo, hi in zip(SEGMENTS, SEGMENTS[1:])])
+# ---- small things laid on the finished shapes
+def skin(f, o, d, far=.16):
+    """Where a straight line from inside a shape comes out of it."""
+    o, d = np.broadcast_arrays(np.atleast_2d(o).astype(float), np.atleast_2d(d).astype(float)); lo, hi = np.zeros(len(o)), np.full(len(o), far)
+    for _ in range(24): m = (lo + hi) / 2; ins = f(o + d * m[:, None]) < 0; lo, hi = np.where(ins, m, lo), np.where(ins, hi, m)
+    return o + d * lo[:, None]
+def facing(P, N, T): f = (np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]]) * N[T].mean(1)).sum(1) < 0; T[f] = T[f][:, ::-1]; return P, N, T
+def together(parts):
     out, n = [], 0
-    for lo, hi in zip(SEGMENTS, SEGMENTS[1:]): P, N, T = wrap(rim(-.0062, lo + .0007, hi - .0007, .0026, -.012, .0014), k); out.append((P, N, T + n)); n += len(P)
+    for P, N, T in parts: out.append((P, N, T + n)); n += len(P)
     return tuple(np.concatenate(x) for x in zip(*out))
+def cord(C, r, k):
+    """A round line from one end to the other. Both ends lie inside something."""
+    d = np.gradient(C, axis=0); d /= L(d, axis=1, keepdims=True); O = np.cross(d, unit([.31, .2, .93])); O /= L(O, axis=1, keepdims=True); Q = np.cross(d, O); a = np.arange(k) / k * 2 * np.pi
+    N = O[:, None] * np.cos(a)[None, :, None] + Q[:, None] * np.sin(a)[None, :, None]; P = C[:, None] + N * r; I = np.arange(len(C) * k).reshape(-1, k); q = np.stack([I[:-1], I[1:], np.roll(I[1:], -1, 1), np.roll(I[:-1], -1, 1)], -1).reshape(-1, 4)
+    return facing(P.reshape(-1, 3), N.reshape(-1, 3), np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]]))
+def screw(f, at, R, k):
+    """A flat screw with a socket, set in the surface of f."""
+    at = at.reshape(1, 3); n = slope(f, at)[0]; n = n / L(n); X = unit(np.cross(n, [.3, .9, .2])); Y = np.cross(n, X); a = np.arange(k) / k * 2 * np.pi; O = np.cos(a)[:, None] * X + np.sin(a)[:, None] * Y
+    prof = [(1, -.0025), (1, .0002), (.84, .0007), (.46, .0007), (.42, -.0009), (1e-4, -.0009)]; Ps, Ns, Ts, m = [], [], [], 0
+    for (r0, s0), (r1, s1) in zip(prof, prof[1:]):
+        t = np.array([s1 - s0, (r0 - r1) * R]); t = t / L(t); t = -t if t[1] < 0 else t; i = np.arange(k); j = (i + 1) % k
+        for r, x in ((r0, s0), (r1, s1)): Ps.append(at + O * r * R + n * x); Ns.append(O * t[0] + n * t[1])
+        Ts += [np.stack([m + i, m + k + i, m + k + j], 1), np.stack([m + i, m + k + j, m + j], 1)]; m += 2 * k
+    return facing(np.concatenate(Ps), np.concatenate(Ns), np.concatenate(Ts))
+def limb(a, b, t, x=0., z=0.):
+    """Points beside the middle line of a limb, and the way out to its outer side."""
+    X, d, Z = frame(a, b); t = np.atleast_1d(t); return a + (b - a) * t[:, None] + X * x + Z * z, X
+def side(a, b, t, z): return limb(a, b, t, 0, z)
+def seam(f, o, d, k): C = skin(f, o, d); G = slope(f, C); G /= L(G, axis=1, keepdims=True); return cord(C - G * .0001, .0010, 6 if k > 40 else 3)
+tuck = np.r_[1., .6, .2, np.zeros(12), .2, .6, 1.][:, None] * .009      # the ends dive under the shells
+def knees(k):      # two cords behind the knee, pulled when it bends
+    out = []
+    for x in (-.017, .017): o = np.concatenate([limb(T0, T1, np.linspace(.76, .97, 9), x)[0], limb(S0, S1, np.linspace(.03, .27, 9), x)[0]]); out.append(cord(skin(kneeball, o, [0, 0, -1.]) + np.array([0, 0, 1.]) * (tuck - .0010), .0034, 10 if k > 40 else 5))
+    return together(out)
+def elbows(k):      # and two inside the elbow
+    out = []
+    for x in (-.012, .012): o = np.concatenate([limb(A0, A1, np.linspace(.74, .97, 9), x)[0], limb(F0, F1, np.linspace(.03, .30, 9), x)[0]]); out.append(cord(skin(elbowball, o, [0, 0, 1.]) - np.array([0, 0, 1.]) * (tuck - .0010), .0026, 10 if k > 40 else 5))
+    return together(out)
+def lays(k, f, *spots): return together([screw(f, skin(f, o, d)[0], R, 18 if k > 40 else 7) for o, d, R in spots])
+def on(a, b, t, z): o, X = limb(a, b, t, 0, z); return o[0], X
+def plates(k):
+    """A small metal plate on the back of each finger bone."""
+    out = []; nu, nv = (9, 11) if k > 40 else (5, 5)
+    for f, sd, lens, r, bend, spread in [*FINGERS, (.034, .034, (.036, .030, .024), .0108, (.18, .06, .04), .75)]:
+        a = hand_at(f, sd, 0); ang = 0
+        for i, l in enumerate(lens):
+            ang += bend[i]; d = unit(FD * np.cos(ang) + PALM * np.sin(ang) + TH * spread); b = a + d * l
+            if i < 2:
+                back = FD * np.sin(ang) - PALM * np.cos(ang); back = unit(back - (back @ d) * d); S = np.cross(d, back); u, v = np.meshgrid(np.linspace(-1, 1, nu), np.linspace(-1, 1, nv), indexing='ij')
+                def P(u, v): t = .5 + u * .345; h = .0022 * (1 - abs(u)**7) * (1 - abs(v)**7) - .0007; w = v * .95; rr = r * (1 - .07 * (i + t)) + h; return a + d * (l * t)[..., None] + (back * np.cos(w)[..., None] + S * np.sin(w)[..., None]) * rr[..., None]
+                e = 1e-3; q = P(u, v); n = np.cross(P(u + e, v) - P(u - e, v), P(u, v + e) - P(u, v - e)); n /= L(n, axis=-1, keepdims=True); mid = a + d * (l * .5); n *= np.sign(((q - mid) * n).sum(-1, keepdims=True).mean())
+                I = np.arange(nu * nv).reshape(nu, nv); g = np.stack([I[:-1, :-1], I[1:, :-1], I[1:, 1:], I[:-1, 1:]], -1).reshape(-1, 4); out.append(facing(q.reshape(-1, 3), n.reshape(-1, 3), np.concatenate([g[:, [0, 1, 2]], g[:, [0, 2, 3]]])))
+            a = b
+    return together(out)
+LINE = lambda k, n: np.linspace(0, 1, n if k > 40 else n // 3)
 def apart(fs, lo, hi, h, small):
     """Shapes that stand closer than the grid, each on a grid of its own."""
-    out, n = [], 0
-    for f in fs: P, _, T = nets(f, lo, hi, h); P, N, T = refine(f, P, T, h, small, 1); out.append((P, N, T + n)); n += len(P)
-    return tuple(np.concatenate(x) for x in zip(*out))
-MADE = {'fingers': lambda k: apart([lambda q, f=f: digit(q, *f) for f in FINGERS], (.30, .62, .06), (.52, .86, .28), .0044 if k > 40 else .0080, .003 if k > 40 else .006), 'elbowpin': lambda k: turned(A1, .0385, .0215, k=k), 'kneepin': lambda k: turned(S0, .0485, .0275, k=k), 'kneehub': lambda k: hub(S0, .0286, .0453, k), 'elbowhub': lambda k: hub(A1, .0226, .0353, k), 'hippin': lambda k: turned(T0, HIPW, .0215, (1,), k), 'belt': lambda k: hoop(k * 2), 'belly': lambda k: segments(k * 4 // 3), 'line': lambda k: welt(k * 2),
+    return together([refine(f, *nets(f, lo, hi, h)[::2], h, small, 1) for f in fs])
+MADE = {'fingers': lambda k: apart([lambda q, f=f: digit(q, *f) for f in FINGERS], (.30, .62, .06), (.52, .86, .28), .0049 if k > 40 else .0084, .0034 if k > 40 else .006), 'elbowpin': lambda k: turned(A1, .0385, .0215, k=k), 'kneepin': lambda k: turned(S0, .0485, .0275, k=k), 'kneehub': lambda k: hub(S0, .0286, .0453, k), 'elbowhub': lambda k: hub(A1, .0226, .0353, k), 'hippin': lambda k: turned(T0, HIPW, .0215, (1,), k), 'belt': lambda k: hoop(k * 2), 'belly': lambda k: segments(k * 4 // 3), 'line': lambda k: welt(k * 2),
         'wrist': lambda k: band(F0 + (F1 - F0) * .925, F1 - F0, .0262, .0050, k), 'anklering': lambda k: band(S0 + (S1 - S0) * .925, S1 - S0, .0315, .0048, k),
+        'kneecord': knees, 'elbowcord': elbows, 'fingerplate': plates,
+        'chestseam': lambda k: seam(chest, np.stack([0 * (y := 1.108 + .170 * LINE(k, 24)), y, 0 * y - .012], 1), [1., 0, 0], k),
+        'thighseam': lambda k: seam(thigh, *side(T0, T1, .115 + .755 * LINE(k, 36), -.006), k), 'shinseam': lambda k: seam(shin, *side(S0, S1, .16 + .725 * LINE(k, 36), -.006), k), 'foreseam': lambda k: seam(forearm, *side(F0, F1, .175 + .70 * LINE(k, 27), -.004), k),
+        'chestscrew': lambda k: lays(k, chest, *[([x, y, -.012], [0, 0, z], .0043) for x, y, z in ((.082, 1.135, 1.), (.092, 1.372, 1.), (.082, 1.135, -1.), (.098, 1.372, -1.))]), 'hipscrew': lambda k: lays(k, hip, ([.030, .966, 0], [0, 0, -1.], .0043), ([.112, .872, -.070], [.3, 0, -1.], .0043)),
+        'thighscrew': lambda k: lays(k, thigh, *[(*on(T0, T1, t, .012), .0043) for t in (.17, .80)]), 'shinscrew': lambda k: lays(k, shin, *[(*on(S0, S1, t, .011), .0040) for t in (.22, .84)]), 'forescrew': lambda k: lays(k, forearm, *[(*on(F0, F1, t, .010), .0036) for t in (.26, .82)]),
+        'handscrew': lambda k: lays(k, handplate, *[(hand_at(f, sd, .010), -PALM, .0028) for f, sd in ((.024, .0), (.078, .021), (.078, -.021))]),
         **{'visorline.' + v: lambda k, v=v: tube(visorline(180 if k > 40 else 72, v), .0018, 8 if k > 40 else 5) for v in FACES}}
 
 def one(n):
@@ -329,11 +387,14 @@ PARTS = [
     ('cap', 'shell', cap, (.09, 1.22, -.09), (.31, 1.45, .08), 1., one('upperArm.L'), 1), ('biceps', 'shell', biceps, (.16, 1.09, -.08), (.35, 1.29, .08), 1., one('upperArm.L'), 1), ('ball', 'joint', ball, (.11, 1.29, -.07), (.23, 1.40, .06), 1.3, one('spine'), 1), ('armcore', 'black', armcore, (.10, 1.05, -.08), (.35, 1.40, .08), 1.5, one('upperArm.L'), 1),
     ('elbow', 'joint', elbow, (.19, 1.00, -.07), (.37, 1.20, .09), 1., el, 1), ('elbowhub', 'black', lambda q: hinge(q, A1, .0226, .0353), (.24, 1.05, -.04), (.35, 1.13, .04), .6, one('foreArm.L'), 1), ('elbowpin', 'metal', lambda q: hinge(q, A1, .0215, .0385), (.24, 1.05, -.04), (.35, 1.13, .04), .6, one('foreArm.L'), 1),
     ('forearm', 'shell', forearm, (.24, .87, -.06), (.44, 1.12, .12), .9, one('foreArm.L'), 1), ('forecore', 'black', forecore, (.24, .85, -.06), (.44, 1.12, .12), 1.4, one('foreArm.L'), 1), ('wrist', 'metal', wrist, (.32, .86, .02), (.42, .94, .10), .55, one('foreArm.L'), 1),
-    ('palm', 'black', palm, (.30, .73, .02), (.50, .94, .24), .75, hand, 1), ('fingers', 'black', fingers, (.30, .62, .06), (.52, .86, .28), .55, hand, 1), ('thumb', 'black', thumb, (.28, .74, .06), (.44, .90, .24), .6, hand, 1), ('handplate', 'shell', handplate, (.32, .76, .04), (.50, .92, .22), .6, hand, 1),
+    ('palm', 'black', palm, (.30, .73, .02), (.50, .94, .24), .95, hand, 1), ('fingers', 'black', fingers, (.30, .62, .06), (.52, .86, .28), .55, hand, 1), ('thumb', 'black', thumb, (.28, .74, .06), (.44, .90, .24), .6, hand, 1), ('handplate', 'shell', handplate, (.32, .76, .04), (.50, .92, .22), .6, hand, 1),
     ('thigh', 'shell', thigh, (-.03, .47, -.12), (.25, 1.01, .14), 1.1, one('thigh.L'), 1), ('thighcore', 'black', thighcore, (-.01, .43, -.12), (.25, .98, .13), 1.6, one('thigh.L'), 1), ('hippin', 'metal', lambda q: both(hinge(q, T0, .0215, HIPW), T0[0] - q[:, 0], .001), (.10, .85, -.04), (.20, .94, .05), .7, one('pelvis'), 1), ('knee', 'joint', knee, (.05, .31, -.10), (.23, .60, .08), 1.1, kn, 1), ('kneehub', 'black', lambda q: hinge(q, S0, .0286, .0453), (.07, .40, -.06), (.21, .50, .04), .7, one('shin.L'), 1), ('kneepin', 'metal', lambda q: hinge(q, S0, .0275, .0485), (.07, .40, -.06), (.21, .50, .04), .7, one('shin.L'), 1), ('kneecap', 'shell', kneecap, (.09, .37, .0), (.19, .52, .07), .8, one('shin.L'), 1),
     ('shin', 'shell', shin, (.07, .08, -.13), (.25, .46, .07), 1., one('shin.L'), 1), ('shincore', 'black', shincore, (.07, .05, -.12), (.25, .47, .06), 1.5, one('shin.L'), 1), ('anklering', 'metal', anklering, (.12, .07, -.10), (.22, .12, .0), .6, one('shin.L'), 1), ('ankle', 'joint', ankle, (.12, .02, -.11), (.22, .16, .01), 1., w_ankle, 1),
-    ('boot', 'black', boot, (.06, .01, -.16), (.32, .14, .18), .9, foot, 1), ('instep', 'shell', instep, (.08, .02, -.10), (.30, .14, .12), .75, foot, 1), ('line', 'accent', line, (.06, .008, -.16), (.32, .042, .18), .5, foot, 1), ('sole', 'joint', sole, (.06, -.008, -.16), (.32, .04, .18), .85, foot, 1),
+    ('boot', 'black', boot, (.06, .01, -.16), (.32, .14, .18), 1.0, foot, 1), ('instep', 'shell', instep, (.08, .02, -.10), (.30, .14, .12), .75, foot, 1), ('line', 'accent', line, (.06, .008, -.16), (.32, .042, .18), .5, foot, 1), ('sole', 'joint', sole, (.06, -.008, -.16), (.32, .04, .18), 1.0, foot, 1),
 ]
+free = lambda q: np.ones(len(q))      # too small to throw a shadow on the rest
+PARTS += [(n, look, free, (-1, -1, -1), (1, 2, 1), 1., w, 1) for n, look, w in (('kneecord', 'metal', kn), ('elbowcord', 'metal', el), ('fingerplate', 'shell', hand), ('chestseam', 'black', one('spine')), ('thighseam', 'black', one('thigh.L')), ('shinseam', 'black', one('shin.L')), ('foreseam', 'black', one('foreArm.L')),
+    ('chestscrew', 'metal', one('spine')), ('hipscrew', 'metal', one('pelvis')), ('thighscrew', 'metal', one('thigh.L')), ('shinscrew', 'metal', one('shin.L')), ('forescrew', 'metal', one('foreArm.L')), ('handscrew', 'metal', hand))]
 LOOKS = ['shell', 'black', 'joint', 'glass', 'light', 'accent', 'metal']
 BY = {p[0]: p for p in PARTS}
 def only(name): return name.split('.')[1] if '.' in name else 'slip' if name in ('boot', 'instep', 'line', 'sole') else ''      # the choice a part belongs to
@@ -341,7 +402,7 @@ def near(name): return [p for p in PARTS if only(p[0]) in ('', only(name) or 'ov
 def build(job):
     name, h = job
     _, look, f, lo, hi, k, bone, mir = BY[name]; k = k * .62 if h > .009 and name in ('handplate', 'plate') else k      # thin plates need the finer grid on the copies too
-    P, N, T = MADE[name](72 if h < .009 else 22) if name in MADE else refine(f, *nets(f, lo, hi, h * k)[::2], h * k, {'hip': .0023, 'thigh': .0027, 'chest': .0034}.get(name, .0029) if h < .009 else .0060, (3 if look == 'shell' or name.split('.')[0] in ('helmet', 'thighcore', 'elbow', 'knee', 'yoke', 'elbowpin', 'kneepin') else 1) if h < .009 else 1); W = bone(P); f_ok = abs(f(P)).max()
+    P, N, T = MADE[name](60 if h < .009 else 20) if name in MADE else refine(f, *nets(f, lo, hi, h * k)[::2], h * k, {'hip': .0025, 'thigh': .0031, 'chest': .0040, 'elbow': .0024, 'knee': .0026}.get(name, .0033) if h < .009 else .0060, (3 if look == 'shell' or name.split('.')[0] in ('helmet', 'thighcore', 'elbow', 'knee', 'yoke', 'elbowpin', 'kneepin') else 1) if h < .009 else 1); W = bone(P); f_ok = abs(f(P)).max()
     box = np.array([lo, hi]); edge = min((P.min(0) - box[0]).min(), (box[1] - P.max(0)).min())
     if name not in MADE and (f_ok > 2e-3 or edge < h * k * .5): print('CHECK', name, 'off surface', round(float(f_ok), 5), 'box margin', round(float(edge), 4))
     vol = np.einsum('ij,ij->i', P[T[:, 0]], np.cross(P[T[:, 1]], P[T[:, 2]])).sum()
@@ -356,6 +417,7 @@ def build(job):
         if k and name != 'pelvis' and p[0] != name and p[1] not in ('glass', 'light'):
             on = w[:, NAMES.index(k)] > .995
             if on.any(): deep[on] |= p[2](sym(P[on]) if p[7] else P[on]) < -.0015
+    if name == 'hip': deep |= (abs(socket(P, .0035)) < .001) & (reach(P) < -.014) & (((P - HC) * N).sum(1) < 0)      # the inside of the shell, behind the round top of the thigh
     T = T[~deep[T].all(1)]; keep, T = np.unique(T, return_inverse=True); T = T.reshape(-1, 3); P, N, w = P[keep], N[keep], w[keep]
     if mir:
         n = len(P); m = w[:, [NAMES.index(x[:-1] + ('R' if x[-1] == 'L' else 'L')) if x[-2:] in ('.L', '.R') else i for i, x in enumerate(NAMES)]]
@@ -379,5 +441,5 @@ def write(file, h, pool):
         parts.append(dict(look=look, only=tag, vertices=len(P), triangles=len(T), pos=add(np.concatenate([P / box * 32767, ao[:, None] * 32767], 1).round().astype('<i2')), nor=add(np.concatenate([N * 32767, 0 * ao[:, None]], 1).round().astype('<i2')), idx=add(o.astype(np.uint8)), wgt=add(wb.astype(np.uint8)), tri=add(T.reshape(-1).astype('<u4'))))
     (OUT / f'{file}.bin').write_bytes(blob); (OUT / f'{file}.json').write_text(json.dumps(dict(box=box, bones=NAMES, parts=parts))); print(file, sum(p['triangles'] for p in parts if p['only'] in ('', 'slip', 'oval')), 'triangles on screen,', sum(p['triangles'] for p in parts), 'in the file,', len(blob) // 1024, 'KB', {r[0]: len(r[4]) for r in done})
 if __name__ == '__main__':
-    with ProcessPoolExecutor(10) as pool:
-        write('figure', .0080, pool); write('figure-far', .0135, pool)
+    with ProcessPoolExecutor(6) as pool:
+        write('figure', .0080, pool); write('figure-far', .0143, pool)
