@@ -31,3 +31,4 @@ Body tracking and measuring run in the page. Your film stays there until you ask
 - [Saira](https://fonts.google.com/specimen/Saira) (SIL Open Font License): numbers on shirts and screens.
 - Recorded sounds, all CC0: every one is named in [web/src/feel/CREDITS.md](web/src/feel/CREDITS.md).
 - `web/src/cloud/splat.ts` can show scenes made with [SHARP](https://github.com/apple/ml-sharp) by Apple. That model is for research only, is not in this repo, and no page opens it.
+[https://claude.ai/artifact/DRw9LYp9CCSrZ2VVRyWNzi#178cff2f-1eca](url)
