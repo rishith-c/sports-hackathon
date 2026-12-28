@@ -6,8 +6,6 @@ export interface PoseFrame {
   footHeight: number;
   /** The same 33 points in the picture, as x, y, visibility. x runs right and y down, both in picture heights. Visibility goes from 0 to 1. */
   picture?: number[];
-  /** Width divided by height for this picture. Older recordings used 16:9. */
-  pictureAspect?: number;
 }
 
 /** One AirPod sample, already moved onto the page clock (milliseconds). */

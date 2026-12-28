@@ -5,7 +5,6 @@ import { MOVES, type MoveId } from '../moves';
 import { feedback } from './corrections';
 import { repReader } from './find';
 import { distanceStat, distanceValue } from './distance';
-import { newMatch, nextTurn, scoreTurn, type Match } from './competition';
 import { AIR_STATS, airValues } from './airpods';
 import type { BestStore } from './best';
 import { COURSES, fullCheck } from './courses';
@@ -83,9 +82,6 @@ export class FormSession implements FormActions {
   private player: string | null;
   private airpods: { status: HeadStatus; place: AirPlace | null } = { status: 'off', place: null };
   /** Tracked pictures of the recording so far, to count along. */
-  private match?: Match;
-  private matchHeights: [number | null, number | null] = [null, null];
-  private get stature() { return this.match ? this.matchHeights[this.match.player] : this.height; }
   private soFar: PoseFrame[] | null = null;
   private reader: ReturnType<typeof repReader> | null = null;
 
@@ -100,7 +96,7 @@ export class FormSession implements FormActions {
   /** The body in the camera right now, for the 3D athlete. */
   onLive(tell: (f: PoseFrame | null) => void) { this.live.add(tell); return () => { this.live.delete(tell); }; }
 
-  private set(state: FormState) { const next = { ...state, match: this.match, height: this.stature, airpods: this.airpods, player: this.player } as FormState; this.now = next; for (const tell of this.listeners) { if (this.now !== next) break; tell(next); } }
+  private set(state: FormState) { const next = { ...state, height: this.height, airpods: this.airpods, player: this.player } as FormState; this.now = next; for (const tell of this.listeners) { if (this.now !== next) break; tell(next); } }
   private patch<P extends FormState['phase']>(phase: P, part: Partial<Of<P>>) { if (this.now.phase === phase) this.set({ ...this.now, ...part } as FormState); }
 
   private info(p: Progress, s: Skill): SkillInfo {
@@ -136,23 +132,7 @@ export class FormSession implements FormActions {
     this.set({ phase: 'lesson', progress: p, message, skill: this.info(p, skillOf(lesson.skill)!), lesson: { ...lesson, pro } });
   }
 
-  compete(id: string) {
-    const match = newMatch(id), skill = skillOf(id);
-    if (!match || !skill) return;
-    this.leave();
-    this.matchHeights = [null, null];
-    this.match = match;
-    this.open(fullCheck(skill));
-  }
-  passTurn() {
-    if (this.now.phase !== 'result' || !this.match) return;
-    const next = nextTurn(this.match);
-    if (next === this.match) return;
-    this.leave();
-    this.match = next;
-    this.open(fullCheck(skillOf(next.event.id)!));
-  }
-  pick(id: string) { const s = requested(id); if (s) { this.leave(); this.match = undefined; this.set(this.home(this.now.progress, s)); } }
+  pick(id: string) { const s = requested(id); if (s) { this.leave(); this.set(this.home(this.now.progress, s)); } }
   choose(id: string) {
     const path = COURSES[this.now.skill.id], lesson = path.find((l) => l.id === id);
     if (!lesson) return;
@@ -161,18 +141,14 @@ export class FormSession implements FormActions {
   }
   /** Opens the camera right away. A clip can still be picked from there. */
   check(camera = true) { this.leave(); this.open(fullCheck(skillOf(this.now.skill.id)!)); if (camera) void this.openCamera(); }
-  again() { if (this.match?.marks[this.match.player]) return; if ('lesson' in this.now) { const { lesson } = this.now; this.leave(); this.open(lesson); } }
+  again() { if ('lesson' in this.now) { const { lesson } = this.now; this.leave(); this.open(lesson); } }
   next() { if (this.now.phase !== 'result') return; const { next } = this.now; this.leave(); if (next) this.open(next); else this.back(); }
   back() { this.pick(pathKey(this.now.skill.id)); }
   copy(id: string | null) {
     this.player = playerOf(id ?? '')?.id ?? null; this.o.savePlayer?.(this.player);
     if (this.now.phase === 'lesson') this.open(this.now.lesson); else this.set(this.now);
   }
-  setHeight(cm: number | null) {
-    if (this.match) this.matchHeights[this.match.player] = goodHeight(cm);
-    else { this.height = goodHeight(cm); this.o.saveHeight?.(this.height); }
-    this.set(this.now);
-  }
+  setHeight(cm: number | null) { this.height = goodHeight(cm); this.o.saveHeight?.(this.height); this.set(this.now); }
   wear(place: AirPlace | null) {
     this.airpods = { ...this.airpods, place };
     if (place) this.o.air?.connect(); else this.o.air?.close();
@@ -232,7 +208,7 @@ export class FormSession implements FormActions {
         if (seconds >= MOST_SECONDS) return void this.stop();
         if (!this.reader && ++looked * 1000 >= LOOK_EVERY) {
           looked = 0;
-          const attempts = skill.find(this.soFar ?? [], { height: this.stature });
+          const attempts = skill.find(this.soFar ?? [], { height: this.height });
           const found = attempts.length, last = attempts.at(-1);
           if (last && found > this.now.found) {
             const { correction } = feedback(last, skill.stats);
@@ -288,28 +264,27 @@ export class FormSession implements FormActions {
   grade(frames: PoseFrame[], film: string | null, more: Extra = {}) {
     if (!('lesson' in this.now)) return;
     const { lesson } = this.now, skill = skillOf(lesson.skill)!, path = COURSES[skill.id], onPath = path.some((l) => l.id === lesson.id);
-    const attempts = skill.find(frames, { height: this.stature, ...more }), { air, place } = more;
+    const attempts = skill.find(frames, { height: this.height, ...more }), { air, place } = more;
     const id = movement(skill.id), range = distanceStat(id);
     for (const a of attempts) a.values[range.id] = distanceValue(a);
     if (air?.length && place) for (const a of attempts) Object.assign(a.values, airValues(a, air, place));
-    const g = gradeSet(attempts, lesson.stats, [...skill.stats, range, ...AIR_STATS]), best = this.match ? null : this.o.best?.load(skill.id) ?? null;
+    const g = gradeSet(attempts, lesson.stats, [...skill.stats, range, ...AIR_STATS]), best = this.o.best?.load(skill.id) ?? null;
     // Every check counts for the best attempt, whatever the lesson was about.
     const whole = skill.stats.filter((s) => s.points > 0), top = attempts.map((attempt) => ({ attempt, score: gradeOne(attempt, whole).score ?? -1 })).sort((a, b) => b.score - a.score)[0];
-    if (!this.match && top && top.score > (best?.score ?? 0)) this.o.best?.save(skill.id, top);
+    if (top && top.score > (best?.score ?? 0)) this.o.best?.save(skill.id, top);
     const { progress, earned } = finishGraded(this.now.progress, lesson, g.points, lesson.attempts, this.o.today?.() ?? new Date(), onPath ? path : null);
     const reviews = attempts.map(a => feedback(a, skill.stats));
     const clean = skill.group === 'Strength' && MOVES[id as MoveId]?.kind === 'reps'
       ? reviews.filter(r => r.clean).length : undefined;
     const unverified = reviews.filter(r => !r.clean && !r.correction).length;
     let saved = true;
-    if (this.match) this.match = scoreTurn(this.match, g.graded);
-    else if (earned.measured) {
+    if (earned.measured) {
       try { saved = this.o.save(progress) !== false; } catch { saved = false; }
     }
     const at = path.findIndex((l) => l.id === lesson.id);
     const next = onPath && earned.stars > 0 ? path[at + 1] ?? null : null;
     this.set({
-      phase: 'result', progress: this.match ? this.now.progress : progress, skill: this.info(this.match ? this.now.progress : progress, skill), lesson, attempts: g.graded, clean, unverified, corrections: reviews.map(r => r.correction), score: g.score, earned, rows: g.rows, fix: g.fix, good: g.good, best, next, film,
+      phase: 'result', progress, skill: this.info(progress, skill), lesson, attempts: g.graded, clean, unverified, corrections: reviews.map(r => r.correction), score: g.score, earned, rows: g.rows, fix: g.fix, good: g.good, best, next, film,
       message: !attempts.length ? `No ${skill.noun[1]} found in this film. ${skill.setup}`
         : g.score === null ? `Only ${g.rows.filter((r) => r.stat.points && r.you !== null).length} of ${lesson.stats.length} checks could be seen from there. ${skill.setup}`
         : saved === false ? 'Your progress could not be saved. The result is still here.' : null,

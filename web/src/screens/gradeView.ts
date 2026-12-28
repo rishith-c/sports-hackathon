@@ -114,7 +114,7 @@ function feedback(panel: HTMLElement, s: Result) {
   const number = el('h1','',frontOnly ? (s.clean ?? 0) + ' clean' : score === null ? 'Not seen' : String(score));
   if (score !== null) number.append(el('span','out-of',' / 100'));
   badge.append(number);
-  if (!s.match && earned.measured) {
+  if (earned.measured) {
     const awards = el('div','awards');
     awards.append(stars(earned.stars),el('strong','','+' + earned.xp + ' XP'));
     badge.append(awards);
@@ -135,7 +135,7 @@ function feedback(panel: HTMLElement, s: Result) {
     panel.append(el('p','guide','The video didn’t show enough to grade your form. ' + s.skill.setup));
     return;
   }
-  if (!s.match && (earned.streakGrew || earned.newBest || earned.leveledUp)) {
+  if (earned.streakGrew || earned.newBest || earned.leveledUp) {
     const milestones = [earned.newBest && 'New best', earned.streakGrew && earned.streak + '-day streak',
       earned.leveledUp && 'Level ' + earned.level].filter(Boolean);
     panel.append(el('p','milestone',milestones.join(' · ')));
@@ -177,10 +177,8 @@ export function resultPanel(root: HTMLElement, panel: HTMLElement, s: Result, a:
     const text = (s.earned.unlocked === s.next.id ? 'Unlocked · ' : 'Up next · ') + s.next.title;
     actions.append(el('p','muted',text), next);
   }
-  if (!s.match?.marks[s.match.player]) {
-    actions.append(button('Try again',()=>a.again(),s.next ? 'button' : 'primary','retry'));
-    panel.append(actions);
-  }
+  actions.append(button('Try again',()=>a.again(),s.next ? 'button' : 'primary','retry'));
+  panel.append(actions);
   const selectedCue = el('section','coach-review');
   selectedCue.setAttribute('role', 'status');
   panel.querySelector('.sf-grade')!.after(selectedCue);
@@ -207,7 +205,7 @@ export function resultPanel(root: HTMLElement, panel: HTMLElement, s: Result, a:
   attempts.setAttribute('aria-label','Replay attempt');
   const [noun] = s.skill.noun;
   const name = noun[0].toUpperCase() + noun.slice(1);
-  const best = s.match?.marks[s.match.player]?.index ?? bestAttempt(s.attempts);
+  const best = bestAttempt(s.attempts);
   for (const [i,g] of s.attempts.entries()) {
     const mark = g.score !== null ? g.score + '/100' : g.attempt.frontDepth == null ? 'Not seen'
       : s.corrections?.[i] ? 'Try again' : 'Clean';

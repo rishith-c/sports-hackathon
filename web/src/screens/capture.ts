@@ -37,20 +37,6 @@ function setup(text: string) {
 
 export function lessonPanel(panel: HTMLElement, s: Phase<'lesson'>, a: FormActions) {
   const { lesson, skill } = s;
-  if (s.match) {
-    panel.append(el('p','cue',s.match.event.tip), el('p','guide','Best of your first three attempts. Record or upload one clip per turn.'));
-    const settings = devices(panel,a);
-    const buttons = el('div','actions');
-    const record = button('Record', () => a.openCamera(),'primary','camera'), clip = upload(a);
-    buttons.append(record,clip);
-    panel.append(buttons,el('p','privacy','This match stays here. It won’t change your training progress.'));
-    return (next: FormState) => {
-      settings(next);
-      const missing = s.match?.event.id === 'broadjump' && !next.height;
-      record.disabled = missing;
-      clip.querySelector('button')!.disabled = missing;
-    };
-  }
   const whole = lesson.id === skill.id + '-check';
   const heading = el('div','heading');
   const description = whole ? quantity(lesson.attempts, skill) + ' · ' + lesson.stats.length + (lesson.stats.length === 1 ? ' form check' : ' form checks')
@@ -171,7 +157,7 @@ export function recordPanel(root: HTMLElement, panel: HTMLElement, s: Phase<'rec
     guide.hidden = (blocked && !!next.message) || (recording && !next.hint);
     guide.textContent = blocked ? 'Allow camera access in the browser or upload a video.'
       : next.hint || (s.lesson.skill === 'pushup' ? 'Keep your shoulders and arms in view.'
-        : s.match?.event.tip || (!inView || s.skill.group === 'Handles' || s.skill.id === 'shot' ? s.skill.setup : 'Record ' + quantity(s.lesson.attempts,s.skill) + ' with your whole body in view.'));
+        : !inView ? s.skill.setup : 'Record ' + quantity(s.lesson.attempts,s.skill) + ' with your whole body in view.');
     live.hidden = !recording;
     count.textContent = String(found);
     unit.textContent = next.clean !== undefined && found

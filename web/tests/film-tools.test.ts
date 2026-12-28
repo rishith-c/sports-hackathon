@@ -272,30 +272,3 @@ describe('a film from a file', () => {
     await expect(tools.read(file, () => {}, () => false)).rejects.toThrow(); expect(revoked).toEqual(['blob:0']);
   });
 });
-
-describe('framing during a live take', () => {
-  it.each(['shot', 'pound', 'crossover', 'betweenlegs', 'behindback', 'inandout', 'throw', 'broadjump', 'highjump'])('%s respects the joints it needs', async skill => {
-    const opening = tools.open(skill); await settle(); const device = dev.all[0];
-    device.change(state({}));
-    const camera = await opening, hints: (string | null)[] = [];
-    camera.onChange!(s => hints.push(s.hint));
-    camera.record();
-    const at = performance.now() + 40;
-    track.next = t => seen({ frame: body(t), framing: { tooClose: true } });
-    device.frame(at);
-    expect(track.reads.at(-1)).toEqual([at, false]);
-    expect(hints.at(-1)).toBeNull();
-    track.next = t => seen({ frame: body(t), framing: { tooClose: true }, hidden: [27, 28] });
-    device.frame(at + 40);
-    if (skill.endsWith('jump')) expect(hints.at(-1)).toContain('feet');
-    else {
-      expect(hints.at(-1)).toBeNull();
-      track.next = t => seen({ frame: body(t), hidden: [15, 16] });
-      device.frame(at + 80);
-      expect(hints.at(-1)).toContain('hands');
-    }
-    const { frames } = await camera.stop();
-    expect(frames).toHaveLength(skill.endsWith('jump') ? 1 : 2);
-    camera.close();
-  });
-});

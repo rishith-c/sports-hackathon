@@ -1,4 +1,3 @@
-import { visibleJoint } from './tracking';
 import * as THREE from 'three';
 import { J, type PoseFrame } from '../types';
 import { Band, type Bits, STREAK, type Colours } from './effects';
@@ -11,22 +10,20 @@ export const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 export const soft = (u: number) => { const x = clamp(u); return x * x * (3 - 2 * x); };
 const out = (u: number) => 1 - (1 - clamp(u)) ** 3;
 
-const ARMS = [[J.leftShoulder, J.leftElbow, J.leftWrist], [J.rightShoulder, J.rightElbow, J.rightWrist]] as const;
+const SEEN = [J.nose, J.leftEar, J.rightEar, J.leftShoulder, J.rightShoulder, J.leftElbow, J.rightElbow, J.leftWrist, J.rightWrist];
 /** The player's real arms, seen by the camera, on the boxer: shoulder to fist, as far ahead, up and to the side as they really are. */
 export class Arms {
   private hands: { hand: V; pole: V }[] | null = null; private ahead: [number, number] = [0, 1]; private weight = 0;
   see(f: PoseFrame | null, dt: number, on: boolean) {
-    // Do not lose the visible punch when the other glove or an ear is occluded.
-    const seen = ARMS.map(arm => !!f && arm.every(i => visibleJoint(f, i)));
-    const real = seen.some(Boolean);
+    // Only what the camera really sees. A guessed wrist, or a broken picture, moves nothing.
+    const real = !!f && SEEN.every((i) => (f.picture?.[i * 3 + 2] ?? 1) >= 0.5 && Number.isFinite(f.joints[i * 3] + f.joints[i * 3 + 1] + f.joints[i * 3 + 2]));
     this.weight = clamp(this.weight + (real && on ? dt / 0.18 : -dt / 0.12)); if (!f || !real) return;
     const p = (i: number): V => [f.joints[i * 3], f.joints[i * 3 + 1], f.joints[i * 3 + 2]], k = 1 - Math.exp(-dt * 40);
     // Ahead is where the face looks, slowly, so that a turn of the shoulders in a punch does not turn the punch.
     const nose = p(J.nose), l = p(J.leftEar), r = p(J.rightEar), fx = nose[0] - (l[0] + r[0]) / 2, fz = nose[2] - (l[2] + r[2]) / 2, n = Math.hypot(fx, fz);
-    if (n > 0.02 && [J.nose, J.leftEar, J.rightEar].every(i => visibleJoint(f, i))) { const s = 1 - Math.exp(-dt * 1.5); this.ahead = [this.ahead[0] + (fx / n - this.ahead[0]) * s, this.ahead[1] + (fz / n - this.ahead[1]) * s]; }
+    if (n > 0.02) { const s = 1 - Math.exp(-dt * 1.5); this.ahead = [this.ahead[0] + (fx / n - this.ahead[0]) * s, this.ahead[1] + (fz / n - this.ahead[1]) * s]; }
     const m = Math.hypot(...this.ahead) || 1, ax = this.ahead[0] / m, az = this.ahead[1] / m;
-    const now = ARMS.map(([s, e, w], i) => {
-      if (!seen[i]) return { hand: [0.2, 0.16, 0] as V, pole: [0.1, -1, 0] as V };
+    const now = ([[J.leftShoulder, J.leftElbow, J.leftWrist], [J.rightShoulder, J.rightElbow, J.rightWrist]] as const).map(([s, e, w]) => {
       const S = p(s), E = p(e), W = p(w), long = Math.hypot(E[0] - S[0], E[1] - S[1], E[2] - S[2]) + Math.hypot(W[0] - E[0], W[1] - E[1], W[2] - E[2]), size = long > 0.2 ? ARM / long : 1;
       // His right is to the right of where he looks: up times ahead.
       const own = (x: number, y: number, z: number): V => [x * ax + z * az, y, -x * az + z * ax];

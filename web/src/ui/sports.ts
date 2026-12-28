@@ -14,9 +14,6 @@ export interface SportsOptions {
   look(id: SportId): void;
   open(id: SportId): void;
   back(): void;
-  compete?(): void;
-  /** A check goes directly to recording or uploading, leaving the lesson path intact. */
-  check?(skill: 'broadjump' | 'highjump' | BallSkill): void;
   /** Shooting, dribbling and throwing are in the list only with this. */
   ball?: { look(skill: BallSkill): void; open(skill: BallSkill): void };
   /** Opens the film study. It is the first in the list, and only there with this. */
@@ -85,33 +82,15 @@ export function sportsScreen(host: HTMLElement, on: SportsOptions) {
   const trains = el('p', 'sports-trains'), start = el('button', 'sports-start', 'Start'), count = el('span', 'sports-count'), drills = el('button', 'so-quiet sports-fight', 'Boxing drills');
   drills.type = 'button'; drills.hidden = true; drills.onclick = () => on.open('boxing');
   start.type = 'button'; start.onclick = () => { if (now?.id === 'boxing' && on.fight) on.fight(); else if (now) tell('open', now); };
-  const broad = el('button', 'so-quiet sports-fight', 'Broad jump');
-  const vertical = el('button', 'so-quiet sports-vertical', 'Vertical jump');
-  const check = el('button', 'so-quiet sports-fight', 'Check my form');
-  for (const button of [broad, vertical, check]) { button.type = 'button'; button.hidden = true; }
-  broad.onclick = () => on.check?.('broadjump');
-  vertical.onclick = () => on.check?.('highjump');
-  check.onclick = () => { if (now?.needs === 'ball') on.check?.(now.id as BallSkill); };
-  const listBox = el('div', 'sports-list', ...rows);
-  if (on.compete) {
-    const play = el('button', 'sports-row sports-compete', 'Compete');
-    play.type = 'button';
-    play.onclick = on.compete;
-    listBox.append(play);
-  }
-  const view = el('section', 'so sports', listBox, el('div', 'sports-foot', trains, el('div', 'sports-do', drills, broad, check, start, vertical, count)));
+  const view = el('section', 'so sports', el('div', 'sports-list', ...rows), el('div', 'sports-foot', trains, el('div', 'sports-do', drills, start, count)));
   view.setAttribute('aria-label', 'Sports');
 
   let now: Sport | null = null, timer = 0, words: ReturnType<typeof sportsView> = [];
   function write() {
     const w = words.find((v) => v.id === now?.id);
     trains.textContent = now!.trains; count.textContent = w?.count ?? ''; drills.hidden = !w?.fight;
-    const jumps = now!.id === 'jump' && !!on.check;
-    broad.hidden = vertical.hidden = !jumps;
-    count.hidden = jumps;
-    check.hidden = now!.needs !== 'ball' || !on.check;
-    start.textContent = w?.fight ? 'Fight the bot' : jumps ? 'Jump lessons' : 'Start';
-    start.setAttribute('aria-label', w?.fight ? 'Fight the bot' : jumps ? 'Jump lessons' : `Start ${now!.name}`);
+    start.textContent = w?.fight ? 'Fight the bot' : 'Start';
+    start.setAttribute('aria-label', w?.fight ? 'Fight the bot' : `Start ${now!.name}`);
   }
   function see(s: Sport) {
     clearTimeout(timer);

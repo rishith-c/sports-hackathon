@@ -5,7 +5,6 @@ import type { Progress } from '../learn';
 import type { PoseFrame } from '../types';
 import { arrive, count as roll, still } from '../ui/motion';
 import { LEVELS } from './bot';
-import { ROUND_TARGET, ShadowRound } from './training';
 import { FightInput } from './input';
 import { duelKey } from './duel';
 import { MadeUpFist } from './madeup';
@@ -96,8 +95,7 @@ function getRing() {
 /** The game: choose an opponent, three, two, one, fight, and the numbers of your real punches. */
 export function fightScreen(host: HTMLElement, o: FightOptions) {
   const input = new FightInput(), second = new FightInput(), first = LEVELS.findIndex((_, i) => !beaten(o.progress(), i));
-  let level = o.practice ? 1 : first < 0 ? LEVELS.length - 1 : first, fight: Fight | null = null, place: 'choose' | 'fight' | 'train' | 'result' = 'choose', seed = Math.floor(Math.random() * 2 ** 31), left = false;
-  let training: ShadowRound | null = null;
+  let level = o.practice ? 1 : first < 0 ? LEVELS.length - 1 : first, fight: Fight | null = null, place: 'choose' | 'fight' | 'result' = 'choose', seed = Math.floor(Math.random() * 2 ** 31), left = false;
   let friends = !!o.friends && !o.practice;
   let rival: { f: PoseFrame; at: number } | null = null;
   let live: { f: PoseFrame; at: number } | null = null, view: FightView | null = null, fist: MadeUpFist | null = null, last = performance.now(), frame = 0, hands = '';
@@ -111,16 +109,13 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
   const ring = el('div', 'fi-ring', hero.fighter, opponent.fighter);
   ring.ariaHidden = 'true';
   const camera = press('so-quiet', 'Enable camera', () => o.onCamera?.());
-  const train = press('so-quiet', 'Train with camera', startTraining);
-  const repeat = press('so-go', 'Another round', startTraining);
-  const lesson = el('p','fi-lesson');
   const solo = press('', 'Vs computer', () => switchMode(false)), pair = press('', 'Fight a friend', () => switchMode(true));
   const mode = el('div', 'fi-mode', solo, pair);
   mode.setAttribute('aria-label', 'Choose opponent');
   const screen = el('canvas'), mirror = el('div', 'fi-mirror', screen);
   screen.width = 304; screen.height = 171;
   const a = el('span'), b = el('span'); mirror.append(a, b); mirror.hidden = true;
-  const page = el('section', 'so fight', ring, hud, caption, big, time, back, madeUp, mode, mirror, lesson);
+  const page = el('section', 'so fight', ring, hud, caption, big, time, back, madeUp, mode, mirror);
   page.setAttribute('aria-label', 'Fight the bot'); title.setAttribute('role', 'status'); big.ariaHidden = 'true'; madeUp.hidden = !o.practice;
   const buttons = LEVELS.map((l, i) => { const b = press('', l.name, () => { level = i; paint(); }); levels.append(b); return b; });
   host.classList.remove('somatic-screens'); host.replaceChildren(page); host.hidden = false;
@@ -175,76 +170,28 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
 
   function show(to: typeof place) {
     place = to; page.dataset.at = to;
-    lesson.hidden = to !== 'train';
     mode.hidden = to !== 'choose' || o.practice;
     pads.hidden = !friends || to !== 'choose';
     levels.hidden = friends || to !== 'choose'; numbers.hidden = to !== 'result'; row.hidden = to === 'fight'; hud.hidden = to !== 'fight'; time.hidden = to !== 'fight'; big.textContent = '';
     // At the end Back stands next to Fight again.
-    back.hidden = to === 'result'; write(back, to === 'fight' || to === 'train' ? 'Stop' : 'Back');
+    back.hidden = to === 'result'; write(back, to === 'fight' ? 'Stop' : 'Back');
   }
   function choose() {
-    training = null; fist = null;
     fight = null; input.counts = second.counts = false; input.letGo(); second.letGo(); o.sound.stop();
     show('choose');
     const go = press('so-go', 'Fight', start);
-    row.replaceChildren(go, train, camera); paint(); go.focus({ preventScroll: true });
+    row.replaceChildren(go, camera); paint(); go.focus({ preventScroll: true });
   }
   function paint() {
     solo.setAttribute('aria-pressed', String(!friends)); pair.setAttribute('aria-pressed', String(friends));
     page.dataset.mode = friends ? 'duel' : 'bot';
     page.setAttribute('aria-label', friends ? 'Fight a friend' : 'Fight the bot');
     levels.hidden = friends; pads.hidden = !friends;
-    train.hidden = o.practice || friends || !o.onCamera;
     buttons.forEach((b, i) => { b.setAttribute('aria-pressed', String(i === level)); b.toggleAttribute('data-beaten', beaten(o.progress(), i)); b.title = beaten(o.progress(), i) ? 'You have beaten this one' : ''; });
     camera.hidden = !o.onCamera || o.practice || o.camera() === 'live';
     write(title, friends ? 'Two players, one ring' : LEVELS[level].about); write(says, hands = sensor());
     // The two already stand there, and the one who was chosen is the one who is seen.
     fight = new Fight(level, seed, friends);
-  }
-
-  function startTraining() {
-    if (friends || o.practice || !o.onCamera) return;
-    // Keep the real fighter in a ready stance. The arm rig follows the player
-    // continuously, with no opponent, damage, keyboard points or saved XP.
-    const f = fight = new Fight(level, ++seed);
-    f.you.x = 0;
-    f.bot.act = 'gone';
-    fist = null;
-    training = new ShadowRound();
-    input.body(null);
-    input.begin(f);
-    input.counts = true;
-    live = null;
-    show('train');
-    page.setAttribute('aria-label', 'Camera boxing training');
-    write(title, 'Shadowboxing');
-    write(says, 'Face the screen with room to punch.');
-    row.replaceChildren(camera, repeat);
-    repeat.hidden = true;
-    write(lesson, '0 / ' + ROUND_TARGET + ' punches');
-    // Permission must be requested within the player's click.
-    o.onCamera();
-  }
-
-  function updateTraining(now: number) {
-    if (!training) return;
-    const phase = o.camera(), visible = phase === 'live' && !!live && now - live.at < 400;
-    if (!visible && input.tracking.seen) input.body(null);
-    training.update(now, input.measured.punches, input.tracking);
-    const { punches, returns, complete } = training;
-    input.counts = !complete && phase === 'live';
-    const failed = ['blocked', 'lost', 'none'].includes(phase);
-    camera.hidden = complete || phase === 'live' || phase === 'starting';
-    camera.disabled = false;
-    write(camera, failed ? 'Retry camera' : 'Enable camera');
-    repeat.hidden = !complete;
-    write(lesson, punches + ' / ' + ROUND_TARGET + ' punches · ' + returns + ' back to guard');
-    write(title, complete ? 'Round complete' : failed ? 'Camera unavailable' : 'Shadowboxing');
-    write(says, complete ? training.cue(input.tracking)
-      : failed ? 'Allow camera access, then try again.'
-      : phase !== 'live' ? 'Opening camera…'
-      : !visible ? 'Face the screen and show your shoulders and hands.'
-      : training.cue(input.tracking));
   }
 
   function start() {
@@ -348,7 +295,6 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
     const s = f.picture();
     view?.take(s, live && now - live.at < 400 ? live.f : null, friends ? (rival && now - rival.at < 400 ? rival.f : null) : undefined);
     if (!view) { hero.draw(s.you); opponent.draw(s.bot); }
-    if (place === 'train') { updateTraining(now); return; }
     if (place === 'choose') {
       const phase = o.camera();
       camera.hidden = !o.onCamera || o.practice || phase === 'live';
@@ -414,10 +360,10 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
     /** The 3D part, once it is loaded. */
     get view(): View | null { return view; },
     /** Every reading of the AirPod. */
-    air(s: AirSample) { if (!o.practice && place !== 'train') input.airpod(s); },
+    air(s: AirSample) { if (!o.practice) input.airpod(s); },
     /** Every steady frame of the player's body. */
     body(f: PoseFrame | null) {
-      if (o.practice || friends || (place === 'train' && o.camera() !== 'live')) return;
+      if (o.practice || friends) return;
       live = f ? { f, at: performance.now() } : null;
       input.body(f);
     },

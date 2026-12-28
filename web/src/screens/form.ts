@@ -1,4 +1,3 @@
-import { chooseEvent, scorecard } from './competition';
 import { playlistButton } from '../playlist';
 import { EXERCISES } from '../contract';
 import type { CourtView, FormActions, FormState, Inset, SkillInfo } from '../form/types';
@@ -125,7 +124,6 @@ function home(panel: HTMLElement, s: Home, a: FormActions) {
   meter.setAttribute('aria-label','Daily XP goal');
   daily.append(meter,el('span','',today.reached ? 'Daily goal reached' : 'Today · ' + today.xp + ' of ' + today.goal + ' XP'));
   summary.append(check);
-  if (a.compete) summary.append(button('Compete with a friend', () => chooseEvent(id => a.compete?.(id),s.skill.id),'button','target'));
   const progress = el('div','progress');
   const path = el('ol','path');
   for (const [i, {lesson, status, stars: earned}] of s.path.entries()) {
@@ -192,9 +190,7 @@ function build(host: HTMLElement, s: FormState, a: FormActions, court: CourtView
   const message = el('p','message');
   message.setAttribute('role','status');
   panel.append(masthead(s));
-  if (s.phase !== 'home') panel.append(back(s.match ? 'Leave match' : s.skill.name,a));
-  if (s.match && (s.phase === 'lesson' || s.phase === 'result')) panel.append(scorecard(s.match, s.phase === 'result', a));
-  if (s.match && (s.phase === 'reading' || s.phase === 'record')) panel.append(el('p','match-round',s.match.event.title + ' · Player ' + (s.match.player + 1) + ' · Round ' + s.match.round));
+  if (s.phase !== 'home') panel.append(back(s.skill.name,a));
   panel.append(message);
   root.append(panel);
   let update: Screen['update'];
@@ -260,7 +256,7 @@ function build(host: HTMLElement, s: FormState, a: FormActions, court: CourtView
 
 /** Draw one phase over the gym without disturbing a live camera or a focused control. */
 export function drawForm(host: HTMLElement, state: FormState, actions: FormActions, court: CourtView): Inset {
-  const key = [state.phase, state.skill.id, state.match?.player, state.match?.round, 'lesson' in state ? state.lesson.id : '',
+  const key = [state.phase, state.skill.id, 'lesson' in state ? state.lesson.id : '',
     state.phase === 'home' || state.phase === 'lesson' ? state.player : ''].join('/');
   let screen = screens.get(host);
   if (!screen || key !== screen.key || !host.contains(screen.root)) {

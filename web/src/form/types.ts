@@ -114,7 +114,6 @@ export interface StatRow {
 export interface Fix extends Tip { stat: Stat; /** What was measured against what was asked, one true sentence. */ fact: string }
 
 interface Common {
-  match?: import('./competition').Match;
   progress: Progress;
   /** Something to tell the player, such as a camera problem. */
   message: string | null;
@@ -160,8 +159,6 @@ export type FormState =
 
 /** What the buttons call. Made by session.ts. */
 export interface FormActions {
-  compete?(id: string): void;
-  passTurn?(): void;
   /** Shows another movement's path. */
   pick(skill: string): void;
   /** Opens a lesson from the path. */

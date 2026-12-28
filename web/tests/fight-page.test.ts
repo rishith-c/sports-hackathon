@@ -34,10 +34,10 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-function open(practice = false, camera = () => 'off', onCamera?: () => void) {
+function open(practice = false, camera = () => 'off') {
   let progress = newProgress(), backs = 0; const host = new El('div'), sounds: string[] = [], kept: Progress[] = [];
   const page = fightScreen(host as never, {
-    practice, onCamera, progress: () => progress, keep: (p) => { progress = p; kept.push(p); }, air: () => 'no-bridge', camera, onBack: () => { backs++; },
+    practice, progress: () => progress, keep: (p) => { progress = p; kept.push(p); }, air: () => 'no-bridge', camera, onBack: () => { backs++; },
     sound: { countdown: async (tick) => { [3, 2, 1, 0].forEach((n) => setTimeout(() => tick?.(n as 0), (3 - n) * 1000)); return true; }, punch: (how) => sounds.push(how), moment: (m) => sounds.push(m), unlock: () => sounds.push('unlock'), lessonDone: () => sounds.push('lessonDone'), stop() {} },
   });
   const buttons = () => host.shown.filter((e) => e.tag === 'button');
@@ -152,36 +152,5 @@ describe('a whole fight, from the opponents to the end', () => {
   it('after leaving, nothing listens and nothing runs', () => {
     const o = open(); o.press('Fight'); o.run(() => false, 5000); o.page.leave();
     expect(frame).toBeNull(); expect(Object.values(listens).flat()).toEqual([]);
-  });
-});
-
-describe('live training in the ring', () => {
-  it('requests the camera on click, recovers from refusal and counts visible punches without starting an opponent', () => {
-    let status = 'off', asks = 0;
-    const o = open(false, () => status, () => { status = ++asks === 1 ? 'blocked' : 'live'; });
-    expect(asks).toBe(0);
-    o.press('Train with camera');
-    o.run(() => false, 60);
-    expect(o.words()).toContain('Camera unavailable');
-    o.press('Retry camera');
-    expect(asks).toBe(2);
-    expect(o.page.now).toMatchObject({place:'train',fight:{phase:'ready', bot:{act:'gone'}, you:{x:0}}});
-    o.key('KeyJ');
-    expect(o.page.now.measured.punches).toBe(0);
-    const h = new Hitter('punch'), stand = new Athlete('squat', 0, KEY.stand);
-    let sent = 0;
-    o.run(() => o.words().includes('Round complete'), 24_000, t => {
-      if (t > h.end) h.hit(t, { punch:'jab', speed:850, beat:850 });
-      if (t - sent >= 32) { sent = t; o.page.body(sitting(h.on({ ...stand.body(t).frame, t }))); }
-    });
-    expect(o.words()).toContain('Round complete');
-    expect(o.words()).toContain('10 / 10');
-    expect(o.page.now.measured.by).toBe('camera');
-    o.press('Another round');
-    expect(o.page.now.measured.punches).toBe(0);
-    o.press('Stop');
-    expect(o.page.now.place).toBe('choose');
-    expect(o.kept).toEqual([]);
-    o.page.leave();
   });
 });

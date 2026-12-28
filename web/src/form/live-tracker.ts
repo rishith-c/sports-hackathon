@@ -2,11 +2,8 @@ import { bodyFrames, delegateFor, openBody, type Body, type Seen } from '../app/
 import type { ToWorker } from '../pose-worker';
 
 type Tell = (seen: Seen) => void;
-// true retains the front push-up fallback. Partial views keep the hidden-joint mask.
-type Mode = boolean | 'partial';
-const framing = (mode: Mode) => mode === 'partial' ? false : mode ? 'pushup' : true;
 export interface LiveTracker {
-  read(video: HTMLVideoElement, t: number, tell: Tell, mode?: Mode): void;
+  read(video: HTMLVideoElement, t: number, tell: Tell, pushup?: boolean): void;
   reset(): void;
   close(): void;
 }
@@ -19,7 +16,7 @@ export async function liveTracker(): Promise<LiveTracker> {
   let worker: Worker | null = null, local: Body | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined, retryAt = Infinity;
   let closed = false, first = true, version = 0, last = -Infinity;
-  let pending: { t: number; aspect: number; version: number; mode: Mode; tell: Tell } | null = null;
+  let pending: { t: number; aspect: number; version: number; pushup: boolean; tell: Tell } | null = null;
   let checks: Awaited<ReturnType<typeof bodyFrames>> | undefined;
 
   function stopWorker() {
@@ -61,7 +58,7 @@ export async function liveTracker(): Promise<LiveTracker> {
         clearTimeout(timer);
         pending = null;
         first = false;
-        if (p && p.version === version && !document.hidden) p.tell(checks!.read(p.t, p.aspect, data.world, data.image, framing(p.mode)));
+        if (p && p.version === version && !document.hidden) p.tell(checks!.read(p.t, p.aspect, data.world, data.image, p.pushup ? 'pushup' : true));
       };
     } catch { stopWorker(); }
   }
@@ -83,13 +80,13 @@ export async function liveTracker(): Promise<LiveTracker> {
   globalThis.document?.addEventListener?.('visibilitychange', onVisibility);
   return {
     reset,
-    read(video, t, tell, mode = false) {
+    read(video, t, tell, pushup = false) {
       if (closed || pending || globalThis.document?.hidden || !Number.isFinite(t) || t <= last
           || !video.videoWidth || !video.videoHeight || video.readyState < 2) return;
       last = t;
       if (local) {
         let seen: Seen;
-        try { seen = mode ? local.read(video, t, framing(mode)) : local.read(video, t); }
+        try { seen = pushup ? local.read(video, t, 'pushup') : local.read(video, t); }
         catch {
           local.close(); local = null;
           retryAt = performance.now() + 3000;
@@ -104,7 +101,7 @@ export async function liveTracker(): Promise<LiveTracker> {
       let picture: VideoFrame | undefined;
       try {
         picture = new VideoFrame(video, { timestamp: Math.round(t * 1000) });
-        pending = { t, aspect: video.videoWidth / video.videoHeight, version, mode, tell };
+        pending = { t, aspect: video.videoWidth / video.videoHeight, version, pushup, tell };
         timer = setTimeout(recover, first ? FIRST_MS : FRAME_MS);
         worker.postMessage({ picture, t } satisfies ToWorker, [picture]);
       } catch { picture?.close(); recover(); }

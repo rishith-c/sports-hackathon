@@ -58,21 +58,6 @@ export function formDoor(goal: string): string | null {
   const who = NAMES.find(([words]) => words.test(goal))?.[1];
   return `app.html${door[1]}${who && door[1].includes('skill') ? `&player=${who}` : ''}`;
 }
-/** A direct training link always names its own activity, regardless of the saved path. */
-export function trainingTarget(name: string | null) {
-  const key = name?.toLowerCase().replace(/[\s_-]/g, '');
-  switch (key) {
-    case 'pushup': case 'pushups': return { goal: '10 push-ups' };
-    case 'squat': case 'squats': return { goal: 'Squats' };
-    case 'broadjump': case 'broad': case 'longjump': return { goal: 'broad jump' };
-    case 'vertical': case 'verticaljump': case 'highjump': return { goal: 'vertical jump' };
-    case 'shoot': case 'shooting': case 'jumpshot': case 'shot': case 'freethrow': return { door: 'app.html?skill=shot&check' };
-    case 'ballhandling': case 'handles': case 'dribbling': case 'dribble': case 'pound': return { door: 'app.html?skill=pound&check' };
-    case 'throw': case 'crossover': case 'betweenlegs': case 'behindback': case 'inandout': return { door: 'app.html?skill=' + key + '&check' };
-    default: return null;
-  }
-}
-
 /** A blocked live lesson can still open the same movement for film review.
  * The engine's family alone cannot identify a custom movement. */
 export function clipDoor(exercise: Exercise, move?: Move | null) {
