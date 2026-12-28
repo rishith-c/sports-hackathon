@@ -69,7 +69,7 @@ const WAYS: Record<string, (o: Open) => (t: number) => void> = {
 describe('a whole fight, from the opponents to the end', () => {
   for (const [name, way] of Object.entries(WAYS)) it(`with ${name}`, () => {
     const o = open(), play = way(o);
-    expect(o.names()).toEqual(['Rookie', 'Regular', 'Quick', 'Heavy', 'Champion', 'Fight', 'Back']);
+    expect(o.names()).toEqual(['Rookie', 'Regular', 'Quick', 'Heavy', 'Champion', 'Fight', 'Back', 'Vs computer', 'Fight a friend']);
     o.run(() => false, 500, play);
     o.press('Fight');
     expect(o.names()).toEqual(['Stop']);
@@ -113,8 +113,40 @@ describe('a whole fight, from the opponents to the end', () => {
 
   it('says what it feels and sees before the fight', () => {
     let eyes = 'off'; const o = open(false, () => eyes), says = (what: string) => { o.run(() => false, 100); expect(o.words()).toContain(what); };
-    says('Put one AirPod in your fist, or stand in front of the camera'); eyes = 'live'; says('I see nobody yet'); eyes = 'blocked'; says('No picture from the camera');
+    says('Enable the camera to shadowbox'); eyes = 'live'; says('I see nobody yet'); eyes = 'blocked'; says('No picture from the camera');
     const stand = new Athlete('squat', 0, KEY.stand); o.page.body(sitting({ ...stand.body(0).frame, t: performance.now() })); says('I see you. Sitting is fine');
+  });
+
+  it('plays two independent friends, replays, and switches back to the bot', () => {
+    const o = open();
+    o.press('Fight a friend');
+    expect(o.names()).not.toContain('Rookie');
+    expect(o.words()).toContain('Two players');
+    o.press('Fight'); o.run(() => o.page.now.fight?.phase === 'fight', 4500);
+    o.key('KeyA'); o.key('KeyK');
+    expect(o.page.now.input.measured.keys).toBe(1);
+    expect(o.page.now.second.measured.keys).toBe(1);
+    expect(o.page.now.fight?.versus).toBe(true);
+    o.run(over(o), 120000, WAYS['the keys'](o));
+    expect(o.words()).toContain('Player 2 wins');
+    expect(o.kept).toEqual([]);
+    o.press('Rematch'); expect(o.page.now.second.measured.keys).toBe(0);
+    o.press('Stop'); o.press('Vs computer');
+    expect(o.names()).toContain('Rookie');
+    expect(o.page.now.fight?.versus).toBe(false);
+  });
+
+  it('does not send a missing or solo pose to both players', () => {
+    const o = open(), stand = new Athlete('squat', 0, KEY.stand);
+    o.press('Fight a friend');
+    const f = sitting(stand.body(70).frame);
+    o.page.body(f);
+    expect(o.page.now.input.tracking.seen).toBe(false);
+    o.page.pair(null, f);
+    expect(o.page.now.input.tracking.seen).toBe(false);
+    expect(o.page.now.second.tracking.seen).toBe(true);
+    o.page.pair(null, null);
+    expect(o.page.now.second.tracking.seen).toBe(false);
   });
 
   it('after leaving, nothing listens and nothing runs', () => {

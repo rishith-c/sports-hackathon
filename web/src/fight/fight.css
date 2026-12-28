@@ -68,3 +68,73 @@
 .fi-outline[data-act=guard] i:last-child { transform: rotate(-54deg); }
 .fi-outline[data-act=punch] i:last-child { width: min(2.4em,10vw); transform: rotate(-16deg); }
 .fi-outline[data-act=windup] i:last-child { transform: rotate(-138deg); }
+
+/* The opponent is a choice, independent of the camera. */
+.fi-mode {
+  position: absolute; top: 18px; left: 50%; transform: translateX(-50%);
+  display: flex; padding: 4px; background: var(--glass); box-shadow: var(--edge-light); border-radius: 28px;
+}
+.so .fi-mode button {
+  min-height: 42px; padding: 0 21px; border-radius: 25px; white-space: nowrap;
+  font-size: 17px; font-weight: 550; color: var(--strong);
+}
+.so .fi-mode button[aria-pressed=true] { background: var(--text); color: var(--on-text); }
+.fi-pads { display: flex; justify-content: center; gap: 14px; margin-top: 14px; color: var(--strong); }
+.fi-pads span {
+  border-radius: 14px; padding: 8px 15px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--hair);
+  font-size: 16px; font-weight: 520; white-space: pre;
+}
+.fi-mirror {
+  position: absolute; right: 20px; top: 20px; width: clamp(160px,16vw,242px);
+  border-radius: 16px; overflow: hidden; background: var(--solid); box-shadow: var(--edge-light);
+  display: flex; flex-wrap: wrap; align-items: center;
+}
+.fi-mirror canvas { display: block; width: 100%; max-height: 17vh; object-fit: contain; transform: scaleX(-1); }
+.fi-mirror span { display: block; flex: 1; text-align: center; font-size: 13px; line-height: 2; font-weight: 550; }
+.fight[data-mode=duel] .fi-mirror::after {
+  content: ''; position: absolute; width: 2px; left: 50%; top: 0; bottom: 27px; background: rgb(255 255 255 / .8);
+}
+.fight[data-at=fight] .fi-hud { bottom: 0; padding-block: 15px 20px; background: var(--glass); border-top: 1px solid var(--hair); }
+.fight[data-at=fight] .fi-foot { bottom: 24px; z-index: 1; min-height: 82px; justify-content: center; }
+.fight[data-at=fight] .fi-foot .fi-says:empty, .fight[data-at=fight] .fi-foot h1:empty { display: none; }
+.fight[data-at=fight] .fi-name { font-size: 17px; }
+.fight[data-at=fight] .fi-percent { font-size: clamp(48px,8vh,80px); }
+.fight[data-at=fight] .fi-under { margin-top: 7px; }
+.fi-time:not(:empty) { min-width: 76px; padding: 2px 15px; text-align: center; border-radius: 24px; background: var(--glass); }
+@media (max-width: 960px), (max-height: 710px) {
+  .fi-foot { bottom: 18px; }
+  .fi-mode { top: 10px; }
+  .so .fi-mode button { min-height: 36px; font-size: 15px; padding-inline: 15px; }
+  .fi-says, .fight[data-at=fight] .fi-says { font-size: 16px; margin-top: 5px; }
+  .fi-pads { gap: 8px; margin-top: 8px; }
+  .fi-pads span { padding: 7px 10px; font-size: 14px; }
+  .fi-row { margin-top: 12px; }
+  .fi-side { min-width: 0; }
+  .fi-under { gap: 9px; }
+  .fi-lives { gap: 5px; }
+  .fi-lives i { height: 11px; width: 11px; }
+  .fi-bar { width: 68px; }
+  .fight[data-at=fight] .fi-foot { width: min(46vw, calc(100vw - 310px)); bottom: 17px; min-height: 88px; }
+  .fight[data-at=fight] .fi-foot h1 { font-size: 25px; }
+  .fight[data-at=fight] .fi-percent { font-size: 48px; }
+  .fi-mirror { right: 10px; top: 10px; width: 157px; }
+}
+@media (max-width: 650px) {
+  .fi-pads { flex-direction: column; gap: 2px; }
+  .fi-pads span { padding-block: 3px; }
+  .fi-mirror { top: 64px; width: 122px; }
+  .fi-mirror span { font-size: 10px; }
+  .fi-levels { gap: 0 12px; margin-bottom: 4px; }
+  .so .fi-levels button, .so .fi-levels [aria-pressed=true] { font-size: 16px; }
+  .fi-row .so-go { min-width: 0; }
+  .fi-row .so-go, .fi-row .so-quiet { padding-inline: 17px; height: 46px; font-size: 16px; }
+  .fight[data-at=fight] .fi-hud { padding-inline: 14px; }
+  .fight[data-at=fight] .fi-foot { width: 44vw; }
+  .fight[data-at=fight] .fi-says { font-size: 13px; }
+  .fight[data-at=fight] .fi-foot h1 { font-size: 19px; }
+  .fight[data-at=fight] .fi-percent { font-size: 33px; }
+  .fi-bar { width: 36px; }
+  .fi-numbers { gap: 0 16px; }
+  .fi-numbers dt { font-size: 14px; }
+  .fi-numbers dd { font-size: 36px; }
+}

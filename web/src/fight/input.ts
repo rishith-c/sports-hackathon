@@ -1,6 +1,7 @@
 import { type AirSample, tiltBetween } from '../head';
 import { HitCounter } from '../hits';
-import { J, type PoseFrame, type Side } from '../types';
+import type { PoseFrame, Side } from '../types';
+import { BoxingTracker } from './tracking';
 import type { PunchKind } from './types';
 
 /** What a real body, or a key, can do in the fight. Fight in rules.ts has exactly these. */
@@ -32,14 +33,6 @@ const KEYS: Record<string, { hand: Side; punch: PunchKind; strength: number; res
 };
 /** The AirPod says guard: it barely turns for this long, held about as it was during the count. */
 const STILL = { turn: 55, ms: 160, tilt: 45 };
-/** The camera says guard: both wrists this near to the nose, for shoulders 36 cm apart. */
-const BY_FACE = 0.33, SHOULDERS = 0.36;
-/** The head goes this far to the side, in widths of the shoulders. */
-const LEAN = 0.42;
-
-const far = (f: PoseFrame, a: number, b: number) => Math.hypot(...[0, 1, 2].map((k) => f.joints[a * 3 + k] - f.joints[b * 3 + k]));
-const sees = (f: PoseFrame, ...points: number[]) => points.every((i) => (f.picture?.[i * 3 + 2] ?? 1) >= 0.5);
-
 /** Turns the AirPod in the fist, the camera and the keys into the moves of the fight. Every time is on the clock of performance.now(). */
 export class FightInput {
   readonly measured: Measured = { punches: 0, fastest: null, by: null, keys: 0 };
@@ -47,13 +40,17 @@ export class FightInput {
   private best: Record<By, number> = { airpod: 0, camera: 0 };
   private to: Moves | null = null;
   private readonly air: HitCounter;
-  private readonly eye: HitCounter;
+  private readonly camera = new BoxingTracker();
+  private eye: HitCounter | null = null;
+  private lastSwing = -Infinity;
+  private lastPunch = -Infinity;
+  private sparseAt = -Infinity;
+  get tracking() { return this.camera.state; }
   /** The last punch, whoever felt it. */
   private last: { t: number; by: By | 'key' } = { t: -Infinity, by: 'key' };
   private n = 0;
   private airAt = -Infinity; private eyeAt = -Infinity;
   private up: AirSample | null = null; private stillFrom: number | null = null;
-  private middle: number | null = null; private leaned = false; private near = 0;
   private guards = { airpod: false, camera: false, key: false };
   private arrows = new Set<string>(); private keyRest = 0; private walked = -Infinity;
   /** False until the fight begins: punches in the air before it do not count. */
@@ -61,11 +58,14 @@ export class FightInput {
 
   constructor() {
     this.air = new HitCounter('punch', { onHit: (h) => this.felt(h.t, 'airpod', null, h.speed) });
-    this.eye = new HitCounter('punch', { onHit: (h) => this.felt(h.t, 'camera', h.hand, h.speed) });
   }
 
   /** The next fight. The hardest punch stays known, the counted ones start again. */
   begin(to: Moves) {
+    this.eye = null;
+    this.lastSwing = this.lastPunch = this.sparseAt = -Infinity;
+    this.lastCounted = null;
+    this.last = { t: -Infinity, by: 'key' };
     this.to = to; this.counts = false; this.up = null; this.stillFrom = null; this.arrows.clear(); this.walked = -Infinity; this.keyRest = 0;
     Object.assign(this.measured, { punches: 0, fastest: null, by: null, keys: 0 } satisfies Measured);
     this.guards = { airpod: false, camera: false, key: false };
@@ -114,30 +114,42 @@ export class FightInput {
     this.cover('airpod', still && inFist && this.counts && !!this.up && tiltBetween(s, this.up) < STILL.tilt);
   }
 
-  body(f: PoseFrame) {
+  private lost() {
+    this.eye = null;
+    this.eyeAt = -Infinity;
+    this.camera.reset();
+    this.cover('camera', false);
+  }
+
+  body(f: PoseFrame | null) {
+    if (!f) { this.lost(); return; }
+    if (!Number.isFinite(f.t) || f.t <= this.eyeAt) return;
+    if (this.eyeAt !== -Infinity && f.t - this.eyeAt > 250) this.lost();
+    const motion = this.camera.push(f);
+    if (!motion) { this.lost(); return; }
     this.eyeAt = f.t;
-    const rep = this.eye.push(f);
-    if (rep?.handSpeed) this.counted(rep.handSpeed, 'camera', rep.bottom);
-    const seen = sees(f, J.nose, J.leftShoulder, J.rightShoulder);
-    const wide = far(f, J.leftShoulder, J.rightShoulder);
-    // Side on to the camera the shoulders stand behind each other, and are no ruler.
-    const reach = BY_FACE * Math.max(0.75, wide / SHOULDERS);
-    const both = seen && sees(f, J.leftWrist, J.rightWrist) && far(f, J.leftWrist, J.nose) < reach && far(f, J.rightWrist, J.nose) < reach;
-    this.near = both ? this.near + 1 : 0;
-    this.cover('camera', this.near >= 3);
-    const p = f.picture;
-    if (!seen || !p) return;
-    // As wide as the shoulders. Side on they stand behind each other, and then the height of the neck tells it.
-    const x = p[J.nose * 3], neck = Math.abs(p[J.nose * 3 + 1] - (p[J.leftShoulder * 3 + 1] + p[J.rightShoulder * 3 + 1]) / 2), ruler = Math.max(0.08, 1.4 * neck, Math.abs(p[J.leftShoulder * 3] - p[J.rightShoulder * 3]));
-    this.middle ??= x;
-    const off = (x - this.middle) / ruler;
-    if (Math.abs(off) > LEAN) {
-      // Once for each lean. In the picture he moves to the same side as in a mirror.
-      if (!this.leaned && this.counts) this.to?.dodge(off > 0 ? -1 : 1);
-      this.leaned = true;
-      // Who really walked to another place stands there from now on.
-      this.middle += (x - this.middle) * 0.03;
-    } else { if (Math.abs(off) < LEAN / 2) this.leaned = false; this.middle += (x - this.middle) * 0.05; }
+    this.cover('camera', this.tracking.guarding);
+    if (motion.dodge && this.counts) this.to?.dodge(motion.dodge);
+    if (!motion.arms) { this.eye = null; return; }
+
+    // A slow camera can cross the 110 ms window of the regular counter.
+    // Keep the same hit from triggering twice as the frame rate changes.
+    const hit = motion.swing;
+    if (hit && hit.t - this.lastSwing >= SAME_MS && hit.t - this.lastPunch >= SAME_MS) {
+      this.sparseAt = this.lastSwing = this.lastPunch = hit.t;
+      this.felt(hit.t, 'camera', hit.side, hit.speed);
+      this.counted(hit.speed, 'camera', hit.t);
+    }
+    this.eye ??= new HitCounter('punch', { onHit: (h) => {
+      if (h.t - this.sparseAt < SAME_MS) return;
+      this.lastSwing = h.t;
+      this.felt(h.t, 'camera', h.hand, h.speed);
+    } });
+    const rep = this.eye.push(motion.frame);
+    if (rep?.handSpeed && rep.bottom - this.sparseAt >= SAME_MS) {
+      this.lastPunch = rep.bottom;
+      this.counted(rep.handSpeed, 'camera', rep.bottom);
+    }
   }
 
   /** Whether the key belongs to the fight. */
@@ -165,7 +177,7 @@ export class FightInput {
   /** Call it now and then: a sensor that went silent guards nothing, and a second after the last arrow he walks by himself again. */
   tick(now: number) {
     if (now - this.airAt > 600) this.cover('airpod', false);
-    if (now - this.eyeAt > 600) { this.cover('camera', false); this.near = 0; this.middle = null; }
+    if (this.tracking.seen && now - this.eyeAt > 400) this.lost();
     if (this.walked > 0 && !this.arrows.size && now - this.walked > 1000) { this.walked = -Infinity; this.to?.walk(null); }
   }
   private cover(by: keyof FightInput['guards'], on: boolean) {

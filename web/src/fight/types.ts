@@ -76,6 +76,8 @@ export interface Hit {
   blocked: boolean;
   /** The big punch of the full bar. */
   special: boolean;
+  /** A charged strike against a vulnerable fighter on their last life. */
+  finish?: boolean;
   /** Percent added. */
   damage: number;
   /** Hits in a row, this one included. */
@@ -120,5 +122,5 @@ export interface FightState {
 /** What the page calls on the stage, once for every picture. */
 export interface FightStage {
   /** `live` is the player's own body from the camera, when it is seen: then the athlete's arms are the real ones. Null with an AirPod or the keys. */
-  take(s: FightState, live: PoseFrame | null): void;
+  take(s: FightState, live: PoseFrame | null, rival?: PoseFrame | null): void;
 }

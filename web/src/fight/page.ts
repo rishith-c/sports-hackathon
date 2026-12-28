@@ -6,6 +6,7 @@ import type { PoseFrame } from '../types';
 import { arrive, count as roll, still } from '../ui/motion';
 import { LEVELS } from './bot';
 import { FightInput } from './input';
+import { duelKey } from './duel';
 import { MadeUpFist } from './madeup';
 import { beaten, finishFight } from './page-xp';
 import { dice, Fight, LIVES } from './rules';
@@ -34,6 +35,9 @@ export interface FightOptions {
   /** The camera's phase: 'live' while it gives a picture, 'blocked' or 'none' when it cannot. */
   camera(): string;
   onCamera?(): void;
+  onFriends?(two: boolean): void;
+  friends?: boolean;
+  preview?: HTMLVideoElement;
   onBack(): void;
   /** The 3D world, once it is loaded. Without it the page is only words and numbers. */
   stage?: Promise<{ warm(views: View[]): Promise<void>; show(v: View | null): void }>;
@@ -80,66 +84,114 @@ function outline(who: string) {
 
 /** The game: choose an opponent, three, two, one, fight, and the numbers of your real punches. */
 export function fightScreen(host: HTMLElement, o: FightOptions) {
-  const input = new FightInput(), first = LEVELS.findIndex((_, i) => !beaten(o.progress(), i));
+  const input = new FightInput(), second = new FightInput(), first = LEVELS.findIndex((_, i) => !beaten(o.progress(), i));
   let level = o.practice ? 1 : first < 0 ? LEVELS.length - 1 : first, fight: Fight | null = null, place: 'choose' | 'fight' | 'result' = 'choose', seed = Math.floor(Math.random() * 2 ** 31), left = false;
+  let friends = !!o.friends && !o.practice;
+  let rival: { f: PoseFrame; at: number } | null = null;
   let live: { f: PoseFrame; at: number } | null = null, view: FightView | null = null, fist: MadeUpFist | null = null, last = performance.now(), frame = 0, hands = '';
 
   const title = el('h1'), says = el('p', 'fi-says'), levels = el('div', 'fi-levels'), numbers = el('dl', 'fi-numbers'), row = el('div', 'fi-row');
-  const caption = el('div', 'fi-foot', levels, title, says, numbers, row), big = el('p', 'fi-count'), time = el('p', 'fi-time'), madeUp = el('p', 'fi-madeup', 'A made-up player');
+  const pads = el('div', 'fi-pads', el('span', '', 'P1  ·  A S D punch   W guard   E dodge'), el('span', '', 'P2  ·  J K L punch   I guard   O dodge'));
+  const caption = el('div', 'fi-foot', levels, title, says, numbers, pads, row), big = el('p', 'fi-count'), time = el('p', 'fi-time'), madeUp = el('p', 'fi-madeup', 'A made-up player');
   const you = corner('fi-you'), bot = corner('fi-bot'), hud = el('div', 'fi-hud', you.node, bot.node);
   const back = press('fi-back', 'Back', () => (place === 'choose' ? o.onBack() : choose()));
   const hero = outline('fi-player'), opponent = outline('fi-rival');
   const ring = el('div', 'fi-ring', hero.fighter, opponent.fighter);
   ring.ariaHidden = 'true';
   const camera = press('so-quiet', 'Enable camera', () => o.onCamera?.());
-  const page = el('section', 'so fight', ring, hud, caption, big, time, back, madeUp);
+  const solo = press('', 'Vs computer', () => switchMode(false)), pair = press('', 'Fight a friend', () => switchMode(true));
+  const mode = el('div', 'fi-mode', solo, pair);
+  mode.setAttribute('aria-label', 'Choose opponent');
+  const screen = el('canvas'), mirror = el('div', 'fi-mirror', screen);
+  screen.width = 304; screen.height = 171;
+  const a = el('span'), b = el('span'); mirror.append(a, b); mirror.hidden = true;
+  const page = el('section', 'so fight', ring, hud, caption, big, time, back, madeUp, mode, mirror);
   page.setAttribute('aria-label', 'Fight the bot'); title.setAttribute('role', 'status'); big.ariaHidden = 'true'; madeUp.hidden = !o.practice;
   const buttons = LEVELS.map((l, i) => { const b = press('', l.name, () => { level = i; paint(); }); levels.append(b); return b; });
   host.classList.remove('somatic-screens'); host.replaceChildren(page); host.hidden = false;
 
+  if (friends) o.onFriends?.(true);
+  function switchMode(two: boolean) {
+    if (two === friends || place !== 'choose') return;
+    friends = two;
+    live = rival = null; input.body(null); second.body(null);
+    o.onFriends?.(two);
+    paint();
+  }
+
+  let lastPreview = -Infinity;
+  function preview(now: number) {
+    const film = o.preview;
+    mirror.hidden = !film || o.camera() !== 'live' || place === 'result';
+    if (mirror.hidden || !film || !film.videoWidth || !film.videoHeight || now - lastPreview < 80) return;
+    lastPreview = now;
+    const h = Math.round(screen.width * film.videoHeight / film.videoWidth);
+    if (screen.height !== h) screen.height = h;
+    if (film.readyState >= 2) screen.getContext('2d')?.drawImage(film, 0, 0, screen.width, h);
+    const label = (who: string, pad: FightInput) => who + (pad.tracking.guarding ? ' · Guard' : pad.tracking.ready ? ' · Ready' : pad.tracking.seen ? ' · Hands up' : ' · Waiting');
+    write(a, label(friends ? 'P1' : 'You', input)); b.hidden = !friends;
+    if (friends) write(b, label('P2', second));
+  }
   const next = () => { level = Math.min(LEVELS.length - 1, level + 1); start(); };
   /** What the page knows about the hands, in words. */
   function sensor(): string {
     if (o.practice) return 'A made-up player shows you how it goes.';
+    if (friends) {
+      if (o.camera() === 'live') {
+        if (!input.tracking.seen || !second.tracking.seen) return 'One person on each side of the preview. Face the screen, well apart.';
+        if (!input.tracking.ready || !second.tracking.ready) return 'Both raise your hands to your cheeks. Punch toward the screen.';
+        return 'Both ready. Stay on your side and shadowbox toward the screen.';
+      }
+      if (o.camera() === 'starting') return 'Starting the camera for both players…';
+      if (['lost', 'blocked', 'none'].includes(o.camera())) return 'Camera unavailable. Try again or share the keyboard.';
+      return 'Share a keyboard or use one camera. Stand apart and face the screen.';
+    }
     const status = o.air(), air = status === 'moving', eye = !!live && performance.now() - live.at < 700;
     if (air && eye) return 'I feel your AirPod and I see you. Fists up.';
     if (air) return 'I feel your AirPod. Hold it in your fist, up by your chin.';
-    if (eye) return 'I see you. Sitting is fine, your arms are enough.';
+    if (eye) return input.tracking.ready ? 'Ready. Punch toward the screen, guard at your cheeks and lean to dodge.' : 'I see you. Sitting is fine. ' + input.tracking.hint;
     if (status === 'paused') return 'Your AirPod sends nothing. Turn off Automatic Ear Detection in System Settings, or use the camera.';
     const eyes = o.camera();
     if (eyes === 'live') return 'I see nobody yet. Step in front of the camera, or put one AirPod in your fist.';
     if (eyes === 'blocked' || eyes === 'none' || eyes === 'lost') return 'No picture from the camera. Put one AirPod in your fist, or punch with J, K and L.';
-    return 'Put one AirPod in your fist, or stand in front of the camera. The keys J, K and L punch too.';
+    if (eyes === 'starting') return 'Starting the camera…';
+    return 'Enable the camera to shadowbox, or use J, K and L to punch.';
   }
 
   function show(to: typeof place) {
     place = to; page.dataset.at = to;
-    levels.hidden = to !== 'choose'; numbers.hidden = to !== 'result'; row.hidden = to === 'fight'; hud.hidden = to !== 'fight'; time.hidden = to !== 'fight'; big.textContent = '';
+    mode.hidden = to !== 'choose' || o.practice;
+    pads.hidden = !friends || to !== 'choose';
+    levels.hidden = friends || to !== 'choose'; numbers.hidden = to !== 'result'; row.hidden = to === 'fight'; hud.hidden = to !== 'fight'; time.hidden = to !== 'fight'; big.textContent = '';
     // At the end Back stands next to Fight again.
     back.hidden = to === 'result'; write(back, to === 'fight' ? 'Stop' : 'Back');
   }
   function choose() {
-    fight = null; input.counts = false; o.sound.stop();
+    fight = null; input.counts = second.counts = false; input.letGo(); second.letGo(); o.sound.stop();
     show('choose');
     const go = press('so-go', 'Fight', start);
     row.replaceChildren(go, camera); paint(); go.focus({ preventScroll: true });
   }
   function paint() {
+    solo.setAttribute('aria-pressed', String(!friends)); pair.setAttribute('aria-pressed', String(friends));
+    page.dataset.mode = friends ? 'duel' : 'bot';
+    page.setAttribute('aria-label', friends ? 'Fight a friend' : 'Fight the bot');
+    levels.hidden = friends; pads.hidden = !friends;
     buttons.forEach((b, i) => { b.setAttribute('aria-pressed', String(i === level)); b.toggleAttribute('data-beaten', beaten(o.progress(), i)); b.title = beaten(o.progress(), i) ? 'You have beaten this one' : ''; });
     camera.hidden = !o.onCamera || o.practice || o.camera() === 'live';
-    write(title, LEVELS[level].about); write(says, hands = sensor());
+    write(title, friends ? 'Two players, one ring' : LEVELS[level].about); write(says, hands = sensor());
     // The two already stand there, and the one who was chosen is the one who is seen.
-    fight = new Fight(level, seed);
+    fight = new Fight(level, seed, friends);
   }
 
   function start() {
     said = { until: 0, rank: 0 };
-    const f = fight = new Fight(level, ++seed);
-    input.begin(f);
+    const f = fight = new Fight(level, ++seed, friends);
+    input.begin(f); if (friends) second.begin(f.second);
     fist = o.practice ? new MadeUpFist(f, dice(seed)) : null;
     // Space and Enter must not press a button again in the middle of a fight.
     (document.activeElement as HTMLElement | null)?.blur?.();
-    show('fight'); write(title, ''); write(says, o.air() === 'moving' || o.practice ? 'Fists up. Punch to hit, hold still to guard.' : live && performance.now() - live.at < 700 ? 'Punch to hit. Hands by your face to guard, lean to dodge.' : 'J, K, L punch, Space guards, arrows walk and dodge.');
+    show('fight'); write(title, ''); write(says, friends ? (o.camera() === 'live' ? 'Fists up. Lean to dodge.' : 'P1 · A S D / W guard      P2 · J K L / I guard') : o.air() === 'moving' || o.practice ? 'Fists up. Punch to hit, hold still to guard.' : live && performance.now() - live.at < 700 ? 'Punch to hit. Hands by your face to guard, lean to dodge.' : 'J, K, L punch, Space guards, arrows walk and dodge.');
     f.count();
     void o.sound.countdown((n) => { if (fight === f && n) beat(String(n)); });
   }
@@ -166,14 +218,19 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
     if (e.k === 'hit') {
       const { hit } = e;
       sound.punch(blow(hit));
-      if (hit.by === 'you') tell(hit.blocked ? 'Blocked' : hit.special ? 'The big one' : hit.combo > 1 ? `${hit.combo} in a row` : hit.size === 'big' ? 'Hard punch' : hit.size === 'solid' ? 'Good hit' : 'Faster hits harder', 800, hit.special ? 5 : 2);
+      if (hit.special && !hit.blocked) tell(hit.finish ? 'Finishing blow' : 'Power shot', 1000, hit.finish ? 8 : 5);
+      else if (friends) {
+        const by = hit.by === 'you' ? 'P1' : 'P2', guard = hit.by === 'you' ? 'P2' : 'P1';
+        tell(hit.blocked ? guard + ' blocked' : by + (hit.combo > 1 ? ' · ' + hit.combo + ' hit combo' : ' · +' + hit.damage + '%'), 750, 3);
+      }
+      else if (hit.by === 'you') tell(hit.blocked ? 'Blocked' : hit.special ? 'The big one' : hit.combo > 1 ? `${hit.combo} in a row` : hit.size === 'big' ? 'Hard punch' : hit.size === 'solid' ? 'Good hit' : 'Faster hits harder', 800, hit.special ? 5 : 2);
       else tell(hit.blocked ? (hit.damage ? 'Guard held' : 'Well blocked') : 'Hands up', 550, 4);
     } else if (e.k === 'windup' && s.level < 2) tell('Guard now', 700, 4);
-    else if (e.k === 'dodged') { if (e.who === 'you') tell('Dodged. Now hit him', 900, 4); }
-    else if (e.k === 'full') { if (e.who === 'you') { sound.unlock(); tell('Full power. Now a fast one', 1600, 4); } }
-    else if (e.k === 'gone') tell(e.who === 'bot' ? 'Over the edge' : 'One life gone', 1300, 6);
-    else if (e.k === 'go') { input.counts = true; write(big, ''); tell('Fight', 700, 1); }
-    else if (e.k === 'end') { input.counts = false; const f = fight; setTimeout(() => { if (fight === f && !left) finish(); }, 1500); }
+    else if (e.k === 'dodged') { if (friends) tell((e.who === 'you' ? 'P1' : 'P2') + ' dodged', 820, 4); else if (e.who === 'you') tell('Dodged. Counter now', 900, 4); }
+    else if (e.k === 'full') { if (friends || e.who === 'you') { sound.unlock(); tell((friends ? (e.who === 'you' ? 'P1' : 'P2') + ' · ' : '') + 'Power ready. Strike fast', 1300, 4); } }
+    else if (e.k === 'gone') tell(friends ? (e.who === 'bot' ? 'P1' : 'P2') + ' · Ring out' : e.who === 'bot' ? 'Over the edge' : 'One life gone', 1300, 6);
+    else if (e.k === 'go') { input.counts = true; second.counts = friends; write(big, ''); tell('Fight', 700, 1); }
+    else if (e.k === 'end') { input.counts = second.counts = false; const f = fight; if (f?.winner) tell(!s.you.lives || !s.bot.lives ? 'Knockout' : 'Time', 1500, 10); setTimeout(() => { if (fight === f && !left) finish(); }, 1500); }
   }
 
   function finish() {
@@ -185,6 +242,17 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
       box.title = why;
       return { box, run: () => { if (n !== null) roll(dd, 0, n); } };
     };
+    if (friends) {
+      write(title, !f.winner ? 'Draw' : won ? 'Player 1 wins' : 'Player 2 wins');
+      const stats = [count('P1 hits landed', f.tally.landed), count('P2 hits landed', f.secondTally.landed)];
+      numbers.replaceChildren(...stats.map(m => m.box)); stats.forEach(m => m.run());
+      write(says, 'Lives left · ' + f.you.lives + ' to ' + f.bot.lives + '   /   Best combo · ' + f.tally.longest + ' to ' + f.secondTally.longest);
+      o.sound.moment('end');
+      const again = press('so-go', 'Rematch', start);
+      row.replaceChildren(press('so-quiet', 'Back', choose), again);
+      again.focus({ preventScroll: true });
+      return;
+    }
     const all = [count('punches', punches || null), count('degrees a second, your fastest hand', fastest === null ? null : Math.round(fastest / 10) * 10, by === 'camera' ? 'From the camera, which reads a quick hand too low' : 'How fast your forearm turned. Not a force.'), count('longest combo', f.tally.longest)];
     numbers.replaceChildren(...all.map((a) => a.box));
     all.forEach((a) => a.run());
@@ -211,29 +279,56 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
     const f = fight; if (!f) return;
     fist?.step(performance.now(), input);
     input.tick(now);
+    if (friends) second.tick(now);
+    preview(now);
     f.advance(ms);
     const s = f.picture();
-    view?.take(s, live && now - live.at < 500 ? live.f : null);
+    view?.take(s, live && now - live.at < 400 ? live.f : null, friends ? (rival && now - rival.at < 400 ? rival.f : null) : undefined);
     if (!view) { hero.draw(s.you); opponent.draw(s.bot); }
-    if (place === 'choose') { camera.hidden = !o.onCamera || o.practice || o.camera() === 'live'; if (hands !== sensor()) write(says, hands = sensor()); return; }
+    if (place === 'choose') {
+      const phase = o.camera();
+      camera.hidden = !o.onCamera || o.practice || phase === 'live';
+      camera.disabled = phase === 'starting';
+      write(camera, camera.disabled ? 'Starting camera…' : ['lost', 'blocked', 'none'].includes(phase) ? 'Retry camera' : 'Enable camera');
+      const hint = sensor();
+      if (hands !== hint) write(says, hands = hint);
+      return;
+    }
     if (place !== 'fight') return;
     s.events.forEach((e) => happens(e, s));
-    you.draw(o.practice ? 'Made-up player' : 'You', s.you); bot.draw(LEVELS[s.level].name, s.bot);
+    you.draw(friends ? 'P1' : o.practice ? 'Made-up player' : 'You', s.you); bot.draw(friends ? 'P2' : LEVELS[s.level].name, s.bot);
     write(time, s.phase === 'fight' ? String(Math.ceil(s.left)) : '');
     if (now > said.until && title.textContent && s.phase === 'fight') write(title, '');
     // The help goes when it was read, or used.
-    if (s.phase === 'fight' && s.phaseT > 6000) write(says, '');
+    if (s.phase === 'fight' && s.phaseT > 6000) {
+      const lost = !input.tracking.ready ? friends ? 'P1' : 'You' : friends && !second.tracking.ready ? 'P2' : '';
+      const hint = lost && o.camera() === 'live' ? (friends ? lost + ' · ' : '') + (lost === 'P2' ? second : input).tracking.hint : '';
+      write(says, hint || (s.phaseT < 12000 ? 'Higher damage sends you farther. Stay in the ring.' : ''));
+    }
   }
 
   const typing = (e: KeyboardEvent) => e.metaKey || e.ctrlKey || e.altKey || host.hidden;
+  const route = (code: string) => {
+    const [player, key] = friends ? duelKey(code) : [0, code] as const;
+    return { pad: player ? second : input, key };
+  };
   const down = (e: KeyboardEvent) => {
     if (typing(e)) return;
     // Before the page's own keys: Escape goes one step back, not out of everything.
     if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); back.click(); return; }
-    if (place === 'fight') { if (input.owns(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat && !o.practice) input.key(e.code, true); } return; }
-    if (place === 'choose' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { e.preventDefault(); level = Math.max(0, Math.min(LEVELS.length - 1, level + (e.code === 'ArrowRight' ? 1 : -1))); paint(); }
+    if (place === 'fight') {
+      const { pad, key } = route(e.code);
+      if (pad.owns(key)) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat && !o.practice) pad.key(key, true); }
+      return;
+    }
+    if (!friends && place === 'choose' && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) { e.preventDefault(); level = Math.max(0, Math.min(LEVELS.length - 1, level + (e.code === 'ArrowRight' ? 1 : -1))); paint(); }
   };
-  const release = (e: KeyboardEvent) => { if (place === 'fight' && !o.practice && input.key(e.code, false)) { e.preventDefault(); e.stopImmediatePropagation(); } }, away = () => input.letGo();
+  const release = (e: KeyboardEvent) => {
+    if (place !== 'fight' || o.practice) return;
+    const { pad, key } = route(e.code);
+    if (pad.key(key, false)) { e.preventDefault(); e.stopImmediatePropagation(); }
+  };
+  const away = () => { input.letGo(); second.letGo(); };
   addEventListener('keydown', down, true); addEventListener('keyup', release, true); addEventListener('blur', away);
 
   choose();
@@ -253,13 +348,26 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
     /** Every reading of the AirPod. */
     air(s: AirSample) { if (!o.practice) input.airpod(s); },
     /** Every steady frame of the player's body. */
-    body(f: PoseFrame) { if (o.practice) return; live = { f, at: performance.now() }; input.body(f); },
+    body(f: PoseFrame | null) {
+      if (o.practice || friends) return;
+      live = f ? { f, at: performance.now() } : null;
+      input.body(f);
+    },
+    pair(one: PoseFrame | null, two: PoseFrame | null) {
+      if (!friends || o.practice) return;
+      const at = performance.now();
+      live = one ? { f: one, at } : null;
+      rival = two ? { f: two, at } : null;
+      input.body(one); second.body(two);
+    },
     leave() {
-      left = true; cancelAnimationFrame(frame); fight = null; o.sound.stop();
+      left = true;
+      if (friends) o.onFriends?.(false);
+      cancelAnimationFrame(frame); fight = null; o.sound.stop();
       removeEventListener('keydown', down, true); removeEventListener('keyup', release, true); removeEventListener('blur', away);
       page.remove();
     },
     /** For the checks. */
-    get now() { return { place, level, fight, measured: input.measured, input }; },
+    get now() { return { place, level, fight, measured: input.measured, input, second, friends }; },
   };
 }

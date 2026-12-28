@@ -24,6 +24,7 @@ import { climb, type Course, loadCourse, loadUnit, newCourse, saveCourse, saveUn
 import { feel } from './feel';
 import { level, say, speak } from './feel/speak';
 import { fightScreen } from './fight/page';
+import { watchPair } from './fight/pair';
 import { FilmKeeper, type JumpFilm } from './film';
 import { FAKE_JUMPS } from './fixtures';
 import { plan, savedPath } from './goal';
@@ -599,7 +600,8 @@ const places: Record<Place, Shown> = {
       fight = fightScreen(host, { practice, sound: feel, stage: loaded.then(() => { if (!stage) throw new Error('3D unavailable'); return stage; }), avatar: loadAvatar(),
         progress: () => play.session.state.progress, keep(p) { if (!practice) saveProgress(p); play.open(p, path?.lessons ?? ALL); },
         air: () => spot === 'wrist' ? air.state(performance.now()).status : 'off',
-        onCamera: openCamera, camera: () => trackerFailed ? 'lost' : camera.state.phase, onBack: () => go('sports') });
+        onCamera: openCamera, preview: video, friends: params.has('versus'), onFriends: trackFriends,
+        camera: () => trackerFailed ? 'lost' : camera.state.phase, onBack: () => go('sports') });
     },
   },
   progress: {
@@ -775,7 +777,14 @@ function body(f: PoseFrame, figure = f) {
 }
 // Starting a lesson can require tens of megabytes of model data. Do not
 // compete with the first render, onboarding or practice for that bandwidth.
-let loadingTracker = false, trackerFailed = false, trackerGeneration = 0;
+let loadingTracker = false, trackerFailed = false, trackerGeneration = 0, friends = false;
+function trackFriends(two: boolean) {
+  if (friends === two) return;
+  friends = two;
+  // A solo camera and a two-person camera must never compete for the same frames.
+  trackerGeneration++; read?.close(); read = null; loadingTracker = trackerFailed = false;
+  if (camera.state.phase === 'live' || camera.state.phase === 'starting') beginTracking();
+}
 function beginTracking() {
   if (practice || read || loadingTracker) return;
   loadingTracker = true;
@@ -786,15 +795,26 @@ function beginTracking() {
     trackerGeneration++;
     loadingTracker = false;
     trackerFailed = true;
+    read?.close(); read = null;
     draw();
   };
+  if (friends) {
+    read = watchPair(([one, two]) => {
+      if (generation !== trackerGeneration || document.hidden || camera.state.phase !== 'live' || at !== 'fight') return;
+      if ((one || two) && (one ?? two)!.t < acceptAfter) return;
+      fight?.pair(one, two);
+    }, fail);
+    loadingTracker = false;
+    return;
+  }
   const timeout = setTimeout(fail, 25000);
   void createPoseWatcher(params.get('model') === 'lite' ? 'lite' : 'full', (f) => {
     if (generation !== trackerGeneration || document.hidden || camera.state.phase !== 'live' || (f && f.t < acceptAfter)) return;
+    if (at === 'fight') { fight?.body(f); return; }
     lookedAt = performance.now();
     play.picture(lookedAt);
     const now = play.session.state;
-    steady.boxing = at === 'fight' || ('lesson' in now && now.lesson?.spec.exercise === 'punch');
+    steady.boxing = ('lesson' in now && now.lesson?.spec.exercise === 'punch');
     const g = steady.push(f, lookedAt);
     lens?.draw(g, lookedAt);
     // With all joints guessed the tracker saw nobody, or somebody else walked by.
@@ -809,6 +829,7 @@ function beginTracking() {
 }
 
 const camera = new Camera(video, (t) => {
+  if (at === 'fight') { read?.(video, t); return; }
   film.saw(t);
   auto.saw(video, t);
   if (at === 'any' && !practice) auto.keeper.saw(video, t);

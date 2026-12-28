@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { J, type PoseFrame } from '../types';
 import { Band, type Bits, STREAK, type Colours } from './effects';
 import { glove, HIGH } from './platform';
-import { ARM, build, coil, DROP, DUCK, flying, GUARD, hurt, LANDED, lands, like, lost, mix, mirrored, ready, STANCE, SWAY, won, type Pose, type V } from './poses';
+import { ARM, build, chestOf, coil, DROP, DUCK, flying, GUARD, hurt, LANDED, lands, like, lost, mix, mirrored, ready, STANCE, SWAY, won, type Pose, type V } from './poses';
 import { PLATFORM, type Fighter, type Hit, type Who } from './types';
 
 const TAU = Math.PI * 2, HALF = PLATFORM / 2;
@@ -60,13 +60,16 @@ export class Body {
   readonly dark: [THREE.Vector3, number][] = [];
   /** 1 is as tall as the player. */
   size = 1;
+  /** A live second player can lead with either hand as well. */
+  human: boolean;
   /** Came down this moment, and how hard, 0 to 1. The stage makes the dust. */
   thud = 0;
   private from: Pose = STANCE; private now: Pose = STANCE; private act = ''; private since = 0; private y = 0; private fell = 0; private crouch = 9; private deep = 0; private landing = false;
-  private side = 0; private angle = 0; private blow: Hit | null = null; private jolt = 0; private foot = [{ at: 0, from: 0, u: -1 }, { at: 0, from: 0, u: -1 }]; private fresh = true; private lines = 0; private sparks = 0;
+  private contact = Infinity; private gloveEase = 0.35; private side = 0; private angle = 0; private blow: Hit | null = null; private jolt = 0; private foot = [{ at: 0, from: 0, u: -1 }, { at: 0, from: 0, u: -1 }]; private fresh = true; private lines = 0; private sparks = 0;
   private off = new THREE.Vector2(); private m = new THREE.Matrix4(); private grow = [1, 1]; private aside = 0; colours!: Colours;
 
   constructor(readonly who: Who, leather: THREE.Material) {
+    this.human = who === 'you';
     this.gloves = [0, 1].map(() => { const m = new THREE.Mesh(undefined, leather); m.matrixAutoUpdate = false; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; return m; });
     this.bands = [0, 1].map(() => new Band(2, 0.17, 0.11, 14));
     this.warning = new THREE.Mesh(new THREE.RingGeometry(0.88, 1, 56), new THREE.MeshBasicMaterial({ transparent: true })); this.warning.renderOrder = 5; this.warning.visible = false;
@@ -80,7 +83,7 @@ export class Body {
     (this.warning.material as THREE.MeshBasicMaterial).color.copy(c.main); (this.safe.material as THREE.MeshBasicMaterial).color.copy(c.main);
   }
   reset(facing: number) {
-    this.fresh = true; this.act = ''; this.angle = this.y = this.fell = this.aside = this.jolt = 0; this.side = facing < 0 ? 1 : 0; this.crouch = 9; this.landing = false; this.off.set(0, 0); this.blow = null; this.from = this.now = STANCE;
+    this.fresh = true; this.grow = [1, 1]; this.contact = Infinity; this.act = ''; this.angle = this.y = this.fell = this.aside = this.jolt = 0; this.side = facing < 0 ? 1 : 0; this.crouch = 9; this.landing = false; this.off.set(0, 0); this.blow = null; this.from = this.now = STANCE;
     for (const b of this.bands) b.clear(); this.trail.clear();
   }
 
@@ -89,7 +92,7 @@ export class Body {
   catchUp(f: Fighter) { this.off.set(this.spot.x - f.x, this.spot.y - f.y); }
   /** Which fist it is, 0 left and 1 right. The player's is the real one. The bot jabs with the hand that is in front. */
   fist(f: Fighter): 0 | 1 { return this.leads(f) === f.facing > 0 ? 0 : 1; }
-  private leads(f: Fighter) { return this.who === 'bot' ? f.punch !== 'cross' : (f.hand === 'left') === f.facing > 0; }
+  private leads(f: Fighter) { return !this.human ? f.punch !== 'cross' : (f.hand === 'left') === f.facing > 0; }
 
   /** The pose the state asks for, and how many ms it takes to get there. */
   private aim(f: Fighter, other: Fighter, t: number): [Pose, number] {
@@ -104,7 +107,15 @@ export class Body {
           [h]: [a[0] - 0.035 * load, a[1] + 0.025 * drive, a[2], a[3], a[4], a[5]] }, Math.min(205, f.length * 0.48)];
       }
       case 'punch': {
-        const gap = (Math.abs(other.x - f.x) - 0.12) / this.size, high = ((f.punch === 'cross' && !f.big ? 1.2 : 1.47) * this.foe.size + clamp(other.y, 0, 0.5)) / this.size, p = lands({ kind: f.punch, lead, big: f.big, gap, high, strength: f.strength });
+        // lands() aims the wrist, not the leather. Stop one glove length short
+        // of the opponent's cheek or raised guard. Never chase a knocked-back head.
+        const blocked = other.act === 'guard', target = blocked ? 0.35 : other.act === 'punch' ? 0.29 : 0.16;
+        const padding = (f.big ? 0.25 : 0.205) * this.size + target * this.foe.size;
+        const distance = Math.abs(other.x - f.x);
+        const gap = Math.min(this.contact, (distance - padding) / this.size);
+        if (f.since >= f.lands) this.contact = gap;
+        const high = ((f.punch === 'cross' && !f.big && !blocked ? 1.2 : 1.47) * this.foe.size + clamp(other.y, 0, 0.5)) / this.size;
+        const p = lands({ kind: f.punch, lead, big: f.big, gap, high, strength: f.strength });
         const back = soft((f.since - f.lands - 45) / clamp(f.length - f.lands - 45, 80, 300)), u = clamp(f.since / Math.max(1, f.lands)), a = p[h], round = f.punch === 'hook' ? Math.sin(Math.PI * u) * 0.24 * (lead ? -1 : 1) : 0;
         return [mix({ ...p, [h]: [a[0], a[1], a[2] + round, a[3], a[4], a[5]] }, idle, back), Math.max(1, f.lands)];
       }
@@ -129,7 +140,8 @@ export class Body {
 
   /** dt is on the fight's clock, wall on the real one, both in seconds. */
   update(f: Fighter, other: Fighter, t: number, dt: number, wall: number, arms: Arms | null): Pose {
-    if (f.act !== this.act || f.since < this.since - 1) { this.landing = f.act === 'hurt' && this.act === 'fly'; this.from = this.now; this.act = f.act; if (f.act === 'back') { this.angle = this.aside = 0; this.fresh = true; } }
+    if (f.act !== this.act || f.since < this.since - 1) { this.contact = Infinity; this.landing = f.act === 'hurt' && this.act === 'fly'; this.from = this.now; this.act = f.act; if (f.act === 'back') { this.angle = this.aside = 0; this.fresh = true; } }
+    this.gloveEase = 1 - Math.exp(-wall * 28);
     this.since = f.since; this.jolt *= Math.exp(-wall * 9); this.off.multiplyScalar(Math.exp(-wall * 22)); this.thud = 0;
     const air = f.act === 'fly' || f.act === 'fall' || f.act === 'gone', [to, ms] = this.aim(f, other, t);
     let p = mix(this.from, to, f.act === 'punch' ? out(f.since / ms) : f.act === 'hurt' || f.act === 'fly' ? out((f.since + 16) / ms) : soft((f.since + 16) / ms));
@@ -140,6 +152,34 @@ export class Body {
     // The transition already starts at the camera pose. Do not blend stale wrists
     // back into a punch or a block while their tracking weight fades.
     if (arms && (f.act === 'stand' || f.act === 'walk')) p = arms.on(p, f.facing < 0);
+    // Limit the IK goals, never the rendered bones. Keep both players' live
+    // wrists within their own guard. Simultaneous punches pass on opposite sides.
+    const distance = (other.x - f.x) * f.facing;
+    if (distance > 0 && distance < 1.7 && !air && other.y < 0.4 && other.act !== 'gone') {
+      // A charged cross drives the hip nearly half a metre. When both boxers
+      // step in, plant the front foot and send the excess weight to the back leg.
+      const half = distance * 0.5 / this.size;
+      const drive = Math.max(0, chestOf(p)[0] + Math.max(0, Math.sin(p.lean)) * 0.18 - half + 0.18);
+      if (drive > 0) {
+        p = { ...p, hip: [p.hip[0] - drive, p.hip[1], p.hip[2]] };
+      }
+      if (p.front[0] > half - 0.15) {
+        const [, side, yaw, lift, heel] = p.front;
+        p = { ...p, front: [half - 0.15, side, yaw, lift, heel] };
+      }
+      const centre = chestOf(p), hand = this.leads(f) ? 'lead' : 'rear';
+      const limit = (which: 'lead' | 'rear'): Pose['lead'] => {
+        const a = p[which], attacking = f.act === 'punch' && hand === which;
+        const both = attacking && other.act === 'punch';
+        const protect = other.act === 'guard' ? 0.35 : both ? 0.29 : 0.16;
+        const reach = attacking ? (distance - protect * this.foe.size) / this.size - (f.big ? 0.25 : 0.205)
+          : distance * 0.5 / this.size - 0.117;
+        const x = Math.min(a[0] + (attacking ? drive : 0), Math.max(0.068, reach - centre[0]));
+        const z = both ? a[2] + f.facing * 0.115 * soft(f.since / f.lands) : a[2];
+        return [x, a[1], z, a[3], a[4], a[5]];
+      };
+      p = { ...p, lead: limit('lead'), rear: limit('rear') };
+    }
     this.now = p;
 
     // Who goes over the edge falls beside the platform and not through it.
@@ -189,7 +229,7 @@ export class Body {
     const attacks = f.act === 'windup' || f.act === 'punch', used = this.fist(f);
     ([[J.leftWrist, J.leftIndex, 17], [J.rightWrist, J.rightIndex, 18]] as const).forEach(([w, i, q], n) => {
       const W = at(w), I = at(i), K = at(q), y = I.clone().add(K).multiplyScalar(0.5).sub(W).normalize(), x = I.sub(K); x.addScaledVector(y, -x.dot(y)).normalize();
-      const size = 1 + (f.bar >= 1 ? 0.1 : 0) + (attacks && used === n ? (f.big ? 0.42 : f.act === 'windup' ? 0.22 : 0.12) : 0); this.grow[n] += (size - this.grow[n]) * 0.35;
+      const size = 1 + (f.bar >= 1 ? 0.1 : 0) + (attacks && used === n ? (f.big ? 0.21 : f.act === 'windup' ? 0.14 : 0.045) : 0); this.grow[n] += (size - this.grow[n]) * this.gloveEase;
       this.m.makeBasis(x, y, new THREE.Vector3().crossVectors(x, y)).scale(new THREE.Vector3().setScalar(this.grow[n] * k)).setPosition(W);
       this.gloves[n].matrix.copy(this.m); this.gloves[n].matrixWorldNeedsUpdate = true; this.fists[n].copy(W).addScaledVector(y, 0.12 * this.grow[n] * k);
     });
