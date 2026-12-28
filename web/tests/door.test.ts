@@ -34,3 +34,17 @@ describe('same-movement clip fallback', () => {
     expect(clipDoor('punch')).toBeNull();
   });
 });
+
+describe('direct training links', () => {
+  it.each([
+    ['vertical', 'vertical jump'], ['highjump', 'vertical jump'], ['long-jump', 'broad jump'],
+    ['broadjump', 'broad jump'], ['pushup', '10 push-ups'], ['squats', 'Squats'],
+  ])('%s picks the requested movement', async (name, goal) => {
+    expect((await import('../src/form/door')).trainingTarget(name)).toEqual({ goal });
+  });
+  it.each([['handles', 'pound'], ['shooting', 'shot'], ['jump shot', 'shot'], ['crossover', 'crossover']])(
+    '%s goes to record or upload without auto-requesting a camera', async (name, id) => {
+      expect((await import('../src/form/door')).trainingTarget(name)).toEqual({ door: 'app.html?skill=' + id + '&check' });
+    },
+  );
+});

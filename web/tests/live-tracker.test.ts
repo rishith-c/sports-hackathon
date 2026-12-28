@@ -195,3 +195,22 @@ it('passes the selected push-up mode to the local detector', async () => {
   expect(local.read).toHaveBeenCalledWith(video, 42, 'pushup');
   t.close();
 });
+
+it('keeps a basketball pose with cropped feet in both the worker and fallback', async () => {
+  const t = await liveTracker(), tell = vi.fn(), cropped = detection();
+  for (const i of [27, 28]) cropped.image[i].y = 1.01;
+  t.read(video, 100, tell, 'partial');
+  worker.reply(cropped);
+  expect(tell.mock.lastCall![0]).toMatchObject({
+    frame: { t: 100, pictureAspect: 640 / 480 }, hidden: [27, 28], framing: { tooClose: true },
+  });
+  t.read(video, 800, tell);
+  worker.reply(cropped);
+  expect(tell.mock.lastCall![0].frame).toBeNull();
+  t.close();
+  vi.stubGlobal('VideoFrame', undefined);
+  const fallback = await liveTracker();
+  fallback.read(video, 1200, tell, 'partial');
+  expect(local.read).toHaveBeenCalledWith(video, 1200, false);
+  fallback.close();
+});

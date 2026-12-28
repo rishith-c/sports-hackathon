@@ -295,3 +295,9 @@ describe('Firefox asks for each camera', () => {
     expect(f.camera.state).toMatchObject({ phase: 'live', current: { id: 'm' } });
   });
 });
+
+it('gives embedded WebKit users recovery steps that do not require Safari menus', () => {
+  const embedded = browser('Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko)');
+  expect(cameraHelp('refused', embedded)).toContain('Privacy & Security');
+  expect(cameraHelp('refused', embedded)).not.toContain('Safari');
+});
