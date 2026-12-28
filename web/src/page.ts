@@ -575,7 +575,11 @@ const places: Record<Place, Shown> = {
   sports: {
     view: shown, inset: sportsRoom, leave() { sports?.leave(); sports = null; },
     draw() {
-      sports ??= sportsScreen(host, { check: skill => openForm('app.html?skill=' + skill + '&check'), look: (id) => look(LOOKS[id]), open: openSport, study: () => go('study'), any: () => go('any'), fight: () => go('fight'), back: () => go(null),
+      sports ??= sportsScreen(host, {
+        compete: () => { void import('./screens/competition').then(({ chooseEvent }) => {
+          if (at === 'sports') chooseEvent(id => openForm('app.html?compete=' + id));
+        }); },
+        check: skill => openForm('app.html?skill=' + skill + '&check'), look: (id) => look(LOOKS[id]), open: openSport, study: () => go('study'), any: () => go('any'), fight: () => go('fight'), back: () => go(null),
         // Taught by the form coach. He has no shot or throw of his own here, so he stands and waits.
         ball: { look, open: (skill) => openForm(`app.html?skill=${skill}`) } });
       sports.draw({ progress: play.session.state.progress, lessons: ALL });

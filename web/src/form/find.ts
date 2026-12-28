@@ -147,7 +147,7 @@ export function findThrows(frames: PoseFrame[]): Attempt[] {
   const film = new Film(frames), tall = stature(frames.filter(fullLegs)), back = film.path(lean, 45);
   const face = [0, 2].map((k) => film.path((f) => place(f, J.nose)[k] - half(place(f, J.leftEar), place(f, J.rightEar))[k], 60)), found: (Attempt & { speed: number; at: number })[] = [];
   for (const side of SIDES) {
-    const s = sideJoints(side), reach = [0, 1, 2].map((k) => film.path((f) => place(f, s.wrist)[k] - hips(f)[k], 26));
+    const s = sideJoints(side), reach = [0, 1, 2].map((k) => film.path((f) => visible(f, s.wrist, J.leftHip, J.rightHip) ? place(f, s.wrist)[k] - hips(f)[k] : null, 26));
     const { elbow, up } = arms(film, side), shoulder = film.angle('shoulder', side);
     const fast = (t: number) => { const v = reach.map((p) => p.speed(t)); return { v, all: Math.hypot(...v) }; };
     let last = -Infinity;
@@ -157,6 +157,7 @@ export function findThrows(frames: PoseFrame[]): Attempt[] {
       // The fastest moment of this swing.
       let at = t;
       for (let x = t; x < Math.min(t + 350, film.to); x += 10) if (fast(x).all > fast(at).all) at = x;
+      if (!covered(frames, at - 65, at + 65, f => visible(f, s.wrist, s.elbow, s.shoulder, J.leftHip, J.rightHip))) continue;
       const { v, all } = fast(at), flat = Math.hypot(v[0], v[2]);
       if (!(flat > 0.55 * all) || !(up.at(at) > -0.2) || !(back.at(at) < 60)) continue;
       // Taking the arm back is quick too, but people look where they throw.

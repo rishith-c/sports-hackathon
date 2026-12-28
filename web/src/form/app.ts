@@ -59,7 +59,8 @@ const session = new FormSession({
   best: trying ? undefined : best, air: airpods(),
 });
 // A named check opens Record / Upload without requesting permission on navigation.
-if (asked.has('check') && asked.get('skill') === session.state.skill.id) session.check(false);
+if (asked.has('compete') && !trying) session.compete(asked.get('compete')!);
+else if (asked.has('check') && asked.get('skill') === session.state.skill.id) session.check(false);
 session.onLive((f) => court.live(f));
 
 /** Who the gym shows for a movement: the player being copied when they do it, Klay for a shot, otherwise the app's own demonstration. */
@@ -68,7 +69,8 @@ const teacher = (s: FormState, pro: string | null = null) => { const who = 'less
 function scene(s: FormState) {
   if (s.phase === 'record') return court.show({ live: true });
   if (s.phase === 'result' && s.attempts.length) {
-    const top = [...s.attempts].sort((a, b) => (b.score ?? -1) - (a.score ?? -1))[0];
+    const index = s.match?.marks[s.match.player]?.index;
+    const top = index != null ? s.attempts[index] : [...s.attempts].sort((a, b) => (b.score ?? -1) - (a.score ?? -1))[0];
     return court.show({ attempt: top.attempt, beside: s.lesson.pro ?? 'demo' });
   }
   court.show(teacher(s, s.skill.id === 'shot' ? 'klay' : null));

@@ -20,3 +20,8 @@
 @media (max-width: 900px) {
   .sports-do { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 }
+.so .sports-compete { color: var(--text); border-bottom: 1px solid var(--hair); }
+@media (max-height: 790px) {
+  .sports-list { justify-content: safe center; overflow-y: auto; pointer-events: auto; }
+  .so .sports-row { flex-shrink: 0; font-size: 29px; height: max(38px,5.9vh); }
+}

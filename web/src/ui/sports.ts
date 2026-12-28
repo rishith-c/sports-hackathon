@@ -14,6 +14,7 @@ export interface SportsOptions {
   look(id: SportId): void;
   open(id: SportId): void;
   back(): void;
+  compete?(): void;
   /** A check goes directly to recording or uploading, leaving the lesson path intact. */
   check?(skill: 'broadjump' | 'highjump' | BallSkill): void;
   /** Shooting, dribbling and throwing are in the list only with this. */
@@ -91,7 +92,14 @@ export function sportsScreen(host: HTMLElement, on: SportsOptions) {
   broad.onclick = () => on.check?.('broadjump');
   vertical.onclick = () => on.check?.('highjump');
   check.onclick = () => { if (now?.needs === 'ball') on.check?.(now.id as BallSkill); };
-  const view = el('section', 'so sports', el('div', 'sports-list', ...rows), el('div', 'sports-foot', trains, el('div', 'sports-do', drills, broad, check, start, vertical, count)));
+  const listBox = el('div', 'sports-list', ...rows);
+  if (on.compete) {
+    const play = el('button', 'sports-row sports-compete', 'Compete');
+    play.type = 'button';
+    play.onclick = on.compete;
+    listBox.append(play);
+  }
+  const view = el('section', 'so sports', listBox, el('div', 'sports-foot', trains, el('div', 'sports-do', drills, broad, check, start, vertical, count)));
   view.setAttribute('aria-label', 'Sports');
 
   let now: Sport | null = null, timer = 0, words: ReturnType<typeof sportsView> = [];
