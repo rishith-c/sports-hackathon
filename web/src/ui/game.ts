@@ -1,4 +1,5 @@
 import { OFF_CM } from '../air/foot';
+import { repFeedback } from '../app/rep-feedback';
 import { jumpFeedback } from '../app/jump-feedback';
 import { isJump, type JumpClip, type Exercise, type GameSpec, type GameState, type Rep } from '../contract';
 import { assess, bestJump, feedback, jumpCm, progress } from '../screens/stats';
@@ -222,16 +223,19 @@ export function gameWords(v: { text: string; detail: string }, astra: GameOption
 
 /** A line that keeps its place: the old words fade out in 120 ms, then the new ones come. A timer ends it, also in a hidden tab. */
 function line(node: HTMLElement, put: (words: string[]) => void) {
-  let now = '', fade: Animation | null = null;
+  let now = '', fade: Animation | null = null, pending: number | undefined;
   return (words: string[], quiet = false) => {
     const next = words.join('\n'), was = now;
     if (next === was) return;
     now = next;
-    if (fade) return;
+    if (fade) {
+      if (!quiet) return;
+      clearTimeout(pending); fade.cancel(); fade = null;
+    }
     const come = () => { put(now.split('\n')); if (now && !quiet) arrive([node]); };
     if (!was || quiet) return come();
     fade = node.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' });
-    setTimeout(() => { come(); fade?.cancel(); fade = null; }, 120);
+    pending = window.setTimeout(() => { come(); fade?.cancel(); fade = null; }, 120);
   };
 }
 
@@ -243,7 +247,9 @@ function createGame() {
   const text = el('strong'), detail = el('span'), cue = el('p', 'sp-cue', text, ' ', detail);
   cue.setAttribute('role', 'status');
   cue.setAttribute('aria-atomic', 'true');
-  const foot = el('div', 'sp-foot', says, count, cue, el('div', 'sp-row', slots, set, saved));
+  const scale = el('p', 'sp-easier');
+  scale.hidden = true;
+  const foot = el('div', 'sp-foot', says, count, cue, scale, el('div', 'sp-row', slots, set, saved));
   const over = line(says, ([t]) => { says.textContent = t; }), counted = line(count, ([n, u = '']) => { number.textContent = n; unit.textContent = u; }), told = line(cue, ([t, d = '']) => { text.textContent = t; detail.textContent = d; });
   // Also for a player who is seen, but does not get into the position.
   const skip = button('Skip this lesson', 'sp-corner sp-top', () => opts.onSkip?.());
@@ -254,6 +260,8 @@ function createGame() {
   summary.setAttribute('aria-atomic', 'true');
   summary.hidden = true;
   let reviewed: JumpClip | null = null;
+  let described: readonly Rep[] | undefined;
+  let push: ReturnType<typeof repFeedback> = null;
   const view = el('section', 'so sp-game', title, foot, skip, summary);
 
   let spec: GameSpec, state: GameState, reps: Rep[] = [], key: string | null = null;
@@ -297,13 +305,19 @@ function createGame() {
     }
     gone ||= !!opts.back;
     over([opts.says ?? (opts.stepped && v.number && !gone ? 'Counted, with a step after the landing' : '')], !begun);
-    const attempts = opts.attempts;
-    const unit = spec.exercise === 'pushup' && attempts?.length && v.unit
-      ? v.unit + ' · ' + attempts.slice(-state.rep).filter(r => assess(spec.rules, r).outcome === 'good').length + ' clean'
-      : v.unit;
-    counted(gone ? ['', ''] : opts.drill && v.number ? drillWords(opts.drill) : [v.number, unit], !begun);
-    // How to stand goes at once when the game begins: from then on the page says it, and it must not be there twice.
-    told(gameWords(v, opts.astra, { back: opts.back, gone, helps, last, left }), !begun || (phase === 'ready' && state.phase !== 'ready'));
+    // A real rep updates the text in this frame. Never wait for the
+    // entrance animation, a voice request or a server verdict.
+    if (described !== opts.attempts) {
+      described = opts.attempts;
+      push = described ? repFeedback(spec, described) : null;
+    }
+    const live = push && state.rep && state.phase === 'playing' && !helps && !opts.back ? push : null;
+    const unit = live && v.unit ? v.unit + ' · ' + live.clean + ' clean' : v.unit;
+    view.toggleAttribute('data-rep', !!live);
+    counted(gone ? ['', ''] : opts.drill && v.number ? drillWords(opts.drill) : [v.number, unit], !!live || !begun);
+    told(live ? [live.cue, live.why] : gameWords(v, opts.astra, { back: opts.back, gone, helps, last, left }), !!live || !begun || (phase === 'ready' && state.phase !== 'ready'));
+    scale.hidden = !live?.easier;
+    write(scale, live?.easier ?? '');
     begun = true; phase = state.phase;
     view.dataset.tone = v.tone;
     // Only the film itself is dark. The room round the athlete is white.
@@ -323,7 +337,7 @@ function createGame() {
     clearTimeout(timer);
     landed = true;
     draw();
-    drop(value);
+    if (!push) drop(value);
     timer = setTimeout(() => { showing = false; draw(); }, 2500);
   }
   function update(s: GameSpec, g: GameState, o: GameOptions) {

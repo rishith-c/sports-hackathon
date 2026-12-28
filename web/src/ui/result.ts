@@ -1,5 +1,7 @@
 import { isHit, isJump, type Exercise, type GameSpec, type GameState, type JumpClip, type Rep } from '../contract';
 import type { FootCue, FootJump, Reading } from '../air/foot';
+import type { RepVerdict } from '../coach';
+import { isPushup } from '../moves';
 import { jumpFeedback } from '../app/jump-feedback';
 import './result-detail.css';
 import { feel } from '../feel';
@@ -28,6 +30,8 @@ export type ResultOptions = {
   madeUp?: boolean;
   /** Clean or not, as Astra saw it. Null or undefined where our own judgement stays. */
   clean?(r: Rep): boolean | null | undefined;
+  /** Matched by the original rep number, even after a false detection is removed. */
+  verdict?(rep: Rep): RepVerdict | undefined;
   /** What Astra took out of the count, in one line. */
   out?: string | null;
   /** The page is built again for her answer, so nothing lands a second time. */
@@ -128,19 +132,56 @@ function table(name: string, head: string[], rows: string[][]) {
   return t;
 }
 
-function details(spec: GameSpec, reps: Rep[], foot?: FootJump[]) {
+type Judgement = Pick<ResultOptions, 'verdict' | 'clean'>;
+
+function decision(rep: Rep, opts: Judgement) {
+  const v = opts.verdict?.(rep), review = v?.n === rep.n ? v : undefined;
+  return { review, clean: review?.clean ?? opts.clean?.(rep) };
+}
+
+/** The same verdict as the set total, plus what was visible for this particular rep. */
+export function pushupReview(spec: GameSpec, rep: Rep, opts: Judgement = {}) {
+  const { review, clean } = decision(rep, opts), local = assess(spec.rules, rep);
+  const status = review?.real === false ? 'Not counted' : clean == null && local.outcome === 'unseen' ? 'Not seen'
+    : (clean ?? local.outcome === 'good') ? 'Clean' : 'Try again';
+  const reason = review?.reason?.trim();
+  if (reason) return [status, `Astra · ${reason}`];
+  if (status === 'Not counted') return [status, 'Astra did not see a full attempt.'];
+  if (status === 'Not seen') return [status, 'Keep both shoulders and elbows in view.'];
+  if (clean !== true && rep.flaw) {
+    const action = rep.flaw.includes('arm did') ? 'Push through both hands.' : rep.flaw.includes('at the top') ? 'Finish with straight arms.' : 'Lower your chest farther.';
+    return [status, `${rep.flaw}. ${action}`];
+  }
+  if (clean !== true && local.cue) return [status, local.cue];
+  if (clean === false) return [status, local.next ?? 'No reason was given.'];
+  if (local.next) return [status, `Next time · ${local.next}`];
+  if (local.outcome === 'retry' || !local.seen) return [status, review?.clean ? 'Astra marked this clean.' : 'No visible fault.'];
+  const strengths = spec.rules.filter(r => Number.isFinite(rep[r.metric])).map(r =>
+    r.metric === 'lowAngle' ? 'Depth' : r.metric === 'lineOff' ? 'Hip alignment' : r.metric === 'downMs' ? 'Lowering pace' : metricName(r.metric, spec.exercise));
+  return [status, `${[...new Set(strengths)].join(' · ')} on target`];
+}
+
+function details(spec: GameSpec, reps: Rep[], opts: Judgement, foot?: FootJump[]) {
   const box = el('details', 'sp-table'), [name, each] = counts(spec), metrics = detailMetrics(spec, reps);
   const about = (r: Reading | null, unit: string) => (r ? `${Math.round(r.value)} ± ${Math.round(r.off)}${unit}` : 'Not felt');
-  const sheet = el('div', '', ...(foot ? [table('Measurements for each jump', ['Jump', 'Distance', 'Time in the air', 'Toes up at the landing', 'Step after the landing'],
-    foot.map((j, i) => [String(i + 1), about(j.distanceCm, ' cm'), about(j.airMs, ' ms'), about(j.toesUp, '°'), j.clean === null ? 'Not felt' : j.clean ? 'No' : 'Yes']))] : [
-    table('Measurements', ['Measurement', 'Average', 'Target'],
-      measurements(spec, reps).map((m) => [m.missed && m.missed < reps.length ? `${m.name}, ${m.missed} not seen` : m.name, m.average, m.target])),
-    table('Measurements for each rep', [name, ...metrics.map((m) => metricName(m, spec.exercise))],
-      reps.map((rep, i) => [String((i + 1) * each), ...metrics.map((m) => formatMetric(m, rep[m]))]))]));
+  const sheet = el('div'), move = (spec as PathLesson['spec']).move;
+  const pushup = move ? isPushup(move) : spec.exercise === 'pushup';
+  if (foot) {
+    sheet.append(table('Measurements for each jump', ['Jump', 'Distance', 'Time in the air', 'Toes up at the landing', 'Step after the landing'],
+      foot.map((j, i) => [String(i + 1), about(j.distanceCm, ' cm'), about(j.airMs, ' ms'), about(j.toesUp, '°'), j.clean === null ? 'Not felt' : j.clean ? 'No' : 'Yes'])));
+  } else {
+    const averages = table('Measurements', ['Measurement', 'Average', 'Target'],
+      measurements(spec, reps).map((m) => [m.missed && m.missed < reps.length ? `${m.name}, ${m.missed} not seen` : m.name, m.average, m.target]));
+    const byRep = table(pushup ? 'Push-up feedback' : 'Measurements for each rep',
+      [name, ...(pushup ? ['Form', 'What happened'] : []), ...metrics.map(m => metricName(m, spec.exercise))],
+      reps.map((rep, i) => [String((i + 1) * each), ...(pushup ? pushupReview(spec, rep, opts) : []), ...metrics.map(m => formatMetric(m, rep[m]))]));
+    if (pushup) { box.classList.add('sp-rep-review'); sheet.append(byRep, averages); }
+    else sheet.append(averages, byRep);
+  }
   sheet.tabIndex = 0;
   sheet.setAttribute('role', 'region');
   sheet.setAttribute('aria-label', 'Rep details');
-  box.append(el('summary', '', 'Measurements'), sheet);
+  box.append(el('summary', '', pushup ? 'Review each rep' : 'Measurements'), sheet);
   box.ontoggle = () => { if (box.open) arrive([sheet]); };
   return box;
 }
@@ -250,7 +291,7 @@ function noScore(host: HTMLElement, exercise: Exercise, opts: Pick<ResultOptions
 /** The number stands in the world beside the jump. Under the athlete: one line of advice, and the way on. */
 export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState, reps: Rep[], opts: ResultOptions): void {
   if (opts.nothing || opts.madeUp) return noScore(host, spec.exercise, opts);
-  const v = resultView(spec, state, reps, opts.earned, opts.path, opts.foot, opts.clean), { fix } = v;
+  const v = resultView(spec, state, reps, opts.earned, opts.path, opts.foot, r => decision(r, opts).clean), { fix } = v;
   const advice = resultAdvice(spec, reps, fix, opts.lastJump);
   const value = el('div', '', el('strong', '', v.big.value), el('small', '', v.big.unit));
   const won = Array.from({ length: v.stars }, () => star(true)), row = el('div', 'sp-stars', ...[0, 1, 2].map((i) => el('span', '', star(false), ...won.slice(i, i + 1))));
@@ -295,7 +336,7 @@ export function resultScreen(host: HTMLElement, spec: GameSpec, state: GameState
   const more = v.news.filter((text) => step.go !== 'next' || !text.endsWith('is open')).map((text) => el('span', '', text));
   if (facts.length || more.length) caption.append(el('p', 'sp-facts', ...facts, ...more));
   const page = el('section', 'so sp-page sp-result', best, caption);
-  if (reps.length) page.append(details(spec, reps, v.felt ? opts.foot?.jumps : undefined));
+  if (reps.length) page.append(details(spec, reps, opts, v.felt ? opts.foot?.jumps : undefined));
   mount(host, page);
   // XP and form count up to what was won.
   page.querySelectorAll<HTMLElement>('.sp-facts b').forEach((b) => {

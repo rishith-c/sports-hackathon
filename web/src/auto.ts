@@ -96,7 +96,6 @@ export class Auto {
   /** The repetitions of the set that is on, and how many of the game were in the sets before or are in it. */
   private reps: Rep[] = [];
   private had = 0;
-  private resting = false;
   private judged: readonly RepVerdict[] = [];
   /** The last jump of a set ends the game, and its landing still has to be kept. */
   private until = 0;
@@ -204,7 +203,6 @@ export class Auto {
       this.reps = [];
       this.firstAnswer = null;
       this.had = 0;
-      this.resting = false;
       this.judged = [];
       this.keeper.forget();
       this.stop();
@@ -247,9 +245,9 @@ export class Auto {
       }
     }
     this.had = reps.length;
-    const ended = over && !this.resting;
-    this.resting = over;
-    if (!ended || !this.reps.length || !this.job) return;
+    // Emptying the pending list deduplicates redraws, while a final rep
+    // arriving with the result still gets its two pictures.
+    if (!over || !this.reps.length || !this.job) return;
     this.held = { cut: this.keeper.cutSet(), one: { ...this.job, times: {}, numbers: {}, reps: this.reps }, clip: null };
     this.reps = [];
     if (this.state.on) this.ask(this.held);
@@ -290,7 +288,8 @@ export class Auto {
     if (!real(one)) this.guesses++;
     if (real(one) && this.running && !this.running.one.reps && !this.running.firstRep) this.stop();
     if (!this.running) return void this.run(one);
-    if (real(one)) this.next = [one];
+    if (one.one.reps) this.next.push(one);
+    else if (real(one)) this.next = [one];
     // Whoever has jumped walks to the laptop next, so the newest movement is not always the jump.
     else if (!this.next.some(real)) this.next = [...this.next, one].slice(-2);
   }
@@ -300,11 +299,16 @@ export class Auto {
     if (real(ask) || (!this.active && this.state.k !== 'note')) this.become({ ...NOTHING, k: 'looking', clip: ask.clip, uncounted: !real(ask) });
     const cut = await ask.cut.catch(() => null);
     if (this.running !== ask) return;
-    if (!cut) return this.over(ask, { k: 'no', why: 'no-film', text: 'There are no pictures of this one.', again: false });
+    if (!cut || (ask.one.reps && (!cut.reps?.length || cut.reps.some((n) => !ask.one.reps!.some((r) => r.n === n))))) {
+      return this.over(ask, { k: 'no', why: 'no-film', text: 'There are no pictures of this one.', again: false });
+    }
     this.cancel = this.send(cut, ask.one, (s) => {
       if (this.running !== ask) return;
       if (s.k === 'watching' && s.fix) this.become({ ...NOTHING, k: 'fix', fix: s.fix, clip: ask.clip, uncounted: !real(ask) });
-      if (s.k === 'answered' || s.k === 'no') this.over(ask, s);
+      if (s.k === 'answered' && s.note.reps) {
+        const reps = s.note.reps.filter((r) => cut.reps?.includes(r.n));
+        this.over(ask, { ...s, note: { ...s.note, reps } });
+      } else if (s.k === 'answered' || s.k === 'no') this.over(ask, s);
     });
   }
 

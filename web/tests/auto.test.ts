@@ -18,7 +18,8 @@ const wait = () => new Promise((r) => setTimeout(r, 0));
 function make() {
   sent = [];
   moved = [];
-  const keeper = { saw: vi.fn(), body: vi.fn(), stop: vi.fn(), moved, cut: vi.fn(async (from: number) => ({ start: from, sheets: [] })), hold: vi.fn(), forget: vi.fn(), cutSet: vi.fn(async () => ({ start: 0, sheets: [], reps: [1, 2] })) };
+  const held: number[] = [];
+  const keeper = { saw: vi.fn(), body: vi.fn(), stop: vi.fn(), moved, cut: vi.fn(async (from: number) => ({ start: from, sheets: [] })), hold: vi.fn((n: number, _a: unknown, _b: unknown) => { held.push(n); }), forget: vi.fn(() => { held.length = 0; }), cutSet: vi.fn(async () => ({ start: 0, sheets: [], reps: held.splice(0) })) };
   const auto = new Auto(() => {}, ((_cut: unknown, one: unknown, on: (s: AskState) => void) => { const x = { on, one, stopped: false }; sent.push(x); return () => { x.stopped = true; }; }) as any, keeper as any);
   return { auto, keeper };
 }
@@ -538,4 +539,20 @@ it('retries a cold relay once with the same jump measurements and respects a can
     expect(bodies).toHaveLength(3);
     expect(states.at(-1)).toEqual({ k: 'cancelled' });
   } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
+});
+
+it('sends all ten paired push-ups once, even with the last one arriving at result', async () => {
+  const { auto, keeper } = make();
+  auto.sets = true;
+  auto.set(true);
+  for (let n = 0; n < 10; n++) auto.phase(pushups('playing', n), false);
+  auto.phase(pushups('result', 10), false);
+  auto.phase(pushups('result', 10), false);
+  await wait();
+  expect(keeper.hold).toHaveBeenCalledTimes(10);
+  expect(keeper.cutSet).toHaveBeenCalledTimes(1);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].one.reps).toHaveLength(10);
+  sent[0].on({ k: 'answered', note: { ...NOTE, reps: [10, 11].map((n) => ({ n, real: true, clean: true, reason: '' })) } });
+  expect(auto.verdicts.map((v) => v.n)).toEqual([10]);
 });

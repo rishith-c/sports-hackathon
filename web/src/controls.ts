@@ -36,7 +36,7 @@ interface View {
   ask: boolean;
   /** Astra on a page without a jump of its own. */
   look: AutoState | null;
-  astra: { ready: boolean; text: string | null; look: AutoState; can: boolean; done: boolean } | null;
+  astra: { ready: boolean; text: string | null; look: AutoState; can: boolean; done: boolean; set?: boolean } | null;
 }
 
 const CSS = `
@@ -62,7 +62,7 @@ const CSS = `
 #controls > div .so-quiet:hover { background: var(--glass-deep); }
 #controls section .watch { gap: 2px 10px; font-size: 14px; } #controls .watch button { height: auto; padding: 0; background: none; box-shadow: none; color: var(--text); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
 /* In a game it is one plain line at the bottom left, away from the coach's words. */
-#controls > .watching { position: fixed; left: clamp(28px, 3.6vw, 60px); bottom: 34px; font-size: 14px; } #controls > .watching[hidden] { display: none; }
+#controls > .watching { position: fixed; left: clamp(28px, 3.6vw, 60px); bottom: 34px; max-width: min(220px, 17vw); font-size: 14px; } #controls > .watching[hidden] { display: none; }
 #controls svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #controls input { width: 72px; }
 `;
@@ -149,14 +149,18 @@ export function controls(on: On) {
 
       const a = v.astra, l = v.look ?? a?.look, waits = !!a?.done && l?.k === 'idle';
       // The line that says pictures leave this Mac stands as long as they can.
-      write(watching, l?.on ? `Astra watches ${v.look ? 'you' : 'your tries'}. ${PICTURES}` : null);
+      const watchingNow = a?.ready === false ? 'Camera feedback only. Astra reconnecting.' :
+        l?.k === 'looking' ? 'Astra is reviewing.' : a?.set ? 'Astra reviews each set.' : 'Astra reviews each try.';
+      write(watching, l?.on ? `${watchingNow} ${PICTURES}` : null);
+      const ask = a?.set ? 'Ask Astra about this set' : 'Ask Astra about this jump';
+      if (askButton.title !== ask) { askButton.title = ask; askButton.querySelector('span')!.textContent = ask; }
       watch.hidden = !l?.on;
       const place = v.active ? aside : notes;
       if (watch.parentElement !== place) place.append(watch);
       aside.hidden = !v.active || watch.hidden;
       askButton.hidden = !a?.ready || !a.done || !a.can || !(l!.k === 'idle' || l!.k === 'no');
       // What Astra says stands on the page itself. Here is only what the player can decide.
-      write(astraText, waits && !l!.on ? (!a!.ready ? a!.text : a!.can ? `The pictures are still only on this ${AWAY ? 'page' : 'Mac'}. If you ask Astra, up to 36 small pictures of this jump go to OpenAI${AWAY ? ', through our own computer' : ''}.` : null) : null);
+      write(astraText, waits && !l!.on ? (!a!.ready ? a!.text : a!.can ? `The pictures are still only on this ${AWAY ? 'page' : 'Mac'}. If you ask Astra, ${a!.set ? 'selected pictures of these reps' : 'up to 36 small pictures of this jump'} go to OpenAI${AWAY ? ', through our own computer' : ''}.` : null) : null);
       write(question, v.ask ? `Let Astra watch? ${PICTURES}` : null);
       choice.hidden = !v.ask;
       notes.hidden = [...notes.children].every((e) => (e as HTMLElement).hidden);

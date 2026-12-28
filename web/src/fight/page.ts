@@ -33,6 +33,7 @@ export interface FightOptions {
   air(): string;
   /** The camera's phase: 'live' while it gives a picture, 'blocked' or 'none' when it cannot. */
   camera(): string;
+  onCamera?(): void;
   onBack(): void;
   /** The 3D world, once it is loaded. Without it the page is only words and numbers. */
   stage?: Promise<{ warm(views: View[]): Promise<void>; show(v: View | null): void }>;
@@ -64,6 +65,19 @@ function corner(cls: string) {
   };
 }
 
+/** Draw the real fight state while the 3D models load, or if WebGL is unavailable. */
+function outline(who: string) {
+  const fighter = el('div', 'fi-outline ' + who, el('i'), el('i'), el('i'), el('i'), el('i'));
+  function draw(f: Fighter) {
+    fighter.hidden = f.act === 'gone';
+    fighter.dataset.act = f.act;
+    fighter.style.left = `${50 + 14 * f.x}%`;
+    fighter.style.bottom = `${Math.max(-90, f.y * 41)}%`;
+    fighter.style.transform = `scaleX(${f.facing}) rotate(${f.act === 'hurt' ? -24 : f.act === 'dodge' ? -34 : f.act === 'windup' ? -12 : f.act === 'punch' ? 9 : 0}deg)`;
+  }
+  return { fighter, draw };
+}
+
 /** The game: choose an opponent, three, two, one, fight, and the numbers of your real punches. */
 export function fightScreen(host: HTMLElement, o: FightOptions) {
   const input = new FightInput(), first = LEVELS.findIndex((_, i) => !beaten(o.progress(), i));
@@ -74,7 +88,11 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
   const caption = el('div', 'fi-foot', levels, title, says, numbers, row), big = el('p', 'fi-count'), time = el('p', 'fi-time'), madeUp = el('p', 'fi-madeup', 'A made-up player');
   const you = corner('fi-you'), bot = corner('fi-bot'), hud = el('div', 'fi-hud', you.node, bot.node);
   const back = press('fi-back', 'Back', () => (place === 'choose' ? o.onBack() : choose()));
-  const page = el('section', 'so fight', hud, caption, big, time, back, madeUp);
+  const hero = outline('fi-player'), opponent = outline('fi-rival');
+  const ring = el('div', 'fi-ring', hero.fighter, opponent.fighter);
+  ring.ariaHidden = 'true';
+  const camera = press('so-quiet', 'Enable camera', () => o.onCamera?.());
+  const page = el('section', 'so fight', ring, hud, caption, big, time, back, madeUp);
   page.setAttribute('aria-label', 'Fight the bot'); title.setAttribute('role', 'status'); big.ariaHidden = 'true'; madeUp.hidden = !o.practice;
   const buttons = LEVELS.map((l, i) => { const b = press('', l.name, () => { level = i; paint(); }); levels.append(b); return b; });
   host.classList.remove('somatic-screens'); host.replaceChildren(page); host.hidden = false;
@@ -104,16 +122,18 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
     fight = null; input.counts = false; o.sound.stop();
     show('choose');
     const go = press('so-go', 'Fight', start);
-    row.replaceChildren(go); paint(); go.focus({ preventScroll: true });
+    row.replaceChildren(go, camera); paint(); go.focus({ preventScroll: true });
   }
   function paint() {
     buttons.forEach((b, i) => { b.setAttribute('aria-pressed', String(i === level)); b.toggleAttribute('data-beaten', beaten(o.progress(), i)); b.title = beaten(o.progress(), i) ? 'You have beaten this one' : ''; });
+    camera.hidden = !o.onCamera || o.practice || o.camera() === 'live';
     write(title, LEVELS[level].about); write(says, hands = sensor());
     // The two already stand there, and the one who was chosen is the one who is seen.
     fight = new Fight(level, seed);
   }
 
   function start() {
+    said = { until: 0, rank: 0 };
     const f = fight = new Fight(level, ++seed);
     input.begin(f);
     fist = o.practice ? new MadeUpFist(f, dice(seed)) : null;
@@ -146,8 +166,8 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
     if (e.k === 'hit') {
       const { hit } = e;
       sound.punch(blow(hit));
-      if (hit.by === 'you') tell(hit.special ? 'The big one' : hit.combo > 1 ? `${hit.combo} in a row` : hit.blocked ? 'Blocked' : hit.size === 'big' ? 'Hard punch' : hit.size === 'solid' ? 'Good hit' : 'Faster hits harder', 800, hit.special ? 5 : 2);
-      else tell(hit.blocked ? (hit.damage ? 'Guard held' : 'Well blocked') : '', 700, 3);
+      if (hit.by === 'you') tell(hit.blocked ? 'Blocked' : hit.special ? 'The big one' : hit.combo > 1 ? `${hit.combo} in a row` : hit.size === 'big' ? 'Hard punch' : hit.size === 'solid' ? 'Good hit' : 'Faster hits harder', 800, hit.special ? 5 : 2);
+      else tell(hit.blocked ? (hit.damage ? 'Guard held' : 'Well blocked') : 'Hands up', 550, 4);
     } else if (e.k === 'windup' && s.level < 2) tell('Guard now', 700, 4);
     else if (e.k === 'dodged') { if (e.who === 'you') tell('Dodged. Now hit him', 900, 4); }
     else if (e.k === 'full') { if (e.who === 'you') { sound.unlock(); tell('Full power. Now a fast one', 1600, 4); } }
@@ -194,7 +214,8 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
     f.advance(ms);
     const s = f.picture();
     view?.take(s, live && now - live.at < 500 ? live.f : null);
-    if (place === 'choose') { if (hands !== sensor()) write(says, hands = sensor()); return; }
+    if (!view) { hero.draw(s.you); opponent.draw(s.bot); }
+    if (place === 'choose') { camera.hidden = !o.onCamera || o.practice || o.camera() === 'live'; if (hands !== sensor()) write(says, hands = sensor()); return; }
     if (place !== 'fight') return;
     s.events.forEach((e) => happens(e, s));
     you.draw(o.practice ? 'Made-up player' : 'You', s.you); bot.draw(LEVELS[s.level].name, s.bot);
@@ -223,7 +244,7 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
     if (o.avatar) v.wear?.(o.avatar);
     await stage?.warm([v]);
     if (left) return;
-    view = v; stage?.show(v);
+    stage?.show(v); view = v; ring.hidden = true;
   }).catch((e) => console.error('The fight has no 3D picture', e));
 
   return {

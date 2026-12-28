@@ -16,7 +16,7 @@ import type { Fighter, FightEvent, FightStage, FightState, Hit, Who } from './ty
 /** How much of the picture belongs to the words below, and stays free above. The choice and the result have more words. */
 const BELOW = { ready: 0.35, count: 0.22, fight: 0.22, over: 0.24 }, ABOVE = 0.06;
 /** Real milliseconds both bodies stand still when a punch lands, and how large its burst is. */
-const STOP = { weak: 0, solid: 50, big: 85, special: 120 }, SIZE = { weak: 0.45, solid: 0.72, big: 0.98, special: 1.25 };
+const STOP = { weak: 0, solid: 30, big: 52, special: 76 }, SIZE = { weak: 0.45, solid: 0.72, big: 0.98, special: 1.25 };
 const DUST = flat('#c4c8d0');
 
 const person = (x: number, facing: 1 | -1): Fighter => ({ x, y: 0, vx: 0, vy: 0, facing, percent: 0, lives: 3, bar: 0, act: 'stand', since: 0, length: Infinity, punch: 'jab', hand: 'left', big: false, strength: 0, lands: 90, lean: 0, safe: false });
@@ -67,6 +67,10 @@ export class FightView implements View, FightStage {
   frame(dt: number, c: Cast): Shot {
     this.clock += dt; const s = this.s, t = s.t / 1000, step = this.last < 0 ? 0 : clamp((s.t - this.last) / 1000, 0, 0.1); this.last = s.t;
     if (this.hold > 0 && (this.hold -= dt * 1000) <= 0) { this.you.catchUp(s.you); this.bot.catchUp(s.bot); }
+    // A new swing or guard must be visible immediately, even during the impact pause.
+    if (this.hold > 0 && (s.you.act === 'guard' || this.queue.some(e => e.k === 'swing'))) {
+      this.hold = 0; this.you.catchUp(s.you); this.bot.catchUp(s.bot);
+    }
     const hits = this.queue.flatMap((e) => (e.k === 'hit' ? [e.hit] : [])); for (const h of hits) (h.by === 'you' ? this.bot : this.you).hit(h);
     this.arms.see(this.live, dt, s.you.act === 'stand' || s.you.act === 'walk');
     if (this.hold <= 0 || hits.length) for (const [b, f, o] of [[this.you, s.you, s.bot], [this.bot, s.bot, s.you]] as const) {

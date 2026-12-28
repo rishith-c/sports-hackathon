@@ -50,3 +50,21 @@
 .fi-numbers dt { font-size: 17px; color: var(--soft); }
 .fi-numbers .fi-none dd { display: flex; align-items: center; height: 1.05em; font-size: clamp(52px, 8.4vh, 78px); }
 .fi-numbers .fi-none dd { font-size: 22px; height: clamp(55px, 8.8vh, 82px); font-weight: 500; letter-spacing: 0; color: var(--soft); }
+
+/* Keep both fighters on the same simulation clock during loading and without WebGL. */
+.fight:has(.fi-ring:not([hidden])) { background: var(--page); }
+.fi-ring { position: absolute; inset: 8vh 8vw 42vh; border-bottom: 4px solid var(--soft); }
+.fight[data-at=fight] .fi-ring { bottom: 27vh; }
+.fi-outline { position: absolute; margin-left: -.5em; width: 1em; height: 3.5em; font-size: min(8vh,4.3vw); color: var(--text); transform-origin: center bottom; transition: transform 65ms ease-out; }
+.fi-outline.fi-rival { color: #426ee8; }
+.fi-outline::before, .fi-outline i { position: absolute; display: block; background: currentColor; border-radius: 1em; }
+.fi-outline::before { content: ''; inset: .77em 0 1.4em; }
+.fi-outline i:first-child { width: .74em; height: .74em; left: .22em; top: 0; }
+.fi-outline i:nth-child(2), .fi-outline i:nth-child(3) { height: 1.66em; width: .36em; top: 1.9em; transform-origin: top; transform: rotate(16deg); }
+.fi-outline i:nth-child(3) { right: 0; transform: rotate(-16deg); }
+.fi-outline i:nth-child(n+4) { top: .72em; left: .45em; width: 1em; height: .38em; transform-origin: left; transform: rotate(-24deg); transition: transform 70ms, width 70ms; }
+.fi-outline i:nth-child(n+4)::after { content: ''; position: absolute; right: -.2em; top: -.12em; width: .58em; height: .58em; border-radius: 40%; background: currentColor; box-shadow: 0 0 0 2px var(--page); }
+.fi-outline i:last-child { top: 1.1em; transform: rotate(-8deg); }
+.fi-outline[data-act=guard] i:last-child { transform: rotate(-54deg); }
+.fi-outline[data-act=punch] i:last-child { width: min(2.4em,10vw); transform: rotate(-16deg); }
+.fi-outline[data-act=windup] i:last-child { transform: rotate(-138deg); }

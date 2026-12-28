@@ -9,3 +9,14 @@
   .sp-result .sp-best:has(.sp-detail) .sp-stars { margin-top: 12px; }
   .sp-result .sp-best:has(.sp-detail) .sp-stars svg { width: 26px; }
 }
+.sp-result .sp-rep-review summary {
+  padding: 10px 17px; color: var(--text); background: var(--solid);
+  border-radius: 24px; box-shadow: var(--edge-light); font-weight: 550;
+}
+.sp-result .sp-rep-review > div { max-height: max(170px, calc(100vh - 330px)); }
+.sp-rep-review table:first-child thead th { position: sticky; top: -12px; background: var(--solid); }
+.sp-rep-review table:first-child td:nth-child(2) { font-weight: 580; }
+.sp-rep-review table:first-child :is(th, td):nth-child(3) {
+  min-width: min(285px, 42vw); max-width: 350px;
+  white-space: normal; overflow-wrap: anywhere; color: var(--strong);
+}

@@ -41,19 +41,25 @@ export class SheetKeeper {
   private n = 0;
   private readonly asks = new Map<number, (sheets: Cut[] | null) => void>();
   private holding: Promise<unknown> = Promise.resolve();
+  private clearing = false;
+  private stream = 0;
   private bodies: { t: number; x0: number; y0: number; x1: number; y1: number }[] = [];
   private aspect = 16 / 9;
 
   /** Every camera picture. Takes well under a millisecond, because the picture itself is not touched here. */
   saw(video: HTMLVideoElement, t: number) {
-    if (this.dead || t <= this.last || !video.videoWidth) return;
+    if (this.dead || this.clearing || t <= this.last || !video.videoWidth) return;
     if (this.busy >= BUSY) { this.doing.left++; return; }
     this.last = t;
     this.aspect = video.videoWidth / video.videoHeight;
     let to: Worker;
     try { to = this.open(); } catch (e) { return this.off(e); }
     this.busy++;
-    const give = (picture: VideoFrame | ImageBitmap) => to.postMessage({ k: 'picture', picture, t } satisfies ToSheets, [picture]);
+    const stream = this.stream;
+    const give = (picture: VideoFrame | ImageBitmap) => {
+      if (stream !== this.stream) { picture.close(); return none(); }
+      to.postMessage({ k: 'picture', picture, t } satisfies ToSheets, [picture]);
+    };
     // A camera that has just changed has no picture for a moment. The next one will do.
     const none = () => { this.busy--; this.doing.left++; };
     try { if (typeof VideoFrame === 'undefined') void createImageBitmap(video).then(give).catch(none); else give(new VideoFrame(video, { timestamp: Math.round(t * 1000) })); } catch { none(); }
@@ -94,7 +100,7 @@ export class SheetKeeper {
   /** The last moments may not have been filmed yet. */
   private async filmed(t: number) {
     const until = performance.now() + 2000;
-    while (this.last < t && performance.now() < until) await new Promise((r) => setTimeout(r, 30));
+    while (!this.clearing && this.last < t && performance.now() < until) await new Promise((r) => setTimeout(r, 30));
   }
 
   private async sheets(ask: (id: number) => ToSheets): Promise<CutSheets | null> {
@@ -106,13 +112,31 @@ export class SheetKeeper {
     });
     const start = cut?.[0]?.pictures[0].t;
     if (!cut || start === undefined) return null;
-    const reps = [...new Set(cut.flatMap((s) => s.pictures.flatMap((p) => p.n ?? [])))];
+    const pictures = cut.flatMap((s) => s.pictures), reps: number[] = [];
+    // A missing pair may leave a gap in the numbers. Never shift a verdict
+    // onto another rep by deduplicating an incomplete or mixed pair.
+    if (pictures.some((p) => p.n !== undefined)) {
+      for (let i = 0; i < pictures.length; i += 2) {
+        const a = pictures[i], b = pictures[i + 1];
+        if (!b || a.n === undefined || !Number.isInteger(a.n) || a.n <= (reps.at(-1) ?? 0) || b.n !== a.n || b.t <= a.t) return null;
+        reps.push(a.n);
+      }
+    }
     return { start, sheets: cut.map((s) => ({ jpeg: base64(s.jpeg), pictures: s.pictures.map((p) => ({ t: Math.round(p.t - start) })) })), ...(reps.length && { reps }) };
   }
 
   /** When the camera goes away. The pictures are gone too. */
   stop() {
-    this.worker?.postMessage({ k: 'clear' } satisfies ToSheets);
+    // A result can be emitted on the very last picture. Let the already
+    // requested hold and set messages reach the worker before clearing it.
+    this.stream++;
+    if (this.worker && !this.clearing) {
+      this.clearing = true;
+      this.holding = this.holding.then(() => {
+        this.worker?.postMessage({ k: 'clear' } satisfies ToSheets);
+        this.clearing = false;
+      });
+    }
     this.bodies = [];
     this.moved.length = 0;
     this.last = -Infinity;

@@ -68,8 +68,58 @@ export class Hitter {
     return { t, speed: (Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) * 180) / Math.PI * 250 };
   }
 
-  /** The same body with these arms, and for a boxer the left foot in front. */
-  on(f: PoseFrame): PoseFrame { return armsOf(f, this.pose(f.t), this.pose(f.t, 'left'), this.kind === 'punch' ? 0.3 : 0); }
+  /** The forearm paths are also used by the AirPod simulation. Move their
+   * shoulder anchors, keeping each wrist on its measured path. */
+  on(f: PoseFrame): PoseFrame {
+    const right = this.pose(f.t), left = this.pose(f.t, 'left');
+    if (this.kind !== 'punch') return armsOf(f, right, left);
+    const reach = (p: ArmPose) => Math.min(1, Math.max(0, (HOME.punch[1] - p[1]) / 90));
+    // The hips lead the hands into the strike and settle after the return.
+    const lead = reach(this.pose(f.t + 35, 'left')), rear = reach(this.pose(f.t + 35));
+    const drive = Math.max(lead, rear), sway = Math.sin(f.t * 0.006);
+    const lower = 0.082 + 0.008 * sway - 0.014 * drive;
+    const step = 0.046 * drive + 0.009 * Math.sin(f.t * 0.004);
+    const chest = 0.18 + 0.38 * reach(left) - 0.74 * reach(right);
+    const j = f.joints.slice();
+    const turn = (a: number, b: number, yaw: number, lean: number) => {
+      const midX = (j[a * 3] + j[b * 3]) / 2, midZ = (j[a * 3 + 2] + j[b * 3 + 2]) / 2;
+      const half = Math.hypot(j[a * 3] - midX, j[a * 3 + 2] - midZ);
+      for (const i of [a, b]) {
+        const side = i === a ? 1 : -1;
+        j[i * 3] = midX + step + lean + side * half * Math.sin(yaw);
+        j[i * 3 + 1] -= lower;
+        j[i * 3 + 2] = midZ - side * half * Math.cos(yaw);
+      }
+    };
+    turn(J.leftHip, J.rightHip, 0.13 + 0.16 * lead - 0.3 * rear, 0);
+    turn(J.leftShoulder, J.rightShoulder, chest, 0.043 + drive * 0.025);
+    for (let i = 0; i < J.leftShoulder; i++) {
+      j[i * 3] += step + 0.055 + drive * 0.012;
+      j[i * 3 + 1] -= lower + 0.025;
+      j[i * 3 + 2] += 0.023 * (rear - lead);
+    }
+    // Keep both elbows tucked at guard and bring the punching arm into line.
+    const tuck = (p: ArmPose): ArmPose => [p[0], p[1], p[2] - 13 * (1 - reach(p)), p[3]];
+    const body = armsOf({ ...f, joints: j }, tuck(right), tuck(left), 0.34);
+    for (const side of ['left', 'right'] as const) bendKnee(f.joints, body.joints, side);
+    return body;
+  }
+}
+
+/** Solve the knee forward of the hip-to-ankle axis, with the original thigh
+ * and shin lengths. Neither foot slides when weight moves to the lead leg. */
+function bendKnee(old: number[], j: number[], side: Side) {
+  const s = sideJoints(side), h = 3 * s.hip, k = 3 * s.knee, a = 3 * s.ankle;
+  const length = (i: number, n: number) => Math.hypot(old[i] - old[n], old[i+1] - old[n+1], old[i+2] - old[n+2]);
+  const thigh = length(h, k), shin = length(k, a);
+  const x = j[a] - j[h], y = j[a+1] - j[h+1], z = j[a+2] - j[h+2];
+  const d = Math.hypot(x, y, z), plane = Math.hypot(x, y);
+  if (!plane || !thigh || !shin) return;
+  const along = (thigh ** 2 - shin ** 2 + d ** 2) / (2 * d);
+  const bend = Math.sqrt(Math.max(0, thigh ** 2 - along ** 2)) / plane;
+  j[k] = j[h] + x * along / d - y * bend;
+  j[k+1] = j[h+1] + y * along / d + x * bend;
+  j[k+2] = j[h+2] + z * along / d;
 }
 
 const rad = (d: number) => (d * Math.PI) / 180;

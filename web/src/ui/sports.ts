@@ -20,7 +20,7 @@ export interface SportsOptions {
   study?(): void;
   /** Opens the page that names and measures any movement. It comes after the film study, and only with this. */
   any?(): void;
-  /** Opens the boxing match. While Boxing is chosen, a second and quiet button beside Start does this, and only with this. */
+  /** Opens the boxing match. Boxing offers a fight alongside the regular lessons. */
   fight?(): void;
 }
 /** Rows that are there only when the page can open them. */
@@ -73,22 +73,24 @@ export function sportsScreen(host: HTMLElement, on: SportsOptions) {
   }
   const rows = list.map((s) => {
     const row = el('button', `sports-row sports-${s.id}`, s.name);
-    row.type = 'button'; row.onclick = () => { see(s); tell('open', s); };
+    row.type = 'button'; row.onclick = () => { see(s); if (s.id === 'boxing' && on.fight) start.focus({ preventScroll: true }); else tell('open', s); };
     row.onpointerenter = (e) => { if (e.pointerType !== 'touch') timer = window.setTimeout(see, REST, s); };
     row.onpointerleave = () => clearTimeout(timer);
     row.onfocus = () => see(s);
     return row;
   });
-  const trains = el('p', 'sports-trains'), start = el('button', 'sports-start', 'Start'), count = el('span', 'sports-count'), fight = el('button', 'so-quiet sports-fight', 'Fight the bot');
-  fight.type = 'button'; fight.hidden = true; fight.onclick = () => on.fight!();
-  start.type = 'button'; start.onclick = () => { if (now) tell('open', now); };
-  const view = el('section', 'so sports', el('div', 'sports-list', ...rows), el('div', 'sports-foot', trains, el('div', 'sports-do', fight, start, count)));
+  const trains = el('p', 'sports-trains'), start = el('button', 'sports-start', 'Start'), count = el('span', 'sports-count'), drills = el('button', 'so-quiet sports-fight', 'Boxing drills');
+  drills.type = 'button'; drills.hidden = true; drills.onclick = () => on.open('boxing');
+  start.type = 'button'; start.onclick = () => { if (now?.id === 'boxing' && on.fight) on.fight(); else if (now) tell('open', now); };
+  const view = el('section', 'so sports', el('div', 'sports-list', ...rows), el('div', 'sports-foot', trains, el('div', 'sports-do', drills, start, count)));
   view.setAttribute('aria-label', 'Sports');
 
   let now: Sport | null = null, timer = 0, words: ReturnType<typeof sportsView> = [];
   function write() {
     const w = words.find((v) => v.id === now?.id);
-    trains.textContent = now!.trains; count.textContent = w?.count ?? ''; fight.hidden = !w?.fight; start.setAttribute('aria-label', `Start ${now!.name}`);
+    trains.textContent = now!.trains; count.textContent = w?.count ?? ''; drills.hidden = !w?.fight;
+    start.textContent = w?.fight ? 'Fight the bot' : 'Start';
+    start.setAttribute('aria-label', w?.fight ? 'Fight the bot' : `Start ${now!.name}`);
   }
   function see(s: Sport) {
     clearTimeout(timer);
@@ -97,7 +99,7 @@ export function sportsScreen(host: HTMLElement, on: SportsOptions) {
     now = s; last = s.id;
     rows.forEach((r, i) => { if (i === to) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current'); });
     write();
-    if (from >= 0) arrive([trains, count, fight], to > from ? 1 : -1);
+    if (from >= 0) arrive([trains, count, drills], to > from ? 1 : -1);
     tell('look', s);
   }
   function keys(e: KeyboardEvent) {
@@ -106,7 +108,7 @@ export function sportsScreen(host: HTMLElement, on: SportsOptions) {
     if (e.key === 'Escape') { e.preventDefault(); on.back(); }
     else if (by && !at?.matches('input, textarea, select')) { e.preventDefault(); rows[(list.indexOf(now!) + by + rows.length) % rows.length].focus({ preventScroll: true }); }
     // The black word is opened, also when the pointer chose it after the keys.
-    else if (e.key === 'Enter' && !e.repeat && free && now) { e.preventDefault(); tell('open', now); }
+    else if (e.key === 'Enter' && !e.repeat && free && now) { e.preventDefault(); start.click(); }
   }
   addEventListener('keydown', keys);
   host.replaceChildren(view); host.hidden = false;

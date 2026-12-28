@@ -18,7 +18,7 @@ export class Arms {
     // Only what the camera really sees. A guessed wrist, or a broken picture, moves nothing.
     const real = !!f && SEEN.every((i) => (f.picture?.[i * 3 + 2] ?? 1) >= 0.5 && Number.isFinite(f.joints[i * 3] + f.joints[i * 3 + 1] + f.joints[i * 3 + 2]));
     this.weight = clamp(this.weight + (real && on ? dt / 0.18 : -dt / 0.12)); if (!f || !real) return;
-    const p = (i: number): V => [f.joints[i * 3], f.joints[i * 3 + 1], f.joints[i * 3 + 2]], k = 1 - Math.exp(-dt * 24);
+    const p = (i: number): V => [f.joints[i * 3], f.joints[i * 3 + 1], f.joints[i * 3 + 2]], k = 1 - Math.exp(-dt * 40);
     // Ahead is where the face looks, slowly, so that a turn of the shoulders in a punch does not turn the punch.
     const nose = p(J.nose), l = p(J.leftEar), r = p(J.rightEar), fx = nose[0] - (l[0] + r[0]) / 2, fz = nose[2] - (l[2] + r[2]) / 2, n = Math.hypot(fx, fz);
     if (n > 0.02) { const s = 1 - Math.exp(-dt * 1.5); this.ahead = [this.ahead[0] + (fx / n - this.ahead[0]) * s, this.ahead[1] + (fz / n - this.ahead[1]) * s]; }
@@ -96,16 +96,21 @@ export class Body {
     const lead = this.leads(f), h = lead ? 'lead' : 'rear', idle = ready(t + (this.who === 'bot' ? 0.37 : 0));
     switch (f.act) {
       case 'windup': {
-        // Quickly back, then slowly further and trembling: it is easy to see that something comes, and when.
-        const p = coil({ kind: f.punch, lead, big: f.big }), u = clamp(f.since / Math.max(1, f.length)), shiver = Math.sin(t * 95) * 0.007 * u * (f.big ? 2 : 1), a = p[h];
-        return [{ ...p, hip: [p.hip[0] - 0.05 * u, p.hip[1] - 0.03 * u, p.hip[2]], [h]: [a[0] - 0.06 * u + shiver, a[1] + shiver, a[2], a[3], a[4], a[5]] }, Math.min(210, f.length * 0.5)];
+        // Load the rear leg first. The shoulder turns just before the glove leaves.
+        const p = coil({ kind: f.punch, lead, big: f.big }), u = clamp(f.since / Math.max(1, f.length));
+        const load = soft(u / 0.74), drive = soft((u - 0.74) / 0.26), a = p[h], sign = lead ? 1 : -1;
+        return [{ ...p, hip: [p.hip[0] - 0.04 * load + 0.07 * drive, p.hip[1] - 0.035 * load, p.hip[2]],
+          turn: p.turn + sign * 0.22 * drive, chest: p.chest + sign * 0.11 * drive,
+          [h]: [a[0] - 0.035 * load, a[1] + 0.025 * drive, a[2], a[3], a[4], a[5]] }, Math.min(205, f.length * 0.48)];
       }
       case 'punch': {
-        const gap = (Math.abs(other.x - f.x) - 0.12) / this.size, high = (1.47 * this.foe.size + clamp(other.y, 0, 0.5)) / this.size, p = lands({ kind: f.punch, lead, big: f.big, gap, high, strength: f.strength });
+        const gap = (Math.abs(other.x - f.x) - 0.12) / this.size, high = ((f.punch === 'cross' && !f.big ? 1.2 : 1.47) * this.foe.size + clamp(other.y, 0, 0.5)) / this.size, p = lands({ kind: f.punch, lead, big: f.big, gap, high, strength: f.strength });
         const back = soft((f.since - f.lands - 45) / clamp(f.length - f.lands - 45, 80, 300)), u = clamp(f.since / Math.max(1, f.lands)), a = p[h], round = f.punch === 'hook' ? Math.sin(Math.PI * u) * 0.24 * (lead ? -1 : 1) : 0;
         return [mix({ ...p, [h]: [a[0], a[1], a[2] + round, a[3], a[4], a[5]] }, idle, back), Math.max(1, f.lands)];
       }
-      case 'guard': return [like({ hip: [GUARD.hip[0] - 0.1 * this.jolt, GUARD.hip[1] - 0.03 * this.jolt + 0.006 * Math.sin(t * 6), GUARD.hip[2]], lean: GUARD.lean - 0.14 * this.jolt }, GUARD), 80];
+      case 'guard': return [like({ hip: [GUARD.hip[0] - 0.1 * this.jolt, GUARD.hip[1] - 0.03 * this.jolt + 0.006 * Math.sin(t * 6), GUARD.hip[2]], lean: GUARD.lean - 0.14 * this.jolt,
+        chest: GUARD.chest - 0.1 * this.jolt, nod: GUARD.nod + 0.12 * this.jolt,
+        lead: [0.24 - 0.05 * this.jolt, 0.17 + 0.04 * this.jolt, -0.02, 0.1, -1, -0.12] }, GUARD), 55];
       case 'dodge': return [mix(f.lean * f.facing > 0 ? DUCK : SWAY, idle, soft((f.since - f.length + 170) / 170)), 85];
       case 'hurt': {
         if (this.landing) return [idle, 60];
@@ -132,7 +137,9 @@ export class Body {
     if (f.y > 0.12) this.fell = Math.min(this.fell, f.vy, f.act === 'back' ? -5 : 0); else if (this.y > 0.02 && f.y <= 0.02 && !air) { this.crouch = 0; this.thud = this.deep = clamp(-this.fell / 5, 0.35, 1); this.fell = 0; }
     this.y = f.y; this.crouch += dt;
     const low = this.crouch < 0.46 && !air ? soft((this.crouch + 0.016) / 0.07) * (1 - soft((this.crouch - 0.16) / 0.3)) * this.deep : 0; if (low > 0) p = mix(p, LANDED, low);
-    if (arms) p = arms.on(p, f.facing < 0);
+    // The transition already starts at the camera pose. Do not blend stale wrists
+    // back into a punch or a block while their tracking weight fades.
+    if (arms && (f.act === 'stand' || f.act === 'walk')) p = arms.on(p, f.facing < 0);
     this.now = p;
 
     // Who goes over the edge falls beside the platform and not through it.

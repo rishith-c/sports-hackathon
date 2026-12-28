@@ -163,3 +163,17 @@ body:has(.lens-word:not(:empty)) .sp-game[data-lens]:not([data-back], [data-cue]
   .sp-jump-review h2 { font-size: 18px; margin: 8px 0 4px; padding-top: 8px; }
   .sp-jump-review > span, .sp-jump-review p { font-size: 14px; }
 }
+
+/* Keep feedback under the athlete and clear of the camera controls. */
+.sp-game[data-rep] .sp-over:empty, .sp-easier[hidden] { display: none; }
+.sp-game[data-rep] .sp-cue { line-height: 1.12; font-size: clamp(26px, 3.6vh, 38px); }
+.sp-game[data-rep] .sp-cue span, .sp-easier { display: block; margin: 5px 0 0; font-size: clamp(16px, 2.3vh, 21px); line-height: 1.25; letter-spacing: 0; }
+.sp-game[data-rep] .sp-easier:not([hidden]) { font-weight: 550; color: var(--text); }
+.sp-game[data-rep] .sp-number { height: clamp(54px, 8vh, 78px); font-size: clamp(54px, 8vh, 78px); }
+.sp-game[data-rep] .sp-number strong { line-height: 1; }
+.sp-game[data-rep] .sp-number span { font-size: clamp(19px, 2.6vh, 26px); white-space: nowrap; }
+.sp-game[data-rep] .sp-row { margin-top: 10px; }
+@media (max-width: 1100px) {
+  .sp-game[data-rep] .sp-slots { gap: 6px; }
+  .sp-game[data-rep] .sp-row { gap: 10px; font-size: 15px; }
+}
