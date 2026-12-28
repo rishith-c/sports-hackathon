@@ -423,10 +423,12 @@ function stepped(all: PoseFrame[], land: number): boolean {
 // How far, in the picture
 
 /**
- * Half the width of a 16:9 picture and how strongly its lens magnifies, both in picture heights: a phone or a laptop camera
+ * The image width and lens magnification use the same units as picture.x (picture heights). A phone or laptop camera
  * sees about 65 degrees across. Only the angle rests on this, and a small change of size between take-off and landing.
  */
-const CENTRE = 8 / 9, LENS = 1.4;
+const LENS = 1.4;
+const width = (f: PoseFrame) => f.pictureAspect && Number.isFinite(f.pictureAspect) && f.pictureAspect > 0 ? f.pictureAspect : 16 / 9;
+const centre = (f: PoseFrame) => width(f) / 2;
 /** The camera stands about half a player's height above the floor. That says how far away a foot is that shows lower or higher. */
 const CAMERA_UP = 0.55;
 /**
@@ -469,7 +471,7 @@ const FILLS = 0.85;
  */
 export function wholeSeen(f: PoseFrame, fills = FILLS): boolean {
   if (!f.picture) return true;
-  const inside = (i: number) => pic(f, i, 1) > 0 && pic(f, i, 1) < 1 && pic(f, i) > 0 && pic(f, i) < 2 * CENTRE, clear = (i: number) => inside(i) && pic(f, i, 2) >= 0.5;
+  const inside = (i: number) => pic(f, i, 1) > 0 && pic(f, i, 1) < 1 && pic(f, i) > 0 && pic(f, i) < width(f), clear = (i: number) => inside(i) && pic(f, i, 2) >= 0.5;
   const low = Math.max(...[J.leftAnkle, J.rightAnkle, J.leftHeel, J.rightHeel, J.leftFoot, J.rightFoot].map((i) => pic(f, i, 1))), top = Math.min(...[J.nose, J.leftEar, J.rightEar].map((i) => pic(f, i, 1)));
   return clear(J.leftHip) && clear(J.rightHip) && inside(J.leftKnee) && inside(J.rightKnee) && ((clear(J.leftKnee) && clear(J.leftAnkle)) || (clear(J.rightKnee) && clear(J.rightAnkle)))
     && (low - top) / 0.92 <= fills;
@@ -510,10 +512,11 @@ export function pictureJump(all: PoseFrame[], takeoff: number, land: number): { 
   const w1 = 1 / (0.012 + 0.5 * Math.abs(lower)) ** 2, w2 = bent.length ? 1 / 0.04 ** 2 : 0, loose = 1 / Math.sqrt(w1 + w2);
   const grown = Math.min(2.4, Math.max(0.45, 1 + (lower * w1 + bigger * w2) / (w1 + w2))), away = LENS / size;
 
-  const ahead = feet.map(([heel, toe]) => (at(touch, heel) - CENTRE) / (size * grown) - (at(push, toe) - CENTRE) / size);
+  const horizontal = (some: PoseFrame[], i: number) => middle(some.map(f => pic(f, i) - centre(f)));
+  const ahead = feet.map(([heel, toe]) => horizontal(touch, heel) / (size * grown) - horizontal(push, toe) / size);
   const side = (ahead[0] + ahead[1]) / 2, deep = away * (1 / grown - 1), whole = Math.hypot(side, deep), length = whole - IN_SHOE;
   const turned = Math.atan2(Math.abs(deep), Math.abs(side)) * DEG;
-  const landed = (at(touch, J.leftHeel) + at(touch, J.rightHeel)) / 2 - CENTRE, slip = Math.abs(side * (landed / size) + deep * away) / whole / grown ** 2;
+  const landed = (horizontal(touch, J.leftHeel) + horizontal(touch, J.rightHeel)) / 2, slip = Math.abs(side * (landed / size) + deep * away) / whole / grown ** 2;
   const off = Math.hypot((stood ? 0.04 : 0.08) * length, 0.02, Math.abs(ahead[0] - ahead[1]) / 4, 2 * loose * slip, 0.0035 * turned * length, few ? 0.06 : 0, turned > TOO_FAR_TURNED ? 0.2 * length : 0);
   return { length, off, turned, size };
 }
@@ -563,7 +566,7 @@ export function bodyScale(frames: PoseFrame[], side: Side | null, stature: numbe
  */
 export function viewOf(frames: PoseFrame[]): { side: Side; facing: 1 | -1 | 0; turned: number } {
   // The model sees the body along the camera's line of sight. Turned back by that angle, side on means along the picture.
-  const sight = frames.map((f) => (f.picture ? Math.atan(((pic(f, J.leftHip) + pic(f, J.rightHip)) / 2 - CENTRE) / LENS) : 0)), lines = new Map(frames.map((f, i) => [f, [Math.cos(sight[i]), Math.sin(sight[i])]]));
+  const sight = frames.map((f) => (f.picture ? Math.atan(((pic(f, J.leftHip) + pic(f, J.rightHip)) / 2 - centre(f)) / LENS) : 0)), lines = new Map(frames.map((f, i) => [f, [Math.cos(sight[i]), Math.sin(sight[i])]]));
   const x = (f: PoseFrame, i: number, c = 0) => { const [cos, sin] = lines.get(f)!, a = f.joints[i * 3], b = f.joints[i * 3 + 2]; return c ? a * sin + b * cos : a * cos - b * sin; }, mid = (f: (f: PoseFrame) => number) => middle(frames.map(f));
   const across = mid((f) => Math.abs(x(f, J.leftShoulder) - x(f, J.rightShoulder)) + Math.abs(x(f, J.leftHip) - x(f, J.rightHip)));
   const nearer = mid((f) => x(f, J.leftShoulder, 2) - x(f, J.rightShoulder, 2) + x(f, J.leftHip, 2) - x(f, J.rightHip, 2));

@@ -59,7 +59,7 @@ interface Push { side: Side; t: number; speed: number; bend: number; straight: n
 
 export function findShots(frames: PoseFrame[]): Attempt[] {
   if (frames.length < 8) return [];
-  const film = new Film(frames), apart = film.path((f) => Math.hypot(...minus(place(f, J.leftWrist), place(f, J.rightWrist))), 45), back = film.path(lean, 45), tall = stature(frames.filter(fullLegs));
+  const film = new Film(frames), apart = film.path((f) => visible(f, J.leftWrist, J.rightWrist) ? Math.hypot(...minus(place(f, J.leftWrist), place(f, J.rightWrist))) : null, 45), back = film.path(lean, 45), tall = stature(frames.filter(fullLegs));
   /** Hips over the feet, or on the seat of a wheelchair. Not on the floor. */
   const seat = film.path((f) => fullLegs(f) ? hips(f)[1] - Math.min(place(f, J.leftAnkle)[1], place(f, J.rightAnkle)[1]) : null, 45);
   const arm = { left: arms(film, 'left'), right: arms(film, 'right') };
@@ -99,7 +99,7 @@ export function findShots(frames: PoseFrame[]): Attempt[] {
 
     // The finish ends when the hand comes down or the elbow folds, and stays that way for a moment.
     const drop = Math.min(up.first(release, film.to, (v) => !(v > 0.1), 90) ?? Infinity, elbow.first(release + 120, film.to, (v) => !(v > 125), 90) ?? Infinity, next - 300);
-    const held = (Math.min(drop, film.to) - release) / 1000, unseen = fromFront(film.cut(dip.t - 200, release + 150));
+    const held = (Math.min(drop, film.to) - release) / 1000, unseen = fromFront(film.cut(Number.isFinite(dip.t) ? dip.t - 200 : release - 400, release + 150));
     const dipSeen = Number.isFinite(dip.t) && dip.t > film.from + 60;
     const moments = [{ label: 'Set', t: set }, { label: 'Release', t: release }];
     if (dipSeen) moments.push({ label: 'Dip', t: dip.t });
@@ -122,11 +122,11 @@ export function findShots(frames: PoseFrame[]): Attempt[] {
 const arms = (film: Film, side: Side) => {
   const s = sideJoints(side);
   return {
-    elbow: film.angle('elbow', side), up: film.path((f) => raised(f, side), 40),
+    elbow: film.angle('elbow', side), up: film.path((f) => visible(f, s.shoulder, s.wrist) ? raised(f, side) : null, 40),
     /** Height of the hand above the floor. */
-    hand: film.path((f) => f.joints[s.wrist * 3 + 1], 40),
+    hand: film.path((f) => visible(f, s.wrist) ? f.joints[s.wrist * 3 + 1] : null, 40),
     /** The arm from shoulder to wrist, in degrees above level. */
-    rise: film.path((f) => { const v = minus(place(f, s.wrist), place(f, s.shoulder)), l = Math.hypot(...v); return l > 0.05 ? Math.asin(v[1] / l) * (180 / Math.PI) : null; }),
+    rise: film.path((f) => { if (!visible(f, s.shoulder, s.wrist)) return null; const v = minus(place(f, s.wrist), place(f, s.shoulder)), l = Math.hypot(...v); return l > 0.05 ? Math.asin(v[1] / l) * (180 / Math.PI) : null; }),
   };
 };
 /** The guide hand opens too, but less far, and it does not follow the ball. */

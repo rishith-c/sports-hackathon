@@ -104,7 +104,7 @@ export async function bodyFrames() {
         visibility.reset();
         return { frame: null, framing: { confidence: 0 }, hidden: [] };
       }
-      const hidden = whole === true ? [] : image.flatMap((p, i) => p.x < -.02 || p.x > 1.02 || p.y < -.02 || p.y > 1.02 ? [i] : []);
+      const hidden = whole === true ? [] : image.flatMap((p, i) => p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1 ? [i] : []);
       const { confidence, skip } = whole === 'pushup' ? visibility.pushup(t, world, image) : visibility.read(t, world, hidden);
       if (skip) return { framing: { confidence }, hidden };
       const framing = { confidence, tooClose: whole === 'pushup' ? false : tooClose(image) };

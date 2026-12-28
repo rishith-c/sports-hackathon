@@ -85,11 +85,14 @@ export function nextCamera(cameras: CameraInfo[], o: { saved: CameraInfo | null;
   return pickCamera(o.current ? [o.current, ...free] : free, o.saved);
 }
 
-type Browser = 'Firefox' | 'Safari' | 'Chrome';
-export const browser = (ua = navigator.userAgent): Browser => (/firefox|fxios/i.test(ua) ? 'Firefox' : /chrome|chromium|crios|edg/i.test(ua) ? 'Chrome' : 'Safari');
+type Browser = 'Firefox' | 'Safari' | 'Chrome' | 'this app';
+export const browser = (ua = navigator.userAgent): Browser => (/firefox|fxios/i.test(ua) ? 'Firefox' : /chrome|chromium|crios|edg/i.test(ua) ? 'Chrome' : /safari/i.test(ua) ? 'Safari' : 'this app');
 
 /** What the player can do about it, in the words of this browser. */
 export function cameraHelp(why: CameraTrouble, b: Browser = browser(), where = 'this page'): string {
+  if (b === 'this app' && (why === 'asking' || why === 'refused' || why === 'system')) {
+    return 'Choose Allow when asked. If there is no prompt, open System Settings, Privacy & Security, Camera and allow this app. Then try again.';
+  }
   if (why === 'asking') return `${b} asks for the camera${b === 'Safari' ? '' : ', at the top left of the window'}. Press Allow there. If the question is gone, press Try again.`;
   if (why === 'refused') return b === 'Chrome' ? 'Click the icon left of the address, switch Camera on, then try again.'
     : b === 'Firefox' ? 'Click the crossed-out camera left of the address, take the block away, then try again.'

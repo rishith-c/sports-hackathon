@@ -1,7 +1,7 @@
 import { liveTracker, type LiveTracker } from './live-tracker';
 import { delegateFor, openBody, type Body } from '../app/track';
 import { Camera as Device, type CameraState } from '../camera';
-import type { PoseFrame } from '../types';
+import { J, type PoseFrame } from '../types';
 import { CameraProblem, type Camera, type FilmTools } from './session';
 import type { Picture } from './types';
 
@@ -115,6 +115,9 @@ class Take {
 
 async function open(skill?: string): Promise<Camera> {
   const pushup = skill === 'pushup';
+  const arms = ['shot', 'throw', 'pound', 'crossover', 'betweenlegs', 'behindback', 'inandout'].includes(skill ?? '');
+  const jump = skill === 'broadjump' || skill === 'highjump';
+  const mode = arms || jump ? 'partial' : pushup;
   const initial = await ask();
   const video = document.createElement('video');
   video.muted = true; video.playsInline = true; video.autoplay = true;
@@ -130,7 +133,8 @@ async function open(skill?: string): Promise<Camera> {
   const say = () => {
     if (!state || !changed || closed) return;
     const hint = take && take.stream !== device.stream ? CHANGED : state.phase === 'lost' ? LOST : state.phase !== 'live' ? null : near || (tracker && performance.now() - seenAt > ALONE_MS)
-      ? pushup ? 'Move so the camera can see your shoulders and arms.' : near ? STEP_BACK : COME_CLOSER
+      ? pushup ? 'Move so the camera can see your shoulders and arms.' : arms ? 'Keep your shoulders, hips and hands in view.'
+      : jump && near ? 'Step back so your feet stay in view through landing.' : near ? STEP_BACK : COME_CLOSER
       : null;
     const next = { cameras: state.cameras, cameraId: state.current?.id ?? null, hint }, key = JSON.stringify(next);
     if (key !== said) { said = key; changed(next); }
@@ -146,13 +150,19 @@ async function open(skill?: string): Promise<Camera> {
     last = t;
     const source = device.stream, recording = take;
     tracker.read(video, t, ({ frame: tracked, framing, hidden }) => {
-      const frame = tracked && hidden.length ? { ...tracked, hidden } : tracked;
+      // A cropped ankle must not erase a release or a dribble. For jumps the
+      // two-percent margin is guidance only. Keep actual gaps in the footage.
+      const missing = (i: number) => hidden.includes(i);
+      const cropped = arms ? [J.leftHip, J.rightHip, J.leftShoulder, J.rightShoulder].some(missing)
+        || (missing(J.leftWrist) && missing(J.rightWrist))
+        : jump && [J.leftHip, J.rightHip, J.leftKnee, J.rightKnee, J.leftAnkle, J.rightAnkle].some(missing);
+      const frame = tracked && cropped ? null : tracked && hidden.length ? { ...tracked, hidden } : tracked;
       if (closed || source !== device.stream || picture !== now || recording !== take
           || frame === undefined || state?.phase !== 'live' || document.hidden) return;
       if (frame) { seenAt = performance.now(); recording?.add(frame); }
-      near = !!framing.tooClose;
+      near = cropped || (!frame && !!framing.tooClose);
       tell(frame); say();
-    }, pushup);
+    }, mode);
   }, (s) => {
     state = s;
     if (s.phase === 'live') checkReady();

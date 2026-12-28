@@ -11,6 +11,7 @@ export interface CameraPickOptions {
   choose(id: string | null): void;
   again(): void;
   practice(): void;
+  openClip?(path: string): void;
 }
 
 const HEAD: Partial<Record<NonNullable<CameraState['why']>, string>> = {
@@ -28,7 +29,9 @@ export function cameraPick(host: HTMLElement, on: CameraPickOptions) {
   line.setAttribute('role', 'status');
   const head = el('h2'), what = el('p', 'cp-what');
   const again = button('Try again', 'so-go', () => on.again());
-  help.append(head, what, el('div', 'cp-row', again, button('Practice with a made-up player', 'so-quiet', () => on.practice())));
+  let clip: string | null = null;
+  const upload = button('Grade a clip', 'so-quiet', () => { if (clip) on.openClip?.(clip); });
+  help.append(head, what, el('div', 'cp-row', again, upload, button('Practice with a made-up player', 'so-quiet', () => on.practice())));
   const title = el('h2', '', 'Choose a camera'), tiles = el('div', 'cp-tiles'), done = button('Done', 'so-quiet', () => close());
   title.id = 'cp-title';
   panel.setAttribute('role', 'dialog');
@@ -80,7 +83,9 @@ export function cameraPick(host: HTMLElement, on: CameraPickOptions) {
   const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !panel.hidden) { e.stopPropagation(); close(); } };
   addEventListener('keydown', key, true);
 
-  function draw(s: CameraState, o: { needed?: boolean } = {}) {
+  function draw(s: CameraState, o: { needed?: boolean; clip?: string | null } = {}) {
+    clip = o.clip ?? null;
+    upload.hidden = !clip || !on.openClip;
     state = s;
     const note = s.note ?? '';
     // The old words stay while the line goes away.

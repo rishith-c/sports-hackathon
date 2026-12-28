@@ -54,7 +54,7 @@ import { Upright } from './upright';
 import { type Page, topBar } from './ui/bar';
 import { cameraPick } from './ui/camera-pick';
 import { gameScreen, numberLands } from './ui/game';
-import { clipDoor, openForm } from './form/door';
+import { clipDoor, openForm, trainingTarget } from './form/door';
 import { homeScreen } from './ui/home';
 import { dayDone } from './ui/daydone';
 import { planScreen } from './ui/plan';
@@ -575,7 +575,7 @@ const places: Record<Place, Shown> = {
   sports: {
     view: shown, inset: sportsRoom, leave() { sports?.leave(); sports = null; },
     draw() {
-      sports ??= sportsScreen(host, { look: (id) => look(LOOKS[id]), open: openSport, study: () => go('study'), any: () => go('any'), fight: () => go('fight'), back: () => go(null),
+      sports ??= sportsScreen(host, { check: skill => openForm('app.html?skill=' + skill + '&check'), look: (id) => look(LOOKS[id]), open: openSport, study: () => go('study'), any: () => go('any'), fight: () => go('fight'), back: () => go(null),
         // Taught by the form coach. He has no shot or throw of his own here, so he stands and waits.
         ball: { look, open: (skill) => openForm(`app.html?skill=${skill}`) } });
       sports.draw({ progress: play.session.state.progress, lessons: ALL });
@@ -749,7 +749,10 @@ function draw() {
   if (at === 'result') safe('Astra on the result', () => resultAstra(host, auto.state));
   // The words of the game make room for the long flight.
   host.querySelector('.sp-game')?.toggleAttribute('data-sweep', !!lead);
-  if (pick) safe('camera choice', () => pick.draw(camera.state, { needed: at === 'framing' && !play.handOnly }));
+  if (pick) safe('camera choice', () => pick.draw(camera.state, {
+    needed: at === 'framing' && !play.handOnly,
+    clip: at === 'framing' && 'lesson' in s ? clipDoor(s.lesson.spec.exercise, s.move) : null,
+  }));
   safe('bar', () => bar.draw({ page: (!only && at && TAB[at]) || null, air: air.state(performance.now()), worn: WORN[spot], progress: s.progress, now: new Date() }));
   if (playing() && !sample()) coach.phase(at === 'framing' ? 'framing' : at === 'replay' ? 'replay' : at === 'result' ? 'done' : s.phase === 'rest' ? 'rest' : 'ready');
   corner(s);
@@ -913,17 +916,19 @@ addEventListener('keydown', (e) => {
 // The choice of cameras, the line that says which one is used now, and help when there is none.
 const pick = practice || only ? null : safe('camera choice', () => cameraPick(document.body, {
   preview: (id) => camera.preview(id), endPreviews: () => camera.endPreviews(), choose: (id) => void camera.choose(id), again: () => void camera.start(undefined, true),
+  openClip: openForm,
   practice: () => { location.search = '?practice'; },
 }));
 
 // Nothing saved: this is the first visit. ?start shows it again.
 const trainNow = params.get('train');
 const spar = trainNow === 'boxing';
-const direct = trainNow === 'broadjump' || trainNow === 'pushup';
+const direct = trainingTarget(trainNow);
 if (!direct && !spar && (params.has('start') || (!practice && !only && !course.path && !course.marks.length && !tall() && !loadProgress().xp))) over = 'start';
 usePath(path, practice ? someone?.progress ?? newProgress() : loadProgress());
 if (spar) go('fight');
-else if (direct) void play.session.goal(trainNow === 'pushup' ? '10 push-ups' : 'broad jump');
+else if (direct?.door) openForm(direct.door);
+else if (direct?.goal) void play.session.goal(direct.goal);
 else if (first && !first.opened) {
   safe('first path', () => sessionStorage.setItem(FIRST, JSON.stringify({ ...first, opened: true } satisfies First)));
   arrive(path);

@@ -15,3 +15,8 @@
 .so .sports-start:hover { opacity: .86; } .so .sports-start:active { transform: scale(.965); transition-duration: .09s; }
 .sports-fight { justify-self: end; white-space: nowrap; }
 .sports-count { grid-column: 3; justify-self: start; font-size: 16px; color: var(--soft); white-space: nowrap; }
+.sports-vertical { justify-self: start; white-space: nowrap; }
+.sports-do [hidden] { display: none; }
+@media (max-width: 900px) {
+  .sports-do { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+}

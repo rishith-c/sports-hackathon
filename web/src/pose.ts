@@ -86,7 +86,7 @@ export class FloorTracker {
     const joints: number[] = [], picture: number[] = [];
     for (const p of world) joints.push(p.x + across, lift - p.y, -p.z);
     for (const p of image) picture.push(p.x * aspect, p.y, p.visibility ?? 1);
-    return { t, joints, footHeight, picture };
+    return { t, joints, footHeight, picture, pictureAspect: aspect };
   }
 }
 
