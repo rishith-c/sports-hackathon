@@ -138,3 +138,16 @@
   .fi-numbers dt { font-size: 14px; }
   .fi-numbers dd { font-size: 36px; }
 }
+
+.fight [hidden] { display: none !important; }
+.fi-lesson { position: absolute; top: 26px; left: 50%; transform: translateX(-50%); padding: 11px 20px; color: var(--text); background: var(--glass); border-radius: 24px; font-size: clamp(16px,1.65vw,24px); font-weight: 550; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fight[data-at=train] .fi-mirror { width: clamp(200px,23vw,344px); }
+.fight[data-at=train] .fi-mirror canvas { max-height: 32vh; }
+.fight[data-at=train] .fi-foot { width: min(720px,94vw); }
+.fight[data-at=train] .fi-row:not(:has(button:not([hidden]))) { display: none; }
+.fight[data-at=train] .fi-says { font-size: clamp(18px,2.1vw,28px); }
+@media (max-width: 850px) {
+  .fi-row { gap: 8px; flex-wrap: wrap; }
+  .fi-lesson { top: 66px; left: 18px; transform: none; white-space: normal; max-width: 41vw; }
+  .fight[data-at=train] .fi-mirror { width: min(43vw,230px); }
+}

@@ -697,14 +697,14 @@ function draw() {
   // The ring has its own animation and controls. Do not paint the entire home
   // session or inspect storage on each camera status change and clock tick.
   if (at === 'fight' && over === 'fight' && fight && play.session.state.phase === 'home') {
-    camera.hold = fight.now.place === 'fight';
+    camera.hold = fight.now.place === 'fight' || fight.now.place === 'train';
     return;
   }
   const s = play.session.state;
   behind(at === 'fight' ? 'punch' : at === 'sports' ? (looks === 'pound' || looks === 'shot' || looks === 'throw' ? null : looks) : 'lesson' in s && s.lesson ? s.lesson.spec.exercise : path?.exercise, at);
   safe('Astra', () => { auto.phase(s, madeUp()); advise(); });
   if (!practice) safe('Save readings', () => readings.observe(s, auto.state, madeUp()));
-  camera.hold = (isActive(s) && at !== 'framing') || (at === 'fight' && fight?.now.place === 'fight');
+  camera.hold = (isActive(s) && at !== 'framing') || (at === 'fight' && (fight?.now.place === 'fight' || fight?.now.place === 'train'));
   if ('game' in s && s !== told) { told = s; last = { spec: s.lesson.spec, facts: nowOf(s, play.missed) }; }
   if (!only) {
     if (s.phase === 'home' && !over) dayEnds();

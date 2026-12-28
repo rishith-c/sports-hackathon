@@ -9,11 +9,11 @@ export interface Tracking {
 
 const missing = (): Tracking => ({ seen: false, ready: false, guarding: false, hint: 'Show your face and shoulders.' });
 const distance = (f: PoseFrame, a: number, b: number) => Math.hypot(...[0, 1, 2].map((k) => f.joints[a * 3 + k] - f.joints[b * 3 + k]));
-function seen(f: PoseFrame, i: number) {
+export function visibleJoint(f: PoseFrame, i: number) {
   const p = f.picture, k = 3 * i;
   if ((f as PoseFrame & { guessed?: number[] }).guessed?.includes(i)) return false;
   return [0, 1, 2].every((n) => Number.isFinite(f.joints[k + n])) &&
-    (!p || (p[k + 2] >= 0.5 && p[k] > 0 && p[k + 1] > 0 && p[k + 1] < 1));
+    (!p || (p[k + 2] >= 0.5 && p[k] > 0 && p[k] < (f.pictureAspect ?? 16 / 9) && p[k + 1] > 0 && p[k + 1] < 1));
 }
 
 interface Arm { t: number; reach: number; way: number[] }
@@ -60,7 +60,7 @@ export class BoxingTracker {
   push(f: PoseFrame) {
     const { t, joints: j, picture: p } = f;
     const wide = distance(f, J.leftShoulder, J.rightShoulder);
-    if (![J.nose, J.leftShoulder, J.rightShoulder].every((i) => seen(f, i)) || wide < 0.15 || wide > 0.8) {
+    if (![J.nose, J.leftShoulder, J.rightShoulder].every((i) => visibleJoint(f, i)) || wide < 0.15 || wide > 0.8) {
       this.reset();
       return null;
     }
@@ -74,7 +74,7 @@ export class BoxingTracker {
       const { wrist, elbow, shoulder } = sideJoints(side);
       const length = distance(f, wrist, elbow), reach = distance(f, wrist, J.nose), track = this.arms[side];
       const prev = track.at(-1);
-      if (!seen(f, wrist) || !seen(f, elbow) || length < 0.1 || length > 0.55 ||
+      if (!visibleJoint(f, wrist) || !visibleJoint(f, elbow) || length < 0.1 || length > 0.55 ||
           (prev && Math.abs(prev.reach - reach) > width * (0.16 + (t - prev.t) * 0.016))) {
         // Mask an implausible hand for HitCounter too. The other arm may
         // still be visible and the original frame belongs to the renderer.
