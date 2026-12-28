@@ -42,7 +42,7 @@ export function watchPair(on: (pair: Pair) => void, failed: () => void) {
   const base = new URL('./', document.baseURI).href, lanes = new PlayerLanes();
   let worker: Worker | null = null, ready = false, closed = false, fallback = false;
   let reader: Awaited<ReturnType<typeof pairModel>> | null = null;
-  let last = -Infinity, pending = false, aspect = 1, timer: number | undefined;
+  let nextLocal = -Infinity, last = -Infinity, pending = false, aspect = 1, timer: number | undefined;
   function dispose() {
     window.clearTimeout(timer);
     worker?.terminate(); worker = null; reader?.close(); reader = null;
@@ -86,9 +86,14 @@ export function watchPair(on: (pair: Pair) => void, failed: () => void) {
   };
   function read(video: HTMLVideoElement, t: number) {
     if (closed || !ready || pending || !Number.isFinite(t) || t <= last || !video.videoWidth || !video.videoHeight) return;
+    if (reader && t < nextLocal) return;
     last = t; aspect = video.videoWidth / video.videoHeight;
     if (reader) {
+      // Leave room for an animation frame between CPU inferences on browsers
+      // without a working media worker. Never build a queue of old punches.
+      const since = performance.now();
       try { reader.detect(video, t, got); } catch { fail(); }
+      nextLocal = t + Math.max(65, performance.now() - since + 14);
       return;
     }
     pending = true;

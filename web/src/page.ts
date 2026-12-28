@@ -94,6 +94,7 @@ $('sheet').remove();
 document.querySelector('main')!.style.cssText = 'display: block; height: 100%';
 $('stage').style.height = '100%';
 $('prompt').textContent = '';
+$('stage').setAttribute('aria-label', 'Somatic 3D arena');
 const video = $<HTMLVideoElement>('video'), host = $('screens');
 
 // The camera's picture with the lines on the body: big while the player finds the right place, small in the game.
@@ -176,11 +177,13 @@ const loaded = Promise.resolve().then(async () => {
   if (!stage) throw new Error('3D unavailable');
   await stage.load();
   stage?.wear(loadAvatar());
-  // Build every kind of picture now, side by side and without drawing them, so that none of them stops the game later.
-  await Marks.warm();
-  const made = (['broadjump', 'highjump'] as const).map((kind) => new Marks(madeUpJump(kind, FAKE_JUMPS[0])));
-  made[0].fix = { metric: 'lowAngle', is: 118, want: 92 };
-  await stage.warm([player, locker, ...made, trail, world]);
+  // A direct bout only needs the ring. Replays prepare their own rig on first use.
+  if (at !== 'fight') {
+    await Marks.warm();
+    const made = (['broadjump', 'highjump'] as const).map((kind) => new Marks(madeUpJump(kind, FAKE_JUMPS[0])));
+    made[0].fix = { metric: 'lowAngle', is: 118, want: 92 };
+    await stage.warm([player, locker, ...made, trail, world]);
+  }
   court = true;
   waiting.forEach((m) => stage?.take(m));
   if (at) { stage?.show(places[at].view?.() ?? null); if (at === 'sports') look(looks); }
@@ -377,7 +380,10 @@ const linkAir = (url: string | null) => new AirLink(url, (sample) => {
   const s = play.session.state;
   if (document.hidden) return;
   // A wrist pulse is not a head reading. Keep mismatched sensors out of the grade.
-  if (at === 'fight' && !practice && spot === 'wrist') fight?.air(sample);
+  if (at === 'fight') {
+    if (!friends && !practice && spot === 'wrist') fight?.air(sample);
+    return;
+  }
   if (!practice && s.phase !== 'home' && (s.lesson.spec.airpods ?? 'ears') === spot) play.air(sample);
 });
 let air = linkAir(params.has('airpod') || ['localhost', '127.0.0.1'].includes(location.hostname) ? params.get('airpod') || bridge : null);
@@ -597,6 +603,8 @@ const places: Record<Place, Shown> = {
   fight: {
     once: () => true, view: () => fight?.view ?? company, leave() { fight?.leave(); fight = null; },
     draw() {
+      film.stop(); filmed = null;
+      if (camera.state.phase === 'live' && !params.has('versus')) beginTracking();
       fight = fightScreen(host, { practice, sound: feel, stage: loaded.then(() => { if (!stage) throw new Error('3D unavailable'); return stage; }), avatar: loadAvatar(),
         progress: () => play.session.state.progress, keep(p) { if (!practice) saveProgress(p); play.open(p, path?.lessons ?? ALL); },
         air: () => spot === 'wrist' ? air.state(performance.now()).status : 'off',
@@ -682,6 +690,12 @@ addEventListener('popstate', () => { if (deep) { deep = false; if (at !== 'home'
 
 function draw() {
   if (still) return;
+  // The ring has its own animation and controls. Do not paint the entire home
+  // session or inspect storage on each camera status change and clock tick.
+  if (at === 'fight' && over === 'fight' && fight && play.session.state.phase === 'home') {
+    camera.hold = fight.now.place === 'fight';
+    return;
+  }
   const s = play.session.state;
   behind(at === 'fight' ? 'punch' : at === 'sports' ? (looks === 'pound' || looks === 'shot' || looks === 'throw' ? null : looks) : 'lesson' in s && s.lesson ? s.lesson.spec.exercise : path?.exercise, at);
   safe('Astra', () => { auto.phase(s, madeUp()); advise(); });
@@ -699,6 +713,7 @@ function draw() {
     }
     if (moved) {
       at = to;
+      syncJumpRecorder();
       frame();
       document.body.classList.toggle('barred', !!TAB[to]);
       // The browser's Back goes home before it leaves the page.
@@ -778,12 +793,12 @@ function body(f: PoseFrame, figure = f) {
 // Starting a lesson can require tens of megabytes of model data. Do not
 // compete with the first render, onboarding or practice for that bandwidth.
 let loadingTracker = false, trackerFailed = false, trackerGeneration = 0, friends = false;
-function trackFriends(two: boolean) {
+function trackFriends(two: boolean, leaving = false) {
   if (friends === two) return;
   friends = two;
   // A solo camera and a two-person camera must never compete for the same frames.
   trackerGeneration++; read?.close(); read = null; loadingTracker = trackerFailed = false;
-  if (camera.state.phase === 'live' || camera.state.phase === 'starting') beginTracking();
+  if (!leaving && (camera.state.phase === 'live' || camera.state.phase === 'starting')) beginTracking();
 }
 function beginTracking() {
   if (practice || read || loadingTracker) return;
@@ -801,7 +816,8 @@ function beginTracking() {
   if (friends) {
     read = watchPair(([one, two]) => {
       if (generation !== trackerGeneration || document.hidden || camera.state.phase !== 'live' || at !== 'fight') return;
-      if ((one || two) && (one ?? two)!.t < acceptAfter) return;
+      const t = (one ?? two)?.t;
+      if (t !== undefined && (t < acceptAfter || performance.now() - t > 400)) return;
       fight?.pair(one, two);
     }, fail);
     loadingTracker = false;
@@ -810,7 +826,7 @@ function beginTracking() {
   const timeout = setTimeout(fail, 25000);
   void createPoseWatcher(params.get('model') === 'lite' ? 'lite' : 'full', (f) => {
     if (generation !== trackerGeneration || document.hidden || camera.state.phase !== 'live' || (f && f.t < acceptAfter)) return;
-    if (at === 'fight') { fight?.body(f); return; }
+    if (at === 'fight') { if (!f || performance.now() - f.t <= 400) fight?.body(f); return; }
     lookedAt = performance.now();
     play.picture(lookedAt);
     const now = play.session.state;
@@ -828,17 +844,28 @@ function beginTracking() {
   }, () => { clearTimeout(timeout); fail(); });
 }
 
+// Only jumps need the overlapping MP4 buffers. The last clip may still
+// be finishing when replay starts, so keep the stream through the result.
+function syncJumpRecorder() {
+  const state = play.session.state;
+  const jumping = 'lesson' in state && !!state.lesson && isJump(state.lesson.spec.exercise);
+  if (!jumping || practice || at === 'fight') {
+    if (filmed) { film.stop(); filmed = null; }
+    return;
+  }
+  if (camera.state.phase === 'live' && camera.stream && camera.stream !== filmed && film.start(camera.stream)) filmed = camera.stream;
+}
 const camera = new Camera(video, (t) => {
-  if (at === 'fight') { read?.(video, t); return; }
-  film.saw(t);
+  if (at === 'fight') { if (!document.hidden) read?.(video, t); return; }
+  if (filmed) film.saw(t);
   auto.saw(video, t);
   if (at === 'any' && !practice) auto.keeper.saw(video, t);
   // The film study reads its own film: two at once are slow.
-  if (at !== 'study') read?.(video, t);
+  if (!document.hidden && (only || at === 'any' || at === 'lesson' || at === 'play' || at === 'framing' || at === 'replay')) read?.(video, t);
 }, (c) => {
   if (c.phase === 'starting') beginTracking();
   if (c.phase !== 'live') { acceptAfter = performance.now(); if (c.phase !== 'starting') play.session.cameraLost(); film.stop(); auto.keeper.stop(); filmed = null; }
-  else if (camera.stream && camera.stream !== filmed && film.start(camera.stream)) filmed = camera.stream;
+  else syncJumpRecorder();
   $('camera-status').textContent = c.text;
   draw();
 });

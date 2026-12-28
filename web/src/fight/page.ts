@@ -35,7 +35,7 @@ export interface FightOptions {
   /** The camera's phase: 'live' while it gives a picture, 'blocked' or 'none' when it cannot. */
   camera(): string;
   onCamera?(): void;
-  onFriends?(two: boolean): void;
+  onFriends?(two: boolean, leaving?: boolean): void;
   friends?: boolean;
   preview?: HTMLVideoElement;
   onBack(): void;
@@ -80,6 +80,16 @@ function outline(who: string) {
     fighter.style.transform = `scaleX(${f.facing}) rotate(${f.act === 'hurt' ? -24 : f.act === 'dodge' ? -34 : f.act === 'windup' ? -12 : f.act === 'punch' ? 9 : 0}deg)`;
   }
   return { fighter, draw };
+}
+
+// A rematch or Back → Boxing reuses the same rig and GPU resources.
+let loadedRing: Promise<FightView> | undefined;
+const prepared = new WeakSet<FightView>();
+function getRing() {
+  return loadedRing ??= import('./stage').then(m => m.FightView.load()).catch(e => {
+    loadedRing = undefined;
+    throw e;
+  });
 }
 
 /** The game: choose an opponent, three, two, one, fight, and the numbers of your real punches. */
@@ -334,11 +344,15 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
   choose();
   frame = requestAnimationFrame(step);
   // The bodies are large, so they come after the page. The words and the numbers do not wait for them.
-  void Promise.all([o.stage, o.load ? o.load() : o.stage && import('./stage').then((m) => m.FightView.load())]).then(async ([stage, v]) => {
+  void Promise.all([o.stage, o.load ? o.load() : o.stage && getRing()]).then(async ([stage, v]) => {
     if (left || !v) return;
     if (o.avatar) v.wear?.(o.avatar);
-    await stage?.warm([v]);
+    if (stage && !prepared.has(v)) {
+      await stage.warm([v]);
+      prepared.add(v);
+    }
     if (left) return;
+    if (fight) v.take(fight.picture(), null, friends ? null : undefined);
     stage?.show(v); view = v; ring.hidden = true;
   }).catch((e) => console.error('The fight has no 3D picture', e));
 
@@ -362,7 +376,7 @@ export function fightScreen(host: HTMLElement, o: FightOptions) {
     },
     leave() {
       left = true;
-      if (friends) o.onFriends?.(false);
+      if (friends) o.onFriends?.(false, true);
       cancelAnimationFrame(frame); fight = null; o.sound.stop();
       removeEventListener('keydown', down, true); removeEventListener('keyup', release, true); removeEventListener('blur', away);
       page.remove();

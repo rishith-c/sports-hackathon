@@ -172,7 +172,7 @@ export class CourtStage {
     if (v === this.view) return;
     // The athlete stands somewhere else on the next page, so the camera cuts, and the last picture melts into the new one.
     const old = this.view;
-    if (this.pace.level < 3 && old && v && old.mood !== 'replay' && v.mood !== 'replay') this.melt();
+    if (this.pace.level < 3 && old && v && old.mood !== 'bare' && v.mood !== 'bare' && old.mood !== 'replay' && v.mood !== 'replay') this.melt();
     old?.leave?.(this.cast());
     this.clear(); this.view = v; this.cut = true; this.strip.group.visible = !v;
     this.hero.group.position.set(0, 0, 0); this.hero.group.quaternion.identity(); this.hero.group.visible = true;
@@ -189,7 +189,8 @@ export class CourtStage {
   /** Builds the shaders of these views before anybody opens them. Nothing of it is shown. It never holds the page up for long. */
   async warm(views: View[]) {
     const c = this.composer.renderTarget1, was = this.renderer.getRenderTarget(), built: Promise<unknown>[] = [], now = this.view;
-    this.renderer.setRenderTarget(c);
+    // The ring renders straight to the display. Precompile for that same target.
+    this.renderer.setRenderTarget(WHITE && views.every(v => v.mood === 'bare') ? null : c);
     now?.leave?.(this.cast());
     for (const v of views) {
       try { v.enter?.(this.cast()); v.frame(0, this.cast()); built.push(this.renderer.compileAsync(this.scene, this.camera)); } catch (e) { console.warn('warm', e); }
@@ -282,7 +283,7 @@ export class CourtStage {
     this.contact.clear();
     for (const [f, a] of [...this.standing].reverse()) if (a.group.visible) this.contact.add(f, a.group);
     // The locker installs its own transition pass, even on slower devices.
-    if (!this.pace.look.glow && this.view?.mood !== 'locker') this.renderer.render(this.scene, this.camera);
+    if ((WHITE && this.view?.mood === 'bare') || (!this.pace.look.glow && this.view?.mood !== 'locker')) this.renderer.render(this.scene, this.camera);
     else this.composer.render();
     this.cut = false;
     this.drawn++;
