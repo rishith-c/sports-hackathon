@@ -867,6 +867,8 @@ const camera = new Camera(video, (t) => {
   if (c.phase !== 'live') { acceptAfter = performance.now(); if (c.phase !== 'starting') play.session.cameraLost(); film.stop(); auto.keeper.stop(); filmed = null; }
   else syncJumpRecorder();
   $('camera-status').textContent = c.text;
+  // During a bout draw() skips the home UI. Expire camera notices on camera changes.
+  if (at === 'fight' && pick) safe('camera choice', () => pick.draw(c));
   draw();
 });
 

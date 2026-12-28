@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { J, type PoseFrame } from '../types';
 import { Band, type Bits, STREAK, type Colours } from './effects';
 import { glove, HIGH } from './platform';
-import { ARM, build, chestOf, coil, DROP, DUCK, flying, GUARD, hurt, LANDED, lands, like, lost, mix, mirrored, ready, STANCE, SWAY, won, type Pose, type V } from './poses';
+import { ARM, build, chestOf, coil, DUCK, flying, GUARD, hurt, LANDED, lands, like, lost, mix, mirrored, ready, STANCE, SWAY, won, type Pose, type V } from './poses';
 import { PLATFORM, type Fighter, type Hit, type Who } from './types';
 
 const TAU = Math.PI * 2, HALF = PLATFORM / 2;
@@ -130,7 +130,7 @@ export class Body {
       }
       case 'fly': return [flying(t, false), 70];
       case 'fall': case 'gone': return [flying(t, true), 120];
-      case 'back': return [f.y > 0.02 ? DROP : idle, 120];
+      case 'back': return [idle, 300];
       case 'won': return [won(f.since / 1000), 260];
       case 'lost': return [lost(t), 420];
       case 'walk': return [{ ...idle, lean: idle.lean + 0.07 * Math.sign(f.vx * f.facing), hip: [idle.hip[0], idle.hip[1] - 0.015, idle.hip[2]] }, 150];
@@ -140,13 +140,26 @@ export class Body {
 
   /** dt is on the fight's clock, wall on the real one, both in seconds. */
   update(f: Fighter, other: Fighter, t: number, dt: number, wall: number, arms: Arms | null): Pose {
-    if (f.act !== this.act || f.since < this.since - 1) { this.contact = Infinity; this.landing = f.act === 'hurt' && this.act === 'fly'; this.from = this.now; this.act = f.act; if (f.act === 'back') { this.angle = this.aside = 0; this.fresh = true; } }
+    if (f.act !== this.act || f.since < this.since - 1) {
+      this.contact = Infinity;
+      this.landing = f.act === 'hurt' && this.act === 'fly';
+      this.from = this.now;
+      this.act = f.act;
+      if (f.act === 'back') {
+        // The old pose was tumbling off the platform. Start the new life in guard.
+        this.from = GUARD;
+        this.angle = this.aside = this.fell = this.y = 0;
+        this.side = f.facing < 0 ? 1 : 0;
+        this.off.set(0, 0);
+        this.fresh = true;
+      }
+    }
     this.gloveEase = 1 - Math.exp(-wall * 28);
     this.since = f.since; this.jolt *= Math.exp(-wall * 9); this.off.multiplyScalar(Math.exp(-wall * 22)); this.thud = 0;
     const air = f.act === 'fly' || f.act === 'fall' || f.act === 'gone', [to, ms] = this.aim(f, other, t);
     let p = mix(this.from, to, f.act === 'punch' ? out(f.since / ms) : f.act === 'hurt' || f.act === 'fly' ? out((f.since + 16) / ms) : soft((f.since + 16) / ms));
     // Down from the air: deep into the knees, one glove on the floor, then up again.
-    if (f.y > 0.12) this.fell = Math.min(this.fell, f.vy, f.act === 'back' ? -5 : 0); else if (this.y > 0.02 && f.y <= 0.02 && !air) { this.crouch = 0; this.thud = this.deep = clamp(-this.fell / 5, 0.35, 1); this.fell = 0; }
+    if (f.y > 0.12) this.fell = Math.min(this.fell, f.vy, 0); else if (this.y > 0.02 && f.y <= 0.02 && !air) { this.crouch = 0; this.thud = this.deep = clamp(-this.fell / 5, 0.35, 1); this.fell = 0; }
     this.y = f.y; this.crouch += dt;
     const low = this.crouch < 0.46 && !air ? soft((this.crouch + 0.016) / 0.07) * (1 - soft((this.crouch - 0.16) / 0.3)) * this.deep : 0; if (low > 0) p = mix(p, LANDED, low);
     // The transition already starts at the camera pose. Do not blend stale wrists

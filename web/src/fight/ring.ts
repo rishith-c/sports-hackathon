@@ -23,19 +23,17 @@ class Batch {
   box(colour: string, x: number, y: number, z: number, w: number, h: number, d: number, radius = 0) {
     this.add(radius ? new RoundedBoxGeometry(w, h, d, 2, radius) : new THREE.BoxGeometry(w, h, d), colour, x, y, z);
   }
-  mesh(lit: boolean) {
-    const material = lit
-      ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.63, envMapIntensity: 0.46 })
-      : new THREE.MeshBasicMaterial({ vertexColors: true });
+  mesh() {
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.63, envMapIntensity: 0.46 });
     const mesh = new THREE.Mesh(mergeGeometries(this.parts), material);
-    mesh.receiveShadow = lit;
+    mesh.receiveShadow = true;
     return mesh;
   }
 }
 
 /** Open on the camera side and at the two ends where the rules allow knockouts. */
 export function ring() {
-  const group = new THREE.Group(), shade = new Shade(), mat = new Batch(), hall = new Batch(), lights = new Batch();
+  const group = new THREE.Group(), shade = new Shade(), mat = new Batch(), hall = new Batch();
   group.position.y = HIGH;
   const depth = FRONT - REAR + 0.36, z = FRONT + 0.02 - depth / 2;
   mat.box(WHITE, 0, -0.054, z, PLATFORM, 0.108, depth, 0.046);
@@ -76,8 +74,7 @@ export function ring() {
     mat.add(new THREE.TubeGeometry(cable, 24, 0.018, 8), i % 2 ? '#8e97a6' : '#c7cdd6', 0, 0, REAR);
   }
 
-  // Daylight arena. Architectural tiers recede behind the ring, clear in the middle
-  // so that a glove never disappears against the bank of strip lights.
+  // Continuous ribs keep the upper wall stable even when the camera pulls back.
   hall.box('#edf0f3', 0, 1, -6.9, 38, 15, 0.16);
   for (let i = 0; i < 7; i++) {
     const y = -1.65 + i * 0.29, back = -3.28 - i * 0.36;
@@ -87,10 +84,7 @@ export function ring() {
   for (let i = -12; i <= 12; i++) {
     const x = i * 1.18;
     hall.box('#e2e6e9', x, 2.12, -6.68, 0.07, 6.16, 0.38);
-    if (Math.abs(i) < 2) continue;
-    hall.box('#c0c8d1', x, 2.93, -6.23, 1.09, 0.51, 0.33, 0.042);
-    for (let j = -1; j <= 1; j++) lights.box('#ffffff', x, 2.93 + j * 0.139, -6.054, 0.969, 0.096, 0.044);
   }
-  group.add(hall.mesh(true), lights.mesh(false), mat.mesh(true), shade.mesh);
+  group.add(hall.mesh(), mat.mesh(), shade.mesh);
   return { group, shade };
 }

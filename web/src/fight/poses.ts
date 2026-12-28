@@ -146,8 +146,6 @@ export function flying(t: number, fall: boolean): Pose {
     front: [0.42 + 0.14 * a * w, -0.12, 0.2, 0.4 + 0.1 * a * v, 0.5], back: [0.12 - 0.2 * a * w, 0.14, 0.4, 0.24 - 0.08 * a * v, 0.8],
   });
 }
-/** Coming down on the feet again, arms up. */
-export const DROP = like({ hip: [0, 0.88, 0], lean: 0.05, chest: 0.7, nod: 0.3, lead: [0.2, 0.3, -0.36, 0, -0.6, -1], rear: [0.02, 0.32, 0.4, 0, -0.6, 1], front: [0.14, -0.13, 0.2, 0.06, 0.6], back: [-0.12, 0.13, 0.5, 0.12, 0.8] });
 /** Down on the platform: deep, one glove on the floor. */
 export const LANDED = like({ hip: [-0.06, 0.42, 0.02], lean: 0.75, chest: 0.65, look: 0.05, nod: -0.25, lead: [0.12, -0.52, -0.12, -0.4, -0.2, -1], rear: [-0.3, 0.06, 0.38, -0.6, 0.5, 0.8], front: [0.26, -0.13, 0.35, 0, 0.1], back: [-0.24, 0.18, 0.9, 0, 0.95] });
 

@@ -29,7 +29,7 @@ export class FightView implements View, FightStage {
   private root = new THREE.Group(); private bits = new Bits(); private shade; private you: Body; private bot: Body; private arms = new Arms(); private otherArms = new Arms(); private rival: PoseFrame | null = null; private coat: Coating; private feet: Ground;
   private s: FightState = still(); private live: PoseFrame | null = null; private queue: FightEvent[] = []; private seen = -1; private last = -1; private hold = 0; private first = 0; private look1 = ''; private avatar = readAvatar({});
   private shot: Shot = { at: new THREE.Vector3(), yaw: 0, rise: 0, tall: 3, wide: 0.1 }; private eye = { x: 0, y: HIGH + 1, yaw: 0, rise: 0.1, tall: 3.4, below: 0.22 }; private cut = true;
-  private trauma = 0; private clock = 0; private restore: (() => void)[] = []; private aspect = 1.6; private party = 0;
+  private trauma = 0; private clock = 0; private restore: (() => void)[] = []; private aspect = 1.6;
 
   /** Loads the opponent's body. Call it early. */
   static async load() { return new FightView(await Figure.load(0)); }
@@ -52,7 +52,7 @@ export class FightView implements View, FightStage {
   /** Undefined selects the AI, null selects a second player on keys or without a visible pose. */
   take(s: FightState, live: PoseFrame | null, rival?: PoseFrame | null) {
     // Another fight counts its events from the start again.
-    if (s.you !== this.s.you) { this.seen = -1; this.queue = []; this.last = -1; this.hold = 0; this.you.reset(s.you.facing); this.bot.reset(s.bot.facing); this.party = 0; }
+    if (s.you !== this.s.you) { this.seen = -1; this.queue = []; this.last = -1; this.hold = 0; this.you.reset(s.you.facing); this.bot.reset(s.bot.facing); }
     const versus = rival !== undefined;
     if (this.bot.human !== versus || s.you !== this.s.you) {
       this.arms = new Arms(); this.otherArms = new Arms();
@@ -102,14 +102,11 @@ export class FightView implements View, FightStage {
     }
     this.shade.clear(); for (const [b, f] of [[this.you, s.you], [this.bot, s.bot]] as const) if (f.act !== 'gone' && f.y > -0.1) for (const [v, r] of b.dark) this.shade.add(v.x, v.y - HIGH, v.z, r);
     for (const e of this.queue) this.happen(e, s); this.queue = [];
-    // Who wins gets streamers three times.
-    if (this.party > 0 && s.phase === 'over' && s.winner && (this.party -= dt) < 2.4 - (this.volley + 1) * 0.8) { this.volley++; this.bits.streamers(this.body(s.winner).middle.x, HIGH, 110, s.winner === 'you' ? undefined : [this.bot.colours.main, this.bot.colours.second]); }
     this.bits.tick(dt * Math.max(0.45, s.pace));
     // Everything is drawn once at the start, so that nothing has to be built in the middle of a fight.
     if (this.first++ === 0 && dt === 0) { this.bits.mesh.visible = true; for (const b of [this.you, this.bot]) for (const o of b.objects()) o.visible = true; }
     return this.look(dt, s, c);
   }
-  private volley = 0;
   private body(w: Who) { return w === 'you' ? this.you : this.bot; }
 
   private happen(e: FightEvent, s: FightState) {
@@ -134,8 +131,12 @@ export class FightView implements View, FightStage {
       }
     }
     else if (e.k === 'gone') { const b = this.body(e.who), v = this.eye, high = (v.tall / 2) * 0.86, wide = (v.tall / 2) * 0.88 * this.aspect; bits.over(new THREE.Vector3(clamp(b.middle.x, v.x - wide, v.x + wide), clamp(b.middle.y, v.y - high * 0.5, v.y + high), 0.4), b.foe.colours); add(1); }
-    else if (e.k === 'back') { const f = e.who === 'you' ? s.you : s.bot; bits.add({ shape: RING, at: new THREE.Vector3(f.x, HIGH + f.y + 0.9, 0.2), color: this.body(e.who).colours.main, life: 0.45, w: 2.2, h: 2.2, grow: 1 }); }
-    else if (e.k === 'end' && s.winner) { this.party = this.calm ? 0 : 2.4; this.volley = 0; bits.streamers(this.body(s.winner).middle.x, HIGH, this.calm ? 24 : 190, s.winner === 'you' ? undefined : [this.bot.colours.main, this.bot.colours.second]); }
+    else if (e.k === 'back' && !this.calm) {
+      const f = e.who === 'you' ? s.you : s.bot;
+      bits.dust(new THREE.Vector3(f.x, HIGH, 0.15), 0.6, DUST);
+    } else if (e.k === 'end' && s.winner && !this.calm) {
+      bits.streamers(this.body(s.winner).middle.x, HIGH, 72, s.winner === 'you' ? undefined : [this.bot.colours.main, this.bot.colours.second]);
+    }
   }
   private lands(h: Hit, add: (v: number) => void) {
     const by = this.body(h.by), to = by.foe, size = h.special ? 'special' : h.size, k = SIZE[size], fist = by.fists[by.fist(h.by === 'you' ? this.s.you : this.s.bot)], way = Math.sign(to.middle.x - by.middle.x) || 1, at = new THREE.Vector3(fist.x + way * 0.08, fist.y, Math.max(0.3, fist.z + 0.16));
@@ -153,8 +154,17 @@ export class FightView implements View, FightStage {
     let tall = clamp(Math.max((top - low) / (1 - below - ABOVE), (right - left) / this.aspect / 0.96), 2.75, 7), x = (left + right) / 2, yaw = clamp(-x * 0.06, -0.12, 0.12), rise = 0.117;
     if (!this.calm && slow && away?.act === 'fly') tall *= 0.86;
     if (s.phase === 'ready') { yaw = 0.14 + (this.calm ? 0 : 0.08 * Math.sin(this.clock * 0.35)); rise = 0.152; } else if (s.phase === 'count') { const u = 1 - soft(s.phaseT / 2700); yaw = 0.24 * u; rise += 0.055 * u; tall += 0.55 * u; }
-    const winner = s.phase === 'over' && s.winner ? (s.winner === 'you' ? s.you : s.bot) : null; if (winner) { const u = clamp((s.phaseT - 1300) / 500); x = winner.x; tall = 2.95 + 0.7 * u; yaw = this.calm ? 0 : 0.17 * Math.sin(this.clock * 0.5); rise = 0.05; }
-    const share = winner ? 0.24 + 0.16 * clamp((s.phaseT - 1300) / 500) : below, y = HIGH + (winner ? -0.1 : low) + (0.5 - share) * tall;
+    const winner = s.phase === 'over' ? s.winner : null;
+    let share = below;
+    if (winner) {
+      // Keep the raised glove in view as the result controls slide in below the feet.
+      share += 0.16 * soft((s.phaseT - 1000) / 500);
+      x = (winner === 'you' ? s.you : s.bot).x;
+      tall = Math.max(2.75 * this.body(winner).size / (1 - share), 2.05 / this.aspect);
+      yaw = 0;
+      rise = 0.05;
+    }
+    const y = HIGH + (winner ? -0.1 : low) + (0.5 - share) * tall;
     const k = this.cut ? 1 : 1 - Math.exp(-dt * (away ? 9 : tall > e.tall ? 6 : 3.2)), z = (a: number, b: number) => a + (b - a) * k;
     Object.assign(e, { x: z(e.x, x), y: z(e.y, y), tall: z(e.tall, tall), yaw: z(e.yaw, yaw), rise: z(e.rise, rise) });
     this.trauma = Math.max(0, this.trauma - dt * 2.6); const q = this.calm ? 0 : this.trauma ** 2 * 0.052, w = this.clock, now = { x: e.x + q * Math.sin(w * 151), y: e.y + q * Math.sin(w * 173 + 1) };

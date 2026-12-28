@@ -84,6 +84,14 @@
   border-radius: 14px; padding: 8px 15px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--hair);
   font-size: 16px; font-weight: 520; white-space: pre;
 }
+/* Allow device notices to fade in place below the timer. */
+body:has(.fight) .cp-line {
+  transform: translateX(-50%);
+  transition-property: opacity;
+  max-width: min(90vw, 480px);
+  white-space: normal;
+  text-align: center;
+}
 .fi-mirror {
   position: absolute; right: 20px; top: 20px; width: clamp(160px,16vw,242px);
   border-radius: 16px; overflow: hidden; background: var(--solid); box-shadow: var(--edge-light);

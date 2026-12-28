@@ -25,7 +25,7 @@ export type Act =
   | 'fall'
   /** Out of the picture, one life less. Not drawn. */
   | 'gone'
-  /** Comes down onto the platform again. */
+  /** Back on the mat, briefly protected. */
   | 'back'
   | 'won' | 'lost';
 

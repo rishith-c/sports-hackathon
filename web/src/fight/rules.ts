@@ -21,7 +21,7 @@ const COMBO_MS = 700;
 /** Your guard that came up this short before the hit was timed well. A held guard and every AI guard only soften the hit. */
 const TIMED_MS = 750;
 const DODGE_MS = 460, DODGE_REST = 350;
-const AWAY_MS = 1000, DROP = 2.6, DROP_MS = 520, BACK_MS = 900, SAFE_MS = 1500;
+const AWAY_MS = 1000, BACK_MS = 900, SAFE_MS = 1500;
 /** From here on a hit is solid, and from here on big. */
 export const SOLID = 0.4, BIG = 0.75;
 export const sizeOf = (s: number): Hit['size'] => (s >= BIG ? 'big' : s >= SOLID ? 'solid' : 'weak');
@@ -295,7 +295,7 @@ export class Fight implements Moves {
     if (b.act === 'gone') return;
     const s = dt / 1000, other = who === 'you' ? this.bot : this.you;
     b.safe = b.act === 'back' || this.t < b.safeUntil;
-    if (b.act === 'back') { b.y = DROP * Math.max(0, 1 - (b.since / DROP_MS) ** 2); return; }
+    if (b.act === 'back') return;
     if (onFloor(b) && b.vy <= 0) {
       b.y = 0; b.vy = 0;
       b.push = Math.sign(b.push) * Math.max(0, Math.abs(b.push) - FRICTION * s);
@@ -330,14 +330,14 @@ export class Fight implements Moves {
 
   private returns(b: Body, who: Who) {
     const o = who === 'you' ? this.bot : this.you;
-    Object.assign(b, { percent: 0, x: o.x > 0 ? -0.9 : 0.9, y: DROP, facing: o.x > 0 ? 1 : -1, unsure: false, big: false, felt: [], run: 0, safeUntil: this.t + BACK_MS + SAFE_MS, safe: true });
+    Object.assign(b, { percent: 0, x: o.x > 0 ? -0.9 : 0.9, y: 0, facing: o.x > 0 ? 1 : -1, unsure: false, big: false, felt: [], run: 0, safeUntil: this.t + BACK_MS + SAFE_MS, safe: true });
     this.act(b, 'back', BACK_MS);
     this.tell({ k: 'back', who });
   }
 
   /** Resolve contact along the line between the fighters before this step.
    * Humans keep their footing against a walking rival. The bot presses into contact.
-   * A fighter dropping back in takes a fresh side of the platform. */
+   * A returning fighter takes a fresh side of the platform. */
   private apart(ax: number, bx: number) {
     const a = this.you, b = this.bot;
     if (a.y > 1.2 || b.y > 1.2 || a.y < -0.2 || b.y < -0.2 || a.act === 'gone' || b.act === 'gone') return;

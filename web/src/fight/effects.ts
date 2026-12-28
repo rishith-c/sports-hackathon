@@ -122,7 +122,7 @@ export class Bits {
   streamers(x: number, y: number, n = 190, party = PARTY) {
     for (let i = 0; i < n; i++) {
       const s = i % 2 ? 1 : -1, long = i % 3 === 0;
-      this.add({ shape: RIBBON, at: new THREE.Vector3(x + s * (1.9 + Math.random() * 0.5), y - 0.2, -0.9 + Math.random() * 1.8), color: party[i % party.length], life: 2.6 + Math.random() * 1.6, w: long ? 0.17 : 0.085, h: long ? 0.62 : 0.12, v: [-s * (0.6 + Math.random() * 4.6), 5.5 + Math.random() * 5, (Math.random() - 0.5) * 0.8], drag: 1.5, fall: 1.5, turn: Math.random() * 6, spin: (Math.random() - 0.5) * 6, grow: 2, wait: Math.random() * 0.5 });
+      this.add({ shape: RIBBON, at: new THREE.Vector3(x + s * (1.9 + Math.random() * 0.5), y - 0.2, -0.9 + Math.random() * 1.8), color: party[i % party.length], life: 0.85 + Math.random() * 0.45, w: long ? 0.17 : 0.085, h: long ? 0.62 : 0.12, v: [-s * (0.6 + Math.random() * 4.6), 3.2 + Math.random() * 1.6, (Math.random() - 0.5) * 0.8], drag: 1.5, fall: 4, turn: Math.random() * 6, spin: (Math.random() - 0.5) * 6, grow: 2, wait: Math.random() * 0.5 });
     }
   }
 }

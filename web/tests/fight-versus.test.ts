@@ -84,6 +84,27 @@ describe('two local fighters', () => {
     expect(f.tally).toEqual(f.secondTally);
   });
 
+  it.each(['you', 'bot'] as const)('brings %s back on the mat, clear of the opponent and protected', who => {
+    const f = start(), victim = f[who], rival = who === 'you' ? f.bot : f.you;
+    const attacker = who === 'you' ? f.second : f;
+    victim.percent = 300;
+    const lives = victim.lives;
+    attacker.swing('left', 'hook', 1);
+    let frames = 0;
+    for (let i = 0; i < 350; i++) {
+      f.advance(16);
+      if (victim.act !== 'back') continue;
+      frames++;
+      expect(victim.y).toBe(0);
+      expect(victim.vy).toBe(0);
+      expect(victim.safe).toBe(true);
+      expect(Math.abs(victim.x - rival.x)).toBeGreaterThan(0.5);
+    }
+    expect(frames).toBeGreaterThan(10);
+    expect(victim.lives).toBe(lives - 1);
+    expect(victim.safe).toBe(false);
+  });
+
   it.each(['you', 'bot'] as const)('awards a final knockout to %s', who => {
     const f = start();
     const [victim, attacker, tally] = who === 'you' ? [f.bot, f, f.tally] : [f.you, f.second, f.secondTally];
